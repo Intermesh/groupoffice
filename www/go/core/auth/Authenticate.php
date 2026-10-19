@@ -133,6 +133,9 @@ class Authenticate {
 	 */
 	public function setAuthenticated(User $user): Token
 	{
+		// Used by external logins (OpenID Connect, OAuth2) that bypass passwordLogin(), so the same rules must apply.
+		$this->assertUserIdMayLogin($user->id);
+
 		$token = new Token();
 		$token->userId = $user->id;
 		$token->setAuthenticated(true);
@@ -225,20 +228,7 @@ class Authenticate {
 
 		go()->log("success");
 
-		if(!$user->enabled) {
-			throw new Forbidden(go()->t("Your account has been disabled."));
-		}
-
-		if(!go()->getEnvironment()->isCli()) {
-			$ip = Request::get()->getRemoteIpAddress();
-			if (!AuthAllowGroup::isAllowed($user, $ip)) {
-				throw new Forbidden(str_replace('{ip}', $ip, go()->t("You are not allowed to login from IP address {ip}.")));
-			}
-		}
-
-		if(go()->getSettings()->maintenanceMode && !$user->isAdmin()) {
-			throw new Unavailable(go()->t("Service unavailable. Maintenance mode is enabled."));
-		}
+		$this->assertUserMayLogin($user);
 
 		if ($authenticator->needsCache()) {
 			go()->getCache()->set($cacheKey, [$user, $authenticator], true, self::CACHE_PASSWORD_LOGIN);
@@ -246,6 +236,46 @@ class Authenticate {
 
 		return $user;
 
+	}
+
+	/**
+	 * Throws when the user may not login at all (disabled, IP not allowed, maintenance).
+	 *
+	 * Must be used by every way of logging in that doesn't use passwordLogin(), like remember me and refreshing a token.
+	 *
+	 * @throws Forbidden|Unavailable
+	 */
+	public function assertUserIdMayLogin(int|string $userId): void
+	{
+		$user = User::find(['id', 'enabled'], true)->where(['id' => $userId])->single();
+		if (!$user) {
+			throw new Forbidden(go()->t("Your account has been disabled."));
+		}
+
+		$this->assertUserMayLogin($user);
+	}
+
+	/**
+	 * Throws when the user may not login at all (disabled, IP not allowed, maintenance).
+	 *
+	 * @throws Forbidden|Unavailable
+	 */
+	private function assertUserMayLogin(User $user): void
+	{
+		if (!$user->enabled) {
+			throw new Forbidden(go()->t("Your account has been disabled."));
+		}
+
+		if (!go()->getEnvironment()->isCli()) {
+			$ip = Request::get()->getRemoteIpAddress();
+			if (!AuthAllowGroup::isAllowed($user, $ip)) {
+				throw new Forbidden(str_replace('{ip}', $ip, go()->t("You are not allowed to login from IP address {ip}.")));
+			}
+		}
+
+		if (go()->getSettings()->maintenanceMode && !$user->isAdmin()) {
+			throw new Unavailable(go()->t("Service unavailable. Maintenance mode is enabled."));
+		}
 	}
 
 	private $usedPasswordAuthenticator;
@@ -360,6 +390,7 @@ class Authenticate {
 	public function refreshToken($accessToken) {
 		$token = Token::find()->where(['accessToken' => $accessToken])->single();
 		if ($token && $token->isAuthenticated()) {
+			$this->assertUserIdMayLogin($token->userId);
 			$token->refresh();
 		}
 		return $token;
