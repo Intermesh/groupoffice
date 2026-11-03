@@ -2,6 +2,8 @@
 
 use go\core\App;
 use go\core\ErrorHandler;
+use go\core\http\Response;
+use go\core\jmap\State;
 use go\core\db\Table;
 use go\core\event\EventEmitterTrait;
 use go\core\model\Module;
@@ -35,6 +37,18 @@ try {
 
 	if(!go()->isInstalled()) {
 		header("Location: index.php");
+		exit();
+	}
+
+	// When the database is up to date the upgrade may only be run again by an administrator
+	go()->setAuthState(new State());
+	if(!go()->getInstaller()->isUpgradeAllowed()) {
+		Response::get()->setStatus(403);
+		require('header.php');
+		echo "<section><div class=\"card\"><h2>" . go()->t("Upgrade Group-Office") . "</h2><p>" .
+			go()->t("The database is already up to date. Only an administrator can run the upgrade again. Please log in as an administrator first.") .
+			"</p></div></section>";
+		require('footer.php');
 		exit();
 	}
 

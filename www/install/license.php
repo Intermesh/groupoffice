@@ -5,6 +5,8 @@ use go\core\cache\None;
 use go\modules\business\license\model\License;
 use go\modules\business\studio\Module as StudioModule;
 use go\core\App;
+use go\core\http\Response;
+use go\core\jmap\State;
 
 App::get();
 
@@ -13,6 +15,15 @@ go()->setCache(new None());
 
 if(!go()->isInstalled()) {
 	header("Location: index.php");
+	exit();
+}
+
+// Only an administrator may change the license, unless an upgrade is pending and login may not work yet.
+go()->setAuthState(new State());
+if(!go()->getInstaller()->isUpgradeAllowed()) {
+	Response::get()->setStatus(403);
+	echo "<h1>Forbidden</h1>";
+	echo "<p>" . go()->t("Only an administrator can change the license. Please log in as an administrator first.") . "</p>";
 	exit();
 }
 

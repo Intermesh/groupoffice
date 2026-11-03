@@ -427,4 +427,6 @@ If you did not request a new password please delete this mail.',
   'There\'s already an account with this e-mail address. Ask your administrator to link it to this login.' => 'There\'s already an account with this e-mail address. Ask your administrator to link it to this login.',
   'User not found and registration not allowed' => 'User not found and registration not allowed',
   'logged in by {username}' => 'logged in by {username}',
+  'The database is already up to date. Only an administrator can run the upgrade again. Please log in as an administrator first.' => 'The database is already up to date. Only an administrator can run the upgrade again. Please log in as an administrator first.',
+  'Only an administrator can change the license. Please log in as an administrator first.' => 'Only an administrator can change the license. Please log in as an administrator first.',
 );
