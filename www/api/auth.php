@@ -214,7 +214,8 @@ try {
 					output(["error" => "Invalid remember me token"], 400, "Invalid remember me token");
 				}
 			} elseif (isset($data['loginToken'])) {
-				$token = Token::find()->where(['loginToken' => $data['loginToken']])->single();
+				// Not after the login was finished or when it expired. Expired ones stay in the database until garbage collection.
+				$token = Token::findPendingLogin($data['loginToken']);
 			} else {
 
 				if (empty($data['username']) || empty($data['password'])) {
