@@ -12,8 +12,8 @@ use PHPUnit\Framework\TestCase;
 require_once __DIR__ . '/fixtures/SiteTrait.php';
 
 /**
- * The multi file field of the site module lists and adds files by id. The user needs permission on the
- * website.
+ * The multi file field of the site module lists and adds files by id. The user needs permission on the website and only
+ * files the user may read can be listed or added.
  */
 class MultifileControllerTest extends TestCase
 {
@@ -63,6 +63,22 @@ class MultifileControllerTest extends TestCase
 	{
 		$response = $this->runAction($user, MultifileController::class, 'Store', $params + $this->params());
 		return array_map('intval', array_column($response['results'], 'id'));
+	}
+
+	public function testOnlyReadableFilesAreListed(): void
+	{
+		$this->assertContains((int) $this->file->id, $this->store('writer'));
+		$this->assertNotContains((int) $this->file->id, $this->store('reader'));
+	}
+
+	public function testOnlyReadableFilesCanBeAdded(): void
+	{
+		$acl = \go\core\model\Acl::findById($this->sites[0]->acl_id);
+		$acl->addGroup($this->users['none']->getPersonalGroup()->id, \go\core\model\Acl::LEVEL_DELETE);
+		$this->assertTrue($acl->save());
+
+		$this->expectException(AccessDenied::class);
+		$this->store('none', ['addFileStorageFilesById' => json_encode([$this->file->id])]);
 	}
 
 	public function testUserWithoutAccessCannotList(): void
