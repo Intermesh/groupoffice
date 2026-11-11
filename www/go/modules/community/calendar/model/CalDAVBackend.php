@@ -7,6 +7,7 @@ use go\core\auth\TemporaryState;
 use go\core\db\Column;
 use go\core\ErrorHandler;
 use go\core\model\Acl;
+use go\core\model\Module;
 use go\core\model\User;
 use go\core\orm\exception\SaveException;
 use go\core\orm\Query;
@@ -38,6 +39,11 @@ class CalDAVBackend extends AbstractBackend implements
 	{
 		go()->debug("CalDAVBackend::getCalendarsForUser($principalUri)");
 		$result = [];
+
+		// The calendars are also served by the general /dav/ entry point, which only checks access to the DAV module
+		if(!Module::isAvailableFor('community', 'calendar', go()->getAuthState()->getUserId())) {
+			return [];
+		}
 		$tz = new \GO\Base\VObject\VTimezone();
 
 		$username = basename($principalUri);
@@ -84,6 +90,10 @@ class CalDAVBackend extends AbstractBackend implements
 				$result[] = $record;
 			}
 		}
+		if(!Module::isAvailableFor('community', 'tasks', go()->getAuthState()->getUserId())) {
+			return $result;
+		}
+
 		$tasklists = TaskList::find()->where(['isSubscribed'=>1,'syncToDevice'=>1, 'role'=>1])
 			->filter(["permissionLevel" => Acl::LEVEL_READ]);
 		foreach($tasklists as $tasklist) {
@@ -141,6 +151,11 @@ class CalDAVBackend extends AbstractBackend implements
 		if(isset($values['color'])) {
 			$values['color'] = substr($values['color'], 1); // remove #
 		}
+		$module = $type[0] === 'VTODO' ? 'tasks' : 'calendar';
+		if(!Module::isAvailableFor('community', $module, go()->getAuthState()->getUserId())) {
+			throw new DAV\Exception\Forbidden("Module community/" . $module . " not available");
+		}
+
 		switch($type[0]) {
 			case 'VEVENT': //
 				$prefix = 'c-';
