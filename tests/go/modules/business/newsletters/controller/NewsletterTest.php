@@ -203,4 +203,35 @@ class NewsletterTest extends TestCase
 			\go\modules\community\addressbook\model\AddressBook::delete(['id' => $books]);
 		}
 	}
+
+	private function saveNewsletter(): \go\modules\business\newsletters\model\Newsletter
+	{
+		$this->actAs($this->user->id);
+		$newsletter = new \go\modules\business\newsletters\model\Newsletter();
+		$newsletter->setValues([
+			'addressListId' => $this->addressList->id,
+			'smtpAccountId' => $this->smtpAccount->id,
+			'subject' => 'Test',
+			'body' => 'Test'
+		]);
+		$newsletter->save();
+		return $newsletter;
+	}
+
+	public function testSaveWithSmtpAccountWithoutPermission(): void
+	{
+		$newsletter = $this->saveNewsletter();
+		$this->assertArrayHasKey('smtpAccountId', $newsletter->getValidationErrors());
+	}
+
+	public function testSaveWithSmtpAccountWithPermission(): void
+	{
+		$this->grant($this->smtpAccount, Acl::LEVEL_READ);
+		$newsletter = $this->saveNewsletter();
+		$this->assertArrayNotHasKey('smtpAccountId', $newsletter->getValidationErrors());
+		if (isset($newsletter->id)) {
+			$this->actAs(User::ID_SUPER_ADMIN);
+			\go\modules\business\newsletters\model\Newsletter::delete(['id' => $newsletter->id]);
+		}
+	}
 }
