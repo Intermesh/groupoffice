@@ -91,6 +91,9 @@ class Task extends EntityController {
 	/**
 	 * Used to show counter badge for support.
 	 *
+	 * @apiNoParams
+	 * @apiResponse int
+	 * @apiPermission Only the tasks the user may read are counted.
 	 */
 	public function countMine(): int
 	{
@@ -102,7 +105,9 @@ class Task extends EntityController {
 			->filter([
 				"tasklistId" => $defaultListId,
 				"complete" => false,
-				'due' => '< tomorrow'
+				'due' => '< tomorrow',
+				// The default list is a setting of the user, which may point to any list
+				"permissionLevel" => \go\core\model\Acl::LEVEL_READ,
 			])->filter([
 				"operator" => "OR",
 				"conditions" => [
