@@ -937,26 +937,49 @@ abstract class Entity extends Property {
 		}
 
 		$filters->addDateTime('commentedAt', function (Criteria $criteria, $comparator, $value, Query $query) {
+			// Compares the date of the last comment the user may read. Written with EXISTS, because a sub query can't be
+			// used as a value to compare with here.
+			$comments = function(?string $dateComparator = null) use ($query, $value) : DbQuery {
+				$sub = (new DbQuery())
+					->select('commentFilter.id')
+					->from('comments_comment', 'commentFilter')
+					->where(self::commentsCorrelation($query));
+				if(isset($dateComparator)) {
+					$sub->andWhere('commentFilter.date', $dateComparator, $value->format(Column::DATETIME_FORMAT));
+				}
+				self::onlyVisibleComments($sub);
+				return $sub;
+			};
 
-			if (!$query->isJoined('comments_comment', 'comment')) {
-				$query->join('comments_comment', 'comment', 'comment.entityId = ' . $query->getTableAlias() . '.id AND comment.entityTypeId=' . static::entityType()->getId());
+			switch($comparator) {
+				case '>':
+				case '>=':
+					$criteria->whereExists($comments($comparator));
+					break;
+				case '<':
+					$criteria->whereExists($comments())->andWhereExists($comments('>='), true);
+					break;
+				case '<=':
+					$criteria->whereExists($comments())->andWhereExists($comments('>'), true);
+					break;
+				case '=':
+					$criteria->whereExists($comments('='))->andWhereExists($comments('>'), true);
+					break;
+				default:
+					$criteria->whereExists($comments())
+						->andWhere((new Criteria())->whereExists($comments('='), true)->orWhereExists($comments('>')));
 			}
-
-			$tag = ":commentedAt" . uniqid();
-
-			$query->having('MAX(comment.date) ' . $comparator . ' ' . $tag)
-				->bind($tag, $value->format(Column::DATETIME_FORMAT))
-				->groupBy(['id']);
-
 		});
 
 		$filters->addText('comment', function (Criteria $criteria, $comparator, $value, Query $query) {
-			if (!$query->isJoined('comments_comment', 'comment')) {
-				$query->join('comments_comment', 'comment', 'comment.entityId = ' . $query->getTableAlias() . '.id AND comment.entityTypeId=' . static::entityType()->getId());
-			}
+			$sub = (new DbQuery())
+				->select('commentFilter.id')
+				->from('comments_comment', 'commentFilter')
+				->where(self::commentsCorrelation($query))
+				->andWhere('commentFilter.text', $comparator, $value);
+			self::onlyVisibleComments($sub);
 
-			$query->groupBy(['id']);
-			$criteria->where('comment.text ', $comparator, $value);
+			$criteria->whereExists($sub);
 		});
 
 
@@ -1004,6 +1027,44 @@ abstract class Entity extends Property {
 		static::fireEvent(self::EVENT_FILTER, $filters);
 
 		return $filters;
+	}
+
+	/**
+	 * SQL condition that correlates the "commentFilter" alias of comments_comment with the entity in the main query.
+	 *
+	 * @param Query $query The main query
+	 * @return string
+	 */
+	private static function commentsCorrelation(Query $query): string
+	{
+		return 'commentFilter.entityId = ' . $query->getTableAlias() . '.id AND commentFilter.entityTypeId = ' . static::entityType()->getId();
+	}
+
+	/**
+	 * Limit a sub query on comments to the comments the current user may read
+	 *
+	 * Comments in a section, like private notes, are only for users who may change the entity. See
+	 * {@see \go\modules\community\comments\model\Comment::internalGetPermissionLevel()}. Without this, a user who may
+	 * only read an entity could find out the text of its private notes with the "comment" filter.
+	 *
+	 * @param DbQuery $commentQuery A query on comments_comment with alias "commentFilter"
+	 */
+	private static function onlyVisibleComments(DbQuery $commentQuery): void
+	{
+		if (go()->getAuthState()->isAdmin()) {
+			return;
+		}
+
+		$writable = static::find(static::getPrimaryKey(false), true);
+		$writable->select($writable->getTableAlias() . '.id')
+			->andWhere($writable->getTableAlias() . '.id = commentFilter.entityId');
+		static::applyAclToQuery($writable, Acl::LEVEL_WRITE);
+
+		$commentQuery->andWhere(
+			(new Criteria())
+				->where('commentFilter.section IS NULL')
+				->orWhereExists($writable)
+		);
 	}
 
 	/**
