@@ -801,7 +801,31 @@ class EntityType implements ArrayableInterface {
 			)
 			->execute();
 
+		self::deleteAclModSeqs($this->id);
+
 		go()->getCache()->delete('entity-types');
+	}
+
+	/**
+	 * Deletes the modSeqs per ACL of one or all entity types. They must be reset together with the modSeq of the entity
+	 * type, otherwise the state of a user could be higher than the state of the entity type.
+	 *
+	 * @param int|null $entityTypeId Null for all entity types
+	 */
+	private static function deleteAclModSeqs(?int $entityTypeId = null): void
+	{
+		try {
+			go()->getDbConnection()->delete(
+				"core_acl_modseq",
+				isset($entityTypeId) ? ['entityTypeId' => $entityTypeId] : null
+			)->execute();
+		} catch (DbException|PDOException $e) {
+			// An upgrade can reset the sync state in an update that runs before the table is created
+			$pdoException = $e instanceof DbException ? $e->getPrevious() : $e;
+			if (!$pdoException instanceof PDOException || $pdoException->getCode() !== '42S02') {
+				throw $e;
+			}
+		}
 	}
 
 	/**
@@ -815,6 +839,7 @@ class EntityType implements ArrayableInterface {
 		go()->getDbConnection()->exec("DELETE FROM core_change");
 		go()->getDbConnection()->exec("DELETE FROM core_change_user");
 		go()->getDbConnection()->exec("DELETE FROM core_acl_group_changes");
+		self::deleteAclModSeqs();
 
 		go()->getCache()->delete('entity-types');
 	}
