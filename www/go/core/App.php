@@ -482,7 +482,7 @@ namespace go\core {
 				"mailerDebugLevel" => 0,
 				"servermanager" => false,
 				"sseEnabled" => true,
-				"ssePushSpread" => 10,
+				"ssePushSpread" => 5,
 				"perUserJmapState" => true,
 				"max_users" => 0,
 				'quota' => 0,

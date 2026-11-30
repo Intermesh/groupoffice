@@ -13,7 +13,7 @@ $config['sseEnabled'] = true;
 
 // Maximum random delay in seconds before SSE pushes a change to a client. It spreads the requests that clients send
 // after a change, so they don't all reach the server at once. Raise it when many users are online.
-$config['ssePushSpread'] = 10;
+$config['ssePushSpread'] = 5;
 
 // Give every user a JMAP sync state that only changes when something changed that the user can see, so clients don't
 // fetch changes that aren't there for them. Turn it off to use one state for all users, as before.
