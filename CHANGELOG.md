@@ -1,3 +1,11 @@
+- Support: everyone with write access to a ticket may edit, delete and send its drafts, not only the user who wrote it. A sent draft is posted and e-mailed on behalf of the user who sends it
+- Support: a private note on a ticket no longer sets it to "In progress". Only a reply that is sent to the customer does, so also not a draft until it is sent
+- Calendar: events can be filtered on their description and location. They only match events of which you may see the details, so not the private events of others
+- Core: System settings > System tasks showed the next run, last run and completed times of most tasks too early by the time zone offset, for example an hour in Central Europe, since 26.0.62 #38392
+- Core: a system task scheduled on the hour ran a minute late, for example at 04:01 instead of 04:00 #38392
+- Files: the file system sync stopped a folder with "Incorrect integer value: '' for column fs_files.size" when a file was removed or couldn't be read during the sync, like a temporary file #38368
+- Email: downloading a winmail.dat attachment failed because the zip file with its contents wasn't created
+- Security: a plain-text e-mail could contain text that turned into active HTML when the message was shown, so a script could run in the session of the person reading it. This also applied to other plain text shown as HTML. Reported by Dickson Wu (SEAL & CertiK) #38406
 - Email: the more menu of the message list shows the labels of the account under "Show flagged", so you can quickly show only the messages with a label
 - Core: WAV files and some other file types got a wrong content type, so WAV e-mail attachments didn't play in the browser
 - Core: an SVG logo didn't show in the preview of System settings > Appearance. SVG images are now shown when they are loaded as an image, also elsewhere, while opening an SVG, HTML or XML file still downloads it as text so scripts in it can't run. On a server without HTTPS the preview still doesn't show SVG, because browsers only tell the server how a file is loaded over HTTPS. The logo itself shows on every server.
