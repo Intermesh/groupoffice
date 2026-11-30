@@ -7,6 +7,7 @@ use go\core\cron\GarbageCollection;
 use go\core\db\Query;
 use go\core\jmap\exception\CannotCalculateChanges;
 use go\core\model\Acl;
+use go\core\model\PushDispatcher;
 use go\core\model\User;
 use go\core\orm\EntityType;
 use go\modules\community\notes\model\Note;
@@ -322,5 +323,27 @@ class UserStateTest extends TestCase
 			go()->getDbConnection()->update('core_entity', ['changesGcModSeq' => $gcModSeqBefore],
 				['id' => $type->getId()])->execute();
 		}
+	}
+
+	public function testSseOnlyPushesChangesTheUserCanSee(): void
+	{
+		$book1 = $this->noteBookFor(self::$user1);
+		$book2 = $this->noteBookFor(self::$user2);
+
+		$this->actAs(self::$user1->id);
+		$dispatcher = new PushDispatcher(['Note']);
+		// check the state on every call. The debounce with APCu is tested in PushDispatcherTest.
+		(new \ReflectionProperty($dispatcher, 'apcuEnabled'))->setValue($dispatcher, false);
+		EntityType::$sharedModSeqCache = false;
+		$check = new \ReflectionMethod($dispatcher, 'checkChanges');
+		$first = $check->invoke($dispatcher);
+
+		$this->addNote($book2);
+		$this->actAs(self::$user1->id);
+		$this->assertSame($first, $check->invoke($dispatcher), 'SSE would push a change user 1 can\'t see');
+
+		$this->addNote($book1);
+		$this->actAs(self::$user1->id);
+		$this->assertNotSame($first['Note'], $check->invoke($dispatcher)['Note']);
 	}
 }
