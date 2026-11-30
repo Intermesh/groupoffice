@@ -15,6 +15,7 @@ use go\core\model\RememberMe;
 use go\core\util\DateTime;
 use go\core\model\CronJob;
 use function GO;
+use go\core\db\Expression;
 use go\core\db\Query;
 use go\core\event\EventEmitterTrait;
 use go\core\orm\EntityType;
@@ -129,6 +130,23 @@ class GarbageCollection extends CronJob {
 		go()->debug("Cleaning up changes");
 		$date = new DateTime();
 		$date->modify('-' .go()->getSettings()->syncChangesMaxAge.' days');
+
+		// Remember up to which modSeq the changes are removed, before removing them. A client state below it can't be
+		// synced with changes anymore. See Entity::getChanges().
+		$removed = (new Query)
+			->select('entityTypeId, MAX(modSeq) AS modSeq')
+			->from('core_change')
+			->where('createdAt', '<', $date)
+			->groupBy(['entityTypeId'])
+			->all();
+
+		foreach($removed as $record) {
+			go()->getDbConnection()->update(
+				'core_entity',
+				['changesGcModSeq' => new Expression('GREATEST(changesGcModSeq, ' . (int) $record['modSeq'] . ')')],
+				['id' => $record['entityTypeId']]
+			)->execute();
+		}
 
 		go()->getDbConnection()->delete('core_change', (new Query)->where('createdAt', '<', $date))->execute();
 		go()->debug("Done");

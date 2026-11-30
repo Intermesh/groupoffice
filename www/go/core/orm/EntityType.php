@@ -910,28 +910,41 @@ class EntityType implements ArrayableInterface {
 			)
 			->execute();
 
-		self::deleteAclModSeqs($this->id);
+		self::resetUserStateData($this->id);
 
 		go()->getCache()->delete('entity-types');
 	}
 
 	/**
-	 * Deletes the modSeqs per ACL of one or all entity types. They must be reset together with the modSeq of the entity
-	 * type, otherwise the state of a user could be higher than the state of the entity type.
+	 * Resets the data for the per user JMAP state of one or all entity types, together with their modSeq: the modSeqs per
+	 * ACL and the modSeq up to which the garbage collector removed changes. Otherwise the state of a user could be higher
+	 * than the state of the entity type, or a new state could be rejected as too old.
 	 *
 	 * @param int|null $entityTypeId Null for all entity types
 	 */
-	private static function deleteAclModSeqs(?int $entityTypeId = null): void
+	private static function resetUserStateData(?int $entityTypeId = null): void
+	{
+		$where = isset($entityTypeId) ? ['entityTypeId' => $entityTypeId] : null;
+		self::ignoreMissingSchema(fn() => go()->getDbConnection()->delete("core_acl_modseq", $where)->execute());
+
+		$where = isset($entityTypeId) ? ['id' => $entityTypeId] : null;
+		self::ignoreMissingSchema(fn() => go()->getDbConnection()->update("core_entity", ['changesGcModSeq' => 0], $where)->execute());
+	}
+
+	/**
+	 * Runs a query that may fail during an upgrade, because an update that runs before the table or column is created can
+	 * reset the sync state.
+	 *
+	 * @param callable $query
+	 */
+	private static function ignoreMissingSchema(callable $query): void
 	{
 		try {
-			go()->getDbConnection()->delete(
-				"core_acl_modseq",
-				isset($entityTypeId) ? ['entityTypeId' => $entityTypeId] : null
-			)->execute();
+			$query();
 		} catch (DbException|PDOException $e) {
-			// An upgrade can reset the sync state in an update that runs before the table is created
 			$pdoException = $e instanceof DbException ? $e->getPrevious() : $e;
-			if (!$pdoException instanceof PDOException || $pdoException->getCode() !== '42S02') {
+			// 42S02: table doesn't exist, 42S22: column doesn't exist
+			if (!$pdoException instanceof PDOException || !in_array($pdoException->getCode(), ['42S02', '42S22'], true)) {
 				throw $e;
 			}
 		}
@@ -948,7 +961,7 @@ class EntityType implements ArrayableInterface {
 		go()->getDbConnection()->exec("DELETE FROM core_change");
 		go()->getDbConnection()->exec("DELETE FROM core_change_user");
 		go()->getDbConnection()->exec("DELETE FROM core_acl_group_changes");
-		self::deleteAclModSeqs();
+		self::resetUserStateData();
 
 		go()->getCache()->delete('entity-types');
 	}

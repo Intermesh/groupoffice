@@ -3,8 +3,10 @@
 namespace go\core\jmap;
 
 use go\core\auth\TemporaryState;
+use go\core\cron\GarbageCollection;
+use go\core\db\Query;
+use go\core\jmap\exception\CannotCalculateChanges;
 use go\core\model\Acl;
-use go\core\model\Group;
 use go\core\model\User;
 use go\core\orm\EntityType;
 use go\modules\community\notes\model\Note;
@@ -117,7 +119,7 @@ class UserStateTest extends TestCase
 		return $noteBook;
 	}
 
-	private function addNote(NoteBook $noteBook): void
+	private function addNote(NoteBook $noteBook): int
 	{
 		$this->actAs(User::ID_SUPER_ADMIN);
 		$note = new Note();
@@ -126,6 +128,23 @@ class UserStateTest extends TestCase
 		$note->content = '<p>state</p>';
 		$this->assertTrue($note->save());
 		EntityType::push();
+
+		return $note->id;
+	}
+
+	/**
+	 * Replaces the entity modSeq in a state
+	 */
+	private function withModSeq(string $state, int $modSeq): string
+	{
+		$parts = explode(':', $state);
+		$parts[1] = $modSeq;
+		return implode(':', $parts);
+	}
+
+	private function entityModSeq(string $state): int
+	{
+		return (int) explode(':', $state)[1];
 	}
 
 	/**
@@ -253,5 +272,55 @@ class UserStateTest extends TestCase
 		$this->assertCount(1, $changes['changed']);
 		$this->assertSame(Note::getState(), $changes['newState']);
 		$this->assertFalse($changes['hasMoreChanges']);
+	}
+
+	public function testStateNewerThanEntityTypeIsRejected(): void
+	{
+		$book = $this->noteBookFor(self::$user1);
+		$this->addNote($book);
+		$state = $this->stateOf(self::$user1);
+
+		// for example a state from before resetSyncState(), which sets the modSeq of the entity type to 0
+		$this->expectException(CannotCalculateChanges::class);
+		Note::getChanges($this->withModSeq($state, Note::entityType()->getHighestModSeq() + 1000), 100);
+	}
+
+	public function testGarbageCollectedStateOfUser(): void
+	{
+		$type = Note::entityType();
+		$gcModSeqBefore = (int) (new Query())->selectSingleValue('changesGcModSeq')->from('core_entity')
+			->where('id', '=', $type->getId())->single();
+
+		$book1 = $this->noteBookFor(self::$user1);
+		$book2 = $this->noteBookFor(self::$user2);
+
+		$this->addNote($book1);
+		$state = $this->stateOf(self::$user1);
+		$userModSeq = $this->entityModSeq($state);
+
+		// changes user 1 can't see come after it, so the state of user 1 stays at its last change
+		$this->addNote($book2);
+		$this->assertSame($state, $this->stateOf(self::$user1));
+
+		try {
+			// The garbage collector removes the change of the state of user 1, and the ones before it
+			go()->getDbConnection()->update('core_change', ['createdAt' => new \DateTime('2000-01-01')],
+				(new Query())->where('entityTypeId', '=', $type->getId())->andWhere('modSeq', '<=', $userModSeq))->execute();
+			$gc = new GarbageCollection();
+			(new \ReflectionMethod($gc, 'change'))->invoke($gc);
+
+			// The changes after it are still there, so the state of the user is still valid
+			$this->addNote($book1);
+			$this->stateOf(self::$user1);
+			$changes = Note::getChanges($state, 100);
+			$this->assertCount(1, $changes['changed']);
+
+			// an older state may have missed removed changes
+			$this->expectException(CannotCalculateChanges::class);
+			Note::getChanges($this->withModSeq($state, $userModSeq - 1), 100);
+		} finally {
+			go()->getDbConnection()->update('core_entity', ['changesGcModSeq' => $gcModSeqBefore],
+				['id' => $type->getId()])->execute();
+		}
 	}
 }

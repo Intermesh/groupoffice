@@ -69,4 +69,39 @@ class EntityTypeSyncStateTest extends TestCase
 
 		$this->assertSame([$this->typeA->getId() => 5, $this->typeB->getId() => 7], $this->modSeqs());
 	}
+
+	private function gcModSeq(EntityType $type): int
+	{
+		return (int) (new Query())->selectSingleValue('changesGcModSeq')->from('core_entity')
+			->where('id', '=', $type->getId())->single();
+	}
+
+	public function testResetSyncStateResetsGarbageCollectedModSeq(): void
+	{
+		// the modSeqs start at 0 again, so new states must not be rejected as removed by the garbage collector
+		go()->getDbConnection()->update('core_entity', ['changesGcModSeq' => 100],
+			['id' => [$this->typeA->getId(), $this->typeB->getId()]])->execute();
+		try {
+			$this->typeA->resetSyncState();
+
+			$this->assertSame(0, $this->gcModSeq($this->typeA));
+			$this->assertSame(100, $this->gcModSeq($this->typeB));
+		} finally {
+			go()->getDbConnection()->update('core_entity', ['changesGcModSeq' => 0],
+				['id' => [$this->typeA->getId(), $this->typeB->getId()]])->execute();
+		}
+	}
+
+	public function testResetSyncStateWithoutColumnDoesNotFail(): void
+	{
+		// An update that runs before the column is created can reset the sync state
+		go()->getDbConnection()->exec('ALTER TABLE core_entity RENAME COLUMN changesGcModSeq TO changesGcModSeqTestBackup');
+		try {
+			$this->typeA->resetSyncState();
+		} finally {
+			go()->getDbConnection()->exec('ALTER TABLE core_entity RENAME COLUMN changesGcModSeqTestBackup TO changesGcModSeq');
+		}
+
+		$this->assertSame([$this->typeB->getId() => 7], $this->modSeqs());
+	}
 }

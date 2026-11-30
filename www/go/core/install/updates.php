@@ -1916,3 +1916,7 @@ $updates['202611301500'][] = "CREATE TABLE IF NOT EXISTS `core_acl_modseq` (
   CONSTRAINT `core_acl_modseq_core_entity` FOREIGN KEY (`entityTypeId`) REFERENCES `core_entity` (`id`) ON DELETE CASCADE,
   CONSTRAINT `core_acl_modseq_core_acl` FOREIGN KEY (`aclId`) REFERENCES `core_acl` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB;";
+
+// The highest modSeq per entity type that the garbage collector removed from core_change. A client state below it can't
+// be synced with changes anymore.
+$updates['202611301600'][] = "ALTER TABLE `core_entity` ADD COLUMN `changesGcModSeq` INT(11) NOT NULL DEFAULT 0 AFTER `highestModSeq`";

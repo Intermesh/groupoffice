@@ -144,6 +144,7 @@ CREATE TABLE `core_entity` (
   `name` varchar(190) NOT NULL,
   `clientName` varchar(190) DEFAULT NULL,
   `highestModSeq` int(11) NOT NULL DEFAULT 0,
+  `changesGcModSeq` int(11) NOT NULL DEFAULT 0,
   `defaultAclId` INT NULL DEFAULT NULL
 ) ENGINE=InnoDB;
 
