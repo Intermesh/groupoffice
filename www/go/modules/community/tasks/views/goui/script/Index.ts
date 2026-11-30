@@ -1,6 +1,6 @@
 import {modules, AlertEntity, Principal, main, client, jmapds, principalDS} from "@intermesh/groupoffice-core";
 import {UserSettingsPanel} from "./UserSettingsPanel.js";
-import {t} from "@intermesh/goui";
+import {INotification, t} from "@intermesh/goui";
 
 modules.register({
 	name: "tasks",
@@ -143,7 +143,7 @@ modules.register({
 	}],
 
 	init() {
-		const renderer = async (alert: AlertEntity, closeFn:()=>any) => {
+		const renderer = async (alert: AlertEntity, closeFn:()=>any):Promise<INotification> => {
 
 			const principal = await principalDS.single(alert.data.assignedBy ?? alert.data.createdBy);
 			const msgs = {
@@ -163,7 +163,7 @@ modules.register({
 			};
 		};
 
-		groupofficeCore.main.notifier.regRenderer('Task', renderer);
+		main.notifier.regRenderer('Task', renderer);
 
 		async function showBadge() {
 			const count = await client.jmap("Task/countMine");
