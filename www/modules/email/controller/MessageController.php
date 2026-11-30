@@ -143,7 +143,10 @@ class MessageController extends \GO\Base\Controller\AbstractController
 						if ($filter->mark_as_read) {
 							$imap->set_message_flag($matches, "\Seen");
 						}
-						$imap->move($matches, $filter->folder);
+						// A filter without a folder only marks the mail as read. Old filters can have an empty folder.
+						if (trim((string) $filter->folder) !== '') {
+							$imap->move($matches, $filter->folder);
+						}
 					}
 				}
 			}
