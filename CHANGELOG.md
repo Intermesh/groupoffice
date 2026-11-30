@@ -6,6 +6,8 @@
 - Files: the file system sync stopped a folder with "Incorrect integer value: '' for column fs_files.size" when a file was removed or couldn't be read during the sync, like a temporary file #38368
 - Email: downloading a winmail.dat attachment failed because the zip file with its contents wasn't created
 - Security: a plain-text e-mail could contain text that turned into active HTML when the message was shown, so a script could run in the session of the person reading it. This also applied to other plain text shown as HTML. Reported by Dickson Wu (SEAL & CertiK) #38406
+- Core: Updated Japanese holiday data. 
+- Core: fix rendering of custom select field with a background color
 - Email: the more menu of the message list shows the labels of the account under "Show flagged", so you can quickly show only the messages with a label
 - Core: WAV files and some other file types got a wrong content type, so WAV e-mail attachments didn't play in the browser
 - Core: an SVG logo didn't show in the preview of System settings > Appearance. SVG images are now shown when they are loaded as an image, also elsewhere, while opening an SVG, HTML or XML file still downloads it as text so scripts in it can't run. On a server without HTTPS the preview still doesn't show SVG, because browsers only tell the server how a file is loaded over HTTPS. The logo itself shows on every server.

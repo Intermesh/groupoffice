@@ -37,14 +37,17 @@ go.customfields.type.Select = Ext.extend(go.customfields.type.Text, {
 			return o.text;
 		}
 		const styles = [];
+		let clsNames = [];
 		if(o.foregroundColor) {
 			styles.push("color: #" + o.foregroundColor + ";");
 		}
 		if(o.backgroundColor) {
+			clsNames.push("status");
 			styles.push("background-color: #" + o.backgroundColor + ";");
 		}
+		const clsses = clsNames.length ? `class="${clsNames.join(' ')}"` : '';
 		// TODO: add a background and / or foreground color
-		return `<div style="${styles.join(" ")}">${o.text}</div>`;
+		return `<div ${clsses} style="${styles.join(" ")}">${o.text}</div>`;
 	},
 	/*
 	findRecursive: function (value, options, text) {
