@@ -202,7 +202,7 @@ export class Main extends Component {
 			comp({cls: 'vbox active', flex: 1},
 				tbar({},
 					btn({
-						cls: "for-large-device",
+						cls: "not-medium-device",
 						listeners: {
 							render: ({target}) => {
 								target.icon = this.west.hidden ? "left_panel_open" : "left_panel_close";
