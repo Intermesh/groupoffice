@@ -129,4 +129,26 @@
     color: $colorError;
     content: "error";
   }
+
+  &.private:after {
+    color: $colorNotice;
+    content: "lock";
+  }
+
+  &.draft:after {
+    color: $colorNotice;
+    content: "edit_note";
+  }
+}
+
+// A draft isn't sent yet
+.goui .comment-comment.draft {
+  outline: dp(2) dashed $colorNotice;
+  outline-offset: dp(-2);
+}
+
+.goui .comment-draft-label {
+  color: $colorNotice;
+  font-weight: bold;
+  margin-right: dp(8);
 }

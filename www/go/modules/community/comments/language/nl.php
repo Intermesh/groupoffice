@@ -16,4 +16,6 @@ return array (
 	'Imported from mail' => 'Geïmporteed uit email',
   'You were mentioned in a comment by {creator}.' => 'U bent genoemd in een opmerking door {creator}.',
   'Send this draft?' => 'Dit concept verzenden?',
+  'Private' => 'Privé',
+  'Draft' => 'Concept',
 );

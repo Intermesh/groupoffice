@@ -139,36 +139,11 @@ go.modules.community.tasks.TaskDetail = Ext.extend(go.detail.Panel, {
 		this.addComments(this.support);
 		if (this.support && this.comments) {
 			this.comments.commentList.stripQuotes = true;
+			// Private notes and drafts, for example replies written by an AI assistant, are in the same thread
+			this.comments.privateNotes = true;
 		}
 
 		if (this.support) {
-
-			if (go.Modules.isAvailable("community", "comments")) {
-				const wrapper = new go.GOUIWrapper({
-					cls: ""
-				});
-
-				this.add(wrapper);
-				this.privateComments = new GO.comments.CommentsPanel(this.entityStore.entity.name);
-				this.privateComments.title = t("Private notes");
-				this.privateComments.section = "private";
-
-				wrapper.comp = this.privateComments;
-
-				// Replies that are written, for example by an AI assistant, but not sent to the customer yet
-				const draftsWrapper = new go.GOUIWrapper({
-					cls: ""
-				});
-				this.insert(this.items.indexOf(wrapper), draftsWrapper);
-				this.draftComments = new GO.comments.CommentsPanel(this.entityStore.entity.name);
-				this.draftComments.title = t("Drafts");
-				this.draftComments.section = "draft";
-				this.draftComments.hideWhenEmpty = true;
-				this.draftComments.hidden = true;
-
-				draftsWrapper.comp = this.draftComments;
-			}
-
 			this.addContracts();
 		}
 		this.addLinks();
@@ -267,14 +242,6 @@ go.modules.community.tasks.TaskDetail = Ext.extend(go.detail.Panel, {
 		this.deleteItem.setVisible(this.data.permissionLevel >= go.permissionLevels.writeAndDelete);
 
 		this.assignMeBtn.setVisible(!this.data.responsibleUserId);
-
-		if (this.privateComments) {
-			this.privateComments.load(this.data.id);
-		}
-
-		if (this.draftComments) {
-			this.draftComments.load(this.data.id);
-		}
 
 
 

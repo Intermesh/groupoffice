@@ -136,6 +136,27 @@ class CommentTest extends TestCase
 		$this->assertEmpty($result['notFound']);
 	}
 
+	private function queryComments(int $userId, array $filter): array
+	{
+		go()->setAuthState(new TemporaryState($userId));
+		$result = (new CommentController())->query([
+			'filter' => ['entity' => 'Task', 'entityId' => self::$task->id] + $filter
+		]);
+		return $result['ids'];
+	}
+
+	/**
+	 * Without a section filter only the comments without a section are found. A support ticket shows all sections in one
+	 * thread with a list of sections that includes null.
+	 */
+	public function testSectionFilter(): void
+	{
+		$this->assertEquals([self::$public->id], $this->queryComments(self::$writer->id, []));
+		$this->assertEquals([self::$private->id], $this->queryComments(self::$writer->id, ['section' => 'private']));
+		$this->assertEqualsCanonicalizing([self::$public->id, self::$private->id],
+			$this->queryComments(self::$writer->id, ['section' => [null, 'private', Comment::SECTION_DRAFT]]));
+	}
+
 	private function queryTasks(int $userId, array $filter): array
 	{
 		go()->setAuthState(new TemporaryState($userId));

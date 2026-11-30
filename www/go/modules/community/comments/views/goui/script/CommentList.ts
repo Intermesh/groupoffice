@@ -180,7 +180,7 @@ class CommentList extends Component<CommentListEventMap> implements StoreCompone
 
 			const commentComp = comp({
 				flex: 1,
-				cls: "comment-comment normalize",
+				cls: "comment-comment normalize" + (comment.section === "draft" ? " draft" : ""),
 				style: {
 					backgroundColor: writtenByUser ? "var(--fg-main-tp)" : "var(--bg-mid)"
 				},
@@ -237,7 +237,7 @@ class CommentList extends Component<CommentListEventMap> implements StoreCompone
 				commentComp.items.add(
 					tbar({cls: "comment-actions"},
 						// Posting the draft sends it, like a reply to the customer of a support ticket
-
+						comp({cls: "comment-draft-label", text: t("Draft")}),
 						btn({
 							icon: "edit",
 							text: t("Edit"),
@@ -289,7 +289,19 @@ class CommentList extends Component<CommentListEventMap> implements StoreCompone
 				);
 			}
 
-			if (comment.mailStatus) {
+			if (comment.section === "private") {
+				commentComp.items.add(comp({
+					tagName: "i",
+					cls: "goui icon comment-mail-status private",
+					title: t("Private")
+				}));
+			} else if (comment.section === "draft") {
+				commentComp.items.add(comp({
+					tagName: "i",
+					cls: "goui icon comment-mail-status draft",
+					title: t("Draft")
+				}));
+			} else if (comment.mailStatus) {
 				const mimeTypeCmp = comp({
 					tagName: "i",
 					cls: "goui icon comment-mail-status "+comment.mailStatus, title: comment.mailStatus

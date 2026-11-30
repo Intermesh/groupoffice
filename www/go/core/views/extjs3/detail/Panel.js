@@ -217,7 +217,7 @@ go.detail.Panel = Ext.extend(Ext.Panel, {
 		this.data = data;
 
 		if(this.comments) {
-			this.comments.load(this.data.id);
+			this.comments.load(this.data.id, this.data.permissionLevel);
 		}
 
 		if(!this.relations.length) {
