@@ -1,3 +1,4 @@
+- Core: Updated Japanese holiday data. 
 - Core: fix rendering of custom select field with a background color
 - Email: the more menu of the message list shows the labels of the account under "Show flagged", so you can quickly show only the messages with a label
 - Core: WAV files and some other file types got a wrong content type, so WAV e-mail attachments didn't play in the browser
