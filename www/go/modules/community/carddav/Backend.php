@@ -165,7 +165,7 @@ class Backend extends AbstractBackend {
 
 	private function isMacOs() {
 		//// [user-agent] => macOS/12.1 (21C52) AddressBookCore/2498.2.1
-		$ua =  Request::get()->getHeader('user-agent');
+		$ua = Request::get()->getHeader('user-agent') ?? '';
 		return stripos($ua, 'macos') !== false && stripos($ua, "AddressBookCore") !== false;
 	}
 
