@@ -10,6 +10,7 @@ use go\modules\business\business\model\Business;
 use go\modules\business\ModuleTablesTrait;
 use go\modules\business\projects3\model\Project3 as Project3Model;
 use go\modules\business\projects3\model\ProjectBook;
+use go\modules\business\projects3\model\ProjectFinance;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -144,6 +145,20 @@ class Project3Test extends TestCase
 
 		$this->actAs($this->user->id);
 		$this->assertEquals([], iterator_to_array($this->controller()->getTaskProgress(['projectId' => $this->project->id])));
+	}
+
+	/**
+	 * Without an enabled registration module the finance of a project has no hours instead of failing
+	 */
+	public function testFinanceWithoutRegistration(): void
+	{
+		$this->assertFalse(go()->getModule('business', 'registration'));
+
+		$finance = new ProjectFinance(Project3Model::findById($this->project->id));
+		$this->assertSame(0, $finance->billableMinutes);
+		$this->assertSame(0, $finance->bookedMinutes);
+		$this->assertSame(0, $finance->billedMinutes);
+		$this->assertEquals(0, $finance->feeCosts);
 	}
 
 	public function testCreateInvoiceInUnknownBook(): void
