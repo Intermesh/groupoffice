@@ -37,6 +37,7 @@ export class LdapAuthServerDialog extends FormWindow {
 			name: 'username',
 			label: t('Username'),
 			autocomplete: "new-password",
+			ignorePasswordManagers: true,
 			placeholder: "cn=Administrator,dc=com"
 		});
 		this.ldapPasswordFld = passwordfield({

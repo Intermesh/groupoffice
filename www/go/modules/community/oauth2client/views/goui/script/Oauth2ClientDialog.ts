@@ -39,6 +39,7 @@ export class Oauth2ClientDialog extends FormWindow {
 					name: "clientSecret",
 					label: t("Client Secret"),
 					autocomplete: "new-password",
+					ignorePasswordManagers: true,
 					required: true
 				}),
 				textfield({
