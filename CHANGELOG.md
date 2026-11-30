@@ -1,3 +1,4 @@
+30-11-2026: 26.0.64
 - Core: a change to an item, like a calendar event, made every open browser fetch changes, also of users who couldn't see the item. On systems with many users online this overloaded the database. Now only users who can see the change get it, so the sync state of a user only changes when something changed for that user
 - Core: browsers that get a change no longer all fetch it in the same second, but spread over 5 seconds. Raise $config['ssePushSpread'] when many users are online
 - Support: everyone with write access to a ticket may edit, delete and send its drafts, not only the user who wrote it. A sent draft is posted and e-mailed on behalf of the user who sends it
