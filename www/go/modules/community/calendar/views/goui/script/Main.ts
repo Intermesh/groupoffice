@@ -658,11 +658,8 @@ export class Main extends Component {
 				this.date.addDays(value * this.spanAmount!);
 				route += '-'+this.spanAmount;
 		}
-		// set path silent to buffer the update
-		//router.suspendEvent = true;
-		router.setPath("calendar/"+route+"/"+this.date.format('Y-m-d'));
-		//todo: enable this line when the router is no longer broken
-		//this.updateView(true);
+
+		router.goto("calendar/"+route+"/"+this.date.format('Y-m-d'));
 	}
 
 
