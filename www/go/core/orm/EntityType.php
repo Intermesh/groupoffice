@@ -818,7 +818,8 @@ class EntityType implements ArrayableInterface {
 					$stmt->execute();
 				}
 
-				$type->storeAclModSeqs(array_column($typeChanges, 'aclId'), $modSeq);
+				// during an upgrade the table may not exist yet
+				self::ignoreMissingSchema(fn() => $type->storeAclModSeqs(array_column($typeChanges, 'aclId'), $modSeq));
 
 				$changedEntities[] = $type->getName();
 			} catch(Throwable $e) {
