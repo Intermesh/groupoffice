@@ -163,7 +163,6 @@ go.Modules.register("community", "tasks", {
 		groupofficeCore.main.notifier.regRenderer('Task', renderer);
 		groupofficeCore.main.notifier.regRenderer('SupportTicket', renderer);
 
-
 		async function showBadge() {
 			const count = await go.Jmap.request({method: "Task/countMine"});
 
