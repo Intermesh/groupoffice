@@ -1,3 +1,4 @@
+30-11-2026: 6.8.186
 - Security: a plain-text e-mail could contain text that turned into active HTML when the message was shown, so a script could run in the session of the person reading it. This also applied to other plain text shown as HTML. Reported by Dickson Wu (SEAL & CertiK) #38406
 
 23-11-2026: 6.8.185
