@@ -289,8 +289,9 @@ class UserStateTest extends TestCase
 	public function testGarbageCollectedStateOfUser(): void
 	{
 		$type = Note::entityType();
-		$gcModSeqBefore = (int) (new Query())->selectSingleValue('changesGcModSeq')->from('core_entity')
-			->where('id', '=', $type->getId())->single();
+		// the garbage collector can raise it for every entity type with old changes
+		$gcModSeqsBefore = (new Query())->select('id, changesGcModSeq')->from('core_entity')
+			->fetchMode(\PDO::FETCH_KEY_PAIR)->all();
 
 		$book1 = $this->noteBookFor(self::$user1);
 		$book2 = $this->noteBookFor(self::$user2);
@@ -320,8 +321,9 @@ class UserStateTest extends TestCase
 			$this->expectException(CannotCalculateChanges::class);
 			Note::getChanges($this->withModSeq($state, $userModSeq - 1), 100);
 		} finally {
-			go()->getDbConnection()->update('core_entity', ['changesGcModSeq' => $gcModSeqBefore],
-				['id' => $type->getId()])->execute();
+			foreach ($gcModSeqsBefore as $id => $gcModSeq) {
+				go()->getDbConnection()->update('core_entity', ['changesGcModSeq' => $gcModSeq], ['id' => $id])->execute();
+			}
 		}
 	}
 
@@ -345,5 +347,29 @@ class UserStateTest extends TestCase
 		$this->addNote($book1);
 		$this->actAs(self::$user1->id);
 		$this->assertNotSame($first['Note'], $check->invoke($dispatcher)['Note']);
+	}
+
+	public function testSetAsUserReturnsNewStateWithItsOwnChange(): void
+	{
+		$book = $this->noteBookFor(self::$user1);
+
+		// one process, like a JMAP request, without clearCache()
+		$this->actAs(self::$user1->id);
+		$controller = new \go\modules\community\notes\controller\Note();
+		$result = $controller->set(['create' => ['new' => [
+			'noteBookId' => $book->id,
+			'name' => uniqid('note'),
+			'content' => '<p>set</p>'
+		]]])->getArray();
+
+		$this->assertArrayHasKey('new', $result['created'] ?? [], json_encode($result['notCreated'] ?? null));
+		$noteId = (string) $result['created']['new']['id'];
+		$this->assertNotSame($result['oldState'], $result['newState']);
+
+		$fromNew = $controller->changes(['sinceState' => $result['newState']])->getArray();
+		$this->assertSame([], $fromNew['changed']);
+
+		$fromOld = $controller->changes(['sinceState' => $result['oldState']])->getArray();
+		$this->assertContains($noteId, array_map('strval', $fromOld['changed']));
 	}
 }
