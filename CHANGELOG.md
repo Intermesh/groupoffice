@@ -1,3 +1,4 @@
+- Core: fix rendering of custom select field with a background color
 - Email: the more menu of the message list shows the labels of the account under "Show flagged", so you can quickly show only the messages with a label
 - Core: WAV files and some other file types got a wrong content type, so WAV e-mail attachments didn't play in the browser
 - Core: an SVG logo didn't show in the preview of System settings > Appearance. SVG images are now shown when they are loaded as an image, also elsewhere, while opening an SVG, HTML or XML file still downloads it as text so scripts in it can't run. On a server without HTTPS the preview still doesn't show SVG, because browsers only tell the server how a file is loaded over HTTPS. The logo itself shows on every server.
