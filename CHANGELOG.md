@@ -1,3 +1,5 @@
+- Security: a plain-text e-mail could contain text that turned into active HTML when the message was shown, so a script could run in the session of the person reading it. This also applied to other plain text shown as HTML. Reported by Dickson Wu (SEAL & CertiK) #38406
+
 13-11-2026: 25.0.118
 - Security: this release fixes a large number of security issues that were found in an extensive security review. Some were critical. We advise everyone to update. Please check the points below after updating.
 - Projects2: Fixed invalid access denied message for expenses, income and budgets
