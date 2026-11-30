@@ -97,17 +97,29 @@ abstract class Entity  extends OrmEntity {
 	 *
 	 * eg."1:2"
 	 *
-	 * @todo ACL state should be per entity and not global. eg. Notebook should return highest mod seq of acl's used by note books.
-	 * @param null $entityState
+	 * ACL entities have a state per user, see {@see \go\core\acl\model\AclEntity::getState()}.
+	 *
+	 * @param int|null $entityState
 	 * @return string
 	 */
 	public static function getState($entityState = null): string
 	{
 		$state = ($entityState ?? static::entityType()->getHighestModSeq()) . ':';
-		
-		$state .= static::getMapping()->hasUserTable  ? static::entityType()->getHighestUserModSeq() : "0";		
+
+		$state .= static::getMapping()->hasUserTable  ? static::entityType()->getHighestUserModSeq() : "0";
 
 		return self::appendCacheCleared($state);
+	}
+
+	/**
+	 * The state of all changes, the same for every user. Use it for a value that must change on every change, for
+	 * example a CalDAV ctag that is stored for other users too. {@see getState()} of ACL entities is per user.
+	 *
+	 * @return string
+	 */
+	public static function getGlobalState(): string
+	{
+		return static::getState();
 	}
 
   /**

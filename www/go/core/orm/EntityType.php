@@ -261,6 +261,72 @@ class EntityType implements ArrayableInterface {
 	}
 
 	/**
+	 * Highest modSeq per user, with the global modSeq it was calculated for
+	 *
+	 * @var array<int, array{int, int}> userId => [global modSeq, modSeq of the user]
+	 */
+	private array $highestModSeqForUser = [];
+
+	/**
+	 * The user to calculate a per user JMAP state for. Null when the state is global: without a user (CLI), for admins,
+	 * who see all changes, and when $config['perUserJmapState'] is off.
+	 *
+	 * @return int|null
+	 */
+	public static function getUserIdForUserState(): ?int
+	{
+		if(empty(go()->getConfig()['perUserJmapState'])) {
+			return null;
+		}
+
+		$authState = go()->getAuthState();
+		$userId = $authState?->getUserId();
+		if(!$userId || $authState->isAdmin()) {
+			return null;
+		}
+
+		return (int) $userId;
+	}
+
+	/**
+	 * The highest modSeq of the changes that the current user can see. It only changes when something changed in an ACL
+	 * the user has read access to, so clients don't fetch changes that aren't there for them.
+	 *
+	 * It uses the same ACL filter as {@see \go\core\acl\model\AclEntity::getEntityChangesQuery()}. Without a user and for
+	 * admins it returns {@see getHighestModSeq()}.
+	 *
+	 * @return int
+	 */
+	public function getHighestModSeqForUser(): int
+	{
+		$userId = self::getUserIdForUserState();
+		if($userId === null) {
+			return $this->getHighestModSeq();
+		}
+
+		// Nothing changed for anyone while the global modSeq is the same. This also clears the value after a push and
+		// after clearCache().
+		$global = $this->getHighestModSeq();
+		if(isset($this->highestModSeqForUser[$userId]) && $this->highestModSeqForUser[$userId][0] === $global) {
+			return $this->highestModSeqForUser[$userId][1];
+		}
+
+		self::$modSeqQueries++;
+
+		$query = (new Query())
+			->selectSingleValue('MAX(am.modSeq)')
+			->from('core_acl_modseq', 'am')
+			->where('am.entityTypeId', '=', $this->id);
+		Acl::applyToQuery($query, 'am.aclId');
+
+		$modSeq = (int) $query->single();
+
+		$this->highestModSeqForUser[$userId] = [$global, $modSeq];
+
+		return $modSeq;
+	}
+
+	/**
 	 * Clear cached modseqs.
 	 *
 	 * Calling this function is needed when the request is running for a long time and multiple increments are possible.

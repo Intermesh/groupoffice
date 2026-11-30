@@ -6521,12 +6521,6 @@ parameters:
 			path: ../www/go/core/jmap/Entity.php
 
 		-
-			message: '#^Variable \$entityState on left side of \?\? always exists and is always null\.$#'
-			identifier: nullCoalesce.variable
-			count: 1
-			path: ../www/go/core/jmap/Entity.php
-
-		-
 			message: '#^Binary operation "\." between go\\core\\jmap\\Entity and ''\:'' results in an error\.$#'
 			identifier: binaryOp.invalid
 			count: 1
