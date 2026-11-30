@@ -483,7 +483,6 @@ namespace go\core {
 				"servermanager" => false,
 				"sseEnabled" => true,
 				"ssePushSpread" => 5,
-				"perUserJmapState" => true,
 				"max_users" => 0,
 				'quota' => 0,
 				"allowed_modules" => "",

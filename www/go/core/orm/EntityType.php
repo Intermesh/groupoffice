@@ -268,17 +268,13 @@ class EntityType implements ArrayableInterface {
 	private array $highestModSeqForUser = [];
 
 	/**
-	 * The user to calculate a per user JMAP state for. Null when the state is global: without a user (CLI), for admins,
-	 * who see all changes, and when $config['perUserJmapState'] is off.
+	 * The user to calculate a per user JMAP state for. Null when the state is global: without a user (CLI) and for admins,
+	 * who see all changes.
 	 *
 	 * @return int|null
 	 */
 	public static function getUserIdForUserState(): ?int
 	{
-		if(empty(go()->getConfig()['perUserJmapState'])) {
-			return null;
-		}
-
 		$authState = go()->getAuthState();
 		$userId = $authState?->getUserId();
 		if(!$userId || $authState->isAdmin()) {

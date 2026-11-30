@@ -24,7 +24,6 @@ class UserStateTest extends TestCase
 	private static User $user2;
 
 	private $authState;
-	private $config;
 
 	/** @var int[] */
 	private array $noteBookIds = [];
@@ -78,7 +77,6 @@ class UserStateTest extends TestCase
 	protected function setUp(): void
 	{
 		$this->authState = go()->getAuthState();
-		$this->config = go()->getConfig()['perUserJmapState'];
 	}
 
 	protected function tearDown(): void
@@ -88,15 +86,7 @@ class UserStateTest extends TestCase
 			NoteBook::delete(['id' => $this->noteBookIds]);
 			EntityType::push();
 		}
-		$this->setPerUserState($this->config);
 		go()->setAuthState($this->authState);
-	}
-
-	private function setPerUserState(bool $on): void
-	{
-		$c = go()->getConfig();
-		$c['perUserJmapState'] = $on;
-		go()->setConfig($c);
 	}
 
 	private function actAs(int $userId): void
@@ -196,17 +186,6 @@ class UserStateTest extends TestCase
 		$this->assertSame($admin, Note::getGlobalState());
 	}
 
-	public function testSwitchOffGivesGlobalState(): void
-	{
-		$book = $this->noteBookFor(self::$user2);
-		$this->addNote($book);
-
-		$this->setPerUserState(false);
-		$this->stateOf(self::$user1);
-
-		$this->assertSame(Note::getGlobalState(), Note::getState());
-	}
-
 	public function testStateIsQueriedOncePerGlobalChange(): void
 	{
 		$book = $this->noteBookFor(self::$user1);
@@ -222,11 +201,10 @@ class UserStateTest extends TestCase
 		};
 
 		// The global modSeqs didn't change, so after clearCache(), as SSE does before every check, the per user state
-		// must not query more than the global state does
+		// must not query more than the global state of the admin does
 		$perUser = $queriesOf();
-		$this->setPerUserState(false);
+		$this->stateOf(User::ID_SUPER_ADMIN);
 		$global = $queriesOf();
-		$this->setPerUserState(true);
 		$this->assertSame($global, $perUser);
 
 		// a change makes the user state stale in the same process, like in an SSE connection

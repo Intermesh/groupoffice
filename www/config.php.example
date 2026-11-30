@@ -15,10 +15,6 @@ $config['sseEnabled'] = true;
 // after a change, so they don't all reach the server at once. Raise it when many users are online.
 $config['ssePushSpread'] = 5;
 
-// Give every user a JMAP sync state that only changes when something changed that the user can see, so clients don't
-// fetch changes that aren't there for them. Turn it off to use one state for all users, as before.
-$config['perUserJmapState'] = true;
-
 // When Group-Office runs behind a reverse proxy or load balancer (Traefik, HAProxy, Docker ingress, Cloudflare...) the
 // connection comes from that proxy. List its IP address or CIDR range here so the client IP is taken from the
 // "X-Forwarded-For" header it sets. The header is ignored for connections from anywhere else because clients can fake it.
