@@ -5,6 +5,7 @@ namespace go\core\orm;
 use DateTime;
 use Exception;
 use GO\Base\Db\ActiveRecord;
+use go\core\acl\model\AclEntity;
 use go\core\acl\model\AclOwnerEntity;
 use go\core\App;
 use go\core\auth\Method;
@@ -750,6 +751,9 @@ class EntityType implements ArrayableInterface {
 					$stmt = go()->getDbConnection()->insert('core_change', $chunk);
 					$stmt->execute();
 				}
+
+				$type->storeAclModSeqs(array_column($typeChanges, 'aclId'), $modSeq);
+
 				$changedEntities[] = $type->getName();
 			} catch(Throwable $e) {
 				ErrorHandler::logException($e);
@@ -762,6 +766,45 @@ class EntityType implements ArrayableInterface {
 		self::$changes = [];
 
 		return $changedEntities;
+	}
+
+	/**
+	 * Stores the modSeq of a push for every ACL that had a change. {@see getHighestModSeqForUser()} uses it to give every
+	 * user a state that only changes when something changed that the user can see.
+	 *
+	 * Only ACL entities use it. Changes without an ACL are skipped: users that aren't admins can't see them in /changes.
+	 *
+	 * @param array $aclIds The aclId of each change, may contain null and duplicates
+	 * @param int $modSeq The modSeq of the push
+	 */
+	private function storeAclModSeqs(array $aclIds, int $modSeq): void
+	{
+		if(!is_a($this->className, AclEntity::class, true)) {
+			return;
+		}
+
+		$aclIds = array_unique(array_filter($aclIds));
+		if(empty($aclIds)) {
+			return;
+		}
+		// the same order in every push, so concurrent pushes lock the rows in the same order
+		sort($aclIds);
+
+		$records = array_map(fn($aclId) => [
+			'entityTypeId' => $this->id,
+			'aclId' => (int) $aclId,
+			'modSeq' => $modSeq
+		], $aclIds);
+
+		foreach(array_chunk($records, 1000) as $chunk) {
+			go()->getDbConnection()->insert(
+				'core_acl_modseq',
+				$chunk,
+				[],
+				// a concurrent push, for example on another database node, may have written a higher modSeq already
+				['modSeq' => new Expression('GREATEST(modSeq, VALUES(modSeq))')]
+			)->execute();
+		}
 	}
 
 	private static function splitRecords(array $allChanges) : array {
