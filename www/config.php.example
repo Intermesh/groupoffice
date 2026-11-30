@@ -11,6 +11,10 @@ $config['debug'] = false;
 // Some servers don't support simultanous connections. Then SSE has to be disabled.
 $config['sseEnabled'] = true;
 
+// Maximum random delay in seconds before SSE pushes a change to a client. It spreads the requests that clients send
+// after a change, so they don't all reach the server at once. Raise it when many users are online.
+$config['ssePushSpread'] = 5;
+
 // When Group-Office runs behind a reverse proxy or load balancer (Traefik, HAProxy, Docker ingress, Cloudflare...) the
 // connection comes from that proxy. List its IP address or CIDR range here so the client IP is taken from the
 // "X-Forwarded-For" header it sets. The header is ignored for connections from anywhere else because clients can fake it.

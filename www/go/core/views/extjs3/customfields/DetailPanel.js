@@ -63,10 +63,7 @@ go.customfields.DetailPanel = Ext.extend(Ext.Panel, {
     this.tools = [{
       id: "edit",
       handler: async () => {
-        debugger;
         if (this.fieldSet.entity === "Project") {
-          // await go.Db.store(this.fieldSet.entity).checkState();
-          // await go.Db.store(this.fieldSet.entity).getUpdates();
           await go.Db.store(this.fieldSet.entity).reset();
         }
         const win = new go.customfields.EditFieldSetDialog({

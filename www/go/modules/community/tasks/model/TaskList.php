@@ -217,7 +217,7 @@ class TaskList extends AclOwnerEntity
 		}
 		go()->getDbConnection()
 			->update(self::getMapping()->getPrimaryTable()->getName(),
-				['highestItemModSeq' => Task::getState()],
+				['highestItemModSeq' => Task::getGlobalState()],
 				['id' => $tasklistId]
 			)->execute();
 	}

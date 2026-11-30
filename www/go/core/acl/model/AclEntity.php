@@ -25,15 +25,30 @@ abstract class AclEntity extends Entity {
 	protected ?int $permissionLevel = null;
 
 	/**
-	 * Get the current state of this entity
+	 * Get the current state of this entity for the current user
 	 *
-	 * @todo ACL state should be per entity and not global. eg. Notebook should return highest mod seq of acl's used by note books.
-	 * @param null $entityState
+	 * The entity and ACL parts only change when something changed that the user can see, so clients don't fetch changes
+	 * that aren't there for them. See {@see EntityType::getHighestModSeqForUser()} and
+	 * {@see Acl::getHighestModSeqForUser()}.
+	 *
+	 * @param int|null $entityState
 	 * @return string
 	 */
 	public static function getState($entityState = null): string
 	{
-		return parent::getState($entityState) . ':' . Acl::entityType()->getHighestModSeq();
+		return parent::getState($entityState ?? static::entityType()->getHighestModSeqForUser())
+			. ':' . Acl::getHighestModSeqForUser();
+	}
+
+	/**
+	 * The state of all changes, the same for every user. Use it for a value that must change on every change, for
+	 * example a CalDAV ctag that is stored for other users too.
+	 *
+	 * @return string
+	 */
+	public static function getGlobalState(): string
+	{
+		return parent::getState() . ':' . Acl::entityType()->getHighestModSeq();
 	}
 
 	protected static function getEntityChangesQuery($sinceModSeq): Query

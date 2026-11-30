@@ -5,6 +5,7 @@ namespace go\core\orm;
 use DateTime;
 use Exception;
 use GO\Base\Db\ActiveRecord;
+use go\core\acl\model\AclEntity;
 use go\core\acl\model\AclOwnerEntity;
 use go\core\App;
 use go\core\auth\Method;
@@ -257,6 +258,68 @@ class EntityType implements ArrayableInterface, \ArrayAccess {
 		}
 
 		return $this->highestModSeq ?? 0;
+	}
+
+	/**
+	 * Highest modSeq per user, with the global modSeq it was calculated for
+	 *
+	 * @var array<int, array{int, int}> userId => [global modSeq, modSeq of the user]
+	 */
+	private array $highestModSeqForUser = [];
+
+	/**
+	 * The user to calculate a per user JMAP state for. Null when the state is global: without a user (CLI) and for admins,
+	 * who see all changes.
+	 *
+	 * @return int|null
+	 */
+	public static function getUserIdForUserState(): ?int
+	{
+		$authState = go()->getAuthState();
+		$userId = $authState?->getUserId();
+		if(!$userId || $authState->isAdmin()) {
+			return null;
+		}
+
+		return (int) $userId;
+	}
+
+	/**
+	 * The highest modSeq of the changes that the current user can see. It only changes when something changed in an ACL
+	 * the user has read access to, so clients don't fetch changes that aren't there for them.
+	 *
+	 * It uses the same ACL filter as {@see \go\core\acl\model\AclEntity::getEntityChangesQuery()}. Without a user and for
+	 * admins it returns {@see getHighestModSeq()}.
+	 *
+	 * @return int
+	 */
+	public function getHighestModSeqForUser(): int
+	{
+		$userId = self::getUserIdForUserState();
+		if($userId === null) {
+			return $this->getHighestModSeq();
+		}
+
+		// Nothing changed for anyone while the global modSeq is the same. This also clears the value after a push and
+		// after clearCache().
+		$global = $this->getHighestModSeq();
+		if(isset($this->highestModSeqForUser[$userId]) && $this->highestModSeqForUser[$userId][0] === $global) {
+			return $this->highestModSeqForUser[$userId][1];
+		}
+
+		self::$modSeqQueries++;
+
+		$query = (new Query())
+			->selectSingleValue('MAX(am.modSeq)')
+			->from('core_acl_modseq', 'am')
+			->where('am.entityTypeId', '=', $this->id);
+		Acl::applyToQuery($query, 'am.aclId');
+
+		$modSeq = (int) $query->single();
+
+		$this->highestModSeqForUser[$userId] = [$global, $modSeq];
+
+		return $modSeq;
 	}
 
 	/**
@@ -750,6 +813,10 @@ class EntityType implements ArrayableInterface, \ArrayAccess {
 					$stmt = go()->getDbConnection()->insert('core_change', $chunk);
 					$stmt->execute();
 				}
+
+				// during an upgrade the table may not exist yet
+				self::ignoreMissingSchema(fn() => $type->storeAclModSeqs(array_column($typeChanges, 'aclId'), $modSeq));
+
 				$changedEntities[] = $type->getName();
 			} catch(Throwable $e) {
 				ErrorHandler::logException($e);
@@ -762,6 +829,45 @@ class EntityType implements ArrayableInterface, \ArrayAccess {
 		self::$changes = [];
 
 		return $changedEntities;
+	}
+
+	/**
+	 * Stores the modSeq of a push for every ACL that had a change. {@see getHighestModSeqForUser()} uses it to give every
+	 * user a state that only changes when something changed that the user can see.
+	 *
+	 * Only ACL entities use it. Changes without an ACL are skipped: users that aren't admins can't see them in /changes.
+	 *
+	 * @param array $aclIds The aclId of each change, may contain null and duplicates
+	 * @param int $modSeq The modSeq of the push
+	 */
+	private function storeAclModSeqs(array $aclIds, int $modSeq): void
+	{
+		if(!is_a($this->className, AclEntity::class, true)) {
+			return;
+		}
+
+		$aclIds = array_unique(array_filter($aclIds));
+		if(empty($aclIds)) {
+			return;
+		}
+		// the same order in every push, so concurrent pushes lock the rows in the same order
+		sort($aclIds);
+
+		$records = array_map(fn($aclId) => [
+			'entityTypeId' => $this->id,
+			'aclId' => (int) $aclId,
+			'modSeq' => $modSeq
+		], $aclIds);
+
+		foreach(array_chunk($records, 1000) as $chunk) {
+			go()->getDbConnection()->insert(
+				'core_acl_modseq',
+				$chunk,
+				[],
+				// a concurrent push, for example on another database node, may have written a higher modSeq already
+				['modSeq' => new Expression('GREATEST(modSeq, VALUES(modSeq))')]
+			)->execute();
+		}
 	}
 
 	private static function splitRecords(array $allChanges) : array {
@@ -801,7 +907,44 @@ class EntityType implements ArrayableInterface, \ArrayAccess {
 			)
 			->execute();
 
+		self::resetUserStateData($this->id);
+
 		go()->getCache()->delete('entity-types');
+	}
+
+	/**
+	 * Resets the data for the per user JMAP state of one or all entity types, together with their modSeq: the modSeqs per
+	 * ACL and the modSeq up to which the garbage collector removed changes. Otherwise the state of a user could be higher
+	 * than the state of the entity type, or a new state could be rejected as too old.
+	 *
+	 * @param int|null $entityTypeId Null for all entity types
+	 */
+	private static function resetUserStateData(?int $entityTypeId = null): void
+	{
+		$where = isset($entityTypeId) ? ['entityTypeId' => $entityTypeId] : null;
+		self::ignoreMissingSchema(fn() => go()->getDbConnection()->delete("core_acl_modseq", $where)->execute());
+
+		$where = isset($entityTypeId) ? ['id' => $entityTypeId] : null;
+		self::ignoreMissingSchema(fn() => go()->getDbConnection()->update("core_entity", ['changesGcModSeq' => 0], $where)->execute());
+	}
+
+	/**
+	 * Runs a query that may fail during an upgrade, because an update that runs before the table or column is created can
+	 * reset the sync state.
+	 *
+	 * @param callable $query
+	 */
+	private static function ignoreMissingSchema(callable $query): void
+	{
+		try {
+			$query();
+		} catch (DbException|PDOException $e) {
+			$pdoException = $e instanceof DbException ? $e->getPrevious() : $e;
+			// 42S02: table doesn't exist, 42S22: column doesn't exist
+			if (!$pdoException instanceof PDOException || !in_array($pdoException->getCode(), ['42S02', '42S22'], true)) {
+				throw $e;
+			}
+		}
 	}
 
 	/**
@@ -815,6 +958,7 @@ class EntityType implements ArrayableInterface, \ArrayAccess {
 		go()->getDbConnection()->exec("DELETE FROM core_change");
 		go()->getDbConnection()->exec("DELETE FROM core_change_user");
 		go()->getDbConnection()->exec("DELETE FROM core_acl_group_changes");
+		self::resetUserStateData();
 
 		go()->getCache()->delete('entity-types');
 	}

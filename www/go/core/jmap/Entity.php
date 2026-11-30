@@ -97,17 +97,29 @@ abstract class Entity  extends OrmEntity {
 	 *
 	 * eg."1:2"
 	 *
-	 * @todo ACL state should be per entity and not global. eg. Notebook should return highest mod seq of acl's used by note books.
-	 * @param null $entityState
+	 * ACL entities have a state per user, see {@see \go\core\acl\model\AclEntity::getState()}.
+	 *
+	 * @param int|null $entityState
 	 * @return string
 	 */
 	public static function getState($entityState = null): string
 	{
 		$state = ($entityState ?? static::entityType()->getHighestModSeq()) . ':';
-		
-		$state .= static::getMapping()->hasUserTable  ? static::entityType()->getHighestUserModSeq() : "0";		
+
+		$state .= static::getMapping()->hasUserTable  ? static::entityType()->getHighestUserModSeq() : "0";
 
 		return self::appendCacheCleared($state);
+	}
+
+	/**
+	 * The state of all changes, the same for every user. Use it for a value that must change on every change, for
+	 * example a CalDAV ctag that is stored for other users too. {@see getState()} of ACL entities is per user.
+	 *
+	 * @return string
+	 */
+	public static function getGlobalState(): string
+	{
+		return static::getState();
 	}
 
   /**
@@ -651,21 +663,21 @@ abstract class Entity  extends OrmEntity {
 		//states are the main entity state combined with user table states. {@see Mapping::addUserTable()}
 		$states = static::parseState($sinceState);
 
-		//find the old state changelog entry
-		if($states[0]['modSeq']) { //If state == 0 then we don't need to check this
-			
-			$stmt = (new Query())
-							->select("modSeq")
-							->from("core_change")
-							->where(["entityTypeId" => $entityType->getId()])
-							->andWhere('modSeq', '=', $states[0]['modSeq']);
+		// Check that the changes since this state are still there. A state can't be newer than the highest modSeq, which is
+		// reset when the entity type must be synced again. The garbage collector removes old changes up to changesGcModSeq.
+		// The state of a user is the modSeq of the last change the user can see, so it can be older than other changes
+		// that are still there. If state == 0 we don't need to check this.
+		if($states[0]['modSeq']) {
+			$modSeqs = (new Query())
+				->select("highestModSeq, changesGcModSeq")
+				->from("core_entity")
+				->where('id', '=', $entityType->getId())
+				->single();
 
-			$change = $stmt->single();
-
-			if(!$change) {			
+			if(!$modSeqs || $states[0]['modSeq'] > (int) $modSeqs['highestModSeq'] || $states[0]['modSeq'] < (int) $modSeqs['changesGcModSeq']) {
 				throw new CannotCalculateChanges("Can't calculate changes for '" . $entityType->getName() . "' with state: ". $sinceState .' ('.$states[0]['modSeq'].')');
 			}
-		}	
+		}
 		
 
 			

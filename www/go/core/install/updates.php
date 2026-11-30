@@ -1904,16 +1904,33 @@ $updates['202611131400'][] = "ALTER TABLE core_oauth_client ADD registration VAR
 // A client ID metadata document is fetched again a day after it was saved
 $updates['202611131500'][] = "ALTER TABLE core_oauth_client ADD modifiedAt DATETIME NULL DEFAULT NULL";
 
+// The highest modSeq per entity type and ACL. It makes the JMAP state per user, so a client only sees a new state when
+// something changed that the user can see. It starts empty: the upgrade ends with rebuildCache(), which resets all sync
+// state and empties core_change anyway.
+$updates['202611301500'][] = "CREATE TABLE IF NOT EXISTS `core_acl_modseq` (
+  `entityTypeId` INT(11) NOT NULL,
+  `aclId` INT(11) NOT NULL,
+  `modSeq` INT(11) NOT NULL,
+  PRIMARY KEY (`entityTypeId`, `aclId`),
+  KEY `aclId` (`aclId`),
+  CONSTRAINT `core_acl_modseq_core_entity` FOREIGN KEY (`entityTypeId`) REFERENCES `core_entity` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `core_acl_modseq_core_acl` FOREIGN KEY (`aclId`) REFERENCES `core_acl` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB;";
+
+// The highest modSeq per entity type that the garbage collector removed from core_change. A client state below it can't
+// be synced with changes anymore.
+$updates['202611301600'][] = "ALTER TABLE `core_entity` ADD COLUMN `changesGcModSeq` INT(11) NOT NULL DEFAULT 0 AFTER `highestModSeq`";
+
 
 // 26.1
-$updates['202611131500'][] = "alter table core_module
+$updates['202611301600'][] = "alter table core_module
     drop column sort_order;";
 
-$updates['202611131500'][] = "alter table core_module
+$updates['202611301600'][] = "alter table core_module
     drop column admin_menu;";
 
 
-$updates['202611131500'][] = "create table if not exists core_module_user
+$updates['202611301600'][] = "create table if not exists core_module_user
 (
 	userId   int          not null,
     moduleId int          not null,
@@ -1927,22 +1944,40 @@ $updates['202611131500'][] = "create table if not exists core_module_user
             on delete cascade
 );";
 
-$updates['202611131500'][] = "UPDATE `go_cron` SET `active`=0 WHERE 1;";
+$updates['202611301600'][] = "UPDATE `go_cron` SET `active`=0 WHERE 1;";
 
-$updates['202611131500'][] = "alter table core_alert
+$updates['202611301600'][] = "alter table core_alert
     add isSent boolean default false not null;";
 
 // The old cron jobs don't run anymore. Schedule the e-mail reminders when they were scheduled in the old system.
-$updates['202611231300'][] = function() {
+$updates['202611301600'][] = function() {
 	\go\core\cron\EmailReminders::migrateLegacySchedule();
 };
 
 // Show the old cron jobs in the scheduled tasks, switched off when they weren't scheduled in the old system
-$updates['202611231500'][] = function() {
+$updates['202611301600'][] = function() {
 	\go\core\cron\EmailReminders::installDisabled("*/5 * * * *");
 };
 
 // The version of which an administrator saw the changes in the "What's new" window
-$updates['202611241700'][] = "alter table core_user add whatsNewVersion varchar(20) null;";
+$updates['202611301600'][] = "alter table core_user add whatsNewVersion varchar(20) null;";
 
-$updates['202611271100'][] = "UPDATE core_module SET enabled=1 WHERE name='studio' AND package='business';";
+$updates['202611301600'][] = "UPDATE core_module SET enabled=1 WHERE name='studio' AND package='business';";
+
+// The highest modSeq per entity type and ACL. It makes the JMAP state per user, so a client only sees a new state when
+// something changed that the user can see. It starts empty: the upgrade ends with rebuildCache(), which resets all sync
+// state and empties core_change anyway.
+$updates['202611301600'][] = "CREATE TABLE IF NOT EXISTS `core_acl_modseq` (
+  `entityTypeId` INT(11) NOT NULL,
+  `aclId` INT(11) NOT NULL,
+  `modSeq` INT(11) NOT NULL,
+  PRIMARY KEY (`entityTypeId`, `aclId`),
+  KEY `aclId` (`aclId`),
+  CONSTRAINT `core_acl_modseq_core_entity` FOREIGN KEY (`entityTypeId`) REFERENCES `core_entity` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `core_acl_modseq_core_acl` FOREIGN KEY (`aclId`) REFERENCES `core_acl` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB;";
+
+// The highest modSeq per entity type that the garbage collector removed from core_change. A client state below it can't
+// be synced with changes anymore.
+$updates['202611301600'][] = "ALTER TABLE `core_entity` ADD COLUMN `changesGcModSeq` INT(11) NOT NULL DEFAULT 0 AFTER `highestModSeq`";
+

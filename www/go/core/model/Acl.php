@@ -383,6 +383,49 @@ class Acl extends Entity {
 	}
 
 	/**
+	 * Highest modSeq per user, with the global modSeq it was calculated for
+	 *
+	 * @var array<int, array{int, int}> userId => [global modSeq, modSeq of the user]
+	 */
+	private static array $highestModSeqForUser = [];
+
+	/**
+	 * The highest modSeq of the permission changes for the groups of the current user. It's the ACL part of the JMAP
+	 * state of ACL entities and uses the same join as {@see changeLog()}. Without a user and for admins it returns the
+	 * global modSeq.
+	 *
+	 * Adding a user to a group or removing it isn't in the change log, so that doesn't change this modSeq.
+	 *
+	 * @return int
+	 */
+	public static function getHighestModSeqForUser(): int
+	{
+		$global = self::entityType()->getHighestModSeq();
+
+		$userId = EntityType::getUserIdForUserState();
+		if($userId === null) {
+			return $global;
+		}
+
+		if(isset(self::$highestModSeqForUser[$userId]) && self::$highestModSeqForUser[$userId][0] === $global) {
+			return self::$highestModSeqForUser[$userId][1];
+		}
+
+		EntityType::$modSeqQueries++;
+
+		$modSeq = (int) (new Query())
+			->selectSingleValue('MAX(agc.modSeq)')
+			->from('core_acl_group_changes', 'agc')
+			->join('core_user_group', 'ugc', 'agc.groupId = ugc.groupId')
+			->where('ugc.userId', '=', $userId)
+			->single();
+
+		self::$highestModSeqForUser[$userId] = [$global, $modSeq];
+
+		return $modSeq;
+	}
+
+	/**
 	 * Get all tables referencing the acl's
 	 *
 	 * New framework uses foreign keys to do this but for the old ActiveRecords

@@ -239,7 +239,7 @@ class Calendar extends AclOwnerEntity {
 	static function updateHighestModSeq(\go\core\db\Query|int|array $calendarId) {
 		go()->getDbConnection()
 			->update(self::getMapping()->getPrimaryTable()->getName(),
-				['highestItemModSeq' => CalendarEvent::getState()],
+				['highestItemModSeq' => CalendarEvent::getGlobalState()],
 				['id' => $calendarId]
 			)->execute();
 	}

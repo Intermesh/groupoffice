@@ -144,6 +144,7 @@ CREATE TABLE `core_entity` (
   `name` varchar(190) NOT NULL,
   `clientName` varchar(190) DEFAULT NULL,
   `highestModSeq` int(11) NOT NULL DEFAULT 0,
+  `changesGcModSeq` int(11) NOT NULL DEFAULT 0,
   `defaultAclId` INT NULL DEFAULT NULL
 ) ENGINE=InnoDB;
 
@@ -1346,3 +1347,19 @@ CREATE TABLE `core_app_password_scope`
             ON DELETE CASCADE
             ON UPDATE NO ACTION
 );
+CREATE TABLE `core_acl_modseq`
+(
+    `entityTypeId` INT(11) NOT NULL,
+    `aclId`        INT(11) NOT NULL,
+    `modSeq`       INT(11) NOT NULL,
+    PRIMARY KEY (`entityTypeId`, `aclId`),
+    KEY `aclId` (`aclId`),
+    CONSTRAINT `core_acl_modseq_core_entity`
+        FOREIGN KEY (`entityTypeId`)
+            REFERENCES `core_entity` (`id`)
+            ON DELETE CASCADE,
+    CONSTRAINT `core_acl_modseq_core_acl`
+        FOREIGN KEY (`aclId`)
+            REFERENCES `core_acl` (`id`)
+            ON DELETE CASCADE
+) ENGINE = InnoDB;
