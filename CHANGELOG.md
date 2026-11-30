@@ -1,3 +1,5 @@
+- Security: a plain-text e-mail could contain text that turned into active HTML when the message was shown, so a script could run in the session of the person reading it. This also applied to other plain text shown as HTML. Reported by Dickson Wu (SEAL & CertiK) #38406
+
 23-11-2026: 6.8.185
 - Core: the global search and the links panel could hang for many minutes on large installations, filling up the database server with slow queries.
 - Core: the global search, the link search and the search fields of the modules start searching automatically from 3 characters. Press enter to search for shorter text.
