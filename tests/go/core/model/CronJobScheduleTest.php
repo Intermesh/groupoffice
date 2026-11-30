@@ -3,6 +3,7 @@
 namespace go\core\model;
 
 use go\core\util\DateTime;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 class CronJobScheduleTest extends TestCase
@@ -18,9 +19,8 @@ class CronJobScheduleTest extends TestCase
 
 	/**
 	 * A next run time on the minute must not move a minute later, like "0 4 * * *" running at 04:01 #38392
-	 *
-	 * @dataProvider nextRunAtProvider
 	 */
+	#[DataProvider('nextRunAtProvider')]
 	public function testNextRunAtRoundsUpToMinute(string $nextRunAt, string $expected): void
 	{
 		$job = CronJobSchedule::findByName("GarbageCollection");
