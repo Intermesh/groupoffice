@@ -164,4 +164,5 @@ De volgende wijzigingen zijn aangebracht door %s:
 	'The archive contains links or other special files and can\'t be decompressed' => 'Het archief bevat links of andere speciale bestanden en kan niet worden uitgepakt',
 	'Invalid file or folder name' => 'Ongeldige bestands- of mapnaam',
 	'Could not restore the item' => 'Het item kon niet worden hersteld',
+	'All files' => 'Alle bestanden',
 );

@@ -166,4 +166,5 @@ The following changes were made by %s:
   'The archive contains links or other special files and can\'t be decompressed' => 'Das Archiv enthält Links oder andere spezielle Dateien und kann nicht entpackt werden',
   'Invalid file or folder name' => 'Ungültiger Datei- oder Ordnername',
   'Could not restore the item' => 'Das Element konnte nicht wiederhergestellt werden',
+  'All files' => 'Alle Dateien',
 );

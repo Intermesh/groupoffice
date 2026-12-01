@@ -1576,6 +1576,36 @@ class Folder extends \GO\Base\Db\ActiveRecord {
 	}
 
 	/**
+	 * The files folder of an entity, for a user who may read the entity
+	 *
+	 * Creating a missing folder saves the entity, so that needs write permission on the entity.
+	 *
+	 * @param \go\core\orm\Entity $entity
+	 * @param bool $mayCreate False to return null instead of creating a missing folder, like for a client that may only
+	 *   read
+	 * @return Folder|null Null when the folder doesn't exist and $mayCreate is false
+	 * @throws \go\core\exception\Forbidden When the user may not read the entity, or may not create its folder
+	 */
+	public function findForEntityWithPermission(\go\core\orm\Entity $entity, bool $mayCreate = true): ?Folder
+	{
+		if(!$entity->hasPermissionLevel(\go\core\model\Acl::LEVEL_READ)) {
+			throw new \go\core\exception\Forbidden();
+		}
+
+		$folderExists = !empty($entity->filesFolderId) && $this->findByPk($entity->filesFolderId, false, true);
+		if(!$folderExists) {
+			if(!$mayCreate) {
+				return null;
+			}
+			if(!$entity->hasPermissionLevel(\go\core\model\Acl::LEVEL_WRITE)) {
+				throw new \go\core\exception\Forbidden();
+			}
+		}
+
+		return $this->findForEntity($entity);
+	}
+
+	/**
 	 *
 	 * @param \go\core\orm\Entity $entity
 	 * @param bool $saveToEntity
