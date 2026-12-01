@@ -13,6 +13,7 @@ use go\core\jmap\exception\InvalidArguments;
 use go\core\jmap\Response;
 use go\core\jmap\Entity;
 use go\core\model;
+use go\core\util\ActiveItem;
 use go\core\util\ArrayObject;
 use go\modules\community\history\model\LogEntry;
 use go\modules\community\history\Module as HistoryModule;
@@ -151,6 +152,38 @@ class User extends EntityController {
 		if(!$log->save()) {
 			ErrorHandler::log("Could not save the history of logging in as user " . $user->id);
 		}
+	}
+
+	/**
+	 * Set the item the current user has open in the web client, so AI assistants and other modules know what "this
+	 * e-mail" or "this contact" is. Only a reference is stored, in the cache, for {@see ActiveItem::TTL} seconds.
+	 *
+	 * @apiParam string entity Required. The entity name, like "Contact", or "Email" for an e-mail message.
+	 * @apiParam string|object id Required. The id of the entity, or for an e-mail message {accountId, mailbox, uid}.
+	 * @apiParam string title A title, like the subject. Cut to 200 characters.
+	 * @apiResponse {success: bool}
+	 * @apiPermission Module access: only stores a reference to an item for the current user. Reading it checks the
+	 *   permissions of the item.
+	 * @throws InvalidArguments
+	 */
+	public function setActiveItem(array $params): ArrayObject
+	{
+		$id = $params['id'] ?? null;
+		if (!is_string($params['entity'] ?? null) || !(is_string($id) || is_int($id) || is_array($id))) {
+			throw new InvalidArguments("Missing parameter entity or id");
+		}
+		$title = $params['title'] ?? '';
+		if (!is_string($title)) {
+			throw new InvalidArguments("The title must be a string");
+		}
+
+		try {
+			ActiveItem::set(go()->getAuthState()->getUserId(), $params['entity'], $id, $title);
+		} catch (\InvalidArgumentException $e) {
+			throw new InvalidArguments($e->getMessage());
+		}
+
+		return new ArrayObject(['success' => true]);
 	}
 
   /**

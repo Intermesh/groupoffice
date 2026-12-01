@@ -3,11 +3,13 @@ namespace go\core\controller;
 
 use go\core\auth\TemporaryState;
 use go\core\exception\Forbidden;
+use go\core\jmap\exception\InvalidArguments;
 use go\core\model\Acl;
 use go\core\model\Group;
 use go\core\model\Module;
 use go\core\model\Permission;
 use go\core\model\User as UserModel;
+use go\core\util\ActiveItem;
 use go\modules\community\addressbook\model\AddressBook;
 use go\modules\community\addressbook\model\Contact;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -494,5 +496,37 @@ class UserTest extends TestCase
 		$this->assertUpdated($result, $this->user->id);
 		self::actAs(UserModel::ID_SUPER_ADMIN);
 		$this->assertEquals($profile->id, Contact::findForUser($this->user->id)->id);
+	}
+
+	public function testSetActiveItemOnlySetsItemOfCurrentUser()
+	{
+		self::actAs(self::$otherUser->id);
+		try {
+			// A userId parameter is ignored
+			$result = (new User())->setActiveItem(['entity' => 'User', 'id' => '1', 'title' => 'Admin', 'userId' => self::$manager->id]);
+			$this->assertTrue($result['success']);
+
+			$this->assertSame('1', ActiveItem::get(self::$otherUser->id)['id']);
+			$this->assertNull(ActiveItem::get(self::$manager->id));
+		} finally {
+			ActiveItem::clear(self::$otherUser->id);
+		}
+	}
+
+	public function testSetActiveItemRefusesInvalidParameters()
+	{
+		self::actAs(self::$otherUser->id);
+		foreach ([
+			['entity' => 'User'],
+			['entity' => 'go\\core\\model\\User', 'id' => '1'],
+			['entity' => 'User', 'id' => '1', 'title' => ['not', 'a', 'string']]
+		] as $params) {
+			try {
+				(new User())->setActiveItem($params);
+				$this->fail('Invalid parameters were accepted: ' . json_encode($params));
+			} catch (InvalidArguments $e) {
+				$this->assertNull(ActiveItem::get(self::$otherUser->id));
+			}
+		}
 	}
 }

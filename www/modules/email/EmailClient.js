@@ -638,6 +638,8 @@ GO.email.EmailClient = Ext.extend(Ext.Panel, {
 			{
 				this.messagePanel.loadMessage(r.data.uid, r.data['mailbox'], this.account_id);
 				this.messagePanel.show();
+				// For AI assistants that need to know which message "this e-mail" is
+				window.groupofficeCore?.activeItem?.set("Email", {accountId: String(this.account_id), mailbox: r.data['mailbox'], uid: parseInt(r.data.uid)}, r.data.subject || "");
 				if(!r.data.seen && this.messagesGrid.store.reader.jsonData.permission_level > GO.permissionLevels.read){
 					//set read with 2 sec delay.
 					this.markAsRead.defer(2000, this, [r.data.uid, r.data['mailbox'], this.account_id]);
