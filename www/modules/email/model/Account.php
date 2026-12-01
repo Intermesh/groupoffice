@@ -581,6 +581,29 @@ class Account extends \GO\Base\Db\ActiveRecord
 		));
 	}
 
+	/**
+	 * The ID of the default e-mail template for new messages from this account
+	 *
+	 * The template set for the account, or else the default template of the current user. 0 means no template.
+	 *
+	 * @param bool $createUserDefault Save a default for the user when they have none yet. It gets the first template.
+	 */
+	public function getDefaultTemplateId(bool $createUserDefault = false): int
+	{
+		$forAccount = DefaultTemplateForAccount::model()->findByPk($this->id);
+		if ($forAccount && $forAccount->template_id) {
+			return (int) $forAccount->template_id;
+		}
+
+		$forUser = DefaultTemplate::model()->findByPk(GO::user()->id);
+		if (!$forUser && $createUserDefault) {
+			$forUser = new DefaultTemplate();
+			$forUser->user_id = GO::user()->id;
+			$forUser->save();
+		}
+		return $forUser ? (int) $forUser->template_id : 0;
+	}
+
 	public function saveToSentItems(\GO\Base\Mail\Message $message, $params = []) {
 		//if a sent items folder is set in the account then save it to the imap folder
 		if(!$this->sent || !$this->save_sent)

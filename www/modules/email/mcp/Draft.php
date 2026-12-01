@@ -5,6 +5,12 @@ namespace GO\Email\Mcp;
 use GO\Email\Model\Account;
 use GO\Email\Model\Alias;
 use GO\Email\Model\ImapMessage;
+use GO\Email\Model\SavedMessage;
+use GO\Base\Exception\AccessDenied;
+use GO\Base\Model\Template;
+use go\core\mail\Attachment;
+use go\core\model\Acl;
+use go\modules\community\addressbook\model\Contact;
 use go\core\fs\Blob;
 use go\core\mail\AddressList;
 use go\core\mail\Message;
@@ -15,7 +21,7 @@ use go\modules\business\mcp\tool\ToolError;
  * Save a draft in the Drafts folder of an e-mail account
  *
  * It's never sent: the user reviews and sends it in GroupOffice. The sender is one of the account's own aliases, never
- * an address chosen by the model. The signature of the alias is added like the composer does.
+ * an address chosen by the model. The e-mail template and the signature of the alias are added like the composer does.
  */
 class Draft extends EmailTool
 {
@@ -44,8 +50,10 @@ class Draft extends EmailTool
 		return 'Save an e-mail as a draft in the Drafts folder of an account. It is not sent: the user checks and sends '
 			. 'it in GroupOffice. Write the message as "html" or as plain "text". The signature of the sender alias is '
 			. 'added at the end, so don\'t write a signature yourself; email_mailboxes lists the aliases and their '
-			. 'signatures. For a reply, give "inReplyTo" with the mailbox and uid of the message. Attach files with the '
-			. 'blobIds of create_blob.';
+			. 'signatures. The default e-mail template of the account is used too, unless you give another "templateId" '
+			. 'or "0" for none. A template often has its own greeting and closing around your message: check it with '
+			. 'email_templates. For a reply, give "inReplyTo" with the mailbox and uid of the message. Attach files with '
+			. 'the blobIds of create_blob.';
 	}
 
 	public function getInputSchema(): array
@@ -63,6 +71,7 @@ class Draft extends EmailTool
 				'text' => ['type' => 'string', 'description' => 'The message as plain text. With "html" it\'s the plain text version.'],
 				'html' => ['type' => 'string', 'description' => 'The message as HTML, for the body element. Use inline styles: style elements, scripts and event handlers are removed.'],
 				'signature' => ['type' => 'boolean', 'description' => 'Add the signature of the alias. Default: true.'],
+				'templateId' => ['type' => 'string', 'description' => 'ID of an e-mail template from email_templates, or "0" for none. Default: the default template of the account.'],
 				'inReplyTo' => [
 					'type' => 'object',
 					'description' => 'The message this is a reply to, in the same account',
@@ -116,7 +125,16 @@ class Draft extends EmailTool
 		if (!is_bool($signature)) {
 			throw new ToolError('"signature" must be true or false');
 		}
-		self::setBody($message, $arguments['text'] ?? null, $arguments['html'] ?? null, $signature ? (string) $alias->signature : '');
+		$template = self::template($account, $arguments['templateId'] ?? null);
+		$templateHtml = null;
+		if ($template) {
+			$to = $message->getTo();
+			[$templateHtml, $templateSubject] = self::loadTemplate($message, $template, $alias, isset($to[0]) ? $to[0]->getEmail() : null);
+			if ($subject === '' && !isset($arguments['inReplyTo'])) {
+				$subject = $templateSubject;
+			}
+		}
+		self::setBody($message, $arguments['text'] ?? null, $arguments['html'] ?? null, $signature ? (string) $alias->signature : '', $templateHtml);
 
 		if (isset($arguments['inReplyTo'])) {
 			$subject = $this->reply($message, $account, $arguments['inReplyTo'], $subject);
@@ -143,6 +161,7 @@ class Draft extends EmailTool
 			'uid' => $uid ? (int) $uid : null,
 			'subject' => $subject,
 			'from' => $alias->email,
+			'templateId' => $template ? (string) $template->id : '0',
 			'sent' => false,
 			'note' => 'Saved as a draft. The user can check and send it in GroupOffice.'
 		];
@@ -171,16 +190,121 @@ class Draft extends EmailTool
 	}
 
 	/**
+	 * The template to use: the one of the model, or else the default template of the account
+	 *
+	 * A default template the user can't read anymore is skipped, like the composer does.
+	 *
+	 * @return Template|null null for no template
+	 * @throws ToolError
+	 */
+	private static function template(Account $account, mixed $templateId): ?Template
+	{
+		$explicit = $templateId !== null;
+		if (!$explicit) {
+			$templateId = $account->getDefaultTemplateId();
+		} else if (!is_scalar($templateId) || !ctype_digit((string) $templateId)) {
+			throw new ToolError('"templateId" must be the ID of a template from email_templates, or "0" for none');
+		}
+		if ((int) $templateId === 0) {
+			return null;
+		}
+
+		try {
+			$template = Template::model()->findByPk($templateId);
+		} catch (AccessDenied $e) {
+			$template = null;
+		}
+		if (!$template || (int) $template->type !== Template::TYPE_EMAIL) {
+			if ($explicit) {
+				throw new ToolError('E-mail template ' . $templateId . ' wasn\'t found. Call email_templates for the templates you may use.');
+			}
+			return null;
+		}
+		return $template;
+	}
+
+	/**
+	 * Fill a template like the composer does and add its images and attachments to the message
+	 *
+	 * The tags of the template are filled with the user, the alias and the contact of the first recipient. The position of
+	 * the message is marked with {@see bodyPlaceholder()}: the text of the model is put in after the tags are replaced, so
+	 * tags in it stay as they are. Otherwise a tag like {user:email} in a mail that the model quotes would be filled in.
+	 *
+	 * @param string|null $to The first recipient, for the contact tags
+	 * @return array{0: string, 1: string} The HTML with the placeholder, and the subject of the template
+	 */
+	public static function loadTemplate(Message $message, Template $template, Alias $alias, ?string $to): array
+	{
+		$saved = SavedMessage::model()->createFromMimeData($template->content, false);
+		$html = $saved->getHtmlBody();
+
+		if (str_contains($html, '{body}')) {
+			$html = str_replace('{body}', self::bodyPlaceholder(), $html);
+		} else {
+			$html = self::bodyPlaceholder() . '<br />' . $html;
+		}
+		// Only means something in the composer
+		$html = str_replace('{link}', '', $html);
+
+		$contact = $to === null ? null : Contact::find()
+			->filter(['email' => $to, 'permissionLevel' => Acl::LEVEL_READ])
+			->single();
+		$parser = Template::model();
+		if ($contact) {
+			$html = $parser->replaceContactTags($html, $contact, true);
+		} else {
+			$html = $parser->replaceCustomTags($html, ['contact:salutation' => go()->t("Dear sir/madam")], true);
+			$html = $parser->replaceUserTags($html, true);
+		}
+		$html = $parser->replaceModelTags($html, $alias, 'alias:', true);
+		// Remove the tags that are left
+		$html = $parser->replaceCustomTags($html, [], false);
+
+		foreach ($saved->getAttachments() as $part) {
+			$data = $part->getData();
+			if ($data === null) {
+				continue;
+			}
+			$attachment = Attachment::fromString($data, $part->name, $part->mime);
+			if ($part->content_id !== '' && str_contains($html, 'cid:' . $part->content_id)) {
+				$attachment->setId($part->content_id);
+				$attachment->setInline(true);
+			}
+			$message->attach($attachment);
+		}
+
+		return [$html, (string) $saved->subject];
+	}
+
+	/**
+	 * Marks the position of the message in a template
+	 *
+	 * Letters and digits only, so the template parser and the HTML sanitizer leave it alone. Random, so it can't be in the
+	 * template or a tag value.
+	 */
+	public static function bodyPlaceholder(): string
+	{
+		static $placeholder;
+		if (!isset($placeholder)) {
+			$placeholder = 'gomcpbody' . bin2hex(random_bytes(16));
+		}
+		return $placeholder;
+	}
+
+	/**
 	 * Set the body of the draft from the text or HTML of the model, with the signature at the end
 	 *
 	 * The signature is plain text. In HTML it's escaped and put in a div with ID "EmailSignature", like the composer does,
 	 * so the composer replaces it when the user picks another alias. The HTML of the model is sanitized and gets a plain
 	 * text version.
 	 *
+	 * With a template the draft is always HTML: the message and signature replace {@see bodyPlaceholder()} in it.
+	 *
 	 * @param string $signature Plain text signature, or "" for none
+	 * @param string|null $templateHtml The filled template of {@see loadTemplate()}
 	 * @throws ToolError
 	 */
-	public static function setBody(Message $message, mixed $text, mixed $html, string $signature): void
+	public static function setBody(Message $message, mixed $text, mixed $html, string $signature, ?string $templateHtml = null): void
 	{
 		if ($text === null && $html === null) {
 			throw new ToolError('Give the message as "text" or "html"');
@@ -193,6 +317,17 @@ class Draft extends EmailTool
 		}
 
 		$signature = trim($signature);
+
+		if ($templateHtml !== null) {
+			$body = $html === null ? StringUtil::textToHtml($text) : StringUtil::sanitizeHtml($html, false);
+			if ($signature !== '') {
+				$body .= '<br /><div id="EmailSignature">' . StringUtil::textToHtml($signature) . '</div>';
+			}
+			$html = str_replace(self::bodyPlaceholder(), $body, $templateHtml);
+			$message->setBody($html, 'text/html');
+			$message->setAlternateBody(StringUtil::htmlToText($html));
+			return;
+		}
 
 		if ($html === null) {
 			if ($signature !== '') {
@@ -287,7 +422,11 @@ class Draft extends EmailTool
 		if (!is_array($blobIds) || !array_is_list($blobIds) || count($blobIds) > 20) {
 			throw new ToolError('"attachments" must be a list of at most 20 blobIds');
 		}
+		// The images and attachments of the template count too
 		$size = 0;
+		foreach ($message->getAttachments() as $attachment) {
+			$size += strlen($attachment->getString());
+		}
 		foreach ($blobIds as $blobId) {
 			$blob = is_string($blobId) && Blob::isValidId($blobId) ? Blob::findById($blobId) : null;
 			if (!$blob) {

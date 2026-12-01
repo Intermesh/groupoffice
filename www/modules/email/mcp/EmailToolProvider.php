@@ -54,6 +54,7 @@ class EmailToolProvider implements ToolProvider
 		foreach ($items as $item) {
 			if ($item->mayWrite) {
 				$tools[] = new Draft($key);
+				$tools[] = new Templates($key);
 				break;
 			}
 		}

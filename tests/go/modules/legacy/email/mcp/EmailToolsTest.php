@@ -104,9 +104,11 @@ class EmailToolsTest extends TestCase
 		$this->assertContains('email_get', $names);
 		$this->assertContains('email_attachment', $names, 'reading attachments only needs read access');
 		$this->assertNotContains('email_draft', $names, 'drafts need write access');
+		$this->assertNotContains('email_templates', $names);
 
 		$names = $this->toolNames($this->key([[$this->account->id, true]]));
 		$this->assertContains('email_draft', $names);
+		$this->assertContains('email_templates', $names, 'templates are only for drafts');
 		$this->assertContains('create_blob', $names, 'for attachments of drafts');
 		$this->assertNotContains('jmap_write', $names, 'an e-mail account gives no write access to JMAP entities');
 	}
@@ -283,6 +285,131 @@ class EmailToolsTest extends TestCase
 		Draft::setBody($message, 'Hello', '<p>Hello</p>', 'John');
 		$this->assertSame("Hello\n\nJohn\n", $message->getAlternateBody());
 		$this->assertStringContainsString('<div id="EmailSignature">John</div>', $message->getBody());
+	}
+
+	/**
+	 * An e-mail template with the message in the middle, tags and an inline image
+	 *
+	 * @param bool $shared Whether the other user may read it
+	 */
+	private function createTemplate(bool $shared): \GO\Base\Model\Template
+	{
+		$this->actAs(\go\core\model\User::ID_SUPER_ADMIN);
+		$template = new \GO\Base\Model\Template();
+		$template->name = 'MCP test template';
+		$template->type = \GO\Base\Model\Template::TYPE_EMAIL;
+		$template->content = implode("\r\n", [
+			'Subject: Template subject',
+			'MIME-Version: 1.0',
+			'Content-Type: multipart/related; boundary="b1"',
+			'',
+			'--b1',
+			'Content-Type: text/html; charset=UTF-8',
+			'',
+			'<p>{salutation},</p>{body}<p>Regards {user:email}</p><img src="cid:logo123" alt="logo">',
+			'--b1',
+			'Content-Type: image/png; name="logo.png"',
+			'Content-Transfer-Encoding: base64',
+			'Content-ID: <logo123>',
+			'Content-Disposition: inline; filename="logo.png"',
+			'',
+			base64_encode('not really a png'),
+			'--b1--',
+			''
+		]);
+		$this->assertTrue($template->save(), var_export($template->getValidationErrors(), true));
+		if ($shared) {
+			$acl = Acl::findById($template->acl_id);
+			$acl->addGroup($this->other->getPersonalGroup()->id, Acl::LEVEL_READ);
+			$this->assertTrue($acl->save());
+		}
+		$this->actAs($this->other->id);
+		return $template;
+	}
+
+	private function deleteTemplate(\GO\Base\Model\Template $template): void
+	{
+		$this->actAs(\go\core\model\User::ID_SUPER_ADMIN);
+		$template->delete(true);
+		$this->actAs($this->other->id);
+	}
+
+	/**
+	 * Tags in the text of the model stay as they are: only the tags of the template are filled in
+	 */
+	public function testTemplateIsFilledAndKeepsTagsOfTheModel(): void
+	{
+		$template = $this->createTemplate(true);
+		try {
+			$template = \GO\Base\Model\Template::model()->findByPk($template->id);
+			$message = new Message();
+			[$html, $subject] = Draft::loadTemplate($message, $template, $this->account->getDefaultAlias(), null);
+			Draft::setBody($message, null, '<p>About {user:email} and {contact:first_name}</p>', 'John', $html);
+
+			$this->assertSame('Template subject', $subject);
+			$this->assertSame('text/html', $message->getContentType());
+			$body = $message->getBody();
+			$this->assertStringContainsString('<p>About {user:email} and {contact:first_name}</p>', $body);
+			$this->assertStringContainsString('Regards ' . $this->other->email, $body, 'tags of the template are filled for the user');
+			$this->assertStringContainsString('Dear sir/madam', $body);
+			$this->assertStringContainsString('<div id="EmailSignature">John</div>', $body);
+			$this->assertStringNotContainsString(Draft::bodyPlaceholder(), $body);
+			$this->assertLessThan(strpos($body, 'Regards'), strpos($body, 'About'), 'the message is where {body} is');
+
+			$this->assertStringContainsString('src="cid:logo123"', $body);
+			$attachments = $message->getAttachments();
+			$this->assertCount(1, $attachments);
+			$this->assertSame('logo123', $attachments[0]->getId());
+			$this->assertTrue($attachments[0]->getInline());
+			$this->assertSame('not really a png', $attachments[0]->getString());
+
+			$this->assertStringContainsString('About {user:email}', $message->getAlternateBody());
+		} finally {
+			$this->deleteTemplate($template);
+		}
+	}
+
+	public function testDraftRefusesTemplateTheUserCannotRead(): void
+	{
+		$this->mayCreate();
+		$template = $this->createTemplate(false);
+		try {
+			$key = $this->key([[$this->account->id, true]]);
+			foreach ([(string) $template->id, 'x'] as $templateId) {
+				$result = $this->call($key, 'email_draft', ['accountId' => (string) $this->account->id, 'templateId' => $templateId, 'text' => 'Hi']);
+				$this->assertTrue($result['isError'], $templateId);
+				$this->assertStringContainsString('template', $result['structuredContent']['error']);
+			}
+
+			$result = $this->call($key, 'email_templates', ['templateId' => (string) $template->id]);
+			$this->assertTrue($result['isError']);
+
+			$result = $this->call($key, 'email_templates', []);
+			$this->assertNotContains((string) $template->id, array_column($result['structuredContent']['templates'], 'templateId'));
+		} finally {
+			$this->deleteTemplate($template);
+		}
+	}
+
+	public function testTemplatesAreListed(): void
+	{
+		$this->mayCreate();
+		$template = $this->createTemplate(true);
+		try {
+			$key = $this->key([[$this->account->id, true]]);
+			$result = $this->call($key, 'email_templates', []);
+			$this->assertContains((string) $template->id, array_column($result['structuredContent']['templates'], 'templateId'));
+			$this->assertSame([['accountId' => (string) $this->account->id, 'email' => $this->owner->email, 'templateId' => '0']], $result['structuredContent']['defaults']);
+
+			$result = $this->call($key, 'email_templates', ['templateId' => (string) $template->id]);
+			$this->assertFalse($result['isError'] ?? false, var_export($result, true));
+			$text = $result['structuredContent']['templates'][0]['text'];
+			$this->assertStringContainsString('{body}', $text, 'the model sees where its message goes');
+			$this->assertStringContainsString('{salutation}', $text);
+			$this->assertSame('Template subject', $result['structuredContent']['templates'][0]['subject']);
+		} finally {
+			$this->deleteTemplate($template);
+		}
 	}
 
 	public function testAccountTheUserLostAccessToIsRefused(): void
