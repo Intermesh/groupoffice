@@ -1,3 +1,8 @@
+- Core: since 26.0.64, every open browser of a user with access to many calendars or address books caused a heavy database query after each change, which could overload the database on systems with many users online. The sync state of a user is now calculated from the changed items only and shared between the user's browser tabs
+- Core: since 26.0.64, the browser emptied and reloaded its data of a module, like notes or address books, when the user hadn't seen a change in it for longer than changes are kept (30 days by default) and something else changed, like a permission
+- Security: since 26.0.58, an HTML e-mail with a textarea or title element could run a script in the session of the person who previewed the message, which an attacker could use to read their mail or, with an administrator, to create an administrator account. This also applied to other HTML that is cleaned, like HTML custom fields. Reported by Ozgun Kultekin (wakefield.co)
+- Calendar: calendars that you may only see the free/busy information of didn't update when an event in them changed
+
 30-11-2026: 26.0.64
 - Core: a change to an item, like a calendar event, made every open browser fetch changes, also of users who couldn't see the item. On systems with many users online this overloaded the database. Now only users who can see the change get it, so the sync state of a user only changes when something changed for that user
 - Core: browsers that get a change no longer all fetch it in the same second, but spread over 5 seconds. Raise $config['ssePushSpread'] when many users are online
