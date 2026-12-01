@@ -108,6 +108,79 @@ class ImapTest extends TestCase {
 		$this->assertStringContainsString("INVALID IMAP INPUT DETECTED", (string) $message);
 	}
 
+	public function testFailedLoginClosesSocket()
+	{
+		// Fake IMAP server in a child process that rejects the login and reports when the client closes the socket
+		$script = tempnam(sys_get_temp_dir(), 'imapsrv');
+		file_put_contents($script, '<?php
+			$srv = stream_socket_server("tcp://127.0.0.1:0");
+			echo explode(":", stream_socket_get_name($srv, false))[1] . "\n";
+			$c = stream_socket_accept($srv, 10);
+			fwrite($c, "* OK ready\r\n");
+			fgets($c);
+			fwrite($c, "A1 NO [AUTHENTICATIONFAILED] Authentication failed.\r\n");
+			stream_set_timeout($c, 5);
+			while (!feof($c)) {
+				if (fread($c, 1024) === "" && stream_get_meta_data($c)["timed_out"]) {
+					echo "open\n";
+					exit;
+				}
+			}
+			echo "closed\n";
+		');
+		$proc = proc_open([PHP_BINARY, $script], [1 => ['pipe', 'w']], $pipes);
+		try {
+			$port = (int)fgets($pipes[1]);
+			$this->assertGreaterThan(0, $port);
+
+			$imap = new Imap();
+			try {
+				$imap->connect('127.0.0.1', $port, 'user', 'wrong');
+				$this->fail("Login should fail");
+			} catch (\GO\Base\Mail\Exception\ImapAuthenticationFailedException $e) {
+			}
+
+			$this->assertFalse($imap->handle);
+			// $imap is still alive here, so the server only sees EOF if connect() closed the socket
+			$this->assertEquals("closed", trim(fgets($pipes[1])));
+		} finally {
+			fclose($pipes[1]);
+			proc_close($proc);
+			unlink($script);
+		}
+	}
+
+	public function testDisconnectClosesSocketWhenLogoutFails()
+	{
+		$imap = new Imap();
+		// read only stream, so sending LOGOUT fails
+		$handle = fopen('php://memory', 'r');
+		$imap->handle = $handle;
+		try {
+			$imap->disconnect();
+			$this->fail("LOGOUT should fail");
+		} catch (\Exception $e) {
+			$this->assertStringContainsString("Lost connection", $e->getMessage());
+		}
+		$this->assertFalse($imap->handle);
+		$this->assertFalse(is_resource($handle));
+	}
+
+	public function testCheckConnectionDoesNotReuseUnauthenticatedSocket()
+	{
+		$imap = new Imap();
+		$handle = fopen('php://memory', 'w+');
+		$imap->handle = $handle;
+		// not authenticated and no password, so it must reconnect and fail instead of returning true
+		try {
+			$imap->checkConnection();
+			$this->fail("Unauthenticated socket was reused");
+		} catch (\GO\Base\Mail\Exception\ImapAuthenticationFailedException $e) {
+		}
+		$this->assertFalse(is_resource($handle));
+		$this->assertFalse($imap->handle);
+	}
+
 	public static function injectedCredentials(): array
 	{
 		return [

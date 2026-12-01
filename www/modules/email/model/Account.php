@@ -511,7 +511,13 @@ class Account extends \GO\Base\Db\ActiveRecord
 			$useTLS = $this->imap_encryption == 'tls' ? true : false;
 			$useSSL = $this->imap_encryption == 'ssl' ? true : false;
 
-			$this->_imap->connect($this->host, $this->port, $this->username, $this->decryptPassword(), $useSSL, $useTLS, $auth, $token);
+			try {
+				$this->_imap->connect($this->host, $this->port, $this->username, $this->decryptPassword(), $useSSL, $useTLS, $auth, $token);
+			} catch (\Throwable $e) {
+				// don't keep the failed connection for the next call
+				$this->_imap = null;
+				throw $e;
+			}
 		} else {
 			$this->_imap->checkConnection();
 		}
