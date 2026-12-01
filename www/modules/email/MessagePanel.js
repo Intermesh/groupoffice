@@ -240,16 +240,23 @@ GO.email.MessagePanel = Ext.extend(Ext.Panel, {
 			links = Array.from(document.querySelectorAll('link[rel="stylesheet"]'))
 				.filter(link => link.href)
 				.map(link => '<link rel="stylesheet" href="' + enc(link.href) + '">')
-				.join('');
+				.join(''),
+			// Like the colors of the theme that the user chose
+			styles = Array.from(document.head.querySelectorAll('style'))
+				.map(style => '<style>' + style.textContent.replace(/<\/style/gi, '<\\/style') + '</style>')
+				.join(''),
+			// Without the layout classes of ExtJS, like x-viewport, which make the page as high as the window
+			cls = el => el.className.split(/\s+/).filter(c => c && c.substr(0, 2) !== 'x-').join(' ');
 
 		htmlStyle = [document.documentElement.getAttribute('style'), htmlStyle].filter(s => s).join(';');
+		const bodyStyle = document.body.getAttribute('style');
 
-		return '<!DOCTYPE html><html class="' + enc(document.documentElement.className + ' ' + htmlCls) + '"' +
+		return '<!DOCTYPE html><html class="' + enc(cls(document.documentElement) + ' ' + htmlCls) + '"' +
 			(htmlStyle ? ' style="' + enc(htmlStyle) + '"' : '') + '>' +
 			'<head><meta charset="utf-8"><title>' + enc(title) + '</title>' +
 			// Links open in a new window. Without this they would open in the frame.
-			'<base target="_blank">' + links + '</head>' +
-			'<body class="' + enc(document.body.className) + '">';
+			'<base target="_blank">' + links + styles + '</head>' +
+			'<body class="' + enc(cls(document.body)) + '"' + (bodyStyle ? ' style="' + enc(bodyStyle) + '"' : '') + '>';
 	},
 
 	/**
@@ -368,8 +375,13 @@ GO.email.MessagePanel = Ext.extend(Ext.Panel, {
 		// Jump to an anchor in the message instead of opening it in a new window
 		if(href.charAt(0) === '#') {
 			ev.preventDefault();
-			const name = decodeURIComponent(href.substr(1)),
-				doc = this.frameEl.contentDocument,
+			let name = href.substr(1);
+			try {
+				name = decodeURIComponent(name);
+			} catch(e) {
+				// not URL encoded
+			}
+			const doc = this.frameEl.contentDocument,
 				target = doc.getElementById(name) || doc.getElementsByName(name)[0];
 			if(target) {
 				target.scrollIntoView();
@@ -436,18 +448,32 @@ GO.email.MessagePanel = Ext.extend(Ext.Panel, {
 				return;
 			}
 			printed = true;
-			Promise.all(Array.from(doc.images).filter(img => !img.complete).map(img => new Promise(resolve => {
-				img.addEventListener('load', resolve);
-				img.addEventListener('error', resolve);
-			}))).then(() => {
+
+			const doPrint = () => {
 				const oldTitle = document.title;
 				document.title = title;
 				win.addEventListener('afterprint', () => {
 					document.title = oldTitle;
 				}, {once: true});
 				win.focus();
-				win.print();
-			});
+				// Like go.print()
+				if(Ext.isSafari) {
+					doc.execCommand('print');
+				} else {
+					win.print();
+				}
+			};
+
+			if(Ext.isGecko) {
+				// Like go.print(): Firefox waits for the images itself and the promises below didn't resolve there
+				doPrint();
+				return;
+			}
+
+			Promise.all(Array.from(doc.images).filter(img => !img.complete).map(img => new Promise(resolve => {
+				img.addEventListener('load', resolve);
+				img.addEventListener('error', resolve);
+			}))).then(doPrint);
 		});
 
 		printFrame.srcdoc = this.frameDocumentStart(title, 'message-frame-print') +
