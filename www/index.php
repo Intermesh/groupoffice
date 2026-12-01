@@ -22,8 +22,8 @@ try {
 	exit();
 }
 
-// Without the path and query of the request, eg. "?oauthConsent=1" or "index.php?lang=nl"
-$baseUrl = \go\core\webclient\Extjs3::get()->getBaseUrl();
+// Relative URL to GO Without the path and query of the request, eg. "?oauthConsent=1" or "index.php?lang=nl"
+$baseUrl = \go\core\webclient\Extjs3::get()->getRelativeUrl();
 
 // Before any output, because ?SET_LANGUAGE= sets the language cookie
 $isoCode = go()->getLanguage()->getIsoCode();
