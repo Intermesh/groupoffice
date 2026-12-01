@@ -1920,3 +1920,6 @@ $updates['202611301500'][] = "CREATE TABLE IF NOT EXISTS `core_acl_modseq` (
 // The highest modSeq per entity type that the garbage collector removed from core_change. A client state below it can't
 // be synced with changes anymore.
 $updates['202611301600'][] = "ALTER TABLE `core_entity` ADD COLUMN `changesGcModSeq` INT(11) NOT NULL DEFAULT 0 AFTER `highestModSeq`";
+
+// For the incremental per user JMAP state: SSE connections only read the ACLs that changed since their previous check
+$updates['202612011200'][] = "ALTER TABLE `core_acl_modseq` ADD INDEX `entityTypeId_modSeq` (`entityTypeId`, `modSeq`)";

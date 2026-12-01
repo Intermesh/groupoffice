@@ -81,6 +81,8 @@ class UserStateTest extends TestCase
 
 	protected function tearDown(): void
 	{
+		// the entity type instance is shared by all tests in this process: don't leave a previous check of a test behind
+		(new \ReflectionProperty(EntityType::class, 'highestModSeqForUser'))->setValue(Note::entityType(), []);
 		$this->actAs(User::ID_SUPER_ADMIN);
 		if ($this->noteBookIds) {
 			NoteBook::delete(['id' => $this->noteBookIds]);
@@ -148,6 +150,87 @@ class UserStateTest extends TestCase
 		Acl::entityType()->clearCache();
 
 		return Note::getState();
+	}
+
+	/**
+	 * The state of a user calculated from all ACLs, without the result of a previous check in this process
+	 */
+	private function fullStateOf(User $user): string
+	{
+		(new \ReflectionProperty(EntityType::class, 'highestModSeqForUser'))->setValue(Note::entityType(), []);
+
+		return $this->stateOf($user);
+	}
+
+	/**
+	 * Sets the result of a previous check in this process, as [global modSeq, modSeq of the user]
+	 */
+	private function setPreviousCheck(User $user, int $global, int $modSeq): void
+	{
+		(new \ReflectionProperty(EntityType::class, 'highestModSeqForUser'))
+			->setValue(Note::entityType(), [$user->id => [$global, $modSeq]]);
+	}
+
+	public function testIncrementalStateIsTheSameAsTheFullState(): void
+	{
+		$book1 = $this->noteBookFor(self::$user1);
+		$book2 = $this->noteBookFor(self::$user2);
+
+		// like an SSE connection: the process keeps the result of the previous check
+		$this->stateOf(self::$user1);
+		$queries = EntityType::$modSeqQueries;
+		$this->addNote($book2);
+		$incremental = $this->stateOf(self::$user1);
+		$this->assertGreaterThan($queries, EntityType::$modSeqQueries, 'The state wasn\'t checked again after a push');
+		$this->assertSame($this->fullStateOf(self::$user1), $incremental);
+
+		$this->stateOf(self::$user1);
+		$this->addNote($book1);
+		$this->addNote($book2);
+		$incremental = $this->stateOf(self::$user1);
+		$this->assertSame($this->fullStateOf(self::$user1), $incremental);
+	}
+
+	public function testIncrementalStateOnlyReadsAclsChangedSinceThePreviousCheck(): void
+	{
+		$book1 = $this->noteBookFor(self::$user1);
+		$this->addNote($book1);
+		$global = Note::entityType()->getHighestModSeq();
+		$this->addNote($this->noteBookFor(self::$user2));
+
+		// A previous check at the current global modSeq with a lower value than the change in book 1. The incremental
+		// query doesn't read the ACL of book 1, which didn't change since, so it keeps that value.
+		$this->setPreviousCheck(self::$user1, $global, 1);
+		$this->assertSame(1, $this->entityModSeq($this->stateOf(self::$user1)));
+	}
+
+	public function testStateAfterResetOfTheSyncStateIsCalculatedFromAllAcls(): void
+	{
+		$book = $this->noteBookFor(self::$user1);
+		$this->addNote($book);
+		$full = $this->fullStateOf(self::$user1);
+
+		// a previous check at a higher global modSeq than the current one: the sync state was reset since
+		$global = Note::entityType()->getHighestModSeq();
+		$this->setPreviousCheck(self::$user1, $global + 1000, $global + 1000);
+		$this->assertSame($full, $this->stateOf(self::$user1));
+	}
+
+	public function testStateIgnoresAclChangesNewerThanTheGlobalModSeq(): void
+	{
+		$book = $this->noteBookFor(self::$user1);
+		$this->addNote($book);
+		$type = Note::entityType();
+		$global = $type->getHighestModSeq();
+		$where = ['entityTypeId' => $type->getId(), 'aclId' => $book->findAclId()];
+
+		// a push that committed after this process read the global modSeq
+		go()->getDbConnection()->update('core_acl_modseq', ['modSeq' => $global + 5], $where)->execute();
+		try {
+			$this->assertLessThanOrEqual($global, $this->entityModSeq($this->fullStateOf(self::$user1)));
+		} finally {
+			go()->getDbConnection()->update('core_acl_modseq', ['modSeq' => $global], $where)->execute();
+		}
 	}
 
 	public function testChangeOnlyChangesStateOfUsersThatCanSeeIt(): void

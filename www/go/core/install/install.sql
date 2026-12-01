@@ -1335,6 +1335,7 @@ CREATE TABLE `core_acl_modseq`
     `modSeq`       INT(11) NOT NULL,
     PRIMARY KEY (`entityTypeId`, `aclId`),
     KEY `aclId` (`aclId`),
+    KEY `entityTypeId_modSeq` (`entityTypeId`, `modSeq`),
     CONSTRAINT `core_acl_modseq_core_entity`
         FOREIGN KEY (`entityTypeId`)
             REFERENCES `core_entity` (`id`)

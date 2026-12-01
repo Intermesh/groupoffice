@@ -291,6 +291,10 @@ class EntityType implements ArrayableInterface {
 	 * It uses the same ACL filter as {@see \go\core\acl\model\AclEntity::getEntityChangesQuery()}. Without a user and for
 	 * admins it returns {@see getHighestModSeq()}.
 	 *
+	 * A long running process, like an SSE connection, keeps the result. After a push it only looks at the ACLs that
+	 * changed since the global modSeq of the previous result, instead of at every ACL of the user. Every SSE connection
+	 * checks the state after a change, so this query runs for every connected user.
+	 *
 	 * @return int
 	 */
 	public function getHighestModSeqForUser(): int
@@ -303,21 +307,104 @@ class EntityType implements ArrayableInterface {
 		// Nothing changed for anyone while the global modSeq is the same. This also clears the value after a push and
 		// after clearCache().
 		$global = $this->getHighestModSeq();
-		if(isset($this->highestModSeqForUser[$userId]) && $this->highestModSeqForUser[$userId][0] === $global) {
-			return $this->highestModSeqForUser[$userId][1];
+		$previous = $this->highestModSeqForUser[$userId] ?? null;
+		if(isset($previous) && $previous[0] === $global) {
+			return $previous[1];
 		}
 
 		self::$modSeqQueries++;
 
-		$query = (new Query())
-			->selectSingleValue('MAX(am.modSeq)')
-			->from('core_acl_modseq', 'am')
-			->where('am.entityTypeId', '=', $this->id);
-		Acl::applyToQuery($query, 'am.aclId');
+		// A lower global modSeq means the sync state was reset, so the previous result is no longer valid
+		$modSeq = isset($previous) && $previous[0] < $global
+			? $this->getChangedModSeqForUser($userId, $previous[0], $global)
+			: null;
 
-		$modSeq = (int) $query->single();
+		if(isset($modSeq)) {
+			// Losing access to an ACL doesn't lower the state. The state is a point up to which the client has all changes
+			// it can see, so a higher value up to the global modSeq is valid too.
+			$modSeq = max($previous[1], $modSeq);
+		} else {
+			// Rows newer than the global modSeq are from a push that committed after it was read. Leave them for the next
+			// check, which looks at the rows after this global modSeq.
+			$query = (new Query())
+				->selectSingleValue('MAX(am.modSeq)')
+				->from('core_acl_modseq', 'am')
+				->where('am.entityTypeId', '=', $this->id)
+				->andWhere('am.modSeq', '<=', $global);
+			Acl::applyToQuery($query, 'am.aclId');
+
+			$modSeq = (int) $query->single();
+		}
 
 		$this->highestModSeqForUser[$userId] = [$global, $modSeq];
+
+		return $modSeq;
+	}
+
+	/**
+	 * Above this number of changed ACLs {@see getChangedModSeqForUser()} gives up and the state is calculated from all
+	 * ACLs of the user.
+	 */
+	const MAX_CHANGED_ACLS = 1000;
+
+	/**
+	 * The highest modSeq of the ACLs that changed after $since that the user can read.
+	 *
+	 * It doesn't join the ACLs of the user in one query. A user can read many ACLs, for example 20,000 calendars, and the
+	 * optimizer estimates the number of ACLs of a user from index statistics, which can be far too low. It would then
+	 * look up every ACL of the user instead of the few that changed. With constant lists it counts the rows in the index.
+	 *
+	 * @param int $userId
+	 * @param int $since The global modSeq of the previous check
+	 * @param int $global The current global modSeq
+	 * @return int|null 0 when the user can't see any of the changes, null when too many ACLs changed
+	 */
+	private function getChangedModSeqForUser(int $userId, int $since, int $global): ?int
+	{
+		// Uses the index on entityTypeId and modSeq
+		$changed = (new Query())
+			->select('aclId, modSeq')
+			->from('core_acl_modseq')
+			->where('entityTypeId', '=', $this->id)
+			->andWhere('modSeq', '>', $since)
+			->andWhere('modSeq', '<=', $global)
+			->limit(self::MAX_CHANGED_ACLS + 1)
+			->fetchMode(PDO::FETCH_KEY_PAIR)
+			->all();
+
+		if(count($changed) > self::MAX_CHANGED_ACLS) {
+			return null;
+		}
+
+		if(empty($changed)) {
+			return 0;
+		}
+
+		$groupIds = (new Query())
+			->selectSingleValue('groupId')
+			->from('core_user_group')
+			->where('userId', '=', $userId)
+			->all();
+
+		if(empty($groupIds)) {
+			return 0;
+		}
+
+		// The same rule as Acl::applyToQuery(), but on core_acl_group itself with both lists, so it looks up the primary key
+		// (aclId, groupId). In a subquery the optimizer may scan the index on level, which matches almost every row.
+		$visible = (new Query())
+			->selectSingleValue('aclId')
+			->distinct()
+			->from('core_acl_group')
+			->where('aclId', 'IN', array_keys($changed))
+			->andWhere('groupId', 'IN', $groupIds)
+			->andWhere('level', '>=', Acl::LEVEL_READ)
+			->all();
+
+		$modSeq = 0;
+		foreach($visible as $aclId) {
+			$modSeq = max($modSeq, (int) $changed[$aclId]);
+		}
 
 		return $modSeq;
 	}
@@ -356,6 +443,8 @@ class EntityType implements ArrayableInterface {
 	public function __wakeup()
 	{
 		$this->clearCache();
+		// a value from the cache is from another process and user, and would be the base of the incremental query
+		$this->highestModSeqForUser = [];
 	}
 
 	/**
