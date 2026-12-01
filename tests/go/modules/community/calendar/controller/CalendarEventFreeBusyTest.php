@@ -313,6 +313,49 @@ class CalendarEventFreeBusyTest extends TestCase
 	/**
 	 * An alert shows the title of the event
 	 */
+	/**
+	 * The JMAP state of a user like a new request: without results of earlier checks in this process or in APCu
+	 */
+	private function stateOf(int $userId): string
+	{
+		go()->setAuthState(new TemporaryState($userId));
+		$type = EventModel::entityType();
+		$type->clearCache();
+		Acl::entityType()->clearCache();
+		(new \ReflectionProperty(\go\core\orm\EntityType::class, 'highestModSeqForUser'))->setValue($type, []);
+		if (function_exists('apcu_enabled') && apcu_enabled()) {
+			apcu_delete((new \ReflectionMethod(\go\core\orm\EntityType::class, 'userStateCacheKey'))->invoke($type, $userId));
+		}
+
+		return EventModel::getState();
+	}
+
+	public function testFreeBusyUserGetsChangesOfTheCalendar(): void
+	{
+		$freeBusyBefore = $this->stateOf(self::$freeBusyUser->id);
+		$outsiderBefore = $this->stateOf(self::$outsider->id);
+
+		go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
+		$id = self::createEvent('Changed plan');
+		\go\core\orm\EntityType::push();
+		try {
+			// so SSE pushes the change and the client asks for it
+			$this->assertNotSame($freeBusyBefore, $this->stateOf(self::$freeBusyUser->id));
+			$this->assertSame($outsiderBefore, $this->stateOf(self::$outsider->id), 'A user without access got a new state');
+
+			$this->stateOf(self::$freeBusyUser->id);
+			$changes = EventModel::getChanges($freeBusyBefore, 100);
+			$this->assertContains($id, array_map('strval', $changes['changed']));
+
+			$this->stateOf(self::$outsider->id);
+			$this->assertSame([], EventModel::getChanges($outsiderBefore, 100)['changed']);
+		} finally {
+			go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
+			EventModel::delete(['id' => $id]);
+			\go\core\orm\EntityType::push();
+		}
+	}
+
 	public function testNoAlertsForFreeBusySubscriber(): void
 	{
 		go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));

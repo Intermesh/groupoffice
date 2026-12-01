@@ -122,6 +122,16 @@ abstract class Entity  extends OrmEntity {
 		return static::getState();
 	}
 
+	/**
+	 * The modSeq of the entity part of {@see getState()} for the current user
+	 *
+	 * @return int
+	 */
+	protected static function getStateModSeq(): int
+	{
+		return static::entityType()->getHighestModSeq();
+	}
+
   /**
    * Saves the model and property relations to the database
    *
@@ -674,7 +684,13 @@ abstract class Entity  extends OrmEntity {
 				->where('id', '=', $entityType->getId())
 				->single();
 
-			if(!$modSeqs || $states[0]['modSeq'] > (int) $modSeqs['highestModSeq'] || $states[0]['modSeq'] < (int) $modSeqs['changesGcModSeq']) {
+			// A user that didn't see a change for longer than the garbage collector keeps changes has a state below
+			// changesGcModSeq. Nothing the user can see was removed while the state of the user is still at it, for example
+			// when only the ACL part of the state changed. Otherwise the client would reset its data every time.
+			$removed = $modSeqs && $states[0]['modSeq'] < (int) $modSeqs['changesGcModSeq']
+				&& $states[0]['modSeq'] < static::getStateModSeq();
+
+			if(!$modSeqs || $states[0]['modSeq'] > (int) $modSeqs['highestModSeq'] || $removed) {
 				throw new CannotCalculateChanges("Can't calculate changes for '" . $entityType->getName() . "' with state: ". $sinceState .' ('.$states[0]['modSeq'].')');
 			}
 		}

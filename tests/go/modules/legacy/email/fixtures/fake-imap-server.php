@@ -2,10 +2,12 @@
 /**
  * A minimal IMAP server for tests. It answers every command with OK and writes the commands it receives to a log file.
  *
- * Usage: php fake-imap-server.php <logfile>
+ * Usage: php fake-imap-server.php <logfile> [<subject>]
  * Prints the port it listens on and stops after 30 seconds or when stdin is closed.
+ * With a subject, every mailbox has one unseen message with UID 1 and that subject, and the server supports MOVE.
  */
 $log = fopen($argv[1], 'a');
+$subject = $argv[2] ?? null;
 $server = stream_socket_server('tcp://127.0.0.1:0', $errno, $errstr);
 if (!$server) {
 	fwrite(STDERR, $errstr);
@@ -51,11 +53,23 @@ while (time() < $end) {
 			}
 			switch ($cmd) {
 				case 'CAPABILITY':
-					fwrite($stream, "* CAPABILITY IMAP4rev1 SORT\r\n$tag OK done\r\n");
+					fwrite($stream, "* CAPABILITY IMAP4rev1 SORT" . (isset($subject) ? " MOVE" : "") . "\r\n$tag OK done\r\n");
 					break;
 				case 'SELECT':
 				case 'EXAMINE':
-					fwrite($stream, "* 0 EXISTS\r\n* 0 RECENT\r\n* OK [UIDVALIDITY 1] ok\r\n* OK [UIDNEXT 1] ok\r\n$tag OK [READ-WRITE] done\r\n");
+					$exists = isset($subject) ? 1 : 0;
+					fwrite($stream, "* $exists EXISTS\r\n* 0 RECENT\r\n* OK [UIDVALIDITY 1] ok\r\n* OK [UIDNEXT " . ($exists + 1) . "] ok\r\n$tag OK [READ-WRITE] done\r\n");
+					break;
+				case 'UID SORT':
+					fwrite($stream, (isset($subject) ? "* SORT 1\r\n" : "") . "$tag OK done\r\n");
+					break;
+				case 'UID FETCH':
+					if (isset($subject)) {
+						$headers = "Subject: $subject\r\nFrom: sender@example.com\r\nDate: Mon, 30 Nov 2026 10:00:00 +0000\r\n\r\n";
+						fwrite($stream, "* 1 FETCH (UID 1 FLAGS () INTERNALDATE \"30-Nov-2026 10:00:00 +0000\" RFC822.SIZE 100 " .
+							"BODY[HEADER.FIELDS (SUBJECT FROM DATE CONTENT-TYPE X-PRIORITY TO CC)] {" . strlen($headers) . "}\r\n$headers)\r\n");
+					}
+					fwrite($stream, "$tag OK done\r\n");
 					break;
 				case 'LOGOUT':
 					fwrite($stream, "* BYE\r\n$tag OK done\r\n");

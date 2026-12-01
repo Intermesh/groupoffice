@@ -99,6 +99,7 @@ class StringUtilTest extends \PHPUnit\Framework\TestCase {
 			'handler right after quote' => ['<a href="x"onclick="alert(1)">x</a>'],
 			'uppercase handler' => ['<IMG SRC=x ONERROR=alert(1)>'],
 			'handler with newline' => ["<img src=x\nonerror=alert(1)>"],
+			'spaces before equals sign' => ['<img src=x onerror  =alert(1)>'],
 			'script element' => ['<p>a</p><script>alert(1)</script>'],
 			'javascript url' => ['<a href="javascript:alert(1)">x</a>'],
 			'javascript url with tab' => ["<a href=\"java\tscript:alert(1)\">x</a>"],
@@ -238,6 +239,58 @@ class StringUtilTest extends \PHPUnit\Framework\TestCase {
 		$result = \GO\Base\Util\StringHelper::filterXSS($html);
 		$this->assertStyleCannotBreakOut($result);
 		$this->assertNoActiveContent($result);
+	}
+
+	/**
+	 * Browsers read the content of textarea and title as text and end it at the first end tag, also inside an attribute
+	 * value. libxml parses elements in it and writes an attribute value with the HTML 4 script macro "&{" without
+	 * escaping "<" and ">".
+	 */
+	public static function rcdataBreakoutProvider(): array
+	{
+		return [
+			'textarea with script macro' => ['<div>Hello</div><textarea><p title="&{</textarea><img src=x onerror  =alert(1)>}">x</p></textarea>'],
+			'textarea with script macro later in value' => ['<textarea><p title="a &{</textarea><img src=x onerror=alert(1)>}">x</p></textarea>'],
+			'uppercase textarea' => ['<TEXTAREA><p title="&{</TEXTAREA ><img src=x onerror=alert(1)>}">x</p></TEXTAREA>'],
+			'title with script macro' => ['<title><p title="&{</title><img src=x onerror=alert(1)>}">x</p></title>'],
+			'script macro in body' => ['<p title="&{</p><img src=x onerror=alert(1)>}">x</p>'],
+		];
+	}
+
+	/**
+	 * Check the HTML like the browser reads it: textarea and title end at the first end tag and everything after it
+	 * must be sanitized.
+	 */
+	private function assertRcdataCannotBreakOut(string $html): void
+	{
+		$this->assertDoesNotMatchRegularExpression('#onerror#i', $html, "Event handler left in: " . $html);
+		preg_match_all('#<(textarea|title)[^>]*>(.*?)</\1[\s/>]#is', $html, $matches);
+		foreach ($matches[2] as $text) {
+			$this->assertStringNotContainsString('<', $text, "Element can be ended early: " . $html);
+		}
+		$this->assertNoActiveContent(preg_replace('#<(textarea|title)[^>]*>.*?</\1[^>]*>#is', '', $html));
+	}
+
+	#[\PHPUnit\Framework\Attributes\DataProvider('rcdataBreakoutProvider')]
+	public function testSanitizeHtmlRcdataCannotBreakOut(string $html)
+	{
+		$this->assertRcdataCannotBreakOut(StringUtil::sanitizeHtml($html));
+		$this->assertRcdataCannotBreakOut(StringUtil::sanitizeHtml($html, false));
+		$this->assertRcdataCannotBreakOut(\GO\Base\Util\StringHelper::filterXSS($html));
+	}
+
+	#[\PHPUnit\Framework\Attributes\DataProvider('rcdataBreakoutProvider')]
+	public function testDetectXSSFindsRcdataBreakout(string $html)
+	{
+		$this->assertTrue(StringUtil::detectXSS($html), $html);
+		$this->assertTrue(StringUtil::containsActiveContent($html), $html);
+	}
+
+	public function testSanitizeHtmlKeepsTextareaText()
+	{
+		$this->assertSame('<textarea>a &lt; b</textarea>', StringUtil::sanitizeHtml('<textarea>a &lt; b</textarea>'));
+		$this->assertSame('<textarea>x</textarea>', StringUtil::sanitizeHtml('<textarea><b>x</b></textarea>'));
+		$this->assertSame('<span title="a &{b}">x</span>', StringUtil::sanitizeHtml('<span title="a &{b}">x</span>'));
 	}
 
 	public function testSanitizeHtmlKeepsMailStyle()

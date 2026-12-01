@@ -22,11 +22,19 @@ class MessageStorePermissionTest extends TestCase
 	private $pipes;
 	private string $logFile;
 
-	private function startServer(): void
+	/**
+	 * @param string|null $subject When given, the server has one unseen message with this subject
+	 * @param string|null $folder The folder the filter on "spam" moves mail to
+	 */
+	private function startServer(?string $subject = null, ?string $folder = 'Junk', bool $markAsRead = false): void
 	{
 		$this->logFile = tempnam(sys_get_temp_dir(), 'fakeimap');
+		$command = [PHP_BINARY, __DIR__ . '/fixtures/fake-imap-server.php', $this->logFile];
+		if (isset($subject)) {
+			$command[] = $subject;
+		}
 		$this->process = proc_open(
-			[PHP_BINARY, __DIR__ . '/fixtures/fake-imap-server.php', $this->logFile],
+			$command,
 			[0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
 			$this->pipes
 		);
@@ -43,8 +51,46 @@ class MessageStorePermissionTest extends TestCase
 		$filter->account_id = $this->account->id;
 		$filter->field = 'subject';
 		$filter->keyword = 'spam';
-		$filter->folder = 'Junk';
-		$this->assertTrue($filter->save(true));
+		$filter->folder = $folder;
+		$filter->mark_as_read = $markAsRead ? '1' : '0';
+		$this->assertTrue($filter->save(true), var_export($filter->getValidationErrors(), true));
+	}
+
+	/**
+	 * Run the filters of the account on the INBOX
+	 */
+	private function filter(): string
+	{
+		$this->actAs($this->other->id);
+		$account = Account::model()->findByPk($this->account->id);
+		$this->invoke(new MessageController(), '_filterMessages', ['INBOX', $account]);
+		return file_get_contents($this->logFile);
+	}
+
+	public function testFilterMovesMatchingMail(): void
+	{
+		$this->setUpSharedAccount(\GO\Base\Model\Acl::CREATE_PERMISSION);
+		$this->startServer('cheap spam offer');
+
+		$commands = $this->filter();
+
+		$this->assertStringContainsString('UID MOVE 1 "Junk"', $commands);
+	}
+
+	/**
+	 * Filters from older versions can have an empty folder. They only mark the mail as read and the mail list still
+	 * loads.
+	 */
+	public function testFilterWithoutFolderOnlyMarksAsRead(): void
+	{
+		$this->setUpSharedAccount(\GO\Base\Model\Acl::CREATE_PERMISSION);
+		$this->startServer('cheap spam offer', '', true);
+
+		$commands = $this->filter();
+
+		$this->assertMatchesRegularExpression('/UID STORE 1 \+FLAGS.*\\\\Seen/', $commands, "The mail was not marked as read");
+		$this->assertStringNotContainsString('MOVE', $commands);
+		$this->assertStringNotContainsString('COPY', $commands);
 	}
 
 	protected function tearDown(): void

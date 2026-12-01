@@ -118,7 +118,6 @@ trait SharedAccountTrait
 	private function invoke(object $controller, string $action, array $args)
 	{
 		$method = new \ReflectionMethod($controller, $action);
-		$method->setAccessible(true);
 		ob_start();
 		try {
 			return $method->invokeArgs($controller, $args);

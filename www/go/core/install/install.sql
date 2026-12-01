@@ -498,7 +498,8 @@ ALTER TABLE `core_acl_group`
 ALTER TABLE `core_acl_group_changes`
 #   ADD PRIMARY KEY (`id`),
   ADD KEY `aclId` (`aclId`,`groupId`,`modSeq`),
-  ADD KEY `group` (`groupId`);
+  ADD KEY `group` (`groupId`),
+  ADD KEY `groupId_modSeq` (`groupId`,`modSeq`);
 
 ALTER TABLE `core_auth_method`
   ADD PRIMARY KEY (`id`),
@@ -1354,6 +1355,7 @@ CREATE TABLE `core_acl_modseq`
     `modSeq`       INT(11) NOT NULL,
     PRIMARY KEY (`entityTypeId`, `aclId`),
     KEY `aclId` (`aclId`),
+    KEY `entityTypeId_modSeq` (`entityTypeId`, `modSeq`),
     CONSTRAINT `core_acl_modseq_core_entity`
         FOREIGN KEY (`entityTypeId`)
             REFERENCES `core_entity` (`id`)

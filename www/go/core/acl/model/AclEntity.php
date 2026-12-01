@@ -36,8 +36,13 @@ abstract class AclEntity extends Entity {
 	 */
 	public static function getState($entityState = null): string
 	{
-		return parent::getState($entityState ?? static::entityType()->getHighestModSeqForUser())
+		return parent::getState($entityState ?? static::getStateModSeq())
 			. ':' . Acl::getHighestModSeqForUser();
+	}
+
+	protected static function getStateModSeq(): int
+	{
+		return static::entityType()->getHighestModSeqForUser();
 	}
 
 	/**
@@ -51,11 +56,22 @@ abstract class AclEntity extends Entity {
 		return parent::getState() . ':' . Acl::entityType()->getHighestModSeq();
 	}
 
+	/**
+	 * The permission level a user needs on the ACL to get the changes of an entity, in /changes and in the JMAP state
+	 * of the user ({@see getState()}). It must match the level at which /query and /get return the entity.
+	 *
+	 * @return int
+	 */
+	public static function getChangesAclLevel(): int
+	{
+		return Acl::LEVEL_READ;
+	}
+
 	protected static function getEntityChangesQuery($sinceModSeq): Query
 	{
 		$query = parent::getEntityChangesQuery($sinceModSeq);
 
-		Acl::applyToQuery($query, 'change.aclId');
+		Acl::applyToQuery($query, 'change.aclId', static::getChangesAclLevel());
 
 		return $query;
 	}

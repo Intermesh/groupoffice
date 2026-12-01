@@ -672,7 +672,7 @@ END;
 // Set the patterns we'll test against
 		$patterns = array(
 // Match any attribute starting with "on" or xmlns
-			'#(<[^>]+[\x00-\x20\"\'\/])(on|xmlns)[a-z]+\s?=[^>]*>?#iUu',
+			'#(<[^>]+[\x00-\x20\"\'\/])(on|xmlns)[a-z]+\s*=[^>]*>?#iUu',
 //			'#(<[^>]+[\s])(on|xmlns)[^>]*>?#iUu',
 // Match javascript:, livescript:, vbscript: and mocha: protocols
 			'!((java|live|vb)script|mocha):(\w)*!iUu',
@@ -1151,6 +1151,11 @@ END;
 		'math', 'noscript', 'noembed', 'noframes', 'xmp', 'plaintext', 'template', 'meta', 'link'];
 
 	/**
+	 * Elements whose content browsers read as text, while libxml parses elements in it
+	 */
+	const RCDATA_ELEMENTS = ['textarea', 'title'];
+
+	/**
 	 * Attributes that may contain a URL
 	 */
 	const URL_ATTRIBUTES = ['href', 'src', 'action', 'formaction', 'background', 'lowsrc', 'dynsrc', 'data', 'poster',
@@ -1269,6 +1274,17 @@ END;
 				$element->textContent = self::escapeStyleContent($element->textContent);
 			}
 
+			// Browsers read the content of these elements as text, but libxml parses the elements in it. When that is
+			// written back, an attribute value can end the element in the browser and the rest becomes HTML, eg.
+			// <textarea><p title="&{</textarea><img onerror=...>}">. Keep only the text, like the browser shows it.
+			if (in_array($elementName, self::RCDATA_ELEMENTS) && $xpath->query('*', $element)->length > 0) {
+				if (!$remove) {
+					return true;
+				}
+				$found = true;
+				$element->textContent = $element->textContent;
+			}
+
 			foreach (iterator_to_array($element->attributes) as $attribute) {
 				/** @var \DOMAttr $attribute */
 				$name = strtolower($attribute->nodeName);
@@ -1304,6 +1320,11 @@ END;
 	{
 		// Event handlers and namespaces
 		if (str_starts_with($name, 'on') || str_starts_with($name, 'xmlns') || $name === 'formaction') {
+			return true;
+		}
+
+		// libxml writes the HTML 4 script macro "&{...}" in an attribute value without escaping "<" and ">"
+		if (str_contains($value, '&{') && preg_match('/[<>]/', $value)) {
 			return true;
 		}
 
