@@ -67,6 +67,10 @@ class EmailToolProvider implements ToolProvider, ActiveItemProvider
 				break;
 			}
 		}
+		// Linking doesn't change the mailbox, so a read-only account will do. The key must be allowed to write links.
+		if (Link::isAvailable($key)) {
+			$tools[] = new Link($key);
+		}
 		return $tools;
 	}
 

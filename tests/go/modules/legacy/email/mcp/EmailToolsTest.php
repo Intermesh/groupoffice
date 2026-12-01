@@ -5,8 +5,13 @@ namespace go\modules\legacy\email;
 use go\core\event\Listeners;
 use go\core\mail\Message;
 use go\core\model\Acl;
+use go\core\model\User;
+use go\core\orm\EntityType;
+use go\modules\community\addressbook\model\AddressBook;
+use go\modules\community\addressbook\model\Contact;
 use GO\Email\EmailModule;
 use GO\Email\Mcp\Draft;
+use GO\Email\Mcp\Link;
 use GO\Email\Mcp\Query;
 use GO\Email\Model\Account;
 use go\modules\business\mcp\model\McpKey;
@@ -63,8 +68,11 @@ class EmailToolsTest extends TestCase
 
 	/**
 	 * A key of the other user, not saved
+	 *
+	 * @param array $items [accountId, mayWrite] of the picked accounts
+	 * @param array<string, bool> $entityTypes Entity name => may write, of picked entity types like "Link"
 	 */
-	private function key(array $items): McpKey
+	private function key(array $items, array $entityTypes = []): McpKey
 	{
 		$key = new McpKey();
 		$key->userId = (string) $this->other->id;
@@ -74,6 +82,12 @@ class EmailToolsTest extends TestCase
 			$entity = new McpKeyEntity($key);
 			$entity->entityTypeId = (string) Account::entityType()->getId();
 			$entity->entityId = (string) $accountId;
+			$entity->mayWrite = $mayWrite;
+			$entities[] = $entity;
+		}
+		foreach ($entityTypes as $name => $mayWrite) {
+			$entity = new McpKeyEntity($key);
+			$entity->entityTypeId = (string) EntityType::findByName($name)->getId();
 			$entity->mayWrite = $mayWrite;
 			$entities[] = $entity;
 		}
@@ -620,5 +634,112 @@ class EmailToolsTest extends TestCase
 
 		$this->expectException(ToolError::class);
 		Query::buildSearch(['subject' => "x\r\nA1 DELETE INBOX"]);
+	}
+
+	/**
+	 * A contact in a new address book, which the other user may read or not
+	 *
+	 * @return array{AddressBook, Contact}
+	 */
+	private function createContact(bool $readable): array
+	{
+		$this->actAs(User::ID_SUPER_ADMIN);
+		$book = new AddressBook();
+		$book->name = uniqid('emlink');
+		$book->setAcl($readable ? [$this->other->getPersonalGroup()->id => Acl::LEVEL_READ] : []);
+		$this->assertTrue($book->save());
+		$contact = new Contact();
+		$contact->addressBookId = $book->id;
+		$contact->firstName = 'Linked';
+		$this->assertTrue($contact->save());
+		$this->actAs($this->other->id);
+		return [$book, $contact];
+	}
+
+	private function deleteAddressBook(AddressBook $book): void
+	{
+		$this->actAs(User::ID_SUPER_ADMIN);
+		AddressBook::delete(['id' => $book->id]);
+		$this->actAs($this->other->id);
+	}
+
+	/**
+	 * Call email_link directly. The tool list only has it with the savemailas module, which needs a license.
+	 */
+	private function link(McpKey $key, array $arguments): string
+	{
+		try {
+			(new Link($key))->call($arguments + ['accountId' => (string) $this->account->id, 'mailbox' => 'INBOX', 'uids' => [1], 'toEntity' => 'Contact', 'toId' => '1']);
+		} catch (ToolError $e) {
+			return $e->getMessage();
+		}
+		$this->fail('email_link succeeded');
+	}
+
+	public function testLinkNeedsWriteAccessToLinksOnTheKey(): void
+	{
+		$account = [[$this->account->id, false]];
+
+		$this->assertFalse(Link::keyMayLink($this->key($account)));
+		$this->assertFalse(Link::keyMayLink($this->key($account, ['Link' => false])), 'reading links isn\'t enough');
+		$this->assertTrue(Link::keyMayLink($this->key($account, ['Link' => true])), 'linking doesn\'t change the mailbox, so a read-only account will do');
+	}
+
+	public function testLinkNeedsTheSavemailasModule(): void
+	{
+		if (class_exists(\GO\Savemailas\SavemailasModule::class) && \GO::modules()->savemailas) {
+			$this->assertContains('email_link', $this->toolNames($this->key([[$this->account->id, false]], ['Link' => true])));
+		} else {
+			$this->assertNotContains('email_link', $this->toolNames($this->key([[$this->account->id, false]], ['Link' => true])));
+		}
+	}
+
+	public function testLinkRefusesEntityNotPickedForTheKey(): void
+	{
+		[$book, $contact] = $this->createContact(true);
+		try {
+			$key = $this->key([[$this->account->id, false]], ['Link' => true]);
+			$this->assertStringContainsString('isn\'t allowed for this key', $this->link($key, ['toId' => (string) $contact->id]));
+		} finally {
+			$this->deleteAddressBook($book);
+		}
+	}
+
+	public function testLinkRefusesItemTheUserMayNotRead(): void
+	{
+		[$book, $contact] = $this->createContact(false);
+		try {
+			$key = $this->key([[$this->account->id, false]], ['Link' => true, 'Contact' => false]);
+			$this->assertStringContainsString('you may not read it', $this->link($key, ['toId' => (string) $contact->id]));
+		} finally {
+			$this->deleteAddressBook($book);
+		}
+	}
+
+	public function testLinkRefusesAccountThatIsNotPicked(): void
+	{
+		$key = $this->key([[$this->account->id + 1000000, false]], ['Link' => true, 'Contact' => false]);
+		$this->assertStringContainsString('isn\'t allowed for this key', $this->link($key, []));
+	}
+
+	public function testLinkToReadableItemGetsPastTheChecks(): void
+	{
+		[$book, $contact] = $this->createContact(true);
+		try {
+			$key = $this->key([[$this->account->id, false]], ['Link' => true, 'Contact' => false]);
+			// Fails on the closed IMAP port
+			$this->assertStringContainsString('Could not read message 1', $this->link($key, ['toId' => (string) $contact->id]));
+		} finally {
+			$this->deleteAddressBook($book);
+		}
+	}
+
+	public function testLinkArgumentsAreValidated(): void
+	{
+		$key = $this->key([[$this->account->id, false]], ['Link' => true, 'Contact' => false]);
+		$this->assertStringContainsString('at most ' . Link::MAX_LINK_UIDS, $this->link($key, ['uids' => range(1, Link::MAX_LINK_UIDS + 1)]));
+		$this->assertStringContainsString('"toEntity" must be', $this->link($key, ['toEntity' => 'go\\core\\model\\User']));
+		$this->assertStringContainsString('"toId" must be', $this->link($key, ['toId' => '1 OR 1=1']));
+		$this->assertStringContainsString('"description" must be', $this->link($key, ['description' => str_repeat('a', 191)]));
 	}
 }
