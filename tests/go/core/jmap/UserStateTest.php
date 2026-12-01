@@ -453,9 +453,13 @@ class UserStateTest extends TestCase
 		$book1 = $this->noteBookFor(self::$user1);
 		$book2 = $this->noteBookFor(self::$user2);
 
+		// A change before the one of user 1, so the older state below isn't 0 when this test runs first on a new
+		// database. getChanges() doesn't check a state of 0: it is the state of a client that never saw a change.
+		$this->addNote($book2);
 		$this->addNote($book1);
 		$state = $this->stateOf(self::$user1);
 		$userModSeq = $this->entityModSeq($state);
+		$this->assertGreaterThan(1, $userModSeq);
 
 		// changes user 1 can't see come after it, so the state of user 1 stays at its last change
 		$this->addNote($book2);
