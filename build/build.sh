@@ -95,6 +95,8 @@ notify() {
 	subject="GroupOffice ${VERSION:+$VERSION }$DISTRO build"
 	if [[ $status -eq 0 ]]; then
 		subject="$subject succeeded"
+	elif [[ $status -eq 130 || $status -eq 143 ]]; then
+		subject="$subject interrupted"
 	else
 		subject="$subject FAILED"
 	fi
@@ -128,9 +130,13 @@ on_exit() {
 LOG_FILE="$BUILD_ROOT/deploy/build.log"
 mkdir -p "$BUILD_ROOT/deploy"
 exec 3>&1 4>&2
-exec > >(tee "$LOG_FILE") 2>&1
+# tee ignores Ctrl+C, so the log keeps the output up to the interrupt
+exec > >(trap '' INT; tee "$LOG_FILE") 2>&1
 TEE_PID=$!
 trap on_exit EXIT
+# Without these, $? in the EXIT trap is the status of the last command after Ctrl+C or kill, which may be 0
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 # Run git with GIT_SSH_KEY, so it doesn't depend on a forwarded SSH agent, which is gone when running in
 # a detached screen
