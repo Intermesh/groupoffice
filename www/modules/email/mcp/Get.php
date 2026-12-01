@@ -91,6 +91,8 @@ class Get extends EmailTool
 			'replyTo' => (string) $message->reply_to,
 			'subject' => (string) $message->subject,
 			'date' => $message->udate ? date('c', (int) $message->udate) : null,
+			'flagged' => (bool) $message->flagged,
+			'labels' => self::labelNames((array) $message->labels, self::labels($account)),
 			'messageId' => (string) $message->message_id,
 			'text' => $truncated ? mb_substr($text, 0, self::MAX_TEXT_LENGTH) : $text,
 			'textTruncated' => $truncated,

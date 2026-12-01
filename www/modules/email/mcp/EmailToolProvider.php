@@ -12,8 +12,8 @@ use go\modules\business\mcp\ToolProvider;
 /**
  * E-mail tools for AI assistants, until e-mail has a JMAP API
  *
- * The user picks single e-mail accounts for a key. Assistants can search and read mail, and write drafts in accounts
- * picked with write access. They can't send: a person always sends the draft.
+ * The user picks single e-mail accounts for a key. Assistants can search and read mail, and write drafts, flag and
+ * label messages in accounts picked with write access. They can't send: a person always sends the draft.
  *
  * Only used when the MCP module is installed, see {@see \GO\Email\EmailModule::onMcpToolProviders()}.
  */
@@ -55,6 +55,9 @@ class EmailToolProvider implements ToolProvider
 			if ($item->mayWrite) {
 				$tools[] = new Draft($key);
 				$tools[] = new Templates($key);
+				$tools[] = new Flag($key);
+				$tools[] = new SetLabel($key);
+				$tools[] = new Move($key);
 				break;
 			}
 		}

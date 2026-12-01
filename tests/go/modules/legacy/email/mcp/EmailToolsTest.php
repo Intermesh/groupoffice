@@ -105,10 +105,16 @@ class EmailToolsTest extends TestCase
 		$this->assertContains('email_attachment', $names, 'reading attachments only needs read access');
 		$this->assertNotContains('email_draft', $names, 'drafts need write access');
 		$this->assertNotContains('email_templates', $names);
+		$this->assertNotContains('email_flag', $names, 'flagging needs write access');
+		$this->assertNotContains('email_label', $names, 'labelling needs write access');
+		$this->assertNotContains('email_move', $names, 'moving needs write access');
 
 		$names = $this->toolNames($this->key([[$this->account->id, true]]));
 		$this->assertContains('email_draft', $names);
 		$this->assertContains('email_templates', $names, 'templates are only for drafts');
+		$this->assertContains('email_flag', $names);
+		$this->assertContains('email_label', $names);
+		$this->assertContains('email_move', $names);
 		$this->assertContains('create_blob', $names, 'for attachments of drafts');
 		$this->assertNotContains('jmap_write', $names, 'an e-mail account gives no write access to JMAP entities');
 	}
@@ -480,10 +486,137 @@ class EmailToolsTest extends TestCase
 		}
 	}
 
+	/**
+	 * A key with read access on the account and write access on another one, so the tools that change mail are listed
+	 */
+	private function readOnlyKey(): McpKey
+	{
+		$key = $this->key([[$this->account->id, false], [$this->account->id + 1000, true]]);
+		$this->assertContains('email_move', $this->toolNames($key));
+		return $key;
+	}
+
+	/**
+	 * Arguments of the tools that change mail
+	 */
+	private function changes(): array
+	{
+		$message = ['accountId' => (string) $this->account->id, 'mailbox' => 'INBOX', 'uids' => [1, 2]];
+		return [
+			'email_flag' => $message + ['flagged' => true],
+			'email_label' => $message + ['label' => 'Label 1', 'add' => true],
+			'email_move' => $message + ['toMailbox' => 'Archive']
+		];
+	}
+
+	/**
+	 * Give the other user a permission level on the account
+	 */
+	private function setLevel(int $level): void
+	{
+		$this->actAs(\go\core\model\User::ID_SUPER_ADMIN);
+		$acl = Acl::findById($this->account->acl_id);
+		$acl->addGroup($this->other->getPersonalGroup()->id, $level);
+		$this->assertTrue($acl->save());
+		$this->actAs($this->other->id);
+	}
+
+	public function testChangingMailNeedsWriteAccessOnTheKey(): void
+	{
+		$this->setLevel(Acl::LEVEL_MANAGE);
+		$key = $this->readOnlyKey();
+		foreach ($this->changes() as $tool => $arguments) {
+			$result = $this->call($key, $tool, $arguments);
+			$this->assertTrue($result['isError'], $tool);
+			$this->assertStringContainsString('may only read', $result['structuredContent']['error'], $tool);
+		}
+	}
+
+	public function testChangingMailNeedsPermissionOnTheAccount(): void
+	{
+		// The user may only read the account
+		$key = $this->key([[$this->account->id, true]]);
+		foreach ($this->changes() as $tool => $arguments) {
+			$result = $this->call($key, $tool, $arguments);
+			$this->assertTrue($result['isError'], $tool);
+			$this->assertStringContainsString("don't have access", $result['structuredContent']['error'], $tool);
+		}
+	}
+
+	/**
+	 * Flagging and labelling need "Delegated", like in the web client. Moving needs "Use account".
+	 */
+	public function testMoveNeedsCreatePermission(): void
+	{
+		$this->setLevel(Account::ACL_DELEGATED_PERMISSION);
+		$key = $this->key([[$this->account->id, true]]);
+		$changes = $this->changes();
+
+		$result = $this->call($key, 'email_move', $changes['email_move']);
+		$this->assertStringContainsString("don't have access", $result['structuredContent']['error']);
+
+		// Gets past the checks and fails on the closed IMAP port
+		$result = $this->call($key, 'email_flag', $changes['email_flag']);
+		$this->assertStringContainsString('Could not flag', $result['structuredContent']['error']);
+		$result = $this->call($key, 'email_label', $changes['email_label']);
+		$this->assertStringContainsString('Could not label', $result['structuredContent']['error']);
+	}
+
+	/**
+	 * Only labels of the account are set, so the model can't set another IMAP flag like \Deleted
+	 */
+	public function testOnlyLabelsOfTheAccountAreSet(): void
+	{
+		$this->setLevel(Acl::LEVEL_CREATE);
+		$key = $this->key([[$this->account->id, true]]);
+		$this->assertNotEmpty(\GO\Email\Model\Label::model()->getAccountLabels($this->account->id), 'a new account gets default labels');
+
+		$message = ['accountId' => (string) $this->account->id, 'mailbox' => 'INBOX', 'uids' => [1], 'add' => true];
+		foreach (['\\Deleted', 'Deleted', '$label1 \\Deleted', 'unknown', ''] as $label) {
+			$result = $this->call($key, 'email_label', $message + ['label' => $label]);
+			$this->assertTrue($result['isError'], $label);
+			$this->assertStringContainsString('"label" must be', $result['structuredContent']['error'], $label);
+		}
+
+		$result = $this->call($key, 'email_query', ['accountId' => (string) $this->account->id, 'label' => '\\Deleted']);
+		$this->assertStringContainsString('"label" must be', $result['structuredContent']['error'], 'search');
+
+		// By name or keyword, in any case. Fails on the closed IMAP port.
+		foreach (['label 1', '$LABEL1'] as $label) {
+			$result = $this->call($key, 'email_label', $message + ['label' => $label]);
+			$this->assertStringContainsString('Could not label', $result['structuredContent']['error'], $label);
+		}
+	}
+
+	public function testUidsAreValidated(): void
+	{
+		$this->setLevel(Acl::LEVEL_CREATE);
+		$key = $this->key([[$this->account->id, true]]);
+		foreach ([[], ['1 2'], ['1:*'], [-1], range(1, Query::MAX_LIMIT * 3), '1'] as $uids) {
+			$result = $this->call($key, 'email_flag', ['accountId' => (string) $this->account->id, 'mailbox' => 'INBOX', 'uids' => $uids, 'flagged' => true]);
+			$this->assertTrue($result['isError'], var_export($uids, true));
+			$this->assertStringContainsString('"uids" must be', $result['structuredContent']['error'], var_export($uids, true));
+		}
+	}
+
+	public function testMoveNeedsAnotherFolder(): void
+	{
+		$this->setLevel(Acl::LEVEL_CREATE);
+		$key = $this->key([[$this->account->id, true]]);
+		$arguments = ['accountId' => (string) $this->account->id, 'mailbox' => 'INBOX', 'uids' => [1]];
+		foreach (['INBOX', '', "Archive\r\nA1 DELETE INBOX"] as $toMailbox) {
+			$result = $this->call($key, 'email_move', $arguments + ['toMailbox' => $toMailbox]);
+			$this->assertTrue($result['isError'], $toMailbox);
+			$this->assertStringContainsString('"toMailbox" must be', $result['structuredContent']['error'], $toMailbox);
+		}
+	}
+
 	public function testSearchIsEscaped(): void
 	{
 		$this->assertSame('SUBJECT "say \\"hi\\" \\\\ bye" SINCE 1-Nov-2026 UNSEEN', Query::buildSearch(['subject' => 'say "hi" \\ bye', 'after' => '2026-11-01', 'unreadOnly' => true]));
 		$this->assertSame('ALL', Query::buildSearch([]));
+		$this->assertSame('KEYWORD $label1 FLAGGED', Query::buildSearch(['label' => '\\Deleted', 'flagged' => true], '$label1'), 'the label argument itself is never used');
+		$this->assertSame('UNFLAGGED', Query::buildSearch(['flagged' => false]));
 
 		$this->expectException(ToolError::class);
 		Query::buildSearch(['subject' => "x\r\nA1 DELETE INBOX"]);

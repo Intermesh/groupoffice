@@ -104,7 +104,7 @@ class Draft extends EmailTool
 
 	public function call(array $arguments): array
 	{
-		$account = $this->account($arguments['accountId'] ?? null, true);
+		$account = $this->account($arguments['accountId'] ?? null, \GO\Base\Model\Acl::CREATE_PERMISSION);
 		if (empty($account->drafts)) {
 			throw new ToolError('E-mail account ' . $account->id . ' has no Drafts folder. The user can set one in the account settings.');
 		}
