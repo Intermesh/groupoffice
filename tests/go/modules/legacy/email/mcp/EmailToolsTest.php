@@ -3,8 +3,10 @@
 namespace go\modules\legacy\email;
 
 use go\core\event\Listeners;
+use go\core\mail\Message;
 use go\core\model\Acl;
 use GO\Email\EmailModule;
+use GO\Email\Mcp\Draft;
 use GO\Email\Mcp\Query;
 use GO\Email\Model\Account;
 use go\modules\business\mcp\model\McpKey;
@@ -184,6 +186,103 @@ class EmailToolsTest extends TestCase
 		$result = $this->call($key, 'email_draft', ['accountId' => (string) $this->account->id, 'text' => 'Hi']);
 		$this->assertTrue($result['isError']);
 		$this->assertStringContainsString('may only read', $result['structuredContent']['error']);
+	}
+
+	/**
+	 * Give the other user create permission on the account, so email_draft gets past its permission checks
+	 */
+	private function mayCreate(): void
+	{
+		$this->actAs(\go\core\model\User::ID_SUPER_ADMIN);
+		$acl = Acl::findById($this->account->acl_id);
+		$acl->addGroup($this->other->getPersonalGroup()->id, Acl::LEVEL_CREATE);
+		$this->assertTrue($acl->save());
+		$this->actAs($this->other->id);
+	}
+
+	public function testDraftOnlySendsFromAliasesOfTheAccount(): void
+	{
+		$this->mayCreate();
+
+		$this->actAs(\go\core\model\User::ID_SUPER_ADMIN);
+		$otherAccount = new Account();
+		$otherAccount->user_id = $this->owner->id;
+		$otherAccount->host = '127.0.0.1';
+		$otherAccount->port = 1;
+		$otherAccount->imap_encryption = '';
+		$otherAccount->smtp_encryption = '';
+		$otherAccount->username = 'other';
+		$otherAccount->password = 'secret';
+		$otherAccount->smtp_host = '127.0.0.1';
+		$otherAccount->smtp_port = 1;
+		$otherAccount->checkImapConnectionOnSave = false;
+		$this->assertTrue($otherAccount->save(true), var_export($otherAccount->getValidationErrors(), true));
+		try {
+			$foreignAlias = $otherAccount->addAlias('ceo@example.com', 'CEO');
+			$this->actAs($this->other->id);
+
+			$key = $this->key([[$this->account->id, true]]);
+			foreach ([(string) $foreignAlias->id, '999999999', 'x', ['1']] as $aliasId) {
+				$result = $this->call($key, 'email_draft', ['accountId' => (string) $this->account->id, 'aliasId' => $aliasId, 'text' => 'Hi']);
+				$this->assertTrue($result['isError'], var_export($aliasId, true));
+				$this->assertStringContainsString('"aliasId" must be', $result['structuredContent']['error']);
+			}
+		} finally {
+			$this->actAs(\go\core\model\User::ID_SUPER_ADMIN);
+			$otherAccount->delete(true);
+			$this->actAs($this->other->id);
+		}
+	}
+
+	public function testDraftNeedsTextOrHtml(): void
+	{
+		$this->mayCreate();
+		$key = $this->key([[$this->account->id, true]]);
+		$result = $this->call($key, 'email_draft', ['accountId' => (string) $this->account->id, 'subject' => 'Hi']);
+		$this->assertTrue($result['isError']);
+		$this->assertStringContainsString('Give the message as "text" or "html"', $result['structuredContent']['error']);
+
+		$result = $this->call($key, 'email_draft', ['accountId' => (string) $this->account->id, 'text' => 'Hi', 'signature' => 'yes']);
+		$this->assertTrue($result['isError']);
+		$this->assertStringContainsString('"signature" must be', $result['structuredContent']['error']);
+	}
+
+	public function testDraftTextGetsSignature(): void
+	{
+		$message = new Message();
+		Draft::setBody($message, "Hello\n\n", null, "John <john@example.com>\n");
+		$this->assertSame('text/plain', $message->getContentType());
+		$this->assertSame("Hello\n\nJohn <john@example.com>\n", $message->getBody());
+
+		$message = new Message();
+		Draft::setBody($message, 'Hello', null, '');
+		$this->assertSame('Hello', $message->getBody());
+	}
+
+	public function testDraftHtmlIsSanitizedAndGetsEscapedSignature(): void
+	{
+		$message = new Message();
+		Draft::setBody($message, null, '<p style="color:red" onclick="steal()">Hello</p><script>alert(1)</script><img src="x" onerror="alert(2)">', "John <b>Doe</b>\nhttps://example.com");
+		$html = $message->getBody();
+		$this->assertSame('text/html', $message->getContentType());
+		$this->assertStringContainsString('<p style="color:red">Hello</p>', $html);
+		$this->assertStringNotContainsString('<script', $html);
+		$this->assertStringNotContainsString('onclick', $html);
+		$this->assertStringNotContainsString('onerror', $html);
+		$this->assertStringContainsString('<div id="EmailSignature">John &lt;b&gt;Doe&lt;/b&gt;<br />', $html, 'the signature is plain text');
+		$this->assertStringContainsString('href="https://example.com"', $html);
+
+		$this->assertStringContainsString('Hello', $message->getAlternateBody());
+		$this->assertStringContainsString('John <b>Doe</b>', $message->getAlternateBody());
+		$this->assertStringNotContainsString('<p', $message->getAlternateBody());
+	}
+
+	public function testDraftHtmlWithOwnTextVersion(): void
+	{
+		$message = new Message();
+		Draft::setBody($message, 'Hello', '<p>Hello</p>', 'John');
+		$this->assertSame("Hello\n\nJohn\n", $message->getAlternateBody());
+		$this->assertStringContainsString('<div id="EmailSignature">John</div>', $message->getBody());
 	}
 
 	public function testAccountTheUserLostAccessToIsRefused(): void
