@@ -181,29 +181,72 @@ i.icon.em-low_priority {
 	}
 }
 
+// Holds the iframe with the message, see GO.email.MessagePanel
 .message-body{
 	background-color: white;
 	position: relative;
 	color: black;
 	color-scheme: light;
 	padding: utils.dp(16);
+}
+
+.message-body-frame {
+	display: block;
+	width: 100%;
+	height: 0; // set to the height of the message when it's loaded
+	border: 0;
+}
+
+// Hidden iframe that prints a message
+.message-print-frame {
+	position: fixed;
+	right: 0;
+	bottom: 0;
+	width: 0;
+	height: 0;
+	border: 0;
+}
+
+// The document in the iframe of the message. It loads the stylesheets of the page, so it looks the same.
+html.message-frame {
+	overflow-x: auto !important;
+	overflow-y: hidden !important;
+	height: auto !important;
+	background-color: white;
+	color-scheme: light;
+
+	> body {
+		height: auto !important;
+		overflow: visible !important;
+		margin: 0;
+		padding: 0;
+		background-color: white;
+	}
+}
+
+html.message-frame-print {
+	background-color: white;
+	color-scheme: light;
+}
+
+.message-frame-content {
+	color: black;
 
 	> * {
 		color:inherit;
 	}
 
-	// to prevent horizontal scrolling on mobiles
+	// to prevent horizontal scrolling on mobiles. The width of the screen is set by GO.email.MessagePanel, because 100vw
+	// in the frame is the width of the frame.
 	* {
-		max-width: 100vw !important;
+		max-width: var(--message-max-width, 100vw) !important;
 	}
 
-	@media screen and (max-width: 1000px) {
-		table {
-			width: auto !important;
-		}
+	// A media query in the frame would check the width of the frame, so the class is set by GO.email.MessagePanel.
+	.message-frame-narrow & table {
+		width: auto !important;
 	}
-	//  end to prevent horizontal scrolling on mobiles
-	
+
 	p.MsoListParagraph, li.MsoListParagraph, div.MsoListParagraph
 	{
 		margin-top:0cm;
