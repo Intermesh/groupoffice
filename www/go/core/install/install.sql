@@ -495,7 +495,8 @@ ALTER TABLE `core_acl_group`
 ALTER TABLE `core_acl_group_changes`
 #   ADD PRIMARY KEY (`id`),
   ADD KEY `aclId` (`aclId`,`groupId`,`modSeq`),
-  ADD KEY `group` (`groupId`);
+  ADD KEY `group` (`groupId`),
+  ADD KEY `groupId_modSeq` (`groupId`,`modSeq`);
 
 ALTER TABLE `core_auth_method`
   ADD PRIMARY KEY (`id`),

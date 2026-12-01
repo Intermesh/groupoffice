@@ -160,12 +160,109 @@ class UserStateTest extends TestCase
 	{
 		$type = Note::entityType();
 		(new \ReflectionProperty(EntityType::class, 'highestModSeqForUser'))->setValue($type, []);
+		(new \ReflectionProperty(Acl::class, 'highestModSeqForUser'))->setValue(null, []);
 		if(function_exists('apcu_enabled') && apcu_enabled()) {
 			$key = new \ReflectionMethod(EntityType::class, 'userStateCacheKey');
 			foreach([self::$user1, self::$user2] as $user) {
 				apcu_delete($key->invoke($type, $user->id));
+				apcu_delete(go()->getConfig()['db_name'] . '_acl_user_state_' . $user->id);
 			}
 		}
+	}
+
+	/**
+	 * The ACL part of the state of a user, calculated without the result of a previous check
+	 */
+	private function freshAclPartOf(User $user): int
+	{
+		$this->forgetPreviousChecks();
+		$this->actAs($user->id);
+		Acl::entityType()->clearCache();
+
+		return Acl::getHighestModSeqForUser();
+	}
+
+	/**
+	 * The ACL part as the join over all permission changes of the groups of the user calculates it
+	 */
+	private function aclPartFromAllChanges(User $user): int
+	{
+		return (int) (new Query())
+			->selectSingleValue('MAX(agc.modSeq)')
+			->from('core_acl_group_changes', 'agc')
+			->join('core_user_group', 'ugc', 'agc.groupId = ugc.groupId')
+			->where('ugc.userId', '=', $user->id)
+			->single();
+	}
+
+	private function shareWith(NoteBook $book, User ...$users): void
+	{
+		$this->actAs(User::ID_SUPER_ADMIN);
+		$book = NoteBook::findById($book->id);
+		$acl = [];
+		foreach($users as $user) {
+			$acl[$user->getPersonalGroup()->id] = Acl::LEVEL_READ;
+		}
+		$book->setAcl($acl);
+		$this->assertTrue($book->save());
+		EntityType::push();
+	}
+
+	public function testAclPartIsTheLastPermissionChangeOfTheGroupsOfTheUser(): void
+	{
+		$book = $this->noteBookFor(self::$user1);
+		$this->shareWith($book, self::$user1, self::$user2);
+
+		foreach([self::$user1, self::$user2] as $user) {
+			$this->assertSame($this->aclPartFromAllChanges($user), $this->freshAclPartOf($user));
+		}
+		$this->assertSame(Acl::entityType()->getHighestModSeq(), $this->freshAclPartOf(self::$user2));
+	}
+
+	public function testOtherProcessUsesTheSharedAclPart(): void
+	{
+		if(!function_exists('apcu_enabled') || !apcu_enabled()) {
+			$this->markTestSkipped('APCu is not enabled for the CLI, run with -d apc.enable_cli=1');
+		}
+
+		$this->shareWith($this->noteBookFor(self::$user1), self::$user1, self::$user2);
+		$aclPart = $this->freshAclPartOf(self::$user2);
+
+		// a new process of the same user: the global modSeq is queried, but not the ACL part of the user
+		(new \ReflectionProperty(Acl::class, 'highestModSeqForUser'))->setValue(null, []);
+		Acl::entityType()->clearCache();
+		Acl::entityType()->getHighestModSeq();
+		$queries = EntityType::$modSeqQueries;
+		$this->assertSame($aclPart, Acl::getHighestModSeqForUser());
+		$this->assertSame($queries, EntityType::$modSeqQueries, 'The ACL part of the other process wasn\'t used');
+
+		// a permission change of user 2 changes the global modSeq, so the shared value isn't used anymore
+		$book = $this->noteBookFor(self::$user1);
+		$this->shareWith($book, self::$user1, self::$user2);
+		(new \ReflectionProperty(Acl::class, 'highestModSeqForUser'))->setValue(null, []);
+		$this->actAs(self::$user2->id);
+		Acl::entityType()->clearCache();
+		$this->assertGreaterThan($aclPart, Acl::getHighestModSeqForUser());
+	}
+
+	public function testLegacyPermissionChangeIsCommittedWithItsModSeq(): void
+	{
+		$book = $this->noteBookFor(self::$user1);
+		$aclPart = $this->freshAclPartOf(self::$user2);
+
+		$this->actAs(User::ID_SUPER_ADMIN);
+		$acl = \GO\Base\Model\Acl::model()->findByPk($book->findAclId());
+		$this->assertTrue($acl->addGroup(self::$user2->getPersonalGroup()->id, \GO\Base\Model\Acl::READ_PERMISSION));
+		$this->assertFalse(go()->getDbConnection()->inTransaction(), 'The transaction of the change log wasn\'t closed');
+
+		$afterGrant = $this->freshAclPartOf(self::$user2);
+		$this->assertGreaterThan($aclPart, $afterGrant);
+		$this->assertSame(Acl::entityType()->getHighestModSeq(), $afterGrant);
+
+		$this->actAs(User::ID_SUPER_ADMIN);
+		$this->assertTrue($acl->removeGroup(self::$user2->getPersonalGroup()->id));
+		$this->assertFalse(go()->getDbConnection()->inTransaction());
+		$this->assertGreaterThan($afterGrant, $this->freshAclPartOf(self::$user2));
 	}
 
 	/**

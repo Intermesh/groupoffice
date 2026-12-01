@@ -1923,3 +1923,6 @@ $updates['202611301600'][] = "ALTER TABLE `core_entity` ADD COLUMN `changesGcMod
 
 // For the incremental per user JMAP state: SSE connections only read the ACLs that changed since their previous check
 $updates['202612011200'][] = "ALTER TABLE `core_acl_modseq` ADD INDEX `entityTypeId_modSeq` (`entityTypeId`, `modSeq`)";
+
+// The ACL part of the per user JMAP state reads the highest modSeq of each group of the user
+$updates['202612011500'][] = "ALTER TABLE `core_acl_group_changes` ADD INDEX `groupId_modSeq` (`groupId`, `modSeq`)";

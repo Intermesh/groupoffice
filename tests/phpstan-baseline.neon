@@ -3469,7 +3469,7 @@ parameters:
 		-
 			message: '#^Access to an undefined property GO\\Base\\Model\\AclUsersGroups\:\:\$aclId\.$#'
 			identifier: property.notFound
-			count: 2
+			count: 1
 			path: ../www/go/base/model/AclUsersGroups.php
 
 		-
@@ -3481,7 +3481,7 @@ parameters:
 		-
 			message: '#^Access to an undefined property GO\\Base\\Model\\AclUsersGroups\:\:\$groupId\.$#'
 			identifier: property.notFound
-			count: 2
+			count: 1
 			path: ../www/go/base/model/AclUsersGroups.php
 
 		-
