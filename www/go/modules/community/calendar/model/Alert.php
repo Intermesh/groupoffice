@@ -154,7 +154,7 @@ class Alert extends UserProperty {
 		}
 
 		// don't create alerts that are already stale
-		if($coreAlert->staleAt < new DateTime('now', $utcTz)) {
+		if(isset($coreAlert->staleAt) && $coreAlert->staleAt < new DateTime('now', $utcTz)) {
 			return null;
 		}
 
