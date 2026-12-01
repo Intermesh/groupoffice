@@ -36,8 +36,13 @@ abstract class AclEntity extends Entity {
 	 */
 	public static function getState($entityState = null): string
 	{
-		return parent::getState($entityState ?? static::entityType()->getHighestModSeqForUser())
+		return parent::getState($entityState ?? static::getStateModSeq())
 			. ':' . Acl::getHighestModSeqForUser();
+	}
+
+	protected static function getStateModSeq(): int
+	{
+		return static::entityType()->getHighestModSeqForUser();
 	}
 
 	/**

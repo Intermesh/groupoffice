@@ -488,6 +488,49 @@ class UserStateTest extends TestCase
 		}
 	}
 
+	public function testStateOfUserWithoutRecentChangesIsValidAfterGarbageCollection(): void
+	{
+		$type = Note::entityType();
+		$gcModSeqsBefore = (new Query())->select('id, changesGcModSeq')->from('core_entity')
+			->fetchMode(\PDO::FETCH_KEY_PAIR)->all();
+
+		$book1 = $this->noteBookFor(self::$user1);
+		$book2 = $this->noteBookFor(self::$user2);
+
+		$this->addNote($book2);
+		$state = $this->stateOf(self::$user2);
+		// changes user 2 can't see come after it
+		$this->addNote($book1);
+		$this->assertSame($state, $this->stateOf(self::$user2));
+
+		try {
+			// The garbage collector removes all changes, also the ones after the state of user 2
+			go()->getDbConnection()->update('core_change', ['createdAt' => new \DateTime('2000-01-01')],
+				(new Query())->where('entityTypeId', '=', $type->getId()))->execute();
+			$gc = new GarbageCollection();
+			(new \ReflectionMethod($gc, 'change'))->invoke($gc);
+			$this->assertGreaterThan($this->entityModSeq($state), (int) (new Query())->selectSingleValue('changesGcModSeq')
+				->from('core_entity')->where('id', '=', $type->getId())->single());
+
+			// Another part of the state changed, so the client asks for changes. Nothing user 2 can see was removed.
+			$parts = explode(':', $state);
+			$parts[3] = 0;
+			$this->stateOf(self::$user2);
+			$changes = Note::getChanges(implode(':', $parts), 100);
+			$this->assertSame($state, $changes['newState']);
+
+			// After a change user 2 can see, removed changes may have been missed
+			$this->addNote($book2);
+			$this->stateOf(self::$user2);
+			$this->expectException(CannotCalculateChanges::class);
+			Note::getChanges($state, 100);
+		} finally {
+			foreach ($gcModSeqsBefore as $id => $gcModSeq) {
+				go()->getDbConnection()->update('core_entity', ['changesGcModSeq' => $gcModSeq], ['id' => $id])->execute();
+			}
+		}
+	}
+
 	public function testSseOnlyPushesChangesTheUserCanSee(): void
 	{
 		$book1 = $this->noteBookFor(self::$user1);
