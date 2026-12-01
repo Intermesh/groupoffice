@@ -82,7 +82,8 @@ class UserStateTest extends TestCase
 	protected function tearDown(): void
 	{
 		// the entity type instance is shared by all tests in this process: don't leave a previous check of a test behind
-		(new \ReflectionProperty(EntityType::class, 'highestModSeqForUser'))->setValue(Note::entityType(), []);
+		$this->forgetPreviousChecks();
+		(new \ReflectionProperty(EntityType::class, 'aclWalkBatchSize'))->setValue(null, 500);
 		$this->actAs(User::ID_SUPER_ADMIN);
 		if ($this->noteBookIds) {
 			NoteBook::delete(['id' => $this->noteBookIds]);
@@ -153,11 +154,26 @@ class UserStateTest extends TestCase
 	}
 
 	/**
-	 * The state of a user calculated from all ACLs, without the result of a previous check in this process
+	 * Removes the results of previous checks in this process and in APCu, which other processes share
+	 */
+	private function forgetPreviousChecks(): void
+	{
+		$type = Note::entityType();
+		(new \ReflectionProperty(EntityType::class, 'highestModSeqForUser'))->setValue($type, []);
+		if(function_exists('apcu_enabled') && apcu_enabled()) {
+			$key = new \ReflectionMethod(EntityType::class, 'userStateCacheKey');
+			foreach([self::$user1, self::$user2] as $user) {
+				apcu_delete($key->invoke($type, $user->id));
+			}
+		}
+	}
+
+	/**
+	 * The state of a user calculated without the result of a previous check
 	 */
 	private function fullStateOf(User $user): string
 	{
-		(new \ReflectionProperty(EntityType::class, 'highestModSeqForUser'))->setValue(Note::entityType(), []);
+		$this->forgetPreviousChecks();
 
 		return $this->stateOf($user);
 	}
@@ -167,8 +183,88 @@ class UserStateTest extends TestCase
 	 */
 	private function setPreviousCheck(User $user, int $global, int $modSeq): void
 	{
+		$this->forgetPreviousChecks();
 		(new \ReflectionProperty(EntityType::class, 'highestModSeqForUser'))
 			->setValue(Note::entityType(), [$user->id => [$global, $modSeq]]);
+	}
+
+	/**
+	 * The highest modSeq of the ACLs the user can read, with the query on all ACLs of the user
+	 */
+	private function modSeqOfAllAcls(User $user): int
+	{
+		$this->actAs($user->id);
+		$type = Note::entityType();
+		return (new \ReflectionMethod(EntityType::class, 'getAllAclsModSeqForUser'))->invoke($type, $type->getHighestModSeq());
+	}
+
+	public function testOtherProcessUsesTheSharedState(): void
+	{
+		if(!function_exists('apcu_enabled') || !apcu_enabled()) {
+			$this->markTestSkipped('APCu is not enabled for the CLI, run with -d apc.enable_cli=1');
+		}
+
+		$book = $this->noteBookFor(self::$user1);
+		$this->addNote($book);
+		$state = $this->fullStateOf(self::$user1);
+
+		// The same process: only the global modSeqs are queried
+		$queries = EntityType::$modSeqQueries;
+		$this->stateOf(self::$user1);
+		$sameProcess = EntityType::$modSeqQueries - $queries;
+
+		// a new process of the same user, like another browser tab, doesn't query the state of the user either
+		(new \ReflectionProperty(EntityType::class, 'highestModSeqForUser'))->setValue(Note::entityType(), []);
+		$queries = EntityType::$modSeqQueries;
+		$this->assertSame($state, $this->stateOf(self::$user1));
+		$this->assertSame($sameProcess, EntityType::$modSeqQueries - $queries, 'The state of the other process wasn\'t used');
+
+		// after a push it continues from the shared state
+		$this->addNote($book);
+		(new \ReflectionProperty(EntityType::class, 'highestModSeqForUser'))->setValue(Note::entityType(), []);
+		$incremental = $this->stateOf(self::$user1);
+		$this->assertNotSame($state, $incremental);
+		$this->assertSame($this->fullStateOf(self::$user1), $incremental);
+	}
+
+	public function testFirstStateWalksPastAclsTheUserCantRead(): void
+	{
+		$book1 = $this->noteBookFor(self::$user1);
+		$this->addNote($book1);
+		$expected = Note::entityType()->getHighestModSeq();
+
+		// newer changes in two ACLs user 1 can't read, with one ACL per batch
+		$this->addNote($this->noteBookFor(self::$user2));
+		$this->addNote($this->noteBookFor(self::$user2));
+		(new \ReflectionProperty(EntityType::class, 'aclWalkBatchSize'))->setValue(null, 1);
+
+		$this->assertSame($expected, $this->entityModSeq($this->fullStateOf(self::$user1)));
+		$this->assertSame($expected, $this->modSeqOfAllAcls(self::$user1));
+	}
+
+	public function testFirstStateUsesAllAclsWhenTheWalkGivesUp(): void
+	{
+		$book1 = $this->noteBookFor(self::$user1);
+		$this->addNote($book1);
+		$expected = Note::entityType()->getHighestModSeq();
+
+		// more newer ACLs that user 1 can't read than the walk looks at
+		for($i = 0; $i <= EntityType::MAX_ACL_WALK_BATCHES; $i++) {
+			$this->addNote($this->noteBookFor(self::$user2));
+		}
+		(new \ReflectionProperty(EntityType::class, 'aclWalkBatchSize'))->setValue(null, 1);
+
+		$this->assertSame($expected, $this->entityModSeq($this->fullStateOf(self::$user1)));
+	}
+
+	public function testFirstStateIgnoresTheLastChangesWhenTheUserCantReadThem(): void
+	{
+		$this->addNote($this->noteBookFor(self::$user2));
+		$global = Note::entityType()->getHighestModSeq();
+
+		$modSeq = $this->entityModSeq($this->fullStateOf(self::$user1));
+		$this->assertLessThan($global, $modSeq);
+		$this->assertSame($this->modSeqOfAllAcls(self::$user1), $modSeq);
 	}
 
 	public function testIncrementalStateIsTheSameAsTheFullState(): void
