@@ -222,7 +222,7 @@ class Backend extends AbstractBackend
 	{
 
 		if ($addressBookId == "all") {
-			$addressBookId = $this->findAddressBooks()->selectSingleValue('addressBookId');
+			$addressBookId = $this->findAddressBooks()->selectSingleValue('a.id');
 		}
 
 		$contact = Contact::find()->where(['addressBookId' => $addressBookId, 'uri' => rawurldecode($cardUri)])->single();
@@ -294,7 +294,7 @@ class Backend extends AbstractBackend
 	public function getCards($addressBookId): array
 	{
 		if ($addressBookId == "all") {
-			$addressBookId = $this->findAddressBooks()->selectSingleValue('addressBookId');
+			$addressBookId = $this->findAddressBooks()->selectSingleValue('a.id');
 			$op = 'IN';
 		} else {
 			$op = '=';
@@ -335,7 +335,7 @@ class Backend extends AbstractBackend
 	public function updateCard($addressBookId, $cardUri, $cardData): ?string
 	{
 		if ($addressBookId == "all") {
-			$addressBookId = $this->findAddressBooks()->selectSingleValue('addressBookId');
+			$addressBookId = $this->findAddressBooks()->selectSingleValue('a.id');
 		}
 
 		$contact = Contact::find()->where(['addressBookId' => $addressBookId, 'uri' => rawurldecode($cardUri)])->single();
