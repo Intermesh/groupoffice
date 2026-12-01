@@ -465,9 +465,21 @@ class EntityType implements ArrayableInterface {
 			->from('core_acl_modseq', 'am')
 			->where('am.entityTypeId', '=', $this->id)
 			->andWhere('am.modSeq', '<=', $global);
-		Acl::applyToQuery($query, 'am.aclId');
+		Acl::applyToQuery($query, 'am.aclId', $this->getStateAclLevel());
 
 		return (int) $query->single();
+	}
+
+	/**
+	 * The permission level a user needs on an ACL for its changes, see {@see AclEntity::getChangesAclLevel()}
+	 *
+	 * @return int
+	 */
+	private function getStateAclLevel(): int
+	{
+		return is_a($this->className, AclEntity::class, true)
+			? $this->className::getChangesAclLevel()
+			: Acl::LEVEL_READ;
 	}
 
 	/**
@@ -505,7 +517,7 @@ class EntityType implements ArrayableInterface {
 			->from('core_acl_group')
 			->where('aclId', 'IN', array_keys($aclModSeqs))
 			->andWhere('groupId', 'IN', $groupIds)
-			->andWhere('level', '>=', Acl::LEVEL_READ)
+			->andWhere('level', '>=', $this->getStateAclLevel())
 			->all();
 
 		$modSeq = 0;

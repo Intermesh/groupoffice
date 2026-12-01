@@ -1190,6 +1190,17 @@ class CalendarEvent extends AclItemEntity {
 	}
 
 	/**
+	 * Users with free / busy permission see the busy events of a calendar in /query and /get, so they need the changes
+	 * too. Without them their JMAP state and SSE don't change when an event in such a calendar changes.
+	 *
+	 * @return int
+	 */
+	public static function getChangesAclLevel(): int
+	{
+		return Calendar::LEVEL_FREEBUSY;
+	}
+
+	/**
 	 * Limit a query of {@see find()} to the events the current user may see: all events in calendars with read
 	 * permission and, with $withBusyOnly, the busy events in calendars with only free / busy permission
 	 * ({@see busyCriteria()}).
