@@ -62,9 +62,13 @@ class AutoLinkTags
 		}
 
 		if ($html) {
+			$tags = '';
 			foreach ($add as $tag) {
-				$body .= self::HTML_WRAPPER . $tag . '</div>';
+				$tags .= self::HTML_WRAPPER . $tag . '</div>';
 			}
+			// Inside the body of a whole document, where a parser keeps it
+			$end = strripos($body, '</body>');
+			$body = $end === false ? $body . $tags : substr($body, 0, $end) . $tags . substr($body, $end);
 		} else {
 			$body = rtrim($body) . "\n\n" . implode("\n", $add) . "\n";
 		}

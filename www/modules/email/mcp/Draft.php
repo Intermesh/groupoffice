@@ -6,6 +6,7 @@ use GO\Email\Model\Account;
 use GO\Email\Model\Alias;
 use GO\Email\Model\ImapMessage;
 use GO\Email\Model\SavedMessage;
+use GO\Email\Util\AutoLinkTags;
 use GO\Base\Exception\AccessDenied;
 use GO\Base\Model\Template;
 use go\core\mail\Attachment;
@@ -35,6 +36,11 @@ class Draft extends EmailTool
 	 */
 	const MAX_BODY_SIZE = 1048576;
 
+	/**
+	 * Maximum number of links of a draft
+	 */
+	const MAX_LINKS = 20;
+
 	public function getName(): string
 	{
 		return 'email_draft';
@@ -53,7 +59,8 @@ class Draft extends EmailTool
 			. 'signatures. The default e-mail template of the account is used too, unless you give another "templateId" '
 			. 'or "0" for none. A template often has its own greeting and closing around your message: check it with '
 			. 'email_templates. For a reply, give "inReplyTo" with the mailbox and uid of the message. Attach files with '
-			. 'the blobIds of create_blob.';
+			. 'the blobIds of create_blob. With "links" the message is linked to items, like a contact or project, when the '
+			. 'user sends it, and the user sees the links in the composer.';
 	}
 
 	public function getInputSchema(): array
@@ -82,7 +89,22 @@ class Draft extends EmailTool
 					'required' => ['mailbox', 'uid'],
 					'additionalProperties' => false
 				],
-				'attachments' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'blobIds of create_blob']
+				'attachments' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'blobIds of create_blob'],
+				'links' => [
+					'type' => 'array',
+					'maxItems' => self::MAX_LINKS,
+					'description' => 'Items to link the message to when it is sent, like a contact or project. Find them with jmap_read. '
+						. 'Needs "Link" with write access for this key.',
+					'items' => [
+						'type' => 'object',
+						'properties' => [
+							'toEntity' => ['type' => 'string', 'description' => 'Entity name of the item, like "Contact" or "Project3"'],
+							'toId' => ['type' => 'string', 'description' => 'ID of the item']
+						],
+						'required' => ['toEntity', 'toId'],
+						'additionalProperties' => false
+					]
+				]
 			],
 			'required' => ['accountId'],
 			'additionalProperties' => false
@@ -109,6 +131,7 @@ class Draft extends EmailTool
 			throw new ToolError('E-mail account ' . $account->id . ' has no Drafts folder. The user can set one in the account settings.');
 		}
 		$alias = self::alias($account, $arguments['aliasId'] ?? null);
+		$links = $this->links($arguments['links'] ?? null);
 
 		$message = new Message();
 		$message->setFrom($alias->email, $alias->name);
@@ -135,6 +158,7 @@ class Draft extends EmailTool
 			}
 		}
 		self::setBody($message, $arguments['text'] ?? null, $arguments['html'] ?? null, $signature ? (string) $alias->signature : '', $templateHtml);
+		self::addLinkTags($message, (int) $account->id, $links);
 
 		if (isset($arguments['inReplyTo'])) {
 			$subject = $this->reply($message, $account, $arguments['inReplyTo'], $subject);
@@ -162,9 +186,69 @@ class Draft extends EmailTool
 			'subject' => $subject,
 			'from' => $alias->email,
 			'templateId' => $template ? (string) $template->id : '0',
+			'links' => $links,
 			'sent' => false,
 			'note' => 'Saved as a draft. The user can check and send it in GroupOffice.'
 		];
+	}
+
+	/**
+	 * The items to link the message to, like the composer sends them
+	 *
+	 * Only with "Link" picked for the key with write access, and only to items of entity types picked for the key that
+	 * the user may read, like email_link.
+	 *
+	 * @return array<int, array{toEntity: string, toId: string}>
+	 * @throws ToolError
+	 */
+	private function links(mixed $links): array
+	{
+		if ($links === null || $links === []) {
+			return [];
+		}
+		if (!is_array($links) || !array_is_list($links) || count($links) > self::MAX_LINKS) {
+			throw new ToolError('"links" must be a list of at most ' . self::MAX_LINKS . ' items with "toEntity" and "toId"');
+		}
+		if (!self::keyMayLink($this->key)) {
+			throw new ToolError('"links" needs "Link" with write access for this key');
+		}
+		if (!static::savemailasAvailable()) {
+			throw new ToolError('"links" needs the savemailas module, which isn\'t available');
+		}
+
+		$result = [];
+		foreach ($links as $link) {
+			if (!is_array($link)) {
+				throw new ToolError('"links" must be a list of items with "toEntity" and "toId"');
+			}
+			$this->linkItem($link['toEntity'] ?? null, $link['toId'] ?? null, 'links');
+			$item = ['toEntity' => $link['toEntity'], 'toId' => (string) $link['toId']];
+			if (!in_array($item, $result, true)) {
+				$result[] = $item;
+			}
+		}
+		return $result;
+	}
+
+	/**
+	 * Add the autolink tags of the links to the body, and to the plain text version, like the composer does
+	 *
+	 * The composer shows them as links when the user opens the draft, and savemailas links the message when it's sent.
+	 *
+	 * @param array<int, array{toEntity: string, toId: string}> $links
+	 */
+	public static function addLinkTags(Message $message, int $accountId, array $links): void
+	{
+		if (empty($links)) {
+			return;
+		}
+		$html = $message->getContentType() === 'text/html';
+		$message->setBody(AutoLinkTags::apply($message->getBody(), $html, $accountId, $links), $message->getContentType());
+
+		$alternate = $message->getAlternateBody();
+		if ($alternate !== null) {
+			$message->setAlternateBody(AutoLinkTags::apply($alternate, false, $accountId, $links));
+		}
 	}
 
 	/**

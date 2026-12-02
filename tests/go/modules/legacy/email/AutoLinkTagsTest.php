@@ -32,6 +32,13 @@ class AutoLinkTagsTest extends TestCase
 		$this->assertSame(1, substr_count($body, self::tag('Project', 2)));
 	}
 
+	public function testAddsTagsInsideBodyOfDocument(): void
+	{
+		$body = AutoLinkTags::apply('<html><body><p>Hello</p></body></html>', true, self::ACCOUNT, [self::link('Contact', 1)]);
+
+		$this->assertStringEndsWith(self::tag('Contact', 1) . '</div></body></html>', $body);
+	}
+
 	public function testAddsTagsPlain(): void
 	{
 		$body = AutoLinkTags::apply("Hello\n", false, self::ACCOUNT, [self::link('Contact', 1)]);

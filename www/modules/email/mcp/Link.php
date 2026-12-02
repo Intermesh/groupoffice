@@ -4,7 +4,6 @@ namespace GO\Email\Mcp;
 
 use GO\Email\Model\ImapMessage;
 use GO\Savemailas\Model\LinkedEmail;
-use GO\Savemailas\SavemailasModule;
 use go\modules\business\mcp\model\McpKey;
 use go\modules\business\mcp\tool\ToolError;
 
@@ -32,16 +31,7 @@ class Link extends EmailTool
 	 */
 	public static function isAvailable(McpKey $key): bool
 	{
-		return self::keyMayLink($key) && class_exists(SavemailasModule::class) && \GO::modules()->savemailas;
-	}
-
-	/**
-	 * Whether "Link" is picked for the key with write access
-	 */
-	public static function keyMayLink(McpKey $key): bool
-	{
-		$link = $key->findEntity('Link');
-		return $link && $link->mayWrite;
+		return self::keyMayLink($key) && self::savemailasAvailable();
 	}
 
 	public function getName(): string
@@ -105,7 +95,7 @@ class Link extends EmailTool
 			throw new ToolError('"description" must be a text of at most 190 characters');
 		}
 
-		$item = $this->item($arguments['toEntity'] ?? null, $arguments['toId'] ?? null);
+		$item = $this->linkItem($arguments['toEntity'] ?? null, $arguments['toId'] ?? null);
 
 		$linked = [];
 		foreach ($uids as $uid) {
@@ -129,30 +119,5 @@ class Link extends EmailTool
 			'toId' => (string) $arguments['toId'],
 			'linked' => $linked
 		];
-	}
-
-	/**
-	 * The item to link to: of an entity type picked for the key, and readable by the user
-	 *
-	 * @return \go\core\orm\Entity|\GO\Base\Db\ActiveRecord
-	 * @throws ToolError
-	 */
-	private function item(mixed $entityName, mixed $id): object
-	{
-		if (!is_string($entityName) || !preg_match('/^[A-Za-z][A-Za-z0-9_]{0,99}$/', $entityName)) {
-			throw new ToolError('"toEntity" must be an entity name, like "Contact"');
-		}
-		if (!is_scalar($id) || !ctype_digit((string) $id)) {
-			throw new ToolError('"toId" must be the ID of the item');
-		}
-		if (!$this->key->findEntity($entityName)) {
-			throw new ToolError('Entity ' . $entityName . ' isn\'t allowed for this key. Call list_entities for the entities you may use.');
-		}
-
-		$item = SavemailasModule::getLinkModel($entityName, $id);
-		if (!$item) {
-			throw new ToolError($entityName . ' ' . $id . ' wasn\'t found, or you may not read it');
-		}
-		return $item;
 	}
 }

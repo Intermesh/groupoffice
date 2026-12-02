@@ -5,6 +5,7 @@ namespace GO\Email\Mcp;
 use GO\Base\Model\Acl;
 use GO\Email\Model\Account;
 use GO\Email\Model\Label;
+use GO\Savemailas\SavemailasModule;
 use go\modules\business\mcp\tool\Tool;
 use go\modules\business\mcp\tool\ToolError;
 
@@ -168,5 +169,53 @@ abstract class EmailTool extends Tool
 			'mailbox' => ['type' => 'string', 'description' => 'Folder name, like "INBOX"'],
 			'uid' => ['type' => 'integer', 'description' => 'UID of the message in the folder']
 		];
+	}
+
+	/**
+	 * Whether the savemailas module, which links messages, can be used
+	 *
+	 * Checks the module before any of its other classes are loaded, because they're encoded in releases.
+	 */
+	protected static function savemailasAvailable(): bool
+	{
+		return class_exists(SavemailasModule::class) && \GO::modules()->savemailas;
+	}
+
+	/**
+	 * Whether "Link" is picked for the key with write access
+	 */
+	public static function keyMayLink(\go\modules\business\mcp\model\McpKey $key): bool
+	{
+		$link = $key->findEntity('Link');
+		return $link && $link->mayWrite;
+	}
+
+	/**
+	 * An item to link to: of an entity type picked for the key, and readable by the user
+	 *
+	 * Only call this when {@see savemailasAvailable()} is true.
+	 *
+	 * @param string $field Name of the argument, for the errors, like "toEntity" or "links"
+	 * @return \go\core\orm\Entity|\GO\Base\Db\ActiveRecord
+	 * @throws ToolError
+	 */
+	protected function linkItem(mixed $entityName, mixed $id, string $field = 'toEntity'): object
+	{
+		[$entityField, $idField] = $field === 'toEntity' ? ['"toEntity"', '"toId"'] : ['"toEntity" in "' . $field . '"', '"toId" in "' . $field . '"'];
+		if (!is_string($entityName) || !preg_match('/^[A-Za-z][A-Za-z0-9_]{0,99}$/', $entityName)) {
+			throw new ToolError($entityField . ' must be an entity name, like "Contact"');
+		}
+		if (!is_scalar($id) || !ctype_digit((string) $id)) {
+			throw new ToolError($idField . ' must be the ID of the item');
+		}
+		if (!$this->key->findEntity($entityName)) {
+			throw new ToolError('Entity ' . $entityName . ' isn\'t allowed for this key. Call list_entities for the entities you may use.');
+		}
+
+		$item = SavemailasModule::getLinkModel($entityName, $id);
+		if (!$item) {
+			throw new ToolError($entityName . ' ' . $id . ' wasn\'t found, or you may not read it');
+		}
+		return $item;
 	}
 }

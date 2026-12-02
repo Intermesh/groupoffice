@@ -14,6 +14,7 @@ use GO\Email\Mcp\Draft;
 use GO\Email\Mcp\Link;
 use GO\Email\Mcp\Query;
 use GO\Email\Model\Account;
+use GO\Email\Util\AutoLinkTags;
 use go\modules\business\mcp\model\McpKey;
 use go\modules\business\mcp\model\McpKeyEntity;
 use go\modules\business\mcp\Server;
@@ -741,5 +742,125 @@ class EmailToolsTest extends TestCase
 		$this->assertStringContainsString('"toEntity" must be', $this->link($key, ['toEntity' => 'go\\core\\model\\User']));
 		$this->assertStringContainsString('"toId" must be', $this->link($key, ['toId' => '1 OR 1=1']));
 		$this->assertStringContainsString('"description" must be', $this->link($key, ['description' => str_repeat('a', 191)]));
+	}
+
+	/**
+	 * Call email_draft directly with links. With $savemailas the savemailas module counts as available, which needs a
+	 * license, so the checks of the items run.
+	 */
+	private function draftWithLinks(McpKey $key, mixed $links, bool $savemailas = true): string
+	{
+		$draft = $savemailas ? new class($key) extends Draft {
+			protected static function savemailasAvailable(): bool
+			{
+				return true;
+			}
+		} : new Draft($key);
+		try {
+			$draft->call(['accountId' => (string) $this->account->id, 'text' => 'Hi', 'links' => $links]);
+		} catch (ToolError $e) {
+			return $e->getMessage();
+		}
+		$this->fail('email_draft succeeded');
+	}
+
+	public function testDraftLinksNeedWriteAccessToLinksOnTheKey(): void
+	{
+		$this->mayCreate();
+		$links = [['toEntity' => 'Contact', 'toId' => '1']];
+
+		$this->assertStringContainsString('needs "Link" with write access', $this->draftWithLinks($this->key([[$this->account->id, true]], ['Contact' => false]), $links));
+		$this->assertStringContainsString('needs "Link" with write access', $this->draftWithLinks($this->key([[$this->account->id, true]], ['Link' => false, 'Contact' => false]), $links));
+	}
+
+	public function testDraftLinksNeedTheSavemailasModule(): void
+	{
+		if (class_exists(\GO\Savemailas\SavemailasModule::class) && \GO::modules()->savemailas) {
+			$this->markTestSkipped('The savemailas module is installed');
+		}
+		$this->mayCreate();
+		$key = $this->key([[$this->account->id, true]], ['Link' => true, 'Contact' => false]);
+		$this->assertStringContainsString('needs the savemailas module', $this->draftWithLinks($key, [['toEntity' => 'Contact', 'toId' => '1']], false));
+	}
+
+	public function testDraftLinksRefuseEntityNotPickedForTheKey(): void
+	{
+		if (!class_exists(\GO\Savemailas\SavemailasModule::class)) {
+			$this->markTestSkipped('The savemailas module is required');
+		}
+		$this->mayCreate();
+		[$book, $contact] = $this->createContact(true);
+		try {
+			$key = $this->key([[$this->account->id, true]], ['Link' => true]);
+			$this->assertStringContainsString('isn\'t allowed for this key', $this->draftWithLinks($key, [['toEntity' => 'Contact', 'toId' => (string) $contact->id]]));
+		} finally {
+			$this->deleteAddressBook($book);
+		}
+	}
+
+	public function testDraftLinksRefuseItemTheUserMayNotRead(): void
+	{
+		if (!class_exists(\GO\Savemailas\SavemailasModule::class)) {
+			$this->markTestSkipped('The savemailas module is required');
+		}
+		$this->mayCreate();
+		[$book, $contact] = $this->createContact(false);
+		try {
+			$key = $this->key([[$this->account->id, true]], ['Link' => true, 'Contact' => false]);
+			$this->assertStringContainsString('you may not read it', $this->draftWithLinks($key, [['toEntity' => 'Contact', 'toId' => (string) $contact->id]]));
+		} finally {
+			$this->deleteAddressBook($book);
+		}
+	}
+
+	public function testDraftLinksToReadableItemGetPastTheChecks(): void
+	{
+		if (!class_exists(\GO\Savemailas\SavemailasModule::class)) {
+			$this->markTestSkipped('The savemailas module is required');
+		}
+		$this->mayCreate();
+		[$book, $contact] = $this->createContact(true);
+		try {
+			$key = $this->key([[$this->account->id, true]], ['Link' => true, 'Contact' => false]);
+			// Fails on the closed IMAP port
+			$this->assertStringContainsString('could not be saved', $this->draftWithLinks($key, [['toEntity' => 'Contact', 'toId' => (string) $contact->id]]));
+		} finally {
+			$this->deleteAddressBook($book);
+		}
+	}
+
+	public function testDraftLinksAreValidated(): void
+	{
+		if (!class_exists(\GO\Savemailas\SavemailasModule::class)) {
+			$this->markTestSkipped('The savemailas module is required');
+		}
+		$this->mayCreate();
+		$key = $this->key([[$this->account->id, true]], ['Link' => true, 'Contact' => false]);
+
+		$this->assertStringContainsString('"links" must be a list', $this->draftWithLinks($key, 'Contact:1'));
+		$this->assertStringContainsString('"links" must be a list', $this->draftWithLinks($key, ['a' => ['toEntity' => 'Contact', 'toId' => '1']]));
+		$this->assertStringContainsString('at most ' . Draft::MAX_LINKS, $this->draftWithLinks($key, array_fill(0, Draft::MAX_LINKS + 1, ['toEntity' => 'Contact', 'toId' => '1'])));
+		$this->assertStringContainsString('"links" must be a list', $this->draftWithLinks($key, ['Contact']));
+		$this->assertStringContainsString('"toEntity" in "links" must be', $this->draftWithLinks($key, [['toEntity' => 'go\\core\\model\\User', 'toId' => '1']]));
+		$this->assertStringContainsString('"toId" in "links" must be', $this->draftWithLinks($key, [['toEntity' => 'Contact', 'toId' => '1 OR 1=1']]));
+	}
+
+	public function testDraftLinkTagsAreAddedToBothBodies(): void
+	{
+		$links = [['toEntity' => 'Contact', 'toId' => '12']];
+		$tag = AutoLinkTags::create((int) $this->account->id, 'Contact', 12);
+
+		$message = new Message();
+		Draft::setBody($message, 'Hello', '<p>Hello</p>', 'John');
+		Draft::addLinkTags($message, (int) $this->account->id, $links);
+		$this->assertSame(1, substr_count($message->getBody(), $tag));
+		$this->assertSame(1, substr_count($message->getAlternateBody(), $tag));
+		// The composer finds them when the user opens the draft
+		$this->assertSame([['entity' => 'Contact', 'entityId' => 12]], AutoLinkTags::find($message->getBody(), true, (int) $this->account->id));
+
+		$message = new Message();
+		Draft::setBody($message, 'Hello', null, '');
+		Draft::addLinkTags($message, (int) $this->account->id, $links);
+		$this->assertSame("Hello\n\n" . $tag . "\n", $message->getBody());
 	}
 }
