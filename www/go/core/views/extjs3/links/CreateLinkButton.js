@@ -221,7 +221,7 @@ go.links.CreateLinkButton = Ext.extend(Ext.Button, {
 		});
 
 		if (i > -1) {
-			this.newLinks = this.newLinks.splice(i, 1);
+			this.newLinks.splice(i, 1);
 		} else if(record) {
 			go.Db.store("Link").set({
 				destroy: [record.id]
