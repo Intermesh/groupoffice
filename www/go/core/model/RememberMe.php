@@ -47,7 +47,7 @@ class RememberMe extends Entity {
 	public ?string $userId;
 
 	/**
-	 * Time this token expires. Defaults to one day after the token was created {@see LIFETIME}
+	 * Time this token expires. {@see LIFETIME} after it was created or last used
 	 * @var ?DateTime
 	 */							
 	public ?\DateTimeInterface $expiresAt = null;
@@ -63,10 +63,8 @@ class RememberMe extends Entity {
 	/**
 	 * A date interval for the lifetime of a token
 	 *
-	 * On each JMAP request the token's expiry time will be pushed with this interval forward in time.
-	 * So a request within this life time will keep it alive.
-	 * The client (browser) will keep it alive by using SSE or checking for updates every 2 minutes. When the
-	 * client is closed the token will be cleaned up after this lifetime.
+	 * Each time the remember me login is used ({@see verify()}) its expiry time is pushed forward with this interval.
+	 * So a login within this lifetime keeps it alive. When it isn't used it will be cleaned up after this lifetime.
 	 * 
 	 * @link http://php.net/manual/en/dateinterval.construct.php
 	 */
@@ -257,6 +255,8 @@ class RememberMe extends Entity {
 		(new Authenticate())->assertUserIdMayLogin($rememberMe->userId);
 
 		$rememberMe->setNewToken();
+		// Keep the login as long as it is used within the lifetime. Otherwise it ends a week after the password login.
+		$rememberMe->setExpiryDate();
 
 		if(!$rememberMe->save()) {
 			throw new SaveException($rememberMe);
