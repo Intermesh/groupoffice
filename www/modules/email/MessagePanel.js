@@ -192,6 +192,10 @@ GO.email.MessagePanel = Ext.extend(Ext.Panel, {
                 // });
 			},
             getLabel: function (link) {
+                // A link of a draft is made when the message is sent
+                if(link.pending) {
+                    return Ext.util.Format.htmlEncode(t("Linked when the message is sent", "email"));
+                }
                 // 2025-1513: make task list and assignee more visible if linked item is a task
                 if(link.entity === "Task") {
                     const arDesc = link.description.split(":");
@@ -203,6 +207,10 @@ GO.email.MessagePanel = Ext.extend(Ext.Panel, {
                 return Ext.util.Format.htmlEncode(link.description);
             },
 			addDeleteBtn: function(link) {
+				// A link of a draft is removed in the composer
+				if(!link.link_id) {
+					return '';
+				}
 				return '<a class="icon" onclick="GO.email.unlink('+link.link_id+');">delete</a>';
 			},
 			/**

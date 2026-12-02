@@ -5,7 +5,7 @@ namespace GO\Email\Mcp;
 use go\modules\business\mcp\tool\ToolError;
 
 /**
- * The picked e-mail accounts with their folders
+ * The picked e-mail accounts with their folders and aliases
  */
 class Mailboxes extends EmailTool
 {
@@ -21,8 +21,9 @@ class Mailboxes extends EmailTool
 
 	public function getDescription(): string
 	{
-		return 'List the e-mail accounts you may use, with their folders and unread counts. Call this first for the '
-			. 'accountId and folder names of email_query and email_get.';
+		return 'List the e-mail accounts you may use, with their folders, unread counts, labels and the aliases to send '
+			. 'from with their signatures. Call this first for the accountId and folder names of email_query and email_get, '
+			. 'the labels of email_query and email_label, and the aliasId of email_draft.';
 	}
 
 	public function getInputSchema(): array
@@ -65,9 +66,27 @@ class Mailboxes extends EmailTool
 				throw new ToolError('Could not read the folders of e-mail account ' . $account->id . ': ' . $e->getMessage());
 			}
 
+			$aliases = [];
+			foreach ($account->aliases as $alias) {
+				$aliases[] = [
+					'aliasId' => (string) $alias->id,
+					'name' => $alias->name,
+					'email' => $alias->email,
+					'default' => (bool) $alias->default,
+					'signature' => (string) $alias->signature
+				];
+			}
+
+			$labels = [];
+			foreach (self::labels($account) as $label) {
+				$labels[] = ['name' => $label->name, 'color' => '#' . $label->color];
+			}
+
 			$result[] = [
 				'accountId' => (string) $account->id,
 				'email' => EmailToolProvider::accountName($account),
+				'aliases' => $aliases,
+				'labels' => $labels,
 				'folders' => $folders
 			];
 		}

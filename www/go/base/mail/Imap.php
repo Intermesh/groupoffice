@@ -69,12 +69,20 @@ class Imap extends ImapBodyStruct
 
 	public function __destruct()
 	{
-		$this->disconnect();
+		// An exception thrown in a destructor at the end of a request is fatal and turns a successful
+		// response into a server error. The socket is closed by disconnect() anyway.
+		try {
+			$this->disconnect();
+		} catch (\Throwable $e) {
+			error_log("IMAP disconnect failed for " . $this->username . '@' . $this->server . ': ' . $e->getMessage());
+		}
 	}
 
 	public function checkConnection() :bool
 	{
-		if (!is_resource($this->handle)){
+		if (!is_resource($this->handle) || $this->state !== 'authed'){
+			// an open socket of a failed login is not a usable session
+			$this->closeSocket();
 			return $this->connect(
 							$this->server,
 							$this->port,
@@ -149,7 +157,31 @@ class Imap extends ImapBodyStruct
 		if (self::$debug && $greeting) {
 			go()->debug('S: ' . $greeting);
 		}
-		return $this->authenticate($username, $password);
+
+		try {
+			$authed = $this->authenticate($username, $password);
+		} catch (\Throwable $e) {
+			$this->closeSocket();
+			throw $e;
+		}
+
+		if (!$authed) {
+			$this->closeSocket();
+		}
+		return $authed;
+	}
+
+	/**
+	 * Close the socket without the LOGOUT exchange and reset the connection state
+	 */
+	private function closeSocket(): void
+	{
+		if (is_resource($this->handle)) {
+			@fclose($this->handle);
+		}
+		$this->handle = false;
+		$this->state = 'disconnected';
+		$this->selected_mailbox = false;
 	}
 
 	private function reconnect() {
@@ -180,19 +212,20 @@ class Imap extends ImapBodyStruct
 	public function disconnect() :bool
 	{
 		if (is_resource($this->handle)) {
-			$command = "LOGOUT\r\n";
-			$this->send_command($command);
-			$this->state = 'disconnected';
-			$result = $this->get_response();
-			$this->check_response($result);
-			fclose($this->handle);
+			try {
+				$command = "LOGOUT\r\n";
+				$this->send_command($command);
+				$this->state = 'disconnected';
+				$result = $this->get_response();
+				$this->check_response($result);
+			} finally {
+				// always release the socket, also when the LOGOUT exchange fails
+				$this->closeSocket();
+			}
 
 			foreach($this->errors as $error){
 				error_log("IMAP error ". $this->username .'@' . $this->server .': ' . $error);
 			}
-
-			$this->handle=false;
-			$this->selected_mailbox=false;
 
 			return true;
 		}

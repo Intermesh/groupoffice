@@ -54,6 +54,25 @@ class FilesModule extends \GO\Base\Module{
 
 	}
 
+	public function defineListeners() {
+		// Files tools for AI assistants, only when the MCP server module is available. Only Module.php of a business
+		// module is not encoded, so check its license before loading Server. Loading an encoded file without the
+		// SourceGuardian loader ends the script.
+		if (class_exists(\go\modules\business\mcp\Module::class) && \go\modules\business\mcp\Module::get()->isAvailable()) {
+			\go\modules\business\mcp\Server::on(\go\modules\business\mcp\Server::EVENT_TOOL_PROVIDERS, static::class, 'onMcpToolProviders');
+		}
+	}
+
+	/**
+	 * Add the files tools to the MCP server
+	 *
+	 * @param \go\core\util\ArrayObject $providers
+	 */
+	public static function onMcpToolProviders(\go\core\util\ArrayObject $providers): void
+	{
+		$providers[] = new \GO\Files\Mcp\FilesToolProvider();
+	}
+
 	/**
 	 * Default sort order when installing. If null it will be auto generated.
 	 * @return int|null

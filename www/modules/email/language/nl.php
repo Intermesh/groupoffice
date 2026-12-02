@@ -380,4 +380,5 @@ Instellingen -> Accounts -> Dubbelklik account -> Mappen.',
   'Message could not be saved because the \'Drafts\' folder is disabled.\\n\\nGo to E-mail -> Administration -> Accounts -> Double click account -> Folders to configure it.' => 'Het bericht kon niet worden opgeslagen omdat de map \'Concepten\' is uitgeschakeld.\\n\\nGa naar E-mail -> Beheer -> Accounts -> dubbelklik op het account -> Mappen om dit in te stellen.',
   'Unsubscribe href' => 'Afmeld-href',
   'Unsubscribe link' => 'Afmeldlink',
+  'Linked when the message is sent' => 'Wordt gekoppeld als het bericht wordt verzonden',
 );

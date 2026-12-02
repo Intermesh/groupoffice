@@ -261,7 +261,12 @@ go.detail.Panel = Ext.extend(Ext.Panel, {
 		}
 
 		this.currentId = id;
+		const reloading = this.reloading;
 		this.loading = this.entityStore.single(id).then((entity) => {
+			if(entity && !reloading) {
+				// For AI assistants that need to know which item "this contact" is
+				window.groupofficeCore?.activeItem?.set(this.entityStore.entity.name, id, entity.name || entity.title || entity.subject || "");
+			}
 			try {
 				return this.internalLoad(entity);
 			} catch (e) {

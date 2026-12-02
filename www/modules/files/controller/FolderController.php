@@ -1412,12 +1412,7 @@ class FolderController extends \GO\Base\Controller\AbstractModelController {
 		}
 
 		// Creating the folder saves the entity, so it requires write permission like for legacy models
-		$folderExists = !empty($entity->filesFolderId) && Folder::model()->findByPk($entity->filesFolderId, false, true);
-		if(!$folderExists && !$entity->hasPermissionLevel(Acl::LEVEL_WRITE)) {
-			throw new Forbidden();
-		}
-
-		$folder = Folder::model()->findForEntity($entity);
+		$folder = Folder::model()->findForEntityWithPermission($entity);
 		return [
 			"success" => true,
 			"files_folder_id" => $folder->id,

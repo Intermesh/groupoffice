@@ -47,6 +47,8 @@ class Query extends EmailTool
 				'after' => ['type' => 'string', 'description' => 'Received on or after this date, "YYYY-MM-DD"'],
 				'before' => ['type' => 'string', 'description' => 'Received before this date, "YYYY-MM-DD"'],
 				'unreadOnly' => ['type' => 'boolean', 'description' => 'Only unread messages'],
+				'label' => ['type' => 'string', 'description' => 'Only messages with this label, from email_mailboxes'],
+				'flagged' => ['type' => 'boolean', 'description' => 'True for only flagged messages, false for only messages without a flag'],
 				'position' => ['type' => 'integer', 'minimum' => 0, 'description' => 'Skip this many results'],
 				'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => self::MAX_LIMIT, 'description' => 'Default 10']
 			],
@@ -59,7 +61,9 @@ class Query extends EmailTool
 	{
 		$account = $this->account($arguments['accountId'] ?? null);
 		$mailbox = self::mailbox($arguments['mailbox'] ?? null);
-		$search = self::buildSearch($arguments);
+		$label = isset($arguments['label']) && $arguments['label'] !== '' ? self::label($account, $arguments['label']) : null;
+		$search = self::buildSearch($arguments, $label?->flag);
+		$labels = self::labels($account);
 
 		$position = max(0, (int) ($arguments['position'] ?? 0));
 		$limit = min(self::MAX_LIMIT, max(1, (int) ($arguments['limit'] ?? 10)));
@@ -82,6 +86,8 @@ class Query extends EmailTool
 				'subject' => (string) $message->subject,
 				'date' => $message->udate ? date('c', (int) $message->udate) : null,
 				'unread' => !$message->seen,
+				'flagged' => (bool) $message->flagged,
+				'labels' => self::labelNames((array) $message->labels, $labels),
 				'hasAttachments' => !empty($message->has_attachments)
 			];
 		}
@@ -92,9 +98,12 @@ class Query extends EmailTool
 	/**
 	 * The IMAP search criteria of the arguments
 	 *
+	 * @param array $arguments
+	 * @param string|null $labelFlag The keyword of a label of the account, see {@see EmailTool::label()}. The "label"
+	 *   argument is not used, because only labels of the account may be searched.
 	 * @throws ToolError
 	 */
-	public static function buildSearch(array $arguments): string
+	public static function buildSearch(array $arguments, ?string $labelFlag = null): string
 	{
 		$criteria = [];
 		foreach (['from' => 'FROM', 'to' => 'TO', 'subject' => 'SUBJECT', 'text' => 'TEXT'] as $name => $key) {
@@ -113,6 +122,12 @@ class Query extends EmailTool
 		}
 		if (!empty($arguments['unreadOnly'])) {
 			$criteria[] = 'UNSEEN';
+		}
+		if (isset($labelFlag)) {
+			$criteria[] = 'KEYWORD ' . $labelFlag;
+		}
+		if (isset($arguments['flagged'])) {
+			$criteria[] = $arguments['flagged'] ? 'FLAGGED' : 'UNFLAGGED';
 		}
 
 		return empty($criteria) ? 'ALL' : implode(' ', $criteria);

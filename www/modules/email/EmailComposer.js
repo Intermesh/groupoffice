@@ -1100,6 +1100,18 @@ Ext.extend(GO.email.EmailComposer, GO.Window, {
 							Ext.apply(this.sendParams, action.result.sendParams);
 
 						this.afterShowAndLoad(config);
+
+						// Links of the autolink tags in a draft, so that removing a link also removes its tag
+						if(action.result.data.autoLinks) {
+							action.result.data.autoLinks.forEach(function(link) {
+								const exists = this.createLinkButton.newLinks.some(function(l) {
+									return l.toEntity == link.entity && l.toId == link.entityId;
+								});
+								if(!exists) {
+									this.createLinkButton.addLink(link.entity, link.entityId);
+								}
+							}, this);
+						}
 						
 						if(action.result.data.account_id) {
 							this.lastLoadParams.account_id = action.result.data.account_id

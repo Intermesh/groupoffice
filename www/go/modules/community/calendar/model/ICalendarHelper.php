@@ -698,11 +698,17 @@ class ICalendarHelper {
 	}
 
 	static private function parseAttendee($vattendee) {
-		$key = str_ireplace('mailto:', '',(string)$vattendee);
-		$principalIds = Principal::findIdsByEmail($key);
+		// The value is a calendar address, usually "mailto:", but it can be another URI like "urn:uuid:". The EMAIL
+		// parameter (RFC 7986) is then the e-mail address. The calendar address stays the participant id, so that
+		// replies match it.
+		$key = trim(str_ireplace('mailto:', '',(string)$vattendee));
+		$email = !empty($vattendee['EMAIL']) ? trim((string)$vattendee['EMAIL']) : $key;
+		if($key === '') {
+			$key = $email;
+		}
+		$principalIds = $email !== '' ? Principal::findIdsByEmail($email) : [];
 
-		$p = (object)['email' => $key];
-		if(!empty($vattendee['EMAIL'])) $p->email = (string)$vattendee['EMAIL'];
+		$p = (object)['email' => $email];
 
 		if(!empty($vattendee['CUTYPE'])) {
 			$k = strtolower($vattendee['CUTYPE']);
@@ -768,6 +774,11 @@ class ICalendarHelper {
 		if(isset($vevent->ATTENDEE)) {
 			foreach ($vevent->ATTENDEE as $vattendee) {
 				list($key,$attendee) = self::parseAttendee($vattendee);
+				// Some clients, like Outlook CalDav Synchronizer, send "ATTENDEE:mailto:" for attendees without an e-mail
+				// address. A participant needs one.
+				if($key === '' || $attendee->email === '') {
+					continue;
+				}
 				$props->participants[$key] = (array)$attendee;
 			}
 		}
@@ -776,6 +787,9 @@ class ICalendarHelper {
 //			$props->replyTo = str_ireplace('mailto:', '',(string)$vevent->ORGANIZER);
 
 			list($key,$organizer) = self::parseAttendee($vevent->ORGANIZER);
+			if($key === '' || $organizer->email === '') {
+				return $props;
+			}
 
 			// default value for organizer participation status is "accepted"
 			if(empty($vevent->ORGANIZER['PARTSTAT'])) {
