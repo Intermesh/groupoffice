@@ -4,7 +4,6 @@ namespace go\core\jmap;
 
 use Exception;
 use go\core\db\DbException;
-use go\core\ErrorHandler;
 use go\core\event\EventEmitterTrait;
 use go\core\exception\NotFound;
 use go\core\acl\model\AclOwnerEntity;
@@ -413,13 +412,39 @@ abstract class EntityController extends Controller {
 		return $entity;
 	}
 
-	
+	/**
+	 * Check that all properties asked for in a "get" call exist and are readable
+	 *
+	 * The JMAP spec requires an "invalidArguments" error for a property that doesn't exist. Otherwise the entities fail
+	 * to convert to JSON later on.
+	 *
+	 * @link https://jmap.io/spec-core.html#get
+	 * @param mixed $properties The "properties" argument of the call
+	 * @throws InvalidArguments
+	 */
+	protected function validateGetProperties(mixed $properties): void
+	{
+		if(!is_array($properties)) {
+			throw new InvalidArguments("Parameter 'properties' must be an array");
+		}
+
+		$cls = $this->entityClass();
+		$readable = $cls::getReadableProperties();
+		$invalid = array_filter($properties, function($property) use ($readable) {
+			return !is_string($property) || ($property !== 'id' && !in_array($property, $readable, true));
+		});
+
+		if(!empty($invalid)) {
+			throw new InvalidArguments("Unknown properties for " . $cls::getClientName() . ": " . implode(", ", array_map(fn($p) => is_string($p) ? $p : gettype($p), $invalid)));
+		}
+	}
+
 	/**
 	 * Takes the request arguments, validates them and fills it with defaults.
 	 * 
 	 * @param array $params
 	 * @return ArrayObject
-	 * @throws InvalidArgumentException
+	 * @throws InvalidArgumentException|InvalidArguments
 	 */
 	protected function paramsGet(array $params): ArrayObject
 	{
@@ -439,7 +464,9 @@ abstract class EntityController extends Controller {
 		if(!isset($params['properties'])) {
 			$params['properties'] = [];
 		}
-		
+
+		$this->validateGetProperties($params['properties']);
+
 		if(!isset($params['accountId'])) {
 			$params['accountId'] = [];
 		}
@@ -509,15 +536,13 @@ abstract class EntityController extends Controller {
 
 		foreach($query as $e) {
 			if($this->canRead($e)) {
-				try {
-					$arr = $e->toArray();
-					// make sure the entity result has an ID property. Otherwise it's difficult to identify objects in the "list" array.
-					$arr['id'] = $e->id();
-					$unsorted[$arr['id']] = $arr;
-					$foundIds[] = $arr['id'];
-				} catch(\Throwable $ex) {
-					ErrorHandler::logException($ex);
-				}
+				// An error here fails the whole call with "serverFail". It must not be returned as "notFound", because the
+				// entity exists and the client would take it as deleted or not readable.
+				$arr = $e->toArray();
+				// make sure the entity result has an ID property. Otherwise it's difficult to identify objects in the "list" array.
+				$arr['id'] = $e->id();
+				$unsorted[$arr['id']] = $arr;
+				$foundIds[] = $arr['id'];
 			} else {
 				go()->debug("not found: ");
 				go()->debug($e);
