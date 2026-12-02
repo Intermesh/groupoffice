@@ -1,6 +1,8 @@
 <?php
 namespace go\core\jmap;
 
+use go\core\controller\User as UserController;
+use go\core\jmap\exception\InvalidArguments;
 use go\modules\community\test\controller\B as BController;
 use go\modules\community\test\model\B;
 use PHPUnit\Framework\TestCase;
@@ -94,4 +96,32 @@ class EntityControllerTest extends TestCase {
 
 	}
 
+
+	public function testGetWithReadableProperties(): void
+	{
+		$result = (new UserController())->get(['ids' => [1], 'properties' => ['id', 'username']]);
+
+		$this->assertCount(1, $result['list']);
+		$this->assertSame([], $result['notFound']);
+		$this->assertArrayHasKey('username', $result['list'][0]);
+	}
+
+	/**
+	 * A property that doesn't exist must fail the call with "invalidArguments", not return the existing entity as
+	 * "notFound"
+	 */
+	public function testGetWithUnknownPropertyIsInvalidArguments(): void
+	{
+		$this->expectException(InvalidArguments::class);
+		$this->expectExceptionMessage('doesNotExist');
+
+		(new UserController())->get(['ids' => [1], 'properties' => ['username', 'doesNotExist']]);
+	}
+
+	public function testGetWithPropertiesNotAnArrayIsInvalidArguments(): void
+	{
+		$this->expectException(InvalidArguments::class);
+
+		(new UserController())->get(['ids' => [1], 'properties' => 'username']);
+	}
 }
