@@ -61,7 +61,8 @@ class Comment extends AclItemEntity {
 	 * Section of a draft, like a reply to a support ticket that an AI assistant wrote for the user to check
 	 *
 	 * A draft is posted by changing its section to NULL. Only then the entity is told that a comment was added, so a
-	 * draft doesn't change the status of a ticket or send it to the customer.
+	 * draft isn't sent to the customer of a ticket. A new draft calls onCommentDraftAdded() of the entity instead, if it
+	 * has one, so it can tell the user that a draft is waiting, like {@see SupportTicket::onCommentDraftAdded()}.
 	 */
 	const SECTION_DRAFT = 'draft';
 
@@ -315,6 +316,7 @@ class Comment extends AclItemEntity {
 			}
 		}
 		$added = $this->isNew() ? $this->section !== self::SECTION_DRAFT : $this->isPosted();
+		$draftAdded = $this->isNew() && $this->section === self::SECTION_DRAFT;
 
 		if(!parent::internalSave()) {
 			return false;
@@ -330,6 +332,10 @@ class Comment extends AclItemEntity {
 			}
 		} else {
 			$entity = $this->findEntity();
+			if($draftAdded && method_exists($entity, 'onCommentDraftAdded')) {
+				// Someone, like an AI assistant, wrote a draft that a user must check and send
+				$entity->onCommentDraftAdded($this);
+			}
 		}
 
 		if(property_exists($entity, 'modifiedAt')) {

@@ -4,6 +4,7 @@ namespace go\modules\business\support;
 use go\core\auth\TemporaryState;
 use go\core\mail\Mailer;
 use go\core\model\Acl;
+use go\core\model\Alert;
 use go\core\model\Group;
 use go\core\model\User;
 use go\modules\business\ModuleTablesTrait;
@@ -306,7 +307,7 @@ class ModuleTest extends TestCase
 
 	/**
 	 * A ticket is only set to "in-progress" when the agent sends a reply to the customer, not when they write a draft or
-	 * a private note
+	 * a private note. A draft sets it to "needs-action", see {@see testDraftNeedsActionAndNotifies()}.
 	 */
 	public function testOnlySentReplySetsTicketInProgress(): void
 	{
@@ -326,7 +327,7 @@ class ModuleTest extends TestCase
 			$result = $this->createAsAgent(['draft' => ['section' => Comment::SECTION_DRAFT]]);
 			$this->assertArrayHasKey('draft', $result['created'], json_encode($result));
 			$draftId = $result['created']['draft']['id'];
-			$this->assertEquals('needs-action', $this->progress(), 'A draft must not change the ticket');
+			$this->assertEquals('needs-action', $this->progress(), 'A draft must not set the ticket in progress');
 
 			$result = $this->createAsAgent(['private' => ['section' => 'private']]);
 			$this->assertArrayHasKey('private', $result['created'], json_encode($result));
@@ -339,6 +340,75 @@ class ModuleTest extends TestCase
 		} finally {
 			\go\core\model\Alert::$enabled = $alerts;
 			Module::$sendMailOnComment = $sendMail;
+		}
+	}
+
+	/**
+	 * @return int[] The users with a "draft" alert for the ticket
+	 */
+	private function draftAlertUserIds(): array
+	{
+		return Alert::find()
+			->selectSingleValue('userId')
+			->where(['entityTypeId' => SupportTicket::entityType()->getId(), 'entityId' => self::$ticket->id, 'tag' => 'draft'])
+			->all();
+	}
+
+	/**
+	 * A draft, like one an AI assistant wrote, sets the ticket to "needs-action" and notifies the responsible agent, or
+	 * the writer when nobody is assigned. Sending the draft removes the notification.
+	 */
+	public function testDraftNeedsActionAndNotifies(): void
+	{
+		$alerts = Alert::$enabled;
+		$sendMail = Module::$sendMailOnComment;
+		Alert::$enabled = true;
+		Module::$sendMailOnComment = false;
+		go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
+		$ticket = SupportTicket::findById(self::$ticket->id);
+		try {
+			// Nobody assigned: the writer of the draft is notified
+			$ticket->responsibleUserId = null;
+			$ticket->setProgress('in-progress');
+			$this->assertTrue($ticket->save(), $ticket->getValidationErrorsAsString());
+
+			$result = $this->createAsAgent(['draft' => ['section' => Comment::SECTION_DRAFT]]);
+			$this->assertArrayHasKey('draft', $result['created'], json_encode($result));
+			$this->assertEquals('needs-action', $this->progress());
+			$this->assertEquals([self::$agent->id], $this->draftAlertUserIds());
+
+			// Assigned: the responsible agent is notified of a draft written by someone else
+			$ticket = SupportTicket::findById(self::$ticket->id);
+			$ticket->responsibleUserId = self::$agent->id;
+			$ticket->setProgress('in-progress');
+			$this->assertTrue($ticket->save(), $ticket->getValidationErrorsAsString());
+			Alert::deleteByEntity($ticket, 'draft');
+
+			$draft = new Comment();
+			$draft->setEntity($ticket);
+			$draft->text = 'Draft of the admin';
+			$draft->section = Comment::SECTION_DRAFT;
+			$this->assertTrue($draft->save(), $draft->getValidationErrorsAsString());
+			$this->assertEquals('needs-action', $this->progress());
+			$this->assertEquals([self::$agent->id], $this->draftAlertUserIds());
+
+			// A private note doesn't notify
+			Alert::deleteByEntity($ticket, 'draft');
+			$this->createAsAgent(['private' => ['section' => 'private']]);
+			$this->assertEquals([], $this->draftAlertUserIds());
+
+			// Sending the draft removes the notification
+			$this->createAsAgent(['draft2' => ['section' => Comment::SECTION_DRAFT]]);
+			$this->assertEquals([self::$agent->id], $this->draftAlertUserIds());
+			go()->setAuthState(new TemporaryState(self::$agent->id));
+			$result = (new CommentController())->set(['update' => [$draft->id => ['section' => null]]]);
+			$this->assertArrayHasKey($draft->id, $result['updated'], json_encode($result));
+			$this->assertEquals([], $this->draftAlertUserIds());
+		} finally {
+			Alert::$enabled = $alerts;
+			Module::$sendMailOnComment = $sendMail;
+			go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
+			Alert::deleteByEntity($ticket);
 		}
 	}
 
