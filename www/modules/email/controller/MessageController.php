@@ -553,6 +553,49 @@ Settings -> Accounts -> Double click account -> Folders.", "email");
 	}
 
 
+	/**
+	 * The links of the autolink tags of a draft, which are made when it's sent. Only items the user may read.
+	 *
+	 * @param array $existing Links of the message, which aren't repeated
+	 * @return array Like the links of actionView(), with "pending" true and no "link_id"
+	 */
+	private function draftLinks(string $html, Account $account, array $existing): array
+	{
+		$links = [];
+		foreach (AutoLinkTags::find($html, true, $account->id) as $tag) {
+			// A tag can name an entity of a module that was removed
+			try {
+				$entityType = \go\core\orm\EntityType::findByName($tag['entity']);
+			} catch (\Exception $e) {
+				$entityType = null;
+			}
+			if (!$entityType) {
+				continue;
+			}
+			foreach ($existing as $link) {
+				if ($link['entity'] === $entityType->getName() && (string) $link['model_id'] === (string) $tag['entityId']) {
+					continue 2;
+				}
+			}
+			$search = \go\core\model\Search::find(['id', 'entityId', 'entityTypeId', 'name', 'description', 'filter'])
+				->where(['entityTypeId' => $entityType->getId(), 'entityId' => $tag['entityId']])
+				->filter(['permissionLevel' => \go\core\model\Acl::LEVEL_READ])
+				->single();
+			if (!$search) {
+				continue;
+			}
+			$links[] = [
+				'entity' => $entityType->getName(),
+				'model_id' => $search->entityId,
+				'name' => $search->name,
+				'description' => $search->description,
+				'filter' => $search->filter,
+				'pending' => true
+			];
+		}
+		return $links;
+	}
+
 	private function _createAutoLinkTag($account, $model_name, $model_id)
 	{
 		return AutoLinkTags::create($account->id, $model_name, $model_id);
@@ -1444,9 +1487,13 @@ Settings -> Accounts -> Double click account -> Folders.", "email");
 				$entityType = \go\core\orm\EntityType::findById($linkedModel->entityTypeId);
 				if($entityType) {
 					$link['entity'] = $entityType->getName();
-					$response['links'][] = $link;				
+					$response['links'][] = $link;
 				}
-			}			
+			}
+
+			if ($response['isDraft']) {
+				$response['links'] = array_merge($response['links'], $this->draftLinks($response['htmlbody'] ?? '', $account, $response['links']));
+			}
 		}
 		// END OF Handle the links div in the email display panel
 		
