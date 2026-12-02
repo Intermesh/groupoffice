@@ -4,6 +4,7 @@
 - Core: AI assistants can find out which item the user has open in the web client, like an e-mail, contact or note, when the user says "this e-mail". The new MCP tool get_active_item only returns items of entities picked for the MCP key that the user may read. Installations with more than one web server need a shared cache like Redis or Memcached for this
 - E-mail: AI assistants can link e-mail messages to an item, like a contact or project, when "Link" is picked for their MCP key with write access and the savemailas module is available. The item must be of an entity picked for the key and readable by the user
 - Calendar: an attendee in an invitation or CalDAV event with an address other than "mailto:" and an EMAIL parameter, like some CalDAV servers send, wasn't recognised as a GroupOffice user
+- E-mail: links of a message are kept when it is saved as a draft and opened again, and removing a link before sending no longer links the sent message to it
 
 01-12-2026: 26.0.65
 - Core: since 26.0.64, every open browser of a user with access to many calendars or address books caused a heavy database query after each change, which could overload the database on systems with many users online. The sync state of a user is now calculated from the changed items only and shared between the user's browser tabs
