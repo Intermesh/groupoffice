@@ -181,25 +181,25 @@ export class CommentsPanel extends Component {
 						this.commentEditor
 					),
 					tbar({},
-						btn({
-							icon: "attach_file",
-							text: t("Attach file"),
-							handler: async () => {
-								const files = await browser.pickLocalFiles(true);
-								this.mask();
-								const blobs = await client.uploadMultiple((files));
-								this.unmask();
-
-								const attachments = this.commentEditor.attachments.value;
-								blobs.forEach((blob: any) => {
-									attachments.push({
-										name: blob.name,
-										blobId: blob.id
-									})
-								})
-								this.commentEditor.attachments.value = attachments;
-							}
-						}),
+						// btn({
+						// 	icon: "attach_file",
+						// 	text: t("Attach file"),
+						// 	handler: async () => {
+						// 		const files = await browser.pickLocalFiles(true);
+						// 		this.mask();
+						// 		const blobs = await client.uploadMultiple((files));
+						// 		this.unmask();
+						//
+						// 		const attachments = this.commentEditor.attachments.value;
+						// 		blobs.forEach((blob: any) => {
+						// 			attachments.push({
+						// 				name: blob.name,
+						// 				blobId: blob.id
+						// 			})
+						// 		})
+						// 		this.commentEditor.attachments.value = attachments;
+						// 	}
+						// }),
 						"->",
 						this.privateField = checkbox({
 							type: "switch",

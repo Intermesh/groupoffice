@@ -235,7 +235,7 @@ class CommentList extends Component<CommentListEventMap> implements StoreCompone
 
 			if (comment.section === "draft") {
 				commentComp.items.add(
-					tbar({cls: "comment-actions"},
+					tbar({cls: "comment-actions", overflowMenu: true},
 						// Posting the draft sends it, like a reply to the customer of a support ticket
 						comp({cls: "comment-draft-label", text: t("Draft")}),
 						btn({
