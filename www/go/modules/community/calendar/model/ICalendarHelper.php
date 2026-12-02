@@ -698,14 +698,17 @@ class ICalendarHelper {
 	}
 
 	static private function parseAttendee($vattendee) {
+		// The value is a calendar address, usually "mailto:", but it can be another URI like "urn:uuid:". The EMAIL
+		// parameter (RFC 7986) is then the e-mail address. The calendar address stays the participant id, so that
+		// replies match it.
 		$key = trim(str_ireplace('mailto:', '',(string)$vattendee));
-		if($key === '' && !empty($vattendee['EMAIL'])) {
-			$key = (string)$vattendee['EMAIL'];
+		$email = !empty($vattendee['EMAIL']) ? trim((string)$vattendee['EMAIL']) : $key;
+		if($key === '') {
+			$key = $email;
 		}
-		$principalIds = Principal::findIdsByEmail($key);
+		$principalIds = $email !== '' ? Principal::findIdsByEmail($email) : [];
 
-		$p = (object)['email' => $key];
-		if(!empty($vattendee['EMAIL'])) $p->email = (string)$vattendee['EMAIL'];
+		$p = (object)['email' => $email];
 
 		if(!empty($vattendee['CUTYPE'])) {
 			$k = strtolower($vattendee['CUTYPE']);
