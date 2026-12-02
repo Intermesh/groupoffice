@@ -28,6 +28,7 @@ use GO\Email\Model\Alias;
 use GO\Email\Model\Account;
 use GO\Email\Model\ImapMessage;
 use GO\Email\Model\Label;
+use GO\Email\Util\AutoLinkTags;
 use go\modules\community\addressbook\model\Contact;
 use go\modules\community\calendar\model\Scheduler;
 
@@ -495,6 +496,9 @@ Settings -> Accounts -> Double click account -> Folders.", "email");
 		}
 		$message = new \GO\Base\Mail\Message();
 
+		// add tags in new mail for linking later
+		$this->_createAutoLinkTagFromParams($params, $account);
+
 		$message->handleEmailFormInput($params);
 
 		$message->setFrom($alias->email, $alias->name);
@@ -530,23 +534,28 @@ Settings -> Accounts -> Double click account -> Folders.", "email");
 	}
 
 
-	private function _createAutoLinkTagFromParams(array $params, $account)
+	/**
+	 * Make the autolink tags in the body match the links of the composer: add missing tags and remove those of links that
+	 * were removed. Tags in quoted text stay.
+	 */
+	private function _createAutoLinkTagFromParams(array &$params, Account $account): void
 	{
-		$tag = '';
-		if (!empty($params['links'])) {
-			$links = json_decode($params['links'], true);
-			
-			foreach($links as $link) {			
-				$tag .= $this->_createAutoLinkTag($account,$link['toEntity'],$link['toId']);
-			}
+		if (!isset($params['links'])) {
+			return;
 		}
-		return $tag;
+		$links = json_decode($params['links'], true);
+		if (!is_array($links)) {
+			$links = [];
+		}
+
+		$field = ($params['content_type'] ?? '') == 'html' ? 'htmlbody' : 'plainbody';
+		$params[$field] = AutoLinkTags::apply($params[$field] ?? '', $field == 'htmlbody', $account->id, $links);
 	}
 
 
 	private function _createAutoLinkTag($account, $model_name, $model_id)
 	{
-		return "[link:".base64_encode($_SERVER['SERVER_NAME'].','.$account->id.','.$model_name.','.$model_id)."]";
+		return AutoLinkTags::create($account->id, $model_name, $model_id);
 	}
 
 	private function _findUnknownRecipients(array $params)
@@ -608,15 +617,7 @@ Settings -> Accounts -> Double click account -> Folders.", "email");
 		$message = new SmimeMessage();
 
 		// add tags in new mail for linking later
-		$tag = $this->_createAutoLinkTagFromParams($params, $account);
-
-		if(!empty($tag)){
-			if($params['content_type']=='html') {
-				$params['htmlbody'] .= '<div style="width:1px;height:1px;padding-left:1px;overflow:hidden">' . $tag . '</div>';
-			} else {
-				$params['plainbody'] .= "\n\n" . $tag . "\n\n";
-			}
-		}
+		$this->_createAutoLinkTagFromParams($params, $account);
 
 		// insert params into new SmimeMessage
 		$message->handleEmailFormInput($params);
@@ -953,6 +954,7 @@ Settings -> Accounts -> Double click account -> Folders.", "email");
 
 	protected function actionOpenDraft(array $params)
 	{
+		$account = null;
 		if (!empty($params['uid'])) {
 			$account = Account::model()->findByPk($params['account_id']);
 			$message = ImapMessage::model()->findByUid($account, $params['mailbox'], $params['uid']);
@@ -963,7 +965,13 @@ Settings -> Accounts -> Double click account -> Folders.", "email");
 		}
 		$response['data'] = $message->toOutputArray($params['content_type'] == 'html', true,false,false);
 
-		if (!empty($params['uid'])) {
+		// The composer adds the links of the autolink tags, so a removed link removes its tag when the draft is saved
+		if ($account) {
+			$html = $params['content_type'] == 'html';
+			$response['data']['autoLinks'] = AutoLinkTags::find($response['data'][$html ? 'htmlbody' : 'plainbody'] ?? '', $html, $account->id);
+		}
+
+		if ($account) {
 			$alias = $this->_findAliasFromRecipients($account, $message->from,0,true);	
 			
 			if($alias) {
@@ -975,7 +983,7 @@ Settings -> Accounts -> Double click account -> Folders.", "email");
 			// A reply that was saved as a draft, by the composer or an AI assistant. Keep the thread and mark the message
 			// it replies to as answered when it's sent, like a reply that is sent right away.
 			$response['sendParams']['in_reply_to'] = $message->in_reply_to;
-			if (!empty($params['uid'])) {
+			if ($account) {
 				$replyUid = $this->findUidByMessageId($account, 'INBOX', $message->in_reply_to);
 				if ($replyUid) {
 					$response['sendParams']['reply_uid'] = $replyUid;
