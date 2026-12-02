@@ -1,3 +1,10 @@
+- E-mail: AI assistants can write e-mail drafts in HTML, from any alias of the account. The default e-mail template of the account or another template, and the signature of the alias are added, like in the composer
+- E-mail: AI assistants can flag, label and move messages in e-mail accounts that they may change, and search for flagged and labelled messages
+- Files: AI assistants can use files when "All files" is picked for their MCP key: list folders, get the folder of an item like a project or contact, and download files. With write access they can also create folders, upload files and move files and folders, but not delete. The permissions of the folders apply
+- Core: AI assistants can find out which item the user has open in the web client, like an e-mail, contact or note, when the user says "this e-mail". The new MCP tool get_active_item only returns items of entities picked for the MCP key that the user may read. Installations with more than one web server need a shared cache like Redis or Memcached for this
+- E-mail: AI assistants can link e-mail messages to an item, like a contact or project, when "Link" is picked for their MCP key with write access and the savemailas module is available. The item must be of an entity picked for the key and readable by the user
+- Calendar: an attendee in an invitation or CalDAV event with an address other than "mailto:" and an EMAIL parameter, like some CalDAV servers send, wasn't recognised as a GroupOffice user
+
 01-12-2026: 26.0.65
 - Core: since 26.0.64, every open browser of a user with access to many calendars or address books caused a heavy database query after each change, which could overload the database on systems with many users online. The sync state of a user is now calculated from the changed items only and shared between the user's browser tabs
 - Core: since 26.0.64, the browser emptied and reloaded its data of a module, like notes or address books, when the user hadn't seen a change in it for longer than changes are kept (30 days by default) and something else changed, like a permission
