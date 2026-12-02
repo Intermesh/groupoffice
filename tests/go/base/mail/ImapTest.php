@@ -166,6 +166,22 @@ class ImapTest extends TestCase {
 		$this->assertFalse(is_resource($handle));
 	}
 
+	public function testDestructDoesNotThrowWhenLogoutFails()
+	{
+		$imap = new Imap();
+		// read only stream, so sending LOGOUT fails
+		$handle = fopen('php://memory', 'r');
+		$imap->handle = $handle;
+		$log = ini_set('error_log', '/dev/null');
+		try {
+			$imap->__destruct();
+		} finally {
+			ini_set('error_log', $log);
+		}
+		$this->assertFalse($imap->handle);
+		$this->assertFalse(is_resource($handle));
+	}
+
 	public function testCheckConnectionDoesNotReuseUnauthenticatedSocket()
 	{
 		$imap = new Imap();

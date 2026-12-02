@@ -69,7 +69,13 @@ class Imap extends ImapBodyStruct
 
 	public function __destruct()
 	{
-		$this->disconnect();
+		// An exception thrown in a destructor at the end of a request is fatal and turns a successful
+		// response into a server error. The socket is closed by disconnect() anyway.
+		try {
+			$this->disconnect();
+		} catch (\Throwable $e) {
+			error_log("IMAP disconnect failed for " . $this->username . '@' . $this->server . ': ' . $e->getMessage());
+		}
 	}
 
 	public function checkConnection() :bool
