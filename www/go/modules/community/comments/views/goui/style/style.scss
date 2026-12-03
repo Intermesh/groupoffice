@@ -154,6 +154,10 @@
 .goui .comment-comment.draft {
   outline: dp(2) dashed $colorNotice;
   outline-offset: dp(-2);
+
+  body.dark & {
+    outline-color: white;
+  }
 }
 
 .goui .comment-draft-label {
