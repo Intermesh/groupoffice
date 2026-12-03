@@ -15,9 +15,12 @@ class PdfRenderer extends Fpdi {
 
 	/**
 	 * The default font to use in the PDF
-	 * @var string
+	 *
+	 * Null uses the system setting, see {@see \go\core\model\Settings::resolvePdfFont()}
+	 *
+	 * @var string|null
 	 */
-	public $defaultFont = 'dejavusans';
+	public $defaultFont = null;
 
 	/**
 	 * Default font size in pt
@@ -42,6 +45,8 @@ class PdfRenderer extends Fpdi {
 	public function __construct($orientation = 'P', $unit = 'mm', $size = 'A4') {
 
 		parent::__construct($orientation, $unit, $size);
+
+		$this->defaultFont ??= go()->getSettings()->resolvePdfFont();
 
 		$this->SetFont($this->defaultFont, "", $this->defaultFontSize);
 

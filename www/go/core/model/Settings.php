@@ -105,6 +105,46 @@ class Settings extends core\Settings {
 	public $language;
 	
 	/**
+	 * Default font of generated PDF files, for example "kozgopromedium" for Japanese.
+	 *
+	 * Null picks a font that supports the system language. See {@see resolvePdfFont()}.
+	 * It can also be set in config.php with $config['core']['pdfFont'].
+	 *
+	 * @var string|null
+	 */
+	public $pdfFont = null;
+
+	/**
+	 * TCPDF fonts that support the characters of a system language. Western fonts like
+	 * DejaVu Sans don't have Chinese, Japanese and Korean characters. Each of these CID fonts
+	 * only covers the character set of its own language.
+	 */
+	const PDF_LANGUAGE_FONTS = [
+		'ja' => 'kozgopromedium',
+		'cn' => 'stsongstdlight',
+		'zh_tw' => 'msungstdlight',
+		'ko' => 'hysmyeongjostdmedium',
+	];
+
+	/**
+	 * Get the font for generated PDF files
+	 *
+	 * Returns the "pdfFont" setting when it's set, otherwise a font that supports the
+	 * system language, otherwise the given fallback.
+	 *
+	 * @param string|null $fallback Font of the PDF when the system language works with any font
+	 * @return string|null
+	 */
+	public function resolvePdfFont(?string $fallback = 'dejavusans'): ?string
+	{
+		if(!empty($this->pdfFont)) {
+			return $this->pdfFont;
+		}
+
+		return self::PDF_LANGUAGE_FONTS[$this->language] ?? $fallback;
+	}
+
+	/**
 	 * The title of the GroupOffice environment
 	 * 
 	 * @var string
