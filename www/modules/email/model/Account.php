@@ -407,14 +407,25 @@ class Account extends \GO\Base\Db\ActiveRecord
 	}
 
 	/**
+	 * Check if the current user has the "Change accounts" right of the e-mail module. It allows creating accounts and
+	 * changing their server settings.
+	 *
+	 * @return bool
+	 */
+	public static function mayChangeAccounts(): bool
+	{
+		$module = \go\core\model\Module::findByName('legacy', 'email');
+		return $module && !empty($module->getUserRights()->mayChangeAccounts);
+	}
+
+	/**
 	 * Only users with the "Change accounts" right of the e-mail module may create accounts.
 	 *
 	 * @return int
 	 */
 	protected function getPermissionLevelForNewModel()
 	{
-		$module = \go\core\model\Module::findByName('legacy', 'email');
-		return $module && !empty($module->getUserRights()->mayChangeAccounts) ? \GO\Base\Model\Acl::MANAGE_PERMISSION : \GO\Base\Model\Acl::READ_PERMISSION;
+		return self::mayChangeAccounts() ? \GO\Base\Model\Acl::MANAGE_PERMISSION : \GO\Base\Model\Acl::READ_PERMISSION;
 	}
 
 	/**

@@ -7,12 +7,13 @@ use go\core\controller\Module as ModuleController;
 use go\core\model\Module;
 use go\core\model\User;
 use GO\Base\Exception\AccessDenied;
+use GO\Email\Controller\AccountController;
 use GO\Email\Model\Account;
 use PHPUnit\Framework\TestCase;
 
 /**
- * The "Change accounts" right of the e-mail module allows creating e-mail accounts. It doesn't allow changing the
- * settings and permissions of the module, which need "Manage".
+ * The "Change accounts" right of the e-mail module allows creating e-mail accounts and changing their server settings.
+ * It doesn't allow changing the settings and permissions of the module, which need "Manage".
  */
 class AccountRightsTest extends TestCase
 {
@@ -169,5 +170,69 @@ class AccountRightsTest extends TestCase
 		$this->assertSame('forbidden', $result['notUpdated'][self::$module->id]->type ?? null);
 		$this->assertSame(2, (int) go()->getDbConnection()->selectSingleValue('rights')->from('core_permission')
 			->where(['moduleId' => self::$module->id, 'groupId' => $groupId])->single());
+	}
+
+	/**
+	 * An account of the user, created by the administrator. The user manages it through its ACL.
+	 */
+	private function createOwnAccount(): Account
+	{
+		$this->actAs(User::ID_SUPER_ADMIN);
+		$account = $this->newAccount();
+		$this->assertTrue($account->save(), var_export($account->getValidationErrors(), true));
+		$account->addAlias(self::$user->email, 'Before');
+		$this->account = $account;
+		return $account;
+	}
+
+	/**
+	 * Submit the account dialog like the client does, with the fields of the Server tab
+	 */
+	private function submit(Account $account): array
+	{
+		$this->actAs(self::$user->id);
+		$method = new \ReflectionMethod(AccountController::class, 'actionSubmit');
+		ob_start();
+		try {
+			return $method->invoke(new AccountController(), [
+				'id' => $account->id,
+				'name' => 'After',
+				'signature' => '',
+				'signature_below_reply' => 1,
+				'smtp_host' => 'smtp.example.com',
+				'smtp_port' => 2525,
+			]);
+		} finally {
+			ob_end_clean();
+		}
+	}
+
+	public function testUserWithoutChangeAccountsMayNotChangeServerSettings(): void
+	{
+		$this->grant([]);
+		$account = $this->createOwnAccount();
+
+		$response = $this->submit($account);
+		$this->assertTrue($response['success'], var_export($response, true));
+
+		$account = Account::model()->findByPk($account->id);
+		$this->assertSame('127.0.0.1', $account->smtp_host);
+		$this->assertEquals(1, $account->smtp_port);
+		// other settings are saved
+		$this->assertEquals(1, $account->signature_below_reply);
+		$this->assertSame('After', $account->getDefaultAlias()->name);
+	}
+
+	public function testUserWithChangeAccountsMayChangeServerSettings(): void
+	{
+		$this->grant(['mayChangeAccounts']);
+		$account = $this->createOwnAccount();
+
+		$response = $this->submit($account);
+		$this->assertTrue($response['success'], var_export($response, true));
+
+		$account = Account::model()->findByPk($account->id);
+		$this->assertSame('smtp.example.com', $account->smtp_host);
+		$this->assertEquals(2525, $account->smtp_port);
 	}
 }
