@@ -139,6 +139,15 @@
     color: $colorNotice;
     content: "edit_note";
   }
+
+  // The status colours are hard to read on the dark comment background. Only an error stands out.
+  body.dark &:after {
+    color: white;
+  }
+
+  body.dark &.senderror:after {
+    color: var(--hue-red);
+  }
 }
 
 // A draft isn't sent yet
