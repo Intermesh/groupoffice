@@ -2,6 +2,7 @@
 namespace go\modules\community\davclient\controller;
 
 use go\core\auth\TemporaryState;
+use go\core\model\Acl;
 use go\core\model\Group;
 use go\core\model\Module as ModuleModel;
 use go\core\model\Permission;
@@ -120,6 +121,20 @@ class DavAccountTest extends TestCase
 
 		$this->assertArrayHasKey($this->accountId, $result['updated'] ?? [], var_export($result, true));
 		$this->assertSame('Changed', $this->storedName());
+	}
+
+	public function testUserWithoutChangeAccountCannotCreateAccount(): void
+	{
+		$this->actAs($this->user->id);
+		$this->assertFalse((new DavAccountModel())->hasPermissionLevel(Acl::LEVEL_CREATE));
+	}
+
+	public function testUserWithChangeAccountCanCreateAccount(): void
+	{
+		$this->setRights(['mayChangeAccount' => true]);
+
+		$this->actAs($this->user->id);
+		$this->assertTrue((new DavAccountModel())->hasPermissionLevel(Acl::LEVEL_CREATE));
 	}
 
 	public function testUserCannotSyncAccountOfOtherUser(): void

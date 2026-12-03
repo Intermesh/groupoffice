@@ -115,7 +115,7 @@ class DavAccount extends AclOwnerEntity {
 	protected function canCreate(): bool
 	{
 		return Module::findByName('community', 'davclient')
-			->getUserRights()->mayManage;
+			->getUserRights()->mayChangeAccount;
 	}
 
 	public function http() {
