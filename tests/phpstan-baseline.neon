@@ -7427,12 +7427,6 @@ parameters:
 			path: ../www/go/core/util/JSON.php
 
 		-
-			message: '#^Constant K_PATH_FONTS not found\.$#'
-			identifier: constant.notFound
-			count: 1
-			path: ../www/go/core/util/PdfRenderer.php
-
-		-
 			message: '#^PHPDoc tag @var has invalid value \(TemplateParser;\)\: Unexpected token ";", expected TOKEN_HORIZONTAL_WS at offset 31 on line 3$#'
 			identifier: phpDoc.parseError
 			count: 1

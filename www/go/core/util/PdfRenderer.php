@@ -129,7 +129,7 @@ class PdfRenderer extends Fpdi {
 	 * @throws Exception
 	 */
 	public static function getFonts() : array {
-		$folder = new Folder(K_PATH_FONTS);
+		$folder = new Folder(self::fontsPath());
 		$files = $folder->find([
 			'regex' => '/.*\.php/'
 		]);
@@ -142,6 +142,29 @@ class PdfRenderer extends Fpdi {
 		}
 
 		return $fonts;
+	}
+
+	/**
+	 * Check if a font is installed in the TCPDF fonts folder
+	 *
+	 * @param string $font Font name like "dejavusans"
+	 * @return bool
+	 */
+	public static function fontExists(string $font): bool
+	{
+		// The name becomes part of a file path
+		if(!preg_match('/^[a-z0-9_]+$/', $font)) {
+			return false;
+		}
+		return is_file(self::fontsPath() . $font . '.php');
+	}
+
+	/**
+	 * The TCPDF fonts folder, with a trailing slash. TCPDF defines it when this class loads.
+	 */
+	private static function fontsPath(): string
+	{
+		return constant('K_PATH_FONTS');
 	}
 
 	public static function addTTFFont(string $ttfPath) {

@@ -908,6 +908,11 @@ class Settings extends core\Settings {
 			$this->setValidationError('systemEmail', core\validate\ErrorCode::MALFORMED);
 		}
 
+		// A font that doesn't exist breaks every PDF
+		if($this->isModified('pdfFont') && !empty($this->pdfFont) && !core\util\PdfRenderer::fontExists($this->pdfFont)) {
+			$this->setValidationError('pdfFont', core\validate\ErrorCode::INVALID_INPUT, go()->t("The PDF font isn't installed"));
+		}
+
 		if($this->isModified('license')) {
 			if(isset($this->license)) {
 				if(!go()->getEnvironment()->hasIoncube()) {

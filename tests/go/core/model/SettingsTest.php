@@ -159,4 +159,24 @@ class SettingsTest extends TestCase
 			}
 		}
 	}
+
+	public static function pdfFontValidationProvider(): array
+	{
+		return [
+			'Automatic' => ['', true],
+			'Installed font' => ['kozgopromedium', true],
+			'Unknown font' => ['nosuchfont', false],
+			'Path traversal' => ['../../tcpdf', false],
+		];
+	}
+
+	#[DataProvider('pdfFontValidationProvider')]
+	public function testPdfFontMustBeInstalled(string $font, bool $valid): void
+	{
+		$settings = go()->getSettings();
+		$settings->pdfFont = $font;
+
+		$this->assertSame($valid, $settings->validate());
+		$this->assertSame(!$valid, $settings->hasValidationErrors('pdfFont'));
+	}
 }
