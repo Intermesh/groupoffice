@@ -84,6 +84,20 @@ class LanguageTest extends \PHPUnit\Framework\TestCase
 		$this->assertSame('nl', Language::normalizeIsoCode('nl'));
 	}
 
+	/**
+	 * Legacy code checks hasLanguage() before it calls setLanguage(), like \GO::language()->setLanguage()
+	 */
+	public function testLegacySetLanguageAcceptsOldChineseCode() {
+		$this->assertTrue(go()->getLanguage()->hasLanguage('cn'));
+
+		$old = \GO::language()->setLanguage('cn');
+		try {
+			$this->assertSame('zh_cn', \GO::language()->getLanguage());
+		} finally {
+			\GO::language()->setLanguage($old);
+		}
+	}
+
 	public function testOldChineseCodeLoadsSimplifiedChinese() {
 		$lang = new Language();
 		$lang->setLanguage('cn');

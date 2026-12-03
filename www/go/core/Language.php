@@ -406,7 +406,7 @@ class Language {
 	}
 
 	public function hasLanguage($lang) {
-		return $this->findLangFile($lang, 'core', 'core')->exists();
+		return $this->findLangFile(self::normalizeIsoCode($lang), 'core', 'core')->exists();
 	}
 
 	/**
