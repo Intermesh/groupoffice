@@ -34,6 +34,20 @@ class Module extends core\Module {
 	}
 
 	/**
+	 * mayManage only allows changing the module settings and permissions. mayChangeCategories allows creating
+	 * categories. Only add new rights at the end.
+	 *
+	 * @return string[]
+	 */
+	protected function rights(): array
+	{
+		return [
+			'mayManage',
+			'mayChangeCategories',
+		];
+	}
+
+	/**
 	 * Default sort order when installing. If null it will be auto generated.
 	 * @return int|null
 	 */

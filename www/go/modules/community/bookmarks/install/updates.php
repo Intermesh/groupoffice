@@ -13,3 +13,8 @@ $updates['201907161224'][] = 'ALTER TABLE `bookmarks_category` ADD CONSTRAINT `b
 $updates['202110051051'][] = 'UPDATE bookmarks_bookmark SET logo = NULL WHERE logo NOT IN (SELECT id FROM core_blob);';
 $updates['202110051051'][] = 'ALTER TABLE `bookmarks_bookmark` CHANGE COLUMN `logo` `logo` BINARY(40) NULL DEFAULT NULL , ADD INDEX `core_blob_bookmark_logo_idx` (`logo` ASC);';
 $updates['202110051051'][] = 'ALTER TABLE `bookmarks_bookmark` ADD CONSTRAINT `core_blob_bookmark_logo` FOREIGN KEY (`logo`) REFERENCES `core_blob` (`id`) ON DELETE RESTRICT ON UPDATE NO ACTION;';
+
+// Move "Manage" to the new "Change categories" right. "Manage" now only allows changing the module settings and
+// permissions, so only administrators keep it.
+$updates['202612031300'][] = "UPDATE core_permission SET rights = (rights & ~1) | 2 WHERE rights & 1 AND moduleId = (SELECT id FROM core_module WHERE name = 'bookmarks' AND package = 'community');";
+$updates['202612031300'][] = "UPDATE core_acl_group SET level = 10 WHERE level > 10 AND aclId = (SELECT shadowAclId FROM core_module WHERE name = 'bookmarks' AND package = 'community');";

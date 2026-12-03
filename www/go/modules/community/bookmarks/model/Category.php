@@ -44,6 +44,6 @@ class Category extends AclOwnerEntity {
 	protected function canCreate(): bool
 	{
 		return Module::findByName('community', 'bookmarks')
-			->getUserRights()->mayManage;
+			->getUserRights()->mayChangeCategories;
 	}
 }

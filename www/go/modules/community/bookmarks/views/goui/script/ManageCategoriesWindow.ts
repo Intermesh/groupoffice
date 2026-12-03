@@ -13,7 +13,7 @@ import {
 } from "@intermesh/goui";
 import {CategoryDialog} from "./CategoryDialog.js";
 import {bookmarksCategoryDS} from "./Index.js";
-import {AclLevel, client, principalDS} from "@intermesh/groupoffice-core";
+import {AclLevel, client, modules, principalDS} from "@intermesh/groupoffice-core";
 
 
 export class ManageCategoriesWindow extends Window {
@@ -95,6 +95,7 @@ export class ManageCategoriesWindow extends Window {
 				btn({
 					icon: "add",
 					text: t("Add"),
+					hidden: !modules.get("community", "bookmarks")!.userRights.mayChangeCategories,
 					handler: () => {
 						const dlg = new CategoryDialog();
 
