@@ -34,6 +34,7 @@ GO.files.RecentFilesGrid = Ext.extend(GO.grid.GridPanel,{
 			header:t("Path", "files"),
 			renderer:function(v, meta, r){
 				var cls = 'filetype filetype-'+r.get('extension');
+				v = Ext.util.Format.htmlEncode(v);
 				if(r.get('locked_user_id')>0)
 					v = '<div class="fs-grid-locked">'+v+'</div>';
 

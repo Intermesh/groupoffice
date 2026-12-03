@@ -198,7 +198,7 @@ class FileController extends \GO\Base\Controller\AbstractModelController {
 	
 	protected function afterDisplay(&$response, &$model, &$params) {
 
-		$response['data']['path'] = htmlspecialchars($model->path);
+		$response['data']['path'] = $model->path;
 		$response['data']['size'] = $model->fsFile->size();
 		$response['data']['extension'] = htmlspecialchars(strtolower($model->fsFile->extension()));
 		$response['data']['type'] = \GO::t($response['data']['extension'], 'base', 'filetypes');
@@ -266,7 +266,7 @@ class FileController extends \GO\Base\Controller\AbstractModelController {
 
 	protected function afterLoad(&$response, &$model, &$params) {
 
-		$response['data']['path'] = htmlspecialchars($model->path);
+		$response['data']['path'] = $model->path;
 		$response['data']['size'] = \GO\Base\Util\Number::formatSize($model->fsFile->size());
 		$response['data']['extension'] = htmlspecialchars(strtolower($model->fsFile->extension()));
 		$response['data']['type'] = \GO::t($response['data']['extension'], 'base', 'filetypes');

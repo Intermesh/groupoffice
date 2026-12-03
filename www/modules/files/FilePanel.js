@@ -248,7 +248,7 @@ GO.files.FilePanel = Ext.extend(GO.DisplayPanel,{
 
 				'<table class="display-panel" cellpadding="0" cellspacing="0" border="0">'+
 					'<tr>'+
-						'<td colspan="2" class="display-panel-heading">{path}</td>'+
+						'<td colspan="2" class="display-panel-heading">{path:htmlEncode}</td>'+
 					'</tr>'+
 					'<tr>'+
 						'<td>'+t("Size")+':</td>'+

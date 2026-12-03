@@ -904,7 +904,7 @@ class FolderController extends \GO\Base\Controller\AbstractModelController {
 			$folder->checkFsSync();
 
 		//useful information for the view.
-		$response['path'] = htmlentities($folder->path);
+		$response['path'] = $folder->path;
 
 		//Show this page in thumbnails or list
 		$folderPreference = \GO\Files\Model\FolderPreference::model()->findByPk(array('user_id'=>\GO::user()->id,'folder_id'=>$folder->id));
@@ -1217,7 +1217,7 @@ class FolderController extends \GO\Base\Controller\AbstractModelController {
         
 	public function formatListRecord($record, $model) {
 
-		$record['path'] = htmlspecialchars($model->path);
+		$record['path'] = $model->path;
 
 		if ($model instanceof Folder) {
 			$record['type_id'] = 'd:' . $model->id;
