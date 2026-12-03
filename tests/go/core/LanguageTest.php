@@ -75,4 +75,50 @@ class LanguageTest extends \PHPUnit\Framework\TestCase
 
 		$this->assertSame('Opslaan', $nl->getFileTranslations('nl')['Save']);
 	}
+
+	public function testNormalizeIsoCode() {
+		$this->assertSame('zh_cn', Language::normalizeIsoCode('cn'));
+		$this->assertSame('zh_cn', Language::normalizeIsoCode('zh'));
+		$this->assertSame('zh_cn', Language::normalizeIsoCode('zh_cn'));
+		$this->assertSame('zh_tw', Language::normalizeIsoCode('zh_tw'));
+		$this->assertSame('nl', Language::normalizeIsoCode('nl'));
+	}
+
+	/**
+	 * Legacy code checks hasLanguage() before it calls setLanguage(), like \GO::language()->setLanguage()
+	 */
+	public function testLegacySetLanguageAcceptsOldChineseCode() {
+		$this->assertTrue(go()->getLanguage()->hasLanguage('cn'));
+
+		$old = \GO::language()->setLanguage('cn');
+		try {
+			$this->assertSame('zh_cn', \GO::language()->getLanguage());
+		} finally {
+			\GO::language()->setLanguage($old);
+		}
+	}
+
+	public function testOldChineseCodeLoadsSimplifiedChinese() {
+		$lang = new Language();
+		$lang->setLanguage('cn');
+		$this->assertSame('zh_cn', $lang->getIsoCode());
+		$this->assertSame('组', $lang->t('Group'));
+	}
+
+	/**
+	 * Modules of other repositories may still have cn.php. A user with language "zh_cn" must get those translations.
+	 */
+	public function testOldChineseFileNameIsStillLoaded() {
+		$folder = Environment::get()->getInstallFolder()->getFolder('go/modules/community/zzlanguagetest');
+		$this->assertFalse($folder->exists(), 'Test module folder already exists: ' . $folder->getPath());
+		try {
+			$file = $folder->getFolder('language')->getFile('cn.php');
+			$file->putContents("<?php\nreturn ['Test string' => '测试'];\n");
+
+			$lang = new Language();
+			$this->assertSame(['Test string' => '测试'], $lang->getFileTranslations('zh_cn', 'community', 'zzlanguagetest'));
+		} finally {
+			$folder->delete();
+		}
+	}
 }

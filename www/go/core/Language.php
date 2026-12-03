@@ -10,6 +10,23 @@ use go\core\model\Module;
 use go\core\model\User;
 
 class Language {
+
+	/**
+	 * Language codes with another name. "cn" was the code of Simplified Chinese before it became "zh_cn",
+	 * and browsers send "zh" for Chinese.
+	 */
+	const LANGUAGE_ALIASES = [
+		'cn' => 'zh_cn',
+		'zh' => 'zh_cn',
+	];
+
+	/**
+	 * Old file names of languages, for modules that weren't renamed yet
+	 */
+	const LEGACY_FILE_NAMES = [
+		'zh_cn' => 'cn',
+	];
+
 	/**
 	 *
 	 * @var string eg "en-US".
@@ -48,9 +65,9 @@ class Language {
 
 				$this->unsetCookie();
 				unset($_GET['SET_LANGUAGE']);
-			} else if($this->hasLanguage($_GET['SET_LANGUAGE'])) {
+			} else if(is_string($_GET['SET_LANGUAGE']) && $this->hasLanguage(self::normalizeIsoCode($_GET['SET_LANGUAGE']))) {
 
-				$this->isoCode = $_GET['SET_LANGUAGE'];
+				$this->isoCode = self::normalizeIsoCode($_GET['SET_LANGUAGE']);
 				$this->setCookie();
 				unset($_GET['SET_LANGUAGE']);
 				return $this->isoCode;
@@ -64,7 +81,7 @@ class Language {
 			if(isset($userLanguage) && $this->hasLanguage($userLanguage)) {
 				$this->isoCode = $userLanguage;
 			} else if(isset($_COOKIE['GO_LANGUAGE']) && $this->hasLanguage($_COOKIE['GO_LANGUAGE'])) {
-				$this->isoCode = $_COOKIE['GO_LANGUAGE'];
+				$this->isoCode = self::normalizeIsoCode($_COOKIE['GO_LANGUAGE']);
 			} else {
 				$this->isoCode = $this->getBrowserLanguage();
 			}
@@ -105,7 +122,8 @@ class Language {
 		if(!isset($isoCode)) {
 			$isoCode = $this->getBrowserLanguage();
 		}
-		
+		$isoCode = self::normalizeIsoCode($isoCode);
+
 		if(!$this->hasLanguage($isoCode)) {
 			go()->debug("Invalid language given ".$isoCode);
 			return false;
@@ -125,13 +143,13 @@ class Language {
 		
 		$browserLanguages= Request::get()->getAcceptLanguages();
 		foreach($browserLanguages as $lang){
-			$lang = str_replace('-','_',explode(';', $lang)[0]);
+			$lang = self::normalizeIsoCode(str_replace('-','_',explode(';', $lang)[0]));
 			if($this->hasLanguage($lang)){
 				return $lang;
 			}
 			
 			if(($pos = strpos($lang, "_"))) {
-				$lang = substr($lang, 0, $pos);
+				$lang = self::normalizeIsoCode(substr($lang, 0, $pos));
 				if($this->hasLanguage($lang)){
 					return $lang;
 				}
@@ -381,8 +399,19 @@ class Language {
 		return $langData;
 	}
 	
+	/**
+	 * Get the current code of a language, like "zh_cn" for the old code "cn"
+	 *
+	 * @param string $isoCode Language code like "nl" or "zh_cn"
+	 * @return string
+	 */
+	public static function normalizeIsoCode(string $isoCode): string
+	{
+		return self::LANGUAGE_ALIASES[$isoCode] ?? $isoCode;
+	}
+
 	public function hasLanguage($lang) {
-		return $this->findLangFile($lang, 'core', 'core')->exists();
+		return $this->findLangFile(self::normalizeIsoCode($lang), 'core', 'core')->exists();
 	}
 
 	/**
@@ -404,7 +433,14 @@ class Language {
 			$folder = Environment::get()->getInstallFolder()->getFolder('go/modules/' . $package . '/' . $module .'/language');
 		}
 
-		return $folder->getFile($lang . '.php');
+		$file = $folder->getFile($lang . '.php');
+		if(!$file->exists() && isset(self::LEGACY_FILE_NAMES[$lang])) {
+			$legacyFile = $folder->getFile(self::LEGACY_FILE_NAMES[$lang] . '.php');
+			if($legacyFile->exists()) {
+				return $legacyFile;
+			}
+		}
+		return $file;
 	}
 
 	

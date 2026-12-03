@@ -188,6 +188,7 @@ GO.files.FileBrowser = function(config){
 			id: 'path',
 			header: t("Path"),
 			dataIndex: 'path',
+			renderer: Ext.util.Format.htmlEncode,
 			sortable: true,
 			hidden: true,
 			width: 200

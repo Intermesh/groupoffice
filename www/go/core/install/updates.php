@@ -1927,16 +1927,22 @@ $updates['202612011200'][] = "ALTER TABLE `core_acl_modseq` ADD INDEX `entityTyp
 // The ACL part of the per user JMAP state reads the highest modSeq of each group of the user
 $updates['202612011500'][] = "ALTER TABLE `core_acl_group_changes` ADD INDEX `groupId_modSeq` (`groupId`, `modSeq`)";
 
+// Simplified Chinese was renamed from "cn" to "zh_cn"
+$updates['202612031200'][] = "update core_user set language = 'zh_cn' where language = 'cn'";
+$updates['202612031200'][] = "update core_setting set value = 'zh_cn' where name = 'language' and value = 'cn' and moduleId = (select id from core_module where name = 'core' and package = 'core')";
+$updates['202612031200'][] = "update core_email_template set language = 'zh_cn' where language = 'cn'";
+$updates['202612031200'][] = "update core_pdf_template set language = 'zh_cn' where language = 'cn'";
+
 
 // 26.1
-$updates['202612011500'][] = "alter table core_module
+$updates['202612031200'][] = "alter table core_module
     drop column sort_order;";
 
-$updates['202612011500'][] = "alter table core_module
+$updates['202612031200'][] = "alter table core_module
     drop column admin_menu;";
 
 
-$updates['202612011500'][] = "create table if not exists core_module_user
+$updates['202612031200'][] = "create table if not exists core_module_user
 (
 	userId   int          not null,
     moduleId int          not null,
@@ -1950,30 +1956,30 @@ $updates['202612011500'][] = "create table if not exists core_module_user
             on delete cascade
 );";
 
-$updates['202612011500'][] = "UPDATE `go_cron` SET `active`=0 WHERE 1;";
+$updates['202612031200'][] = "UPDATE `go_cron` SET `active`=0 WHERE 1;";
 
-$updates['202612011500'][] = "alter table core_alert
+$updates['202612031200'][] = "alter table core_alert
     add isSent boolean default false not null;";
 
 // The old cron jobs don't run anymore. Schedule the e-mail reminders when they were scheduled in the old system.
-$updates['202612011500'][] = function() {
+$updates['202612031200'][] = function() {
 	\go\core\cron\EmailReminders::migrateLegacySchedule();
 };
 
 // Show the old cron jobs in the scheduled tasks, switched off when they weren't scheduled in the old system
-$updates['202612011500'][] = function() {
+$updates['202612031200'][] = function() {
 	\go\core\cron\EmailReminders::installDisabled("*/5 * * * *");
 };
 
 // The version of which an administrator saw the changes in the "What's new" window
-$updates['202612011500'][] = "alter table core_user add whatsNewVersion varchar(20) null;";
+$updates['202612031200'][] = "alter table core_user add whatsNewVersion varchar(20) null;";
 
-$updates['202612011500'][] = "UPDATE core_module SET enabled=1 WHERE name='studio' AND package='business';";
+$updates['202612031200'][] = "UPDATE core_module SET enabled=1 WHERE name='studio' AND package='business';";
 
 // The highest modSeq per entity type and ACL. It makes the JMAP state per user, so a client only sees a new state when
 // something changed that the user can see. It starts empty: the upgrade ends with rebuildCache(), which resets all sync
 // state and empties core_change anyway.
-$updates['202612011500'][] = "CREATE TABLE IF NOT EXISTS `core_acl_modseq` (
+$updates['202612031200'][] = "CREATE TABLE IF NOT EXISTS `core_acl_modseq` (
   `entityTypeId` INT(11) NOT NULL,
   `aclId` INT(11) NOT NULL,
   `modSeq` INT(11) NOT NULL,
@@ -1985,13 +1991,13 @@ $updates['202612011500'][] = "CREATE TABLE IF NOT EXISTS `core_acl_modseq` (
 
 // The highest modSeq per entity type that the garbage collector removed from core_change. A client state below it can't
 // be synced with changes anymore.
-$updates['202612011500'][] = "ALTER TABLE `core_entity` ADD COLUMN `changesGcModSeq` INT(11) NOT NULL DEFAULT 0 AFTER `highestModSeq`";
+$updates['202612031200'][] = "ALTER TABLE `core_entity` ADD COLUMN `changesGcModSeq` INT(11) NOT NULL DEFAULT 0 AFTER `highestModSeq`";
 
 
 // For the incremental per user JMAP state: SSE connections only read the ACLs that changed since their previous check
-$updates['202612011200'][] = "ALTER TABLE `core_acl_modseq` ADD INDEX `entityTypeId_modSeq` (`entityTypeId`, `modSeq`)";
+$updates['202612031200'][] = "ALTER TABLE `core_acl_modseq` ADD INDEX `entityTypeId_modSeq` (`entityTypeId`, `modSeq`)";
 
 // The ACL part of the per user JMAP state reads the highest modSeq of each group of the user
-$updates['202612011500'][] = "ALTER TABLE `core_acl_group_changes` ADD INDEX `groupId_modSeq` (`groupId`, `modSeq`)";
+$updates['202612031200'][] = "ALTER TABLE `core_acl_group_changes` ADD INDEX `groupId_modSeq` (`groupId`, `modSeq`)";
 
 

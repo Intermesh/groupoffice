@@ -63,7 +63,13 @@ class Settings extends core\Settings
 		if(!isset($this->language)) {
 			$this->language = $this->getDefaultLanguage();
 			$save = true;
+		} else {
+			// An old code like "cn" in config.php
+			$this->language = core\Language::normalizeIsoCode($this->language);
 		}
+
+		// Clients show "Automatic" for an empty string. A saved null would show an empty field.
+		$this->pdfFont ??= '';
 
 		if($save) {
 			try {
@@ -80,19 +86,43 @@ class Settings extends core\Settings
 
 	private function hasLanguage(string $lang): bool
 	{
-		return core\Environment::get()->getInstallFolder()->getFile('go/modules/core/language/'.$lang.'.php')->exists();
+		// The code becomes part of a file path, so only allow codes like "nl", "pt_br" and "zh_tw"
+		if(!preg_match('/^[a-z]{2,3}(_[a-z]{2,4})?$/', $lang)) {
+			return false;
+		}
+		return core\Environment::get()->getInstallFolder()->getFile('go/core/language/'.$lang.'.php')->exists();
+	}
+
+	/**
+	 * Find the language of a code like "ja-JP" from the browser: "ja_jp" if that exists, otherwise "ja"
+	 */
+	private function findLanguage(string $lang): ?string
+	{
+		$lang = strtolower(str_replace('-', '_', trim($lang)));
+		$candidates = [$lang];
+		if(($pos = strpos($lang, '_'))) {
+			$candidates[] = substr($lang, 0, $pos);
+		}
+
+		foreach($candidates as $candidate) {
+			$candidate = core\Language::normalizeIsoCode($candidate);
+			if($this->hasLanguage($candidate)) {
+				return $candidate;
+			}
+		}
+		return null;
 	}
 
 	private function getDefaultLanguage() {
 		//can't use Language here because an infinite loop will occur as it depends on this model.
-		if(isset($_GET['SET_LANGUAGE']) && $this->hasLanguage($_GET['SET_LANGUAGE'])) {
-			return $_GET['SET_LANGUAGE'];
+		if(isset($_GET['SET_LANGUAGE']) && is_string($_GET['SET_LANGUAGE']) && ($lang = $this->findLanguage($_GET['SET_LANGUAGE']))) {
+			return $lang;
 		}
 
 		$browserLanguages= JmapRequest::get()->getAcceptLanguages();
 		foreach($browserLanguages as $lang){
-			$lang = str_replace('-','_',explode(';', $lang)[0]);
-			if($this->hasLanguage($lang)){
+			$lang = $this->findLanguage(explode(';', $lang)[0]);
+			if($lang){
 				return $lang;
 			}
 		}
@@ -136,6 +166,46 @@ class Settings extends core\Settings
 	 */
 	public string $language;
 	
+	/**
+	 * Default font of generated PDF files, for example "kozgopromedium" for Japanese.
+	 *
+	 * Empty picks a font that supports the system language. See {@see resolvePdfFont()}.
+	 * It can also be set in config.php with $config['core']['pdfFont'].
+	 *
+	 * @var string|null
+	 */
+	public $pdfFont = '';
+
+	/**
+	 * TCPDF fonts that support the characters of a system language. Western fonts like
+	 * DejaVu Sans don't have Chinese, Japanese and Korean characters. Each of these CID fonts
+	 * only covers the character set of its own language.
+	 */
+	const PDF_LANGUAGE_FONTS = [
+		'ja' => 'kozgopromedium',
+		'zh_cn' => 'stsongstdlight',
+		'zh_tw' => 'msungstdlight',
+		'ko' => 'hysmyeongjostdmedium',
+	];
+
+	/**
+	 * Get the font for generated PDF files
+	 *
+	 * Returns the "pdfFont" setting when it's set, otherwise a font that supports the
+	 * system language, otherwise the given fallback.
+	 *
+	 * @param string|null $fallback Font of the PDF when the system language works with any font
+	 * @return string|null
+	 */
+	public function resolvePdfFont(?string $fallback = 'dejavusans'): ?string
+	{
+		if(!empty($this->pdfFont)) {
+			return $this->pdfFont;
+		}
+
+		return self::PDF_LANGUAGE_FONTS[$this->language] ?? $fallback;
+	}
+
 	/**
 	 * The title of the GroupOffice environment
 	 * 
@@ -896,6 +966,11 @@ class Settings extends core\Settings
 	{
 		if($this->isModified('systemEmail') && !Util::validateEmail($this->systemEmail)) {
 			$this->setValidationError('systemEmail', core\validate\ErrorCode::MALFORMED);
+		}
+
+		// A font that doesn't exist breaks every PDF
+		if($this->isModified('pdfFont') && !empty($this->pdfFont) && !core\util\PdfRenderer::fontExists($this->pdfFont)) {
+			$this->setValidationError('pdfFont', core\validate\ErrorCode::INVALID_INPUT, go()->t("The PDF font isn't installed"));
 		}
 
 		if($this->isModified('license')) {

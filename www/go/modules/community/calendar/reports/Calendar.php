@@ -56,7 +56,7 @@ abstract class Calendar extends \go\core\util\PdfRenderer {
 	public int $firstWeekday;
 
 	public function __construct($orientation = 'P', $unit = 'mm', $size = 'A4') {
-		$this->defaultFont = 'helvetica';
+		$this->defaultFont = go()->getSettings()->resolvePdfFont('helvetica');
 		$this->firstWeekday = go()->getAuthState()->getUser(['firstWeekday'])->firstWeekday;
 		parent::__construct($orientation, $unit, $size);
 

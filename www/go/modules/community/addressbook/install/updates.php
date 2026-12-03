@@ -265,8 +265,11 @@ $updates['202609141158'][] = "alter table addressbook_url
 $updates['202609141158'][] = "alter table addressbook_address
     add id int auto_increment primary key first;";
 
+// Simplified Chinese was renamed from "cn" to "zh_cn"
+$updates['202612031200'][] = "update addressbook_contact set language = 'zh_cn' where language = 'cn'";
 
-$updates['202609141158'][] = "CREATE TABLE IF NOT EXISTS `addressbook_addressbook_user` (
+
+$updates['202612031200'][] = "CREATE TABLE IF NOT EXISTS `addressbook_addressbook_user` (
   								`addressBookId` INT(11) NOT NULL,
   								`userId` INT(11) NOT NULL,
   								`syncToDevice` TINYINT(1) DEFAULT 0 NOT NULL,
@@ -281,6 +284,6 @@ $updates['202609141158'][] = "CREATE TABLE IF NOT EXISTS `addressbook_addressboo
 									ON DELETE CASCADE 
 									ON UPDATE NO ACTION);";
 
-$updates['202609141158'][] = "INSERT IGNORE INTO `addressbook_addressbook_user` (addressBookId, userId, syncToDevice)
+$updates['202612031200'][] = "INSERT IGNORE INTO `addressbook_addressbook_user` (addressBookId, userId, syncToDevice)
 								SELECT addressBookId, userId, 1
 								FROM `sync_addressbook_user`;";
