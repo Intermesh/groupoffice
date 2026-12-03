@@ -149,7 +149,11 @@ GO.email.MessagePanel = Ext.extend(Ext.Panel, {
 				'</div>'+
 			'</tpl>';
 
-		templateStr += '<div id="'+this.bodyId+'" class="message-body go-html-formatted">{htmlbody:raw}'+
+		// The message is shown in a sandboxed iframe without "allow-scripts", so scripts in it can't run, also when they
+		// get past the sanitizer on the server. "allow-same-origin" lets this panel handle its events and lets inline
+		// images load with the session cookie. See renderBody().
+		templateStr += '<div id="'+this.bodyId+'" class="message-body">' +
+			'<iframe class="message-body-frame" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" title="'+t("Message", "email")+'"></iframe>'+
 			'<tpl if="body_truncated">'+
 			'<br /><a href="#" onclick="GO.email.showMessageDialog({uid},\'{[this.addSlashes(values.mailbox)]}\',{account_id},true);return false;" class="normal-link">'+t("The actual message is larger than can be shown here. Click here to see the entire message.", "email")+'</a>'+
 			'</tpl>'+
@@ -230,8 +234,259 @@ GO.email.MessagePanel = Ext.extend(Ext.Panel, {
 
 	data: null,
 
+	/**
+	 * The start of an HTML document for an iframe, with the stylesheets and theme classes of this page, so the message
+	 * looks the same as the rest of GroupOffice.
+	 *
+	 * @param {string} title
+	 * @param {string} htmlCls Extra classes for the html element
+	 * @param {string} [htmlStyle] Extra style for the html element
+	 * @return {string}
+	 */
+	frameDocumentStart : function(title, htmlCls, htmlStyle) {
+		const enc = Ext.util.Format.htmlEncode,
+			links = Array.from(document.querySelectorAll('link[rel="stylesheet"]'))
+				.filter(link => link.href)
+				.map(link => '<link rel="stylesheet" href="' + enc(link.href) + '">')
+				.join(''),
+			// Like the colors of the theme that the user chose
+			styles = Array.from(document.head.querySelectorAll('style'))
+				.map(style => '<style>' + style.textContent.replace(/<\/style/gi, '<\\/style') + '</style>')
+				.join(''),
+			// Without the layout classes of ExtJS, like x-viewport, which make the page as high as the window
+			cls = el => el.className.split(/\s+/).filter(c => c && c.substr(0, 2) !== 'x-').join(' ');
+
+		htmlStyle = [document.documentElement.getAttribute('style'), htmlStyle].filter(s => s).join(';');
+		const bodyStyle = document.body.getAttribute('style');
+
+		return '<!DOCTYPE html><html class="' + enc(cls(document.documentElement) + ' ' + htmlCls) + '"' +
+			(htmlStyle ? ' style="' + enc(htmlStyle) + '"' : '') + '>' +
+			'<head><meta charset="utf-8"><title>' + enc(title) + '</title>' +
+			// Links open in a new window. Without this they would open in the frame.
+			'<base target="_blank">' + links + styles + '</head>' +
+			'<body class="' + enc(cls(document.body)) + '"' + (bodyStyle ? ' style="' + enc(bodyStyle) + '"' : '') + '>';
+	},
+
+	/**
+	 * Show the message body in the iframe of the template
+	 *
+	 * @param {string} html Sanitized message body
+	 */
+	renderBody : function(html) {
+		this.frameEl = this.body.dom.querySelector('iframe.message-body-frame');
+		if(!this.frameEl) {
+			return;
+		}
+
+		// Not once, because Firefox can first fire load for the empty document the frame starts with
+		this.frameEl.addEventListener('load', () => this.onFrameLoad());
+
+		// The theme has a rule for tables on small screens. A media query in the frame would check the width of the
+		// frame instead of the screen, so the class is set here.
+		const htmlCls = 'message-frame' + (window.innerWidth <= 1000 ? ' message-frame-narrow' : '');
+
+		// Elements may be as wide as the screen, like before the message was in a frame. "100vw" in the frame would be
+		// the width of the frame, which makes wide newsletters narrower.
+		this.frameEl.srcdoc = this.frameDocumentStart(this.data.subject || "", htmlCls, '--message-max-width:' + window.innerWidth + 'px') +
+			'<div class="message-frame-content go-html-formatted">' + html + '</div></body></html>';
+	},
+
+	onFrameLoad : function() {
+		const frameEl = this.frameEl, doc = frameEl && frameEl.contentDocument;
+		// Skip the empty document the frame starts with, and a document that was already set up
+		if(!doc || !doc.querySelector('.message-frame-content') || doc === this.frameDoc) {
+			return;
+		}
+		this.frameDoc = doc;
+
+		if(this.frameResizeObserver) {
+			this.frameResizeObserver.disconnect();
+		}
+
+		// The frame gets the height of the message, so the panel scrolls the header and message together
+		const updateHeight = () => {
+			const html = doc.documentElement;
+			// The difference is the height of a horizontal scroll bar, when the message is too wide
+			frameEl.style.height = (html.scrollHeight + Math.max(0, doc.defaultView.innerHeight - html.clientHeight)) + "px";
+		};
+		updateHeight();
+		this.frameResizeObserver = new ResizeObserver(updateHeight);
+		this.frameResizeObserver.observe(doc.body);
+
+		if(go.ActivityWatcher) {
+			go.ActivityWatcher.registerDocument(doc);
+		}
+
+		doc.addEventListener('click', ev => this.onFrameClick(ev));
+		doc.addEventListener('contextmenu', ev => {
+			if(ev.target.tagName === "IMG" && this.data.inlineAttachments.length) {
+				this.onImageContextMenu(this.wrapFrameEvent(ev), ev.target);
+			}
+		});
+
+		// Events in the frame don't reach this page. These close open menus and run keyboard shortcuts.
+		doc.addEventListener('mousedown', ev => {
+			const xy = this.frameToPageXY(ev);
+			frameEl.dispatchEvent(new MouseEvent('mousedown', {bubbles: true, cancelable: true, clientX: xy[0], clientY: xy[1], button: ev.button}));
+		});
+		doc.addEventListener('keydown', ev => this.forwardKeyEvent(ev));
+
+		// Don't open a dropped file in the frame
+		['dragover', 'drop'].forEach(name => doc.addEventListener(name, ev => {
+			if(ev.dataTransfer && ev.dataTransfer.types.indexOf('Files') > -1) {
+				ev.preventDefault();
+			}
+		}));
+	},
+
+	/**
+	 * Position of a mouse event in the frame on this page
+	 *
+	 * @param {MouseEvent} ev
+	 * @return {number[]}
+	 */
+	frameToPageXY : function(ev) {
+		const rect = this.frameEl.getBoundingClientRect();
+		return [ev.clientX + rect.left, ev.clientY + rect.top];
+	},
+
+	/**
+	 * Wrap an event of the frame like an Ext.EventObject, with the position on this page, for menus
+	 *
+	 * @param {Event} ev
+	 */
+	wrapFrameEvent : function(ev) {
+		const xy = this.frameToPageXY(ev);
+		return {
+			browserEvent: ev,
+			target: ev.target,
+			getXY: () => xy,
+			getTarget: () => ev.target,
+			preventDefault: () => ev.preventDefault(),
+			stopEvent: () => { ev.preventDefault(); ev.stopPropagation(); }
+		};
+	},
+
+	onFrameClick : function(ev) {
+		const a = ev.target.closest ? ev.target.closest('a[href]') : null;
+		if(!a) {
+			return;
+		}
+
+		const href = a.getAttribute('href');
+
+		if(href.substr(0, 7).toLowerCase() === 'mailto:') {
+			GO.email.showAddressContextMenu(this.wrapFrameEvent(ev), href);
+			return;
+		}
+
+		// Jump to an anchor in the message instead of opening it in a new window
+		if(href.charAt(0) === '#') {
+			ev.preventDefault();
+			let name = href.substr(1);
+			try {
+				name = decodeURIComponent(name);
+			} catch(e) {
+				// not URL encoded
+			}
+			const doc = this.frameEl.contentDocument,
+				target = doc.getElementById(name) || doc.getElementsByName(name)[0];
+			if(target) {
+				target.scrollIntoView();
+			}
+		}
+	},
+
+	/**
+	 * Send a key event of the frame to this page, so global shortcuts like CTRL + P work when the message has focus
+	 *
+	 * @param {KeyboardEvent} ev
+	 */
+	forwardKeyEvent : function(ev) {
+		const copy = new KeyboardEvent(ev.type, {
+			bubbles: true, cancelable: true, key: ev.key, code: ev.code, location: ev.location,
+			ctrlKey: ev.ctrlKey, shiftKey: ev.shiftKey, altKey: ev.altKey, metaKey: ev.metaKey, repeat: ev.repeat
+		});
+		// ExtJS reads keyCode, which can't be given to the constructor
+		Object.defineProperty(copy, 'keyCode', {get: () => ev.keyCode});
+		Object.defineProperty(copy, 'which', {get: () => ev.which});
+		Object.defineProperty(copy, 'charCode', {get: () => ev.charCode});
+
+		if(!this.frameEl.dispatchEvent(copy)) {
+			ev.preventDefault();
+		}
+	},
+
+	/**
+	 * Print the message. The message body is printed in a sandboxed iframe too, so scripts in it can't run.
+	 */
 	print : function() {
-		this.body.print({title: this.data.date + " - " + this.data.sender + " - " + this.data.subject});
+		if(!this.data) {
+			return;
+		}
+
+		const title = (this.data.date + " - " + this.data.sender + " - " + this.data.subject)
+			// Replace characters not valid for file names, for saving to PDF
+			.replace(':', '.').replace(/[/\\?%*|"<>]+/g, '-');
+
+		// The header is made by the template, so it's safe to copy
+		const header = this.body.dom.cloneNode(true),
+			frame = header.querySelector('iframe.message-body-frame'),
+			marker = 'go-message-body';
+		if(frame) {
+			frame.replaceWith(document.createComment(marker));
+		}
+
+		const body = '<div class="message-frame-content go-html-formatted">' + (this.data.htmlbody || "") + '</div>',
+			// A function, because "$" in the message would have a special meaning in a replacement string
+			content = header.innerHTML.replace('<!--' + marker + '-->', () => body);
+
+		if(this.printFrame) {
+			this.printFrame.remove();
+		}
+		const printFrame = this.printFrame = document.createElement('iframe');
+		// allow-modals is needed for print(). Scripts can't run without allow-scripts.
+		printFrame.setAttribute('sandbox', 'allow-same-origin allow-modals');
+		printFrame.className = 'message-print-frame';
+		let printed = false;
+		printFrame.addEventListener('load', () => {
+			const win = printFrame.contentWindow, doc = printFrame.contentDocument;
+			// Skip the empty document the frame can start with
+			if(printed || !doc || !doc.getElementById('paper')) {
+				return;
+			}
+			printed = true;
+
+			const doPrint = () => {
+				const oldTitle = document.title;
+				document.title = title;
+				win.addEventListener('afterprint', () => {
+					document.title = oldTitle;
+				}, {once: true});
+				win.focus();
+				// Like go.print()
+				if(Ext.isSafari) {
+					doc.execCommand('print');
+				} else {
+					win.print();
+				}
+			};
+
+			if(Ext.isGecko) {
+				// Like go.print(): Firefox waits for the images itself and the promises below didn't resolve there
+				doPrint();
+				return;
+			}
+
+			Promise.all(Array.from(doc.images).filter(img => !img.complete).map(img => new Promise(resolve => {
+				img.addEventListener('load', resolve);
+				img.addEventListener('error', resolve);
+			}))).then(doPrint);
+		});
+
+		printFrame.srcdoc = this.frameDocumentStart(title, 'message-frame-print') +
+			'<div id="paper" class="' + Ext.util.Format.htmlEncode(this.body.dom.className) + '">' + content + '</div></body></html>';
+		document.body.appendChild(printFrame);
 	},
 
 	popup : function(){
@@ -374,6 +629,12 @@ GO.email.MessagePanel = Ext.extend(Ext.Panel, {
 			this.unblockEl.removeAllListeners();
 		}
 
+		if(this.frameResizeObserver) {
+			this.frameResizeObserver.disconnect();
+			this.frameResizeObserver = null;
+		}
+		this.frameEl = this.frameDoc = null;
+
 		this.body.update('');
 
 		this.fireEvent('reset', this);
@@ -390,7 +651,7 @@ GO.email.MessagePanel = Ext.extend(Ext.Panel, {
 			this.contactImageE].forEach(e => e && e.removeAllListeners());
 
 		this.template.overwrite(this.body, data);
-
+		this.renderBody(data.htmlbody || "");
 
 		this.unblockEl = Ext.get('em-unblock-'+this.bodyId);
 		if(this.unblockEl)
@@ -436,10 +697,9 @@ GO.email.MessagePanel = Ext.extend(Ext.Panel, {
 			this.allAttachmentsMenuEl.on('contextmenu', this.onAllAttachmentContextMenu, this);
 		}
 
+		// The context menu of inline images is opened in onFrameLoad()
 		if(data.inlineAttachments.length) {
 			this.attachmentContextMenu.messagePanel = this;
-			this.allAttachmentsMenuEl = Ext.get(this.bodyId);
-			this.allAttachmentsMenuEl.on('contextmenu', this.onImageContextMenu, this);
 		}
 
 		this.actions = this.body.dom.querySelector('ul.actions');

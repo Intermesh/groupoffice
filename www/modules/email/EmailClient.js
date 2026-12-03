@@ -1445,6 +1445,14 @@ GO.email.extraTreeContextMenuItems = [];
 	}
 
 	Ext.getBody().on('click', checkForMailto);
+
+	/**
+	 * Show the menu of an e-mail address for a mailto: link. Used for links in the message, which is in an iframe.
+	 *
+	 * @param {Ext.EventObject|object} e Event with getXY() and preventDefault()
+	 * @param {string} href The mailto: link
+	 */
+	GO.email.showAddressContextMenu = launchAddressContextMenu;
 })();
 
 GO.newMenuItems.push({
