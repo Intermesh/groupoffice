@@ -156,4 +156,27 @@ class ContractTest extends TestCase
 		$this->actAs($this->user->id);
 		$this->assertEquals(['count' => 0, 'errors' => []], $this->controller()->createInvoices(['bookId' => $this->book->id]));
 	}
+
+	private function mayCreateContract(): bool
+	{
+		$this->actAs($this->user->id);
+		$contract = new \go\modules\business\contracts\model\Contract();
+		$contract->bookId = $this->book->id;
+		return $contract->hasPermissionLevel(Acl::LEVEL_CREATE);
+	}
+
+	/**
+	 * Adding a contract depends on the permission on the book, not on the "Manage" right of the module
+	 */
+	public function testCreateContractWithCreatePermissionOnTheBook(): void
+	{
+		$this->grant(Acl::LEVEL_CREATE);
+		$this->assertTrue($this->mayCreateContract());
+	}
+
+	public function testCreateContractWithReadPermissionOnTheBook(): void
+	{
+		$this->grant(Acl::LEVEL_READ);
+		$this->assertFalse($this->mayCreateContract());
+	}
 }
