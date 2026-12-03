@@ -181,13 +181,28 @@ i.icon.em-low_priority {
 	}
 }
 
+// The body of GO.email.MessagePanel. The white message body fills the rest of it, also in a dark theme.
+.message-panel-body {
+	display: flex;
+	flex-direction: column;
+
+	> .message-body {
+		flex: 1 0 auto;
+	}
+}
+
 // Holds the iframe with the message, see GO.email.MessagePanel
 .message-body{
 	background-color: white;
 	position: relative;
 	color: black;
-	color-scheme: light;
 	padding: utils.dp(16);
+
+	// More specific than "body.dark *", so the frame has the same color scheme as its document. Otherwise the browser
+	// paints a backdrop of the dark color scheme behind the message.
+	html body &, html body & * {
+		color-scheme: light;
+	}
 }
 
 .message-body-frame {
