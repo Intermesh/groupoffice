@@ -988,7 +988,8 @@ class FolderController extends \GO\Base\Controller\AbstractModelController {
 			$store->getColumnModel()->formatColumn('size', '"-"',array(),'size');
 			$store->getColumnModel()->formatColumn('type', '',array(),'extension');
 			$store->getColumnModel()->formatColumn('locked', '$model->isLocked()');
-			$store->getColumnModel()->formatColumn('locked_user_id', '$model->locked_user_id');
+			// An expired lock of WOPI, DAV or OnlyOffice, like when Office didn't unlock the file, must not show as locked
+			$store->getColumnModel()->formatColumn('locked_user_id', '$model->isLocked(true) ? $model->locked_user_id : 0');
 			$store->getColumnModel()->formatColumn('folder_id', '$model->folder_id');
 			$store->getColumnModel()->formatColumn('username', '$model->user->displayName');
 			$store->getColumnModel()->formatColumn('musername', '$model->mUser->displayName');
