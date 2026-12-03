@@ -235,4 +235,49 @@ class AccountRightsTest extends TestCase
 		$this->assertSame('smtp.example.com', $account->smtp_host);
 		$this->assertEquals(2525, $account->smtp_port);
 	}
+
+	/**
+	 * Without the right, posting the id of an ACL the user manages must not skip the check for new accounts
+	 */
+	public function testUserWithoutChangeAccountsMayNotCreateAccountWithOwnAcl(): void
+	{
+		$this->grant([]);
+
+		$this->actAs(User::ID_SUPER_ADMIN);
+		$acl = new \go\core\model\Acl();
+		$acl->ownedBy = self::$user->id;
+		$acl->usedIn = 'em_accounts.acl_id';
+		$acl->addGroup(self::$user->getPersonalGroup()->id, \go\core\model\Acl::LEVEL_MANAGE);
+		$this->assertTrue($acl->save());
+
+		$this->actAs(self::$user->id);
+		$method = new \ReflectionMethod(AccountController::class, 'actionSubmit');
+		ob_start();
+		try {
+			$method->invoke(new AccountController(), [
+				'acl_id' => $acl->id,
+				'name' => 'Forged',
+				'email' => 'forged@example.com',
+				'signature' => '',
+				'host' => '127.0.0.1',
+				'port' => 1,
+				'username' => 'forged',
+				'password' => 'secret',
+				'smtp_host' => '127.0.0.1',
+				'smtp_port' => 1,
+			]);
+			$this->fail('The account was created');
+		} catch (AccessDenied $e) {
+			$this->assertTrue(true);
+		} finally {
+			ob_end_clean();
+			$this->actAs(User::ID_SUPER_ADMIN);
+			\GO::$ignoreAclPermissions = true;
+			foreach(Account::model()->findByAttribute('acl_id', $acl->id) as $account) {
+				$account->delete(true);
+			}
+			\GO::$ignoreAclPermissions = false;
+			\go\core\model\Acl::delete(['id' => $acl->id]);
+		}
+	}
 }

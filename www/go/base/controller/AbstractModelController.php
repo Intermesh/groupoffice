@@ -175,7 +175,9 @@ class AbstractModelController extends AbstractController {
 			
 			//We need to set the attributes here so we can pass an addressbook_id for a contact for example.
 			//Without this attribute we can't check the permissions for the contact properly.
-			$model->setAttributes($params);
+			//The protected attributes are left out, otherwise a user could pass the id of an ACL they manage as acl_id
+			//and skip the permission check for new models of getPermissionLevelForNewModel().
+			$model->setAttributes($this->removeProtectedAttributes($model, $params));
 		}
 		
 		return $model;
@@ -980,7 +982,7 @@ class AbstractModelController extends AbstractController {
 					}
 
 					// True is set because import needs to be checked by the model.
-					$model->setAttributes($attributes, $params['importType']!='Xls');
+					$model->setAttributes($this->removeProtectedAttributes($model, $attributes), $params['importType']!='Xls');
 
 
 
