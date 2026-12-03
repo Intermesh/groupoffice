@@ -79,7 +79,7 @@ class Language extends Controller {
 			throw new \Exception("Invalid CSV file (Header count < 4): First record: ".var_export($headers, true));
 		}
 
-		$lang = strtolower($headers[3]);
+		$lang = LangModel::normalizeIsoCode(strtolower($headers[3]));
 
 		$english = new LangModel();
 		$english->initExport();
@@ -151,6 +151,14 @@ class Language extends Controller {
 				}
 				
 				$langfile = $rootFolder->getFile($langFilePath);
+				// Modules of other repositories may still have the old file name, like cn.php for zh_cn
+				if(!$langfile->exists() && isset(LangModel::LEGACY_FILE_NAMES[$lang])) {
+					$legacyFile = $langfile->getFolder()->getFile(LangModel::LEGACY_FILE_NAMES[$lang] . '.php');
+					if($legacyFile->exists()) {
+						$langfile = $legacyFile;
+						$langFilePath = dirname($langFilePath) . '/' . $legacyFile->getName();
+					}
+				}
 				$moduleFolder = $langfile->getFolder()->getParent();
 
 				if(!$moduleFolder->exists()) {

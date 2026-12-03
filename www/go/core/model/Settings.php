@@ -31,6 +31,9 @@ class Settings extends core\Settings {
 		if(!isset($this->language)) {
 			$this->language = $this->getDefaultLanguage();
 			$save = true;
+		} else {
+			// An old code like "cn" in config.php
+			$this->language = core\Language::normalizeIsoCode($this->language);
 		}
 
 		if($save) {
@@ -56,14 +59,6 @@ class Settings extends core\Settings {
 	}
 
 	/**
-	 * Browser language codes that GroupOffice names differently
-	 */
-	const LANGUAGE_ALIASES = [
-		'zh' => 'cn',
-		'zh_cn' => 'cn',
-	];
-
-	/**
 	 * Find the language of a code like "ja-JP" from the browser: "ja_jp" if that exists, otherwise "ja"
 	 */
 	private function findLanguage(string $lang): ?string
@@ -75,7 +70,7 @@ class Settings extends core\Settings {
 		}
 
 		foreach($candidates as $candidate) {
-			$candidate = self::LANGUAGE_ALIASES[$candidate] ?? $candidate;
+			$candidate = core\Language::normalizeIsoCode($candidate);
 			if($this->hasLanguage($candidate)) {
 				return $candidate;
 			}
@@ -153,7 +148,7 @@ class Settings extends core\Settings {
 	 */
 	const PDF_LANGUAGE_FONTS = [
 		'ja' => 'kozgopromedium',
-		'cn' => 'stsongstdlight',
+		'zh_cn' => 'stsongstdlight',
 		'zh_tw' => 'msungstdlight',
 		'ko' => 'hysmyeongjostdmedium',
 	];

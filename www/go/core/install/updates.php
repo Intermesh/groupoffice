@@ -1926,3 +1926,9 @@ $updates['202612011200'][] = "ALTER TABLE `core_acl_modseq` ADD INDEX `entityTyp
 
 // The ACL part of the per user JMAP state reads the highest modSeq of each group of the user
 $updates['202612011500'][] = "ALTER TABLE `core_acl_group_changes` ADD INDEX `groupId_modSeq` (`groupId`, `modSeq`)";
+
+// Simplified Chinese was renamed from "cn" to "zh_cn"
+$updates['202612031200'][] = "update core_user set language = 'zh_cn' where language = 'cn'";
+$updates['202612031200'][] = "update core_setting set value = 'zh_cn' where name = 'language' and value = 'cn' and moduleId = (select id from core_module where name = 'core' and package = 'core')";
+$updates['202612031200'][] = "update core_email_template set language = 'zh_cn' where language = 'cn'";
+$updates['202612031200'][] = "update core_pdf_template set language = 'zh_cn' where language = 'cn'";
