@@ -60,15 +60,20 @@ class AccountRightsTest extends TestCase
 		go()->setAuthState(self::$authState);
 		\GO::session()->setCurrentUser(User::ID_SUPER_ADMIN);
 		\GO::$disableModelCache = self::$disableModelCache;
+
+		// Saving the first account registers its entity type, which rebuilds the entity type cache. Entities keep their
+		// old entity type with a stale modseq, so later tests would get a JMAP state that doesn't change.
+		\go\core\orm\Entity::clearCache();
 	}
 
 	protected function tearDown(): void
 	{
 		if($this->account) {
 			$this->actAs(User::ID_SUPER_ADMIN);
+			$ignoreAcl = \GO::$ignoreAclPermissions;
 			\GO::$ignoreAclPermissions = true;
 			$this->account->delete(true);
-			\GO::$ignoreAclPermissions = false;
+			\GO::$ignoreAclPermissions = $ignoreAcl;
 			$this->account = null;
 		}
 		go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
@@ -272,11 +277,12 @@ class AccountRightsTest extends TestCase
 		} finally {
 			ob_end_clean();
 			$this->actAs(User::ID_SUPER_ADMIN);
+			$ignoreAcl = \GO::$ignoreAclPermissions;
 			\GO::$ignoreAclPermissions = true;
 			foreach(Account::model()->findByAttribute('acl_id', $acl->id) as $account) {
 				$account->delete(true);
 			}
-			\GO::$ignoreAclPermissions = false;
+			\GO::$ignoreAclPermissions = $ignoreAcl;
 			\go\core\model\Acl::delete(['id' => $acl->id]);
 		}
 	}
