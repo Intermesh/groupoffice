@@ -109,4 +109,51 @@ class SettingsTest extends TestCase
 
 		$this->assertSame('helvetica', $pdf->defaultFont);
 	}
+
+	public static function browserLanguageProvider(): array
+	{
+		return [
+			'Language with region' => ['ja-JP,ja;q=0.9,en;q=0.8', 'ja'],
+			'Region file exists' => ['pt-BR,pt;q=0.9', 'pt_br'],
+			'First supported language' => ['xx-XX,nl;q=0.8', 'nl'],
+			'Unsupported' => ['xx', 'en'],
+			'Path traversal' => ['../../index', 'en'],
+		];
+	}
+
+	#[DataProvider('browserLanguageProvider')]
+	public function testDefaultLanguageFromBrowser(string $acceptLanguage, string $expected): void
+	{
+		$old = $_SERVER['HTTP_ACCEPT_LANGUAGE'] ?? null;
+		$_SERVER['HTTP_ACCEPT_LANGUAGE'] = $acceptLanguage;
+		try {
+			$method = new \ReflectionMethod(Settings::class, 'getDefaultLanguage');
+			$this->assertSame($expected, $method->invoke(go()->getSettings()));
+		} finally {
+			if($old === null) {
+				unset($_SERVER['HTTP_ACCEPT_LANGUAGE']);
+			} else {
+				$_SERVER['HTTP_ACCEPT_LANGUAGE'] = $old;
+			}
+		}
+	}
+
+	public function testSetLanguageParameterIsValidated(): void
+	{
+		$method = new \ReflectionMethod(Settings::class, 'getDefaultLanguage');
+		$old = $_SERVER['HTTP_ACCEPT_LANGUAGE'] ?? null;
+		unset($_SERVER['HTTP_ACCEPT_LANGUAGE']);
+		try {
+			$_GET['SET_LANGUAGE'] = 'ko';
+			$this->assertSame('ko', $method->invoke(go()->getSettings()));
+
+			$_GET['SET_LANGUAGE'] = '../../../index';
+			$this->assertSame('en', $method->invoke(go()->getSettings()));
+		} finally {
+			unset($_GET['SET_LANGUAGE']);
+			if($old !== null) {
+				$_SERVER['HTTP_ACCEPT_LANGUAGE'] = $old;
+			}
+		}
+	}
 }

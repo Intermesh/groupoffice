@@ -48,19 +48,42 @@ class Settings extends core\Settings {
 
 	private function hasLanguage(string $lang): bool
 	{
-		return core\Environment::get()->getInstallFolder()->getFile('go/modules/core/language/'.$lang.'.php')->exists();
+		// The code becomes part of a file path, so only allow codes like "nl", "pt_br" and "zh_tw"
+		if(!preg_match('/^[a-z]{2,3}(_[a-z]{2,4})?$/', $lang)) {
+			return false;
+		}
+		return core\Environment::get()->getInstallFolder()->getFile('go/core/language/'.$lang.'.php')->exists();
+	}
+
+	/**
+	 * Find the language of a code like "ja-JP" from the browser: "ja_jp" if that exists, otherwise "ja"
+	 */
+	private function findLanguage(string $lang): ?string
+	{
+		$lang = strtolower(str_replace('-', '_', trim($lang)));
+		if($this->hasLanguage($lang)) {
+			return $lang;
+		}
+
+		if(($pos = strpos($lang, '_'))) {
+			$lang = substr($lang, 0, $pos);
+			if($this->hasLanguage($lang)) {
+				return $lang;
+			}
+		}
+		return null;
 	}
 
 	private function getDefaultLanguage() {
 		//can't use Language here because an infinite loop will occur as it depends on this model.
-		if(isset($_GET['SET_LANGUAGE']) && $this->hasLanguage($_GET['SET_LANGUAGE'])) {
-			return $_GET['SET_LANGUAGE'];
+		if(isset($_GET['SET_LANGUAGE']) && is_string($_GET['SET_LANGUAGE']) && ($lang = $this->findLanguage($_GET['SET_LANGUAGE']))) {
+			return $lang;
 		}
 
 		$browserLanguages= JmapRequest::get()->getAcceptLanguages();
 		foreach($browserLanguages as $lang){
-			$lang = str_replace('-','_',explode(';', $lang)[0]);
-			if($this->hasLanguage($lang)){
+			$lang = $this->findLanguage(explode(';', $lang)[0]);
+			if($lang){
 				return $lang;
 			}
 		}
