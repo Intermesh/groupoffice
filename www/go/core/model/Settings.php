@@ -36,6 +36,9 @@ class Settings extends core\Settings {
 			$this->language = core\Language::normalizeIsoCode($this->language);
 		}
 
+		// Clients show "Automatic" for an empty string. A saved null would show an empty field.
+		$this->pdfFont ??= '';
+
 		if($save) {
 			try {
 				$this->save();
@@ -134,12 +137,12 @@ class Settings extends core\Settings {
 	/**
 	 * Default font of generated PDF files, for example "kozgopromedium" for Japanese.
 	 *
-	 * Null picks a font that supports the system language. See {@see resolvePdfFont()}.
+	 * Empty picks a font that supports the system language. See {@see resolvePdfFont()}.
 	 * It can also be set in config.php with $config['core']['pdfFont'].
 	 *
 	 * @var string|null
 	 */
-	public $pdfFont = null;
+	public $pdfFont = '';
 
 	/**
 	 * TCPDF fonts that support the characters of a system language. Western fonts like
