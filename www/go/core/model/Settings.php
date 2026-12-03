@@ -56,19 +56,28 @@ class Settings extends core\Settings {
 	}
 
 	/**
+	 * Browser language codes that GroupOffice names differently
+	 */
+	const LANGUAGE_ALIASES = [
+		'zh' => 'cn',
+		'zh_cn' => 'cn',
+	];
+
+	/**
 	 * Find the language of a code like "ja-JP" from the browser: "ja_jp" if that exists, otherwise "ja"
 	 */
 	private function findLanguage(string $lang): ?string
 	{
 		$lang = strtolower(str_replace('-', '_', trim($lang)));
-		if($this->hasLanguage($lang)) {
-			return $lang;
+		$candidates = [$lang];
+		if(($pos = strpos($lang, '_'))) {
+			$candidates[] = substr($lang, 0, $pos);
 		}
 
-		if(($pos = strpos($lang, '_'))) {
-			$lang = substr($lang, 0, $pos);
-			if($this->hasLanguage($lang)) {
-				return $lang;
+		foreach($candidates as $candidate) {
+			$candidate = self::LANGUAGE_ALIASES[$candidate] ?? $candidate;
+			if($this->hasLanguage($candidate)) {
+				return $candidate;
 			}
 		}
 		return null;

@@ -116,6 +116,9 @@ class SettingsTest extends TestCase
 			'Language with region' => ['ja-JP,ja;q=0.9,en;q=0.8', 'ja'],
 			'Region file exists' => ['pt-BR,pt;q=0.9', 'pt_br'],
 			'First supported language' => ['xx-XX,nl;q=0.8', 'nl'],
+			'Simplified Chinese' => ['zh-CN,zh;q=0.9', 'cn'],
+			'Chinese without region' => ['zh', 'cn'],
+			'Traditional Chinese' => ['zh-TW,zh;q=0.9', 'zh_tw'],
 			'Unsupported' => ['xx', 'en'],
 			'Path traversal' => ['../../index', 'en'],
 		];
