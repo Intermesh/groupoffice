@@ -132,7 +132,7 @@ class ReportControllerTest extends TestCase
 		$this->assertTrue($this->checkPermission(Planning::class, $this->readProject));
 	}
 
-	public function testReportOfAllProjectsNeedsModuleManagePermission(): void
+	public function testReportOfAllProjectsNeedsManageProjects(): void
 	{
 		$this->expectException(AccessDenied::class);
 		$this->runAction('actionPrint', [
