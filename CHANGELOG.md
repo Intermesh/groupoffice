@@ -1,3 +1,4 @@
+- Core: The PDF font can be picked in System settings > General, below the language. "Automatic" uses a font for the system language #38438
 - Files: The path above the file list showed HTML entities, like "users/admin/bitte l&ouml;schen". Attaching files to an e-mail and compressing, extracting or pasting files in folders with characters like "&" or "ö" works again. Paths are now encoded where they're shown, also in the recent files list
 - Core: The language code of Simplified Chinese is now "zh_cn" instead of "cn", the code of the country China. The upgrade changes users, the system language, contacts and templates. The old code still works, also in a cookie or as $config['core']['language'] in config.php, and modules that still have a cn.php language file keep working. Browsers that send zh-CN or zh now get Chinese
 - Core: A new installation takes the system language from the browser again. It always became English
