@@ -1259,3 +1259,27 @@ if(GO.util.isMobileOrTablet()) {
 		labelAlign: "top"
 	});
 }
+Ext.override(Ext.form.HtmlEditor, {
+	/**
+	 * The editor frame is sandboxed without "allow-scripts", so scripts in the edited HTML can't run, like event
+	 * attributes in a quoted e-mail, also when they get past the sanitizer on the server. "allow-same-origin" lets the
+	 * editor, which runs on this page, write the document, edit it and handle its events.
+	 */
+	createIFrame: function() {
+		const iframe = document.createElement('iframe');
+		iframe.setAttribute('sandbox', 'allow-same-origin');
+		iframe.name = Ext.id();
+		iframe.frameBorder = '0';
+		iframe.style.overflow = 'auto';
+		iframe.src = Ext.SSL_SECURE_URL;
+
+		this.wrap.dom.appendChild(iframe);
+		this.iframe = iframe;
+
+		this.monitorTask = Ext.TaskMgr.start({
+			run: this.checkDesignMode,
+			scope: this,
+			interval: 100
+		});
+	}
+});
