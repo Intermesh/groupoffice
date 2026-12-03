@@ -93,6 +93,17 @@ class EmailModule extends \GO\Base\Module{
 		return ['community/addressbook'];
 	}
 
+	/**
+	 * mayManage only allows changing the module settings and permissions. mayChangeAccounts allows creating e-mail
+	 * accounts and changing their server settings and aliases. Only add new rights at the end.
+	 *
+	 * @return int[]
+	 */
+	public function getRights()
+	{
+		return ['mayManage' => 1, 'mayChangeAccounts' => 2];
+	}
+
 	public static function getUserMailer(string $email): ?Mailer
 	{
 		$account = Account::model()->findByEmail($email);

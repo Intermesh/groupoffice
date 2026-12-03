@@ -381,4 +381,5 @@ Instellingen -> Accounts -> Dubbelklik account -> Mappen.',
   'Unsubscribe href' => 'Afmeld-href',
   'Unsubscribe link' => 'Afmeldlink',
   'Linked when the message is sent' => 'Wordt gekoppeld als het bericht wordt verzonden',
+  'mayChangeAccounts' => 'Accounts wijzigen',
 );

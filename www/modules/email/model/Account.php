@@ -407,6 +407,17 @@ class Account extends \GO\Base\Db\ActiveRecord
 	}
 
 	/**
+	 * Only users with the "Change accounts" right of the e-mail module may create accounts.
+	 *
+	 * @return int
+	 */
+	protected function getPermissionLevelForNewModel()
+	{
+		$module = \go\core\model\Module::findByName('legacy', 'email');
+		return $module && !empty($module->getUserRights()->mayChangeAccounts) ? \GO\Base\Model\Acl::MANAGE_PERMISSION : \GO\Base\Model\Acl::READ_PERMISSION;
+	}
+
+	/**
 	 * Throw an AccessDenied exception when the current user doesn't have the given permission level on this account.
 	 *
 	 * Use Acl::CREATE_PERMISSION ("Use account") for sending and changing mail, ACL_DELEGATED_PERMISSION for marking

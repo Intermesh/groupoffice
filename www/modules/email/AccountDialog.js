@@ -232,7 +232,7 @@ GO.email.AccountDialog = function(config) {
 		name : 'email',
 		vtype: 'emailAddress',
 		allowBlank : false,
-		disabled:!GO.settings.modules.email.write_permission && GO.email.disableAliases,
+		disabled:!go.Modules.get("legacy", "email").userRights.mayChangeAccounts && GO.email.disableAliases,
 		listeners : {
 			change : function() {
 				this.refreshNeeded = true;
@@ -513,7 +513,7 @@ GO.email.AccountDialog = function(config) {
 	this.serverTab = {
 		title: t('Server', 'email'),
 		autoScroll: true,
-		disabled: (!GO.settings.modules.email.write_permission),
+		disabled: (!go.Modules.get("legacy", "email").userRights.mayChangeAccounts),
 		layout:'column',
 		// layoutConfig: {columns: 2},
 		items: [{
@@ -622,7 +622,7 @@ GO.email.AccountDialog = function(config) {
 				}
 				this.aliasesDialog.show(this.account_id);
 			},
-			hidden: (!GO.settings.modules.email.write_permission && GO.email.disableAliases),
+			hidden: (!go.Modules.get("legacy", "email").userRights.mayChangeAccounts && GO.email.disableAliases),
 			scope : this
 		}),{
 			iconCls : 'btn-folder',
