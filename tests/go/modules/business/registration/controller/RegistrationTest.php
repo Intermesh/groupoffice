@@ -3,12 +3,15 @@ namespace go\modules\business\registration\controller;
 
 use go\core\auth\TemporaryState;
 use go\core\exception\Forbidden;
+use go\core\model\Module;
 use go\core\model\User;
+use go\modules\business\ModuleRightsTrait;
 use go\modules\business\ModuleTablesTrait;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 require_once __DIR__ . '/../../fixtures/ModuleTablesTrait.php';
+require_once __DIR__ . '/../../fixtures/ModuleRightsTrait.php';
 
 /**
  * Whether the weeks and months of an employee are closed or have declined registrations is only for the employee and
@@ -17,6 +20,7 @@ require_once __DIR__ . '/../../fixtures/ModuleTablesTrait.php';
 class RegistrationTest extends TestCase
 {
 	use ModuleTablesTrait;
+	use ModuleRightsTrait;
 
 	private $authState;
 	private User $user;
@@ -58,18 +62,21 @@ class RegistrationTest extends TestCase
 	protected function tearDown(): void
 	{
 		go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
+		self::revokeModuleRights('business', 'registration', $this->user);
 		User::delete(['id' => $this->user->id]);
 		go()->setAuthState($this->authState);
 	}
 
 	/**
 	 * Without a license the module is only available to administrators, so the constructor is skipped as if the user may
-	 * use the module without the "mayManage" right.
+	 * use the module without the "mayManageRegistrations" right.
+	 *
+	 * @param \stdClass|null $rights The module rights of the user. Defaults to module access only.
 	 */
-	private function controller(): Registration
+	private function controller(?\stdClass $rights = null): Registration
 	{
 		$controller = (new \ReflectionClass(Registration::class))->newInstanceWithoutConstructor();
-		(new \ReflectionProperty(\go\core\Controller::class, 'rights'))->setValue($controller, (object) ['mayRead' => true, 'mayManage' => false]);
+		(new \ReflectionProperty(\go\core\Controller::class, 'rights'))->setValue($controller, $rights ?? (object) ['mayRead' => true, 'mayManage' => false, 'mayManageRegistrations' => false]);
 		return $controller;
 	}
 
@@ -95,5 +102,34 @@ class RegistrationTest extends TestCase
 		go()->setAuthState(new TemporaryState($this->user->id));
 		(new \ReflectionMethod(Registration::class, 'checkEmployee'))->invoke($this->controller(), $this->user->id);
 		$this->assertTrue(true);
+	}
+
+	/**
+	 * @return array [rights, may see the periods of every employee]
+	 */
+	public static function rights(): array
+	{
+		return [
+			'module access only' => [[], false],
+			'mayManage only' => [['mayManage'], false],
+			'mayManageRegistrations' => [['mayManageRegistrations'], true],
+		];
+	}
+
+	/**
+	 * Only the "mayManageRegistrations" right allows choosing every employee. "mayManage" is for the module settings.
+	 */
+	#[DataProvider('rights')]
+	public function testPeriodsOfOtherEmployeeWithRights(array $rights, bool $allowed): void
+	{
+		self::grantModuleRights('business', 'registration', $this->user, $rights);
+		$controller = $this->controller(Module::findByName('business', 'registration', null)->getUserRights($this->user->id));
+
+		go()->setAuthState(new TemporaryState($this->user->id));
+		if (!$allowed) {
+			$this->expectException(Forbidden::class);
+		}
+		(new \ReflectionMethod(Registration::class, 'checkEmployee'))->invoke($controller, User::ID_SUPER_ADMIN);
+		$this->assertTrue($allowed);
 	}
 }
