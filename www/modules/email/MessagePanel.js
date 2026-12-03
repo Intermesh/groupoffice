@@ -20,6 +20,9 @@ GO.email.MessagePanel = Ext.extend(Ext.Panel, {
 
 	account_id: 0,
 
+	// The white message body fills the rest of the panel, see the theme
+	bodyCssClass: 'message-panel-body',
+
 	initComponent : function(){
 
 		GO.email.MessagePanel.superclass.initComponent.call(this);
@@ -253,8 +256,11 @@ GO.email.MessagePanel = Ext.extend(Ext.Panel, {
 			styles = Array.from(document.head.querySelectorAll('style'))
 				.map(style => '<style>' + style.textContent.replace(/<\/style/gi, '<\\/style') + '</style>')
 				.join(''),
-			// Without the layout classes of ExtJS, like x-viewport, which make the page as high as the window
-			cls = el => el.className.split(/\s+/).filter(c => c && c.substr(0, 2) !== 'x-').join(' ');
+			// Without the layout classes of ExtJS, like x-viewport, which make the page as high as the window, without the
+			// "goui root" classes of the page, which give it the grey background of the theme, and without "dark": the
+			// message is always shown light, because its own styles often don't fit a dark theme
+			skipCls = ['dark', 'goui', 'root'],
+			cls = el => el.className.split(/\s+/).filter(c => c && c.substr(0, 2) !== 'x-' && skipCls.indexOf(c) === -1).join(' ');
 
 		htmlStyle = [document.documentElement.getAttribute('style'), htmlStyle].filter(s => s).join(';');
 		const bodyStyle = document.body.getAttribute('style');
