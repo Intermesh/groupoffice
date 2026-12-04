@@ -2,7 +2,6 @@
 
 namespace go\modules\community\calendar\controller;
 
-use go\core\db\Query;
 use go\core\exception\Forbidden;
 use go\core\jmap\Entity;
 use go\core\jmap\EntityController;
@@ -28,17 +27,13 @@ class Calendar extends EntityController {
 	}
 	
 	/**
+	 * Destroying a calendar always removes its events from it, whether or not "onDestroyRemoveEvents" is given: the
+	 * foreign key on calendar_calendar_event cascades, and only for the calendars that {@see canDestroy()} allows.
+	 * Events that are in no other calendar anymore are deleted by {@see \go\modules\community\calendar\Module::onGarbageCollection()}.
+	 *
 	 * @param array $params
-	 * @param bool $onDestroyRemoveEvents If false, any attempt to destroy a Calendar that still has CalendarEvents in
-	 * 	it will be rejected with a calendarHasEvent SetError. If true, any CalendarEvents that were in the Calendar
-	 * 	will be removed from it, and if in no other Calendars they will be destroyed. This SHOULD NOT send scheduling
-	 * 	messages to participants or create CalendarEventNotification objects.
 	 */
 	public function set($params) {
-		if(!empty($params['onDestroyRemoveEvents']) && isset($params['destroy'])) {
-				go()->getDbConnection()->delete('calendar_calendar_event',
-					(new Query())->where('calendarId', 'IN', $params['destroy']));
-		}
 		return $this->defaultSet($params);
 	}
 
