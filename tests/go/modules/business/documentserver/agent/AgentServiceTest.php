@@ -231,6 +231,16 @@ class AgentServiceTest extends TestCase
 		}
 	}
 
+	/**
+	 * The last entry in the audit log of the file is a refusal for the reason
+	 */
+	private function assertRefused(string $reason): void
+	{
+		$audit = $this->lastAudit();
+		$this->assertSame(Audit::AGENT_REFUSED, $audit['action']);
+		$this->assertSame($reason, json_decode($audit['details'], true)['reason']);
+	}
+
 	private const EDIT = [['type' => 'replaceText', 'paragraph' => 0, 'find' => 'a', 'replace' => 'b']];
 
 	public function testEditsInTheEditorOfTheUser(): void
@@ -324,6 +334,7 @@ class AgentServiceTest extends TestCase
 		$service = $this->service(self::$reader);
 		$service->tab = fn() => $this->fail('A job was made');
 		$this->assertAgentError('You may not change', fn() => $service->edit($this->file(), self::EDIT));
+		$this->assertRefused('read only');
 	}
 
 	public function testStrangerFindsNothing(): void
@@ -332,6 +343,7 @@ class AgentServiceTest extends TestCase
 		$service = $this->service(self::$stranger);
 		$service->tab = fn() => $this->fail('A job was made');
 		$this->assertAgentError('wasn\'t found', fn() => $service->read($this->file()));
+		$this->assertRefused('no permission');
 	}
 
 	public function testOnlyTextDocuments(): void
@@ -347,6 +359,7 @@ class AgentServiceTest extends TestCase
 		$service = $this->service(self::$writer);
 		$service->tab = fn() => $this->fail('A job was made');
 		$this->assertAgentError('is locked', fn() => $service->edit($this->file(), self::EDIT));
+		$this->assertRefused('locked');
 	}
 
 	public function testInvalidOperations(): void

@@ -84,6 +84,10 @@ class DocumentAgentJobTest extends TestCase
 		$claimed = DocumentAgentJob::claim($fileId, $owner, 'tabFirst1');
 		$this->assertSame($job->id, $claimed->id);
 		$this->assertSame(DocumentAgentJob::STATUS_RUNNING, $claimed->status);
+		$pluginJob = $claimed->toPluginJob();
+		$this->assertGreaterThanOrEqual(DocumentAgentJob::TIMEOUT - 4, $pluginJob['timeout']);
+		$this->assertLessThanOrEqual(DocumentAgentJob::TIMEOUT - 2, $pluginJob['timeout']);
+		unset($pluginJob['timeout']);
 		$this->assertSame([
 			'id' => (string) $job->id,
 			'fileId' => (string) $fileId,
@@ -91,7 +95,7 @@ class DocumentAgentJobTest extends TestCase
 			'label' => 'Claude (for Owner)',
 			'authorId' => Author::agent(7, $owner),
 			'operations' => [['type' => 'replaceText', 'paragraph' => 0, 'find' => 'a', 'replace' => 'b']]
-		], $claimed->toPluginJob());
+		], $pluginJob);
 
 		// A second tab of the user doesn't get it again
 		$this->assertNull(DocumentAgentJob::claim($fileId, $owner, 'tabSecond'));
@@ -108,6 +112,21 @@ class DocumentAgentJobTest extends TestCase
 		$this->assertSame(['ok' => true, 'applied' => 1], $done->getResult());
 		$this->assertNotNull($done->finishedAt);
 		$this->assertTrue($done->isFinished());
+	}
+
+	/**
+	 * The tab would make the changes after the server told the assistant that they weren't made
+	 */
+	public function testJobAboutToExpireIsNotClaimed(): void
+	{
+		$job = $this->job();
+		go()->getDbConnection()->update('documentserver_agent_job', ['createdAt' => new DateTime('-' . (DocumentAgentJob::TIMEOUT - 3) . ' seconds')], ['id' => $job->id])->execute();
+		$this->assertNull(DocumentAgentJob::claim((int) self::$file->id, (int) self::$owner->id, 'tabFirst1'));
+
+		go()->getDbConnection()->update('documentserver_agent_job', ['createdAt' => new DateTime('-' . (DocumentAgentJob::TIMEOUT - 10) . ' seconds')], ['id' => $job->id])->execute();
+		$claimed = DocumentAgentJob::claim((int) self::$file->id, (int) self::$owner->id, 'tabFirst1');
+		$this->assertNotNull($claimed);
+		$this->assertLessThanOrEqual(8, $claimed->toPluginJob()['timeout']);
 	}
 
 	public function testFailedResult(): void
