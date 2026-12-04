@@ -347,8 +347,8 @@ class AgentServiceTest extends TestCase
 		$settings->customizationPlugins = false;
 		$this->assertTrue($settings->save());
 
-		$this->assertFalse(AgentService::isAvailable());
 		$service = $this->service(self::$writer);
+		$this->assertFalse(AgentService::isAvailable());
 		$this->assertAgentError('turned off plugins', fn() => $service->read($this->file()));
 	}
 
@@ -383,6 +383,16 @@ class AgentServiceTest extends TestCase
 		$service->tab = $this->tab(self::$writer, ['ok' => true, 'data' => []]);
 		$this->assertSame('editor', $service->read($this->file())['source']);
 		$this->assertSame(DocumentAgentJob::STATUS_EXPIRED, DocumentAgentJob::findById($busy->id)->status);
+	}
+
+	/**
+	 * The editor of a user without the MCP module doesn't load the plugin or look for jobs
+	 */
+	public function testNotAvailableWithoutTheMcpModule(): void
+	{
+		self::actAs((int) self::$writer->id);
+		$this->assertFalse(\go\core\model\Module::isAvailableFor('business', 'mcp'));
+		$this->assertFalse(AgentService::isAvailable());
 	}
 
 	public function testLabelIsCleaned(): void
