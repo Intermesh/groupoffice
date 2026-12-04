@@ -1,5 +1,5 @@
 <?php
-namespace go\modules\business\onlyoffice\controller;
+namespace go\modules\business\documentserver\controller;
 
 use GO\Base\Exception\AccessDenied;
 use GO\Base\Model\Acl;
@@ -10,7 +10,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 /**
- * "Save as" of the OnlyOffice editor writes a file in a folder, so it needs create permission on it. The callback of
+ * "Save as" of the document editor writes a file in a folder, so it needs create permission on it. The callback of
  * the document server must find its JWT in the configured header.
  *
  * The controller requires a license, which the tests don't have, so it's created without its constructor.
