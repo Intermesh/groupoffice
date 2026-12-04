@@ -102,7 +102,7 @@ class TestBuilderJob extends BuilderJob
 			($this->during)();
 		}
 		if (empty($this->files)) {
-			throw new AgentError('The document server couldn\'t do the job: unreachable. Nothing was changed.');
+			throw new AgentError('The document server couldn\'t do the job: unreachable.');
 		}
 		$urls = [];
 		foreach (array_keys($this->files) as $name) {
@@ -580,11 +580,27 @@ class AgentServiceTest extends TestCase
 		$service = $this->service(self::$writer);
 		$service->builder = new TestBuilderJob();
 
-		$this->assertAgentError('The document server couldn\'t do the job', fn() => $service->edit($this->file(), self::EDIT));
+		$this->assertAgentError('The document server couldn\'t do the job: unreachable. Nothing was changed.', fn() => $service->edit($this->file(), self::EDIT));
 		$this->assertSame($before, $this->content());
 		$this->assertSame('', $this->lockId());
 		$this->assertSame(DocumentAgentJob::STATUS_FAILED, $this->lastJob()->status);
 		$this->assertSame(DocumentAgentJob::STATUS_FAILED, $this->auditDetails()['status']);
+	}
+
+	/**
+	 * Reading changes nothing, so the error doesn't say that nothing was changed
+	 */
+	public function testDocumentServerFailsToRead(): void
+	{
+		$service = $this->service(self::$reader);
+		$service->builder = new TestBuilderJob();
+		try {
+			$service->read($this->file());
+			$this->fail('No AgentError');
+		} catch (AgentError $e) {
+			$this->assertSame('The document server couldn\'t do the job: unreachable.', $e->getMessage());
+		}
+		$this->assertSame(DocumentAgentJob::STATUS_FAILED, $this->lastJob()->status);
 	}
 
 	/**
