@@ -77,4 +77,55 @@ class InstallerTest extends TestCase
 		go()->setAuthState(new TemporaryState());
 		$this->assertTrue(go()->getInstaller()->isUpgradeAllowed());
 	}
+
+	/**
+	 * Insert a module row directly, like one of an older version whose folder doesn't exist anymore
+	 */
+	private function insertModuleRow(string $package, string $name): int
+	{
+		go()->getDbConnection()->insert('core_module', ['package' => $package, 'name' => $name, 'version' => 0, 'enabled' => false])->execute();
+		return (int) go()->getDbConnection()->getPDO()->lastInsertId();
+	}
+
+	private function findModuleId(string $package, string $name): ?int
+	{
+		$id = (new db\Query)->selectSingleValue('id')->from('core_module')->where(['package' => $package, 'name' => $name])->single();
+		return $id ? (int) $id : null;
+	}
+
+	public function testRenamedModuleKeepsItsId(): void
+	{
+		if ($this->findModuleId('business', 'documentserver') || $this->findModuleId('business', 'onlyoffice')) {
+			$this->markTestSkipped('The documentserver or onlyoffice module is installed');
+		}
+
+		$id = $this->insertModuleRow('business', 'onlyoffice');
+		try {
+			$this->assertSame(1, go()->getInstaller()->renameModules());
+			$this->assertNull($this->findModuleId('business', 'onlyoffice'));
+			// Settings, permissions and the ACL are linked by ID
+			$this->assertSame($id, $this->findModuleId('business', 'documentserver'));
+
+			$this->assertSame(0, go()->getInstaller()->renameModules(), 'Renaming again changed something');
+		} finally {
+			go()->getDbConnection()->delete('core_module', ['id' => $id])->execute();
+		}
+	}
+
+	public function testModuleIsNotRenamedWhenTheNewNameIsInstalled(): void
+	{
+		if ($this->findModuleId('business', 'documentserver') || $this->findModuleId('business', 'onlyoffice')) {
+			$this->markTestSkipped('The documentserver or onlyoffice module is installed');
+		}
+
+		$oldId = $this->insertModuleRow('business', 'onlyoffice');
+		$newId = $this->insertModuleRow('business', 'documentserver');
+		try {
+			$this->assertSame(0, go()->getInstaller()->renameModules());
+			$this->assertSame($oldId, $this->findModuleId('business', 'onlyoffice'));
+			$this->assertSame($newId, $this->findModuleId('business', 'documentserver'));
+		} finally {
+			go()->getDbConnection()->delete('core_module', ['id' => [$oldId, $newId]])->execute();
+		}
+	}
 }

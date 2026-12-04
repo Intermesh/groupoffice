@@ -428,9 +428,50 @@ class Installer {
 	 * @param bool|null $enabled
 	 * @return array {name:string, package:string, version:int, enabled:bool}[]
 	 */
+	/**
+	 * Modules that were renamed: [old package, old name, new package, new name]
+	 */
+	private const RENAMED_MODULES = [
+		['business', 'onlyoffice', 'business', 'documentserver'],
+	];
+
+	/**
+	 * Rename the modules of {@see RENAMED_MODULES} in the database
+	 *
+	 * Runs before unavailable modules are disabled, because the old module folder doesn't exist anymore. The settings,
+	 * permissions and ACL are linked by module ID, so they're kept. A module that is already installed with the new name
+	 * isn't renamed: then the old one is disabled like any other unavailable module.
+	 *
+	 * @return int The number of renamed modules
+	 */
+	public function renameModules(): int
+	{
+		$count = 0;
+		foreach (self::RENAMED_MODULES as [$oldPackage, $oldName, $newPackage, $newName]) {
+			$exists = (new Query)
+				->selectSingleValue('id')
+				->from('core_module')
+				->where(['package' => $newPackage, 'name' => $newName])
+				->single();
+
+			if ($exists) {
+				continue;
+			}
+
+			$stmt = go()->getDbConnection()->update('core_module',
+				['package' => $newPackage, 'name' => $newName],
+				['package' => $oldPackage, 'name' => $oldName]);
+			$stmt->execute();
+			$count += $stmt->rowCount();
+		}
+
+		return $count;
+	}
+
 	public function getUnavailableModules(bool|null $enabled = true): array
 	{
 		$this->removeObsoleteModules();
+		$this->renameModules();
 
 		$modules = (new Query)
 						->select('*')
