@@ -93,18 +93,34 @@ class InstallerTest extends TestCase
 		return $id ? (int) $id : null;
 	}
 
-	public function testRenamedModuleKeepsItsId(): void
+	private function skipWhenDocumentServerIsInstalled(): void
 	{
-		if ($this->findModuleId('business', 'documentserver') || $this->findModuleId('business', 'onlyoffice')) {
-			$this->markTestSkipped('The documentserver or onlyoffice module is installed');
+		foreach ([['business', 'onlyoffice'], ['business', 'documentserver'], ['community', 'documentserver']] as [$package, $name]) {
+			if ($this->findModuleId($package, $name)) {
+				$this->markTestSkipped("The $package/$name module is installed");
+			}
 		}
+	}
 
-		$id = $this->insertModuleRow('business', 'onlyoffice');
+	public static function renamedModuleProvider(): array
+	{
+		return [
+			'onlyoffice' => ['business', 'onlyoffice'],
+			'documentserver of development versions' => ['business', 'documentserver'],
+		];
+	}
+
+	#[\PHPUnit\Framework\Attributes\DataProvider('renamedModuleProvider')]
+	public function testRenamedModuleKeepsItsId(string $package, string $name): void
+	{
+		$this->skipWhenDocumentServerIsInstalled();
+
+		$id = $this->insertModuleRow($package, $name);
 		try {
 			$this->assertSame(1, go()->getInstaller()->renameModules());
-			$this->assertNull($this->findModuleId('business', 'onlyoffice'));
+			$this->assertNull($this->findModuleId($package, $name));
 			// Settings, permissions and the ACL are linked by ID
-			$this->assertSame($id, $this->findModuleId('business', 'documentserver'));
+			$this->assertSame($id, $this->findModuleId('community', 'documentserver'));
 
 			$this->assertSame(0, go()->getInstaller()->renameModules(), 'Renaming again changed something');
 		} finally {
@@ -114,16 +130,14 @@ class InstallerTest extends TestCase
 
 	public function testModuleIsNotRenamedWhenTheNewNameIsInstalled(): void
 	{
-		if ($this->findModuleId('business', 'documentserver') || $this->findModuleId('business', 'onlyoffice')) {
-			$this->markTestSkipped('The documentserver or onlyoffice module is installed');
-		}
+		$this->skipWhenDocumentServerIsInstalled();
 
 		$oldId = $this->insertModuleRow('business', 'onlyoffice');
-		$newId = $this->insertModuleRow('business', 'documentserver');
+		$newId = $this->insertModuleRow('community', 'documentserver');
 		try {
 			$this->assertSame(0, go()->getInstaller()->renameModules());
 			$this->assertSame($oldId, $this->findModuleId('business', 'onlyoffice'));
-			$this->assertSame($newId, $this->findModuleId('business', 'documentserver'));
+			$this->assertSame($newId, $this->findModuleId('community', 'documentserver'));
 		} finally {
 			go()->getDbConnection()->delete('core_module', ['id' => [$oldId, $newId]])->execute();
 		}

@@ -985,30 +985,6 @@ parameters:
 			path: ../www/go/base/cron/AbstractCron.php
 
 		-
-			message: '#^Access to an undefined property GO\\Base\\ModuleCollection\:\:\$maildomains\.$#'
-			identifier: property.notFound
-			count: 1
-			path: ../www/go/base/cron/CalculateDiskUsage.php
-
-		-
-			message: '#^Access to an undefined property GO\\Base\\ModuleCollection\:\:\$postfixadmin\.$#'
-			identifier: property.notFound
-			count: 1
-			path: ../www/go/base/cron/CalculateDiskUsage.php
-
-		-
-			message: '#^Access to an undefined property GO\\Base\\ModuleCollection\:\:\$serverclient\.$#'
-			identifier: property.notFound
-			count: 1
-			path: ../www/go/base/cron/CalculateDiskUsage.php
-
-		-
-			message: '#^Cannot access property \$usage on array\<GO\\Postfixadmin\\Model\\Mailbox\>\|GO\\Base\\Db\\ActiveStatement\<GO\\Postfixadmin\\Model\\Mailbox\>\.$#'
-			identifier: property.nonObject
-			count: 1
-			path: ../www/go/base/cron/CalculateDiskUsage.php
-
-		-
 			message: '#^Access to an undefined property GO\\Base\\Model\\Module\:\:\$name\.$#'
 			identifier: property.notFound
 			count: 1
@@ -1587,7 +1563,7 @@ parameters:
 		-
 			message: '#^Access to an undefined property GO\\Base\\Db\\ActiveRecord\:\:\$id\.$#'
 			identifier: property.notFound
-			count: 24
+			count: 23
 			path: ../www/go/base/db/ActiveRecord.php
 
 		-
@@ -3037,12 +3013,6 @@ parameters:
 			path: ../www/go/base/mail/ImapBase.php
 
 		-
-			message: '#^Variable \$b might not be defined\.$#'
-			identifier: variable.undefined
-			count: 2
-			path: ../www/go/base/mail/ImapBase.php
-
-		-
 			message: '#^Variable \$k might not be defined\.$#'
 			identifier: variable.undefined
 			count: 3
@@ -3213,12 +3183,6 @@ parameters:
 			identifier: throws.notThrowable
 			count: 1
 			path: ../www/go/base/mail/SystemMessage.php
-
-		-
-			message: '#^Variable \$b might not be defined\.$#'
-			identifier: variable.undefined
-			count: 2
-			path: ../www/go/base/mail/Utils.php
 
 		-
 			message: '#^Variable \$k might not be defined\.$#'
@@ -3620,12 +3584,6 @@ parameters:
 			message: '#^Access to an undefined property GO\\Base\\Model\\Module\:\:\$name\.$#'
 			identifier: property.notFound
 			count: 8
-			path: ../www/go/base/model/Module.php
-
-		-
-			message: '#^Access to an undefined property GO\\Base\\Model\\Module\:\:\$package\.$#'
-			identifier: property.notFound
-			count: 1
 			path: ../www/go/base/model/Module.php
 
 		-
@@ -5279,26 +5237,8 @@ parameters:
 			path: ../www/go/core/Environment.php
 
 		-
-			message: '#^Access to an undefined property GO\\Base\\Cron\\CronJob\:\:\$job\.$#'
-			identifier: property.notFound
-			count: 1
-			path: ../www/go/core/Installer.php
-
-		-
-			message: '#^Access to an undefined property GO\\Base\\Cron\\CronJob\:\:\$name\.$#'
-			identifier: property.notFound
-			count: 1
-			path: ../www/go/core/Installer.php
-
-		-
 			message: '#^Access to an undefined property GO\\Base\\Model\\Template\:\:\$acl\.$#'
 			identifier: property.notFound
-			count: 1
-			path: ../www/go/core/Installer.php
-
-		-
-			message: '#^Call to method findSingleByAttribute\(\) on an unknown class GO\\Notes\\Model\\Note\.$#'
-			identifier: class.notFound
 			count: 1
 			path: ../www/go/core/Installer.php
 
@@ -6233,7 +6173,7 @@ parameters:
 			path: ../www/go/core/imap/Mailbox.php
 
 		-
-			message: '#^Method go\\core\\imap\\Mailbox\:\:parseThreadResponse\(\) should return go\\core\\imap\\type but returns array\<int\|string, go\\core\\imap\\type\|list\<string\>\>\.$#'
+			message: '#^Method go\\core\\imap\\Mailbox\:\:parseThreadResponse\(\) should return go\\core\\imap\\type but returns array\<string, go\\core\\imap\\type\|list\<string\>\>\.$#'
 			identifier: return.type
 			count: 1
 			path: ../www/go/core/imap/Mailbox.php
@@ -6659,12 +6599,6 @@ parameters:
 			path: ../www/go/core/mail/Mailer.php
 
 		-
-			message: '#^Property PHPMailer\\PHPMailer\\PHPMailer\:\:\$Port \(int\) does not accept string\.$#'
-			identifier: assign.propertyType
-			count: 1
-			path: ../www/go/core/mail/Mailer.php
-
-		-
 			message: '#^Property go\\core\\mail\\Mailer\:\:\$sent \(true\) does not accept default value of type false\.$#'
 			identifier: property.defaultValue
 			count: 1
@@ -6728,12 +6662,6 @@ parameters:
 			message: '#^Access to an undefined property GO\\Base\\Db\\ActiveRecord\|go\\core\\jmap\\Entity\:\:\$id\.$#'
 			identifier: property.notFound
 			count: 2
-			path: ../www/go/core/model/Alert.php
-
-		-
-			message: '#^Access to an undefined property go\\core\\model\\Alert\:\:\$entity\.$#'
-			identifier: property.notFound
-			count: 1
 			path: ../www/go/core/model/Alert.php
 
 		-
@@ -6947,25 +6875,13 @@ parameters:
 			path: ../www/go/core/model/Search.php
 
 		-
-			message: '#^Property go\\core\\model\\Settings\:\:\$archivedUsersAddressBook \(int\) does not accept string\|null\.$#'
+			message: '#^Property go\\core\\model\\Settings\:\:\$activeSyncCanConnect \(bool\) does not accept string\.$#'
 			identifier: assign.propertyType
 			count: 1
 			path: ../www/go/core/model/Settings.php
 
 		-
-			message: '#^Property go\\core\\model\\Settings\:\:\$loginMessageEnabled \(string\) does not accept default value of type false\.$#'
-			identifier: property.defaultValue
-			count: 1
-			path: ../www/go/core/model/Settings.php
-
-		-
-			message: '#^Property go\\core\\model\\Settings\:\:\$smtpPort \(string\) does not accept default value of type int\.$#'
-			identifier: property.defaultValue
-			count: 1
-			path: ../www/go/core/model/Settings.php
-
-		-
-			message: '#^Property go\\core\\model\\Settings\:\:\$userAddressBookId \(int\) does not accept string\|null\.$#'
+			message: '#^Property go\\core\\model\\Settings\:\:\$archivedUsersAddressBook \(int\|null\) does not accept string\|null\.$#'
 			identifier: assign.propertyType
 			count: 1
 			path: ../www/go/core/model/Settings.php
@@ -8885,6 +8801,120 @@ parameters:
 			path: ../www/go/modules/community/dev/controller/Language.php
 
 		-
+			message: '#^Static method go\\core\\ErrorHandler\:\:log\(\) invoked with 2 parameters, 1 required\.$#'
+			identifier: arguments.count
+			count: 1
+			path: ../www/go/modules/community/documentserver/controller/CallbackController.php
+
+		-
+			message: '#^Access to an undefined property GO\\Base\\Config\:\:\$default_country\.$#'
+			identifier: property.notFound
+			count: 1
+			path: ../www/go/modules/community/documentserver/controller/EditorController.php
+
+		-
+			message: '#^Access to an undefined property GO\\Base\\Config\:\:\$full_url\.$#'
+			identifier: property.notFound
+			count: 1
+			path: ../www/go/modules/community/documentserver/controller/EditorController.php
+
+		-
+			message: '#^Access to an undefined property GO\\Base\\Config\:\:\$help_link\.$#'
+			identifier: property.notFound
+			count: 1
+			path: ../www/go/modules/community/documentserver/controller/EditorController.php
+
+		-
+			message: '#^Access to an undefined property GO\\Base\\Config\:\:\$hideAbout\.$#'
+			identifier: property.notFound
+			count: 1
+			path: ../www/go/modules/community/documentserver/controller/EditorController.php
+
+		-
+			message: '#^Access to an undefined property GO\\Base\\Config\:\:\$login_message\.$#'
+			identifier: property.notFound
+			count: 1
+			path: ../www/go/modules/community/documentserver/controller/EditorController.php
+
+		-
+			message: '#^Access to an undefined property GO\\Base\\Config\:\:\$title\.$#'
+			identifier: property.notFound
+			count: 1
+			path: ../www/go/modules/community/documentserver/controller/EditorController.php
+
+		-
+			message: '#^Access to an undefined property GO\\Files\\Model\\File\:\:\$version\.$#'
+			identifier: property.notFound
+			count: 1
+			path: ../www/go/modules/community/documentserver/controller/EditorController.php
+
+		-
+			message: '#^Call to an undefined method go\\core\\auth\\State\:\:getToken\(\)\.$#'
+			identifier: method.notFound
+			count: 2
+			path: ../www/go/modules/community/documentserver/controller/EditorController.php
+
+		-
+			message: '#^Access to an undefined property go\\modules\\community\\documentserver\\mcp\\DocumentTool\:\:\$key\.$#'
+			identifier: property.notFound
+			count: 2
+			path: ../www/go/modules/community/documentserver/mcp/DocumentTool.php
+
+		-
+			message: '#^Class go\\modules\\community\\documentserver\\mcp\\EditDocument does not have a constructor and must be instantiated without any parameters\.$#'
+			identifier: new.noConstructor
+			count: 1
+			path: ../www/go/modules/community/documentserver/mcp/DocumentToolProvider.php
+
+		-
+			message: '#^Class go\\modules\\community\\documentserver\\mcp\\ReadDocument does not have a constructor and must be instantiated without any parameters\.$#'
+			identifier: new.noConstructor
+			count: 1
+			path: ../www/go/modules/community/documentserver/mcp/DocumentToolProvider.php
+
+		-
+			message: '#^Instantiated class go\\modules\\community\\documentserver\\model\\BadMethodCallException not found\.$#'
+			identifier: class.notFound
+			count: 1
+			path: ../www/go/modules/community/documentserver/model/MobileDetect.php
+
+		-
+			message: '#^Method go\\modules\\community\\documentserver\\model\\MobileDetect\:\:version\(\) should return float\|string but returns false\.$#'
+			identifier: return.type
+			count: 2
+			path: ../www/go/modules/community/documentserver/model/MobileDetect.php
+
+		-
+			message: '#^PHPDoc tag @method has invalid value \(boolean is\[\.\.\.\]\(\)\)\: Unexpected token "\[", expected ''\('' at offset 69 on line 4$#'
+			identifier: phpDoc.parseError
+			count: 1
+			path: ../www/go/modules/community/documentserver/model/MobileDetect.php
+
+		-
+			message: '#^PHPDoc tag @throws with type go\\modules\\community\\documentserver\\model\\BadMethodCallException is not subtype of Throwable$#'
+			identifier: throws.notThrowable
+			count: 1
+			path: ../www/go/modules/community/documentserver/model/MobileDetect.php
+
+		-
+			message: '#^Property go\\modules\\community\\documentserver\\model\\MobileDetect\:\:\$matchesArray \(string\) does not accept array\<string\>\.$#'
+			identifier: assign.propertyType
+			count: 1
+			path: ../www/go/modules/community/documentserver/model/MobileDetect.php
+
+		-
+			message: '#^Property go\\modules\\community\\documentserver\\model\\MobileDetect\:\:\$userAgent \(string\) does not accept null\.$#'
+			identifier: assign.propertyType
+			count: 2
+			path: ../www/go/modules/community/documentserver/model/MobileDetect.php
+
+		-
+			message: '#^Throwing object of an unknown class go\\modules\\community\\documentserver\\model\\BadMethodCallException\.$#'
+			identifier: class.notFound
+			count: 1
+			path: ../www/go/modules/community/documentserver/model/MobileDetect.php
+
+		-
 			message: '#^Invalid array key type go\\modules\\community\\email\\model\\Account\.$#'
 			identifier: offsetAccess.invalidOffset
 			count: 1
@@ -9129,12 +9159,6 @@ parameters:
 			identifier: variable.undefined
 			count: 2
 			path: ../www/go/modules/community/notes/cli/controller/NoteBook.php
-
-		-
-			message: '#^Access to an undefined property go\\core\\orm\\Query\<go\\modules\\community\\tasks\\model\\TaskList\>\:\:\$id\.$#'
-			identifier: property.notFound
-			count: 1
-			path: ../www/go/modules/community/notes/convert/Spreadsheet.php
 
 		-
 			message: '#^Property go\\core\\model\\Search\:\:\$modifiedAt \(go\\core\\util\\DateTime\) does not accept DateTimeInterface\.$#'
@@ -9563,6 +9587,18 @@ parameters:
 			path: ../www/go/modules/community/tasks/model/UserSettings.php
 
 		-
+			message: '#^Undefined variable\: \$tasklistIds$#'
+			identifier: variable.undefined
+			count: 2
+			path: ../www/go/modules/community/tasks/model/UserSettings.php
+
+		-
+			message: '#^Variable \$tasklistIds in empty\(\) is never defined\.$#'
+			identifier: empty.variable
+			count: 2
+			path: ../www/go/modules/community/tasks/model/UserSettings.php
+
+		-
 			message: '#^Access to an undefined property GO\\Files\\Model\\File\:\:\$isNew\.$#'
 			identifier: property.notFound
 			count: 1
@@ -9597,18 +9633,6 @@ parameters:
 			identifier: staticMethod.void
 			count: 1
 			path: ../www/go/modules/community/wopi/model/Lock.php
-
-		-
-			message: '#^Method go\\modules\\community\\wopi\\model\\Service\:\:internalValidate\(\) with return type void returns null but should not return anything\.$#'
-			identifier: return.void
-			count: 1
-			path: ../www/go/modules/community/wopi/model/Service.php
-
-		-
-			message: '#^Result of method go\\core\\orm\\Entity\:\:internalValidate\(\) \(void\) is used\.$#'
-			identifier: staticMethod.void
-			count: 1
-			path: ../www/go/modules/community/wopi/model/Service.php
 
 		-
 			message: '#^Method go\\modules\\community\\wopi\\model\\Token\:\:internalValidate\(\) with return type void returns null but should not return anything\.$#'

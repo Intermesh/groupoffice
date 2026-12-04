@@ -1,0 +1,23 @@
+{
+	"name": "GroupOffice assistant",
+	"guid": "asc.{8c2b9a3e-6d1f-4f7a-9c55-3a0e7d2b1f60}",
+	"version": "1.0.0",
+	"variations": [
+		{
+			"description": "Makes the changes and comments of the user's AI assistant in this document",
+			"url": "index.html",
+			"icons": [],
+			"isViewer": true,
+			"EditorsSupport": ["word"],
+			"isVisual": false,
+			"isModal": false,
+			"isInsideMode": false,
+			"isSystem": true,
+			"type": "background",
+			"initDataType": "none",
+			"initData": "",
+			"buttons": [],
+			"events": []
+		}
+	]
+}

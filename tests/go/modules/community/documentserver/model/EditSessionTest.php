@@ -1,8 +1,8 @@
 <?php
-namespace go\modules\business\documentserver\model;
+namespace go\modules\community\documentserver\model;
 
-use go\modules\business\documentserver\controller\CallbackController;
-use go\modules\business\documentserver\DocumentServerFixtureTrait;
+use go\modules\community\documentserver\controller\CallbackController;
+use go\modules\community\documentserver\DocumentServerFixtureTrait;
 use PHPUnit\Framework\TestCase;
 
 /**

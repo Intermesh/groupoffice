@@ -1,5 +1,5 @@
 <?php
-namespace go\modules\business\documentserver\agent;
+namespace go\modules\community\documentserver\agent;
 
 use PHPUnit\Framework\TestCase;
 
@@ -22,10 +22,10 @@ class BuilderJobTest extends TestCase
 
 	public function testScriptOfAChangeableFile(): void
 	{
-		$script = BuilderJob::script('https://go.example.com/api/page.php/business/documentserver/download/7?token=a.b', 'docx', self::JOB);
+		$script = BuilderJob::script('https://go.example.com/api/page.php/community/documentserver/download/7?token=a.b', 'docx', self::JOB);
 
 		$this->assertSame([
-			'builder.OpenFile("https://go.example.com/api/page.php/business/documentserver/download/7?token=a.b");',
+			'builder.OpenFile("https://go.example.com/api/page.php/community/documentserver/download/7?token=a.b");',
 			'builder.SaveFile("docx", "output.docx");',
 			'builder.SaveFile("txt", "result.txt");',
 			'builder.CloseFile();'

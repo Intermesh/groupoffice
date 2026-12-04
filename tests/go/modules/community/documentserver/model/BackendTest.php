@@ -1,5 +1,5 @@
 <?php
-namespace go\modules\business\documentserver\model;
+namespace go\modules\community\documentserver\model;
 
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;

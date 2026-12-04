@@ -1,5 +1,5 @@
 <?php
-namespace go\modules\business\documentserver\controller;
+namespace go\modules\community\documentserver\controller;
 
 use GO\Base\Exception\AccessDenied;
 use GO\Base\Model\Acl;

@@ -432,7 +432,9 @@ class Installer {
 	 * Modules that were renamed: [old package, old name, new package, new name]
 	 */
 	private const RENAMED_MODULES = [
-		['business', 'onlyoffice', 'business', 'documentserver'],
+		['business', 'onlyoffice', 'community', 'documentserver'],
+		// Development versions had it in business before it moved to community
+		['business', 'documentserver', 'community', 'documentserver'],
 	];
 
 	/**

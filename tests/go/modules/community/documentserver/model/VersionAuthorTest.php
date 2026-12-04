@@ -1,8 +1,8 @@
 <?php
-namespace go\modules\business\documentserver\model;
+namespace go\modules\community\documentserver\model;
 
 use go\core\util\DateTime;
-use go\modules\business\documentserver\DocumentServerFixtureTrait;
+use go\modules\community\documentserver\DocumentServerFixtureTrait;
 use PHPUnit\Framework\TestCase;
 
 /**

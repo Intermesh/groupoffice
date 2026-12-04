@@ -1,5 +1,5 @@
 <?php
-namespace go\modules\business\documentserver\model;
+namespace go\modules\community\documentserver\model;
 
 use go\core\auth\TemporaryState;
 use go\core\exception\UserMessage;
@@ -18,11 +18,11 @@ class SettingsTest extends TestCase
 
 	public static function setUpBeforeClass(): void
 	{
-		if (!go()->getModule('business', 'documentserver')) {
+		if (!go()->getModule('community', 'documentserver')) {
 			$state = go()->getAuthState();
 			go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
 			try {
-				self::assertNotFalse(\go\modules\business\documentserver\Module::get()->install(), 'Could not install documentserver module');
+				self::assertNotFalse(\go\modules\community\documentserver\Module::get()->install(), 'Could not install documentserver module');
 				self::$installed = true;
 			} finally {
 				go()->setAuthState($state);
@@ -35,7 +35,7 @@ class SettingsTest extends TestCase
 		if (self::$installed) {
 			$state = go()->getAuthState();
 			go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
-			\go\modules\business\documentserver\Module::get()->uninstall();
+			\go\modules\community\documentserver\Module::get()->uninstall();
 			go()->setAuthState($state);
 		}
 	}

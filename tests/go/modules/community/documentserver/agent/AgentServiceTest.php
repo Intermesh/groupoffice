@@ -1,29 +1,29 @@
 <?php
-namespace go\modules\business\documentserver\agent;
+namespace go\modules\community\documentserver\agent;
 
 use GO\Base\Model\Acl as LegacyAcl;
 use GO\Files\Mcp\FilesToolProvider;
 use GO\Files\Model\File;
 use GO\Files\Model\Folder;
 use go\core\model\User;
-use go\modules\business\documentserver\DocumentServerFixtureTrait;
-use go\modules\business\documentserver\mcp\DocumentToolProvider;
-use go\modules\business\documentserver\mcp\EditDocument;
-use go\modules\business\documentserver\mcp\ReadDocument;
-use go\modules\business\documentserver\model\Audit;
-use go\modules\business\documentserver\model\Author;
-use go\modules\business\documentserver\model\DocumentAgentJob;
-use go\modules\business\documentserver\model\EditSession;
-use go\modules\business\documentserver\model\Settings;
-use go\modules\business\documentserver\model\VersionAuthor;
-use go\modules\business\documentserver\Module;
+use go\modules\community\documentserver\DocumentServerFixtureTrait;
+use go\modules\community\documentserver\mcp\DocumentToolProvider;
+use go\modules\community\documentserver\mcp\EditDocument;
+use go\modules\community\documentserver\mcp\ReadDocument;
+use go\modules\community\documentserver\model\Audit;
+use go\modules\community\documentserver\model\Author;
+use go\modules\community\documentserver\model\DocumentAgentJob;
+use go\modules\community\documentserver\model\EditSession;
+use go\modules\community\documentserver\model\Settings;
+use go\modules\community\documentserver\model\VersionAuthor;
+use go\modules\community\documentserver\Module;
 use go\modules\business\mcp\model\McpKey;
 use go\modules\business\mcp\model\McpKeyEntity;
 use go\modules\business\mcp\tool\ToolError;
 use go\modules\business\ModuleTablesTrait;
 use PHPUnit\Framework\TestCase;
 
-require_once __DIR__ . '/../../fixtures/ModuleTablesTrait.php';
+require_once __DIR__ . '/../../../business/fixtures/ModuleTablesTrait.php';
 
 /**
  * The editor of the user does the work of the assistant, see {@see AgentService}. Without a document server or a
@@ -125,18 +125,18 @@ class TestBuilderJob extends BuilderJob
 		$response = \go\core\http\Response::get();
 		ob_start();
 		try {
-			$tokenState = Module::authenticateDocumentServer(\go\modules\business\documentserver\model\FileToken::PURPOSE_BUILDER, (int) $m[1], urldecode($m[2]));
+			$tokenState = Module::authenticateDocumentServer(\go\modules\community\documentserver\model\FileToken::PURPOSE_BUILDER, (int) $m[1], urldecode($m[2]));
 			if (!$tokenState) {
 				throw new \RuntimeException('The script token was refused');
 			}
 			go()->setAuthState($tokenState);
 			\GO::session()->setCurrentUser($tokenState->getUserId());
-			(new \ReflectionClass(\go\modules\business\documentserver\controller\BuilderController::class))->newInstanceWithoutConstructor()->script($m[1]);
+			(new \ReflectionClass(\go\modules\community\documentserver\controller\BuilderController::class))->newInstanceWithoutConstructor()->script($m[1]);
 		} finally {
 			$script = (string) ob_get_clean();
 			$response->removeHeader('Content-Type');
 			$response->removeHeader('Cache-Control');
-			Module::authenticateDocumentServer(\go\modules\business\documentserver\model\FileToken::PURPOSE_DOWNLOAD, (int) $m[1], '');
+			Module::authenticateDocumentServer(\go\modules\community\documentserver\model\FileToken::PURPOSE_DOWNLOAD, (int) $m[1], '');
 			\GO::$disableModelCache = $disableModelCache;
 			go()->setAuthState($state);
 			\GO::session()->setCurrentUser($state->getUserId());
@@ -499,7 +499,7 @@ class AgentServiceTest extends TestCase
 
 		// The script is served for this file and user only
 		parse_str((string) parse_url($service->builder->scriptUrl, PHP_URL_QUERY), $query);
-		$token = \go\modules\business\documentserver\model\FileToken::verify($query['token'] ?? '', \go\modules\business\documentserver\model\FileToken::PURPOSE_BUILDER, (int) self::$file->id);
+		$token = \go\modules\community\documentserver\model\FileToken::verify($query['token'] ?? '', \go\modules\community\documentserver\model\FileToken::PURPOSE_BUILDER, (int) self::$file->id);
 		$this->assertNotNull($token);
 		$this->assertSame((int) self::$reader->id, $token->userId);
 

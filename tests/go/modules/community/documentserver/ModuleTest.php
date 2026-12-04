@@ -1,9 +1,9 @@
 <?php
-namespace go\modules\business\documentserver;
+namespace go\modules\community\documentserver;
 
 use go\core\auth\TemporaryState;
 use go\core\model\User;
-use go\modules\business\documentserver\model\FileToken;
+use go\modules\community\documentserver\model\FileToken;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -246,7 +246,7 @@ class ModuleTest extends TestCase
 			preg_match('#^builder\.OpenFile\("([^"]+)"\);$#m', $script, $m);
 			$this->assertNotEmpty($m, 'The script doesn\'t open the file');
 			$url = json_decode('"' . $m[1] . '"');
-			$this->assertStringContainsString('/business/documentserver/download/' . self::$file->id, $url);
+			$this->assertStringContainsString('/community/documentserver/download/' . self::$file->id, $url);
 			parse_str((string) parse_url($url, PHP_URL_QUERY), $query);
 			$download = FileToken::verify($query['token'] ?? '', FileToken::PURPOSE_DOWNLOAD, (int) self::$file->id);
 			$this->assertNotNull($download);

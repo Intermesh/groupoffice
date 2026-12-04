@@ -1,14 +1,14 @@
 <?php
-namespace go\modules\business\documentserver\model;
+namespace go\modules\community\documentserver\model;
 
 use GO\Base\Model\Acl as LegacyAcl;
 use go\core\exception\Forbidden;
 use go\core\model\Acl;
 use go\core\model\User;
 use go\core\util\DateTime;
-use go\modules\business\documentserver\controller\DocumentInvite as DocumentInviteController;
-use go\modules\business\documentserver\DocumentServerFixtureTrait;
-use go\modules\business\documentserver\guest\GuestPage;
+use go\modules\community\documentserver\controller\DocumentInvite as DocumentInviteController;
+use go\modules\community\documentserver\DocumentServerFixtureTrait;
+use go\modules\community\documentserver\guest\GuestPage;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -158,7 +158,7 @@ class DocumentInviteTest extends TestCase
 		$this->assertEmpty($invite->getValidationErrors(), var_export($invite->getValidationErrors(), true));
 
 		$link = $invite->link();
-		$this->assertStringContainsString('/api/page.php/business/documentserver/guest/' . $invite->id . '#', $link);
+		$this->assertStringContainsString('/api/page.php/community/documentserver/guest/' . $invite->id . '#', $link);
 		$token = substr($link, strpos($link, '#') + 1);
 		$this->assertGreaterThanOrEqual(43, strlen($token));
 		$this->assertTrue($invite->checkToken($token));
@@ -438,7 +438,7 @@ class DocumentInviteTest extends TestCase
 		$invite = $this->invite(self::$writer);
 		$guest = Author::guest((int) $invite->id);
 
-		$count = \go\modules\business\documentserver\controller\CallbackController::auditGuestActions((int) self::$file->id, ['actions' => [
+		$count = \go\modules\community\documentserver\controller\CallbackController::auditGuestActions((int) self::$file->id, ['actions' => [
 			['type' => 1, 'userid' => $guest],
 			['type' => 1, 'userid' => (string) self::$writer->id],
 			['type' => 0, 'userid' => $guest],
@@ -473,7 +473,7 @@ class DocumentInviteTest extends TestCase
 	{
 		$fileId = (int) self::$file->id;
 		$download = fn(DocumentInvite $invite) => FileToken::create(FileToken::PURPOSE_DOWNLOAD, $fileId, (int) $invite->createdBy, null, $invite);
-		$works = fn(string $token) => \go\modules\business\documentserver\Module::authenticateDocumentServer(FileToken::PURPOSE_DOWNLOAD, $fileId, $token) !== null;
+		$works = fn(string $token) => \go\modules\community\documentserver\Module::authenticateDocumentServer(FileToken::PURPOSE_DOWNLOAD, $fileId, $token) !== null;
 
 		// Revoked
 		$invite = $this->invite(self::$writer);
@@ -483,7 +483,7 @@ class DocumentInviteTest extends TestCase
 		$this->assertArrayHasKey($invite->id, $this->controller(self::$writer)->set(['update' => [$invite->id => ['revoked' => true]]])->getArray()['updated']);
 		$this->assertFalse($works($token), 'The download token works after the invite was revoked');
 		// The callback of the document server still saves the changes of the others
-		$this->assertNotNull(\go\modules\business\documentserver\Module::authenticateDocumentServer(FileToken::PURPOSE_CALLBACK, $fileId, $callback));
+		$this->assertNotNull(\go\modules\community\documentserver\Module::authenticateDocumentServer(FileToken::PURPOSE_CALLBACK, $fileId, $callback));
 
 		// Sent again
 		$invite = $this->invite(self::$writer);

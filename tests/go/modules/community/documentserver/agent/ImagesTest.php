@@ -1,9 +1,9 @@
 <?php
-namespace go\modules\business\documentserver\agent;
+namespace go\modules\community\documentserver\agent;
 
 use GO\Files\Model\File;
 use go\core\model\User;
-use go\modules\business\documentserver\DocumentServerFixtureTrait;
+use go\modules\community\documentserver\DocumentServerFixtureTrait;
 use PHPUnit\Framework\TestCase;
 
 /**

@@ -1,0 +1,140 @@
+<?php
+
+namespace go\modules\community\documentserver\mcp;
+
+use GO\Base\Model\Acl;
+use go\modules\community\documentserver\agent\AgentError;
+use go\modules\community\documentserver\agent\Images;
+use go\modules\community\documentserver\agent\Operations;
+use go\modules\business\mcp\tool\ToolError;
+
+/**
+ * Change a text document and comment on it, as tracked changes by the assistant
+ */
+class EditDocument extends DocumentTool
+{
+	public function getName(): string
+	{
+		return 'document_edit';
+	}
+
+	public function getTitle(): string
+	{
+		return 'Suggest changes in a document';
+	}
+
+	public function getDescription(): string
+	{
+		return 'Change a text document, insert images and comment on it. Every change is a tracked change with you as author, which '
+			. 'the user can accept or reject. When the user has the document open in the editor of GroupOffice, the '
+			. 'changes appear there at once. When nobody has it open, they are saved in a new version of the file (docx '
+			. 'and odt), and only when all operations succeed. It\'s refused while only other people have it open. '
+			. 'Call document_read first: "paragraph" and "after" are the "index" of its '
+			. 'elements, and "find" must occur exactly once in that paragraph, also counting text of tracked deletions. '
+			. 'Don\'t change text that is already a tracked change. Operations run in order and stop at the '
+			. 'first error. Indexes refer to the document as it was before this call, so when you insert paragraphs, '
+			. 'put the operations with the highest index first.';
+	}
+
+	public function getInputSchema(): array
+	{
+		return [
+			'type' => 'object',
+			'properties' => [
+				'fileId' => ['type' => 'string', 'description' => 'ID of the file, from files_list'],
+				'operations' => [
+					'type' => 'array',
+					'minItems' => 1,
+					'maxItems' => Operations::MAX_OPERATIONS,
+					'items' => [
+						'oneOf' => [
+							[
+								'type' => 'object',
+								'description' => 'Replace text within one paragraph. An empty "replace" deletes the text.',
+								'properties' => [
+									'type' => ['const' => 'replaceText'],
+									'paragraph' => ['type' => 'integer', 'minimum' => 0],
+									'find' => ['type' => 'string', 'minLength' => 1, 'maxLength' => Operations::MAX_FIND_LENGTH],
+									'replace' => ['type' => 'string', 'maxLength' => Operations::MAX_TEXT_LENGTH]
+								],
+								'required' => ['type', 'paragraph', 'find', 'replace'],
+								'additionalProperties' => false
+							],
+							[
+								'type' => 'object',
+								'description' => 'Insert paragraphs after an element, or at the start with "after": -1. Each line becomes a paragraph.',
+								'properties' => [
+									'type' => ['const' => 'insertParagraphs'],
+									'after' => ['type' => 'integer', 'minimum' => -1],
+									'text' => ['type' => 'string', 'minLength' => 1, 'maxLength' => Operations::MAX_TEXT_LENGTH]
+								],
+								'required' => ['type', 'after', 'text'],
+								'additionalProperties' => false
+							],
+							[
+								'type' => 'object',
+								'description' => 'Comment on a paragraph, or on the text "find" in it.',
+								'properties' => [
+									'type' => ['const' => 'addComment'],
+									'paragraph' => ['type' => 'integer', 'minimum' => 0],
+									'find' => ['type' => 'string', 'maxLength' => Operations::MAX_FIND_LENGTH],
+									'text' => ['type' => 'string', 'minLength' => 1, 'maxLength' => Operations::MAX_TEXT_LENGTH]
+								],
+								'required' => ['type', 'paragraph', 'text'],
+								'additionalProperties' => false
+							],
+							[
+								'type' => 'object',
+								'description' => 'Insert an image in a paragraph of its own after an element, or at the start with "after": -1. '
+									. 'The image must be a PNG, JPEG, GIF or BMP file in GroupOffice of at most ' . (Images::MAX_BYTES / 1024 / 1024) . ' MB: '
+									. 'save it with create_blob and files_upload first and use its fileId. "width" is in millimetres; without it the '
+									. 'image keeps its size, up to the width of the text. The document server may ignore "description".',
+								'properties' => [
+									'type' => ['const' => 'insertImage'],
+									'after' => ['type' => 'integer', 'minimum' => -1],
+									'fileId' => ['type' => 'string', 'description' => 'ID of the image file, from files_list or files_upload'],
+									'width' => ['type' => 'integer', 'minimum' => Operations::MIN_IMAGE_WIDTH, 'maximum' => Operations::MAX_IMAGE_WIDTH],
+									'description' => ['type' => 'string', 'maxLength' => Operations::MAX_DESCRIPTION_LENGTH, 'description' => 'Alternative text'],
+								],
+								'required' => ['type', 'after', 'fileId'],
+								'additionalProperties' => false
+							]
+						]
+					]
+				]
+			],
+			'required' => ['fileId', 'operations'],
+			'additionalProperties' => false
+		];
+	}
+
+	public function isReadOnly(): bool
+	{
+		return false;
+	}
+
+	/**
+	 * Changes are tracked changes that the user accepts or rejects
+	 */
+	public function isDestructive(): bool
+	{
+		return false;
+	}
+
+	public function call(array $arguments): array
+	{
+		$this->checkKey(true);
+		$file = self::file($arguments['fileId'] ?? null, Acl::WRITE_PERMISSION);
+
+		$operations = $arguments['operations'] ?? null;
+		if (!is_array($operations)) {
+			throw new ToolError('"operations" must be a list of operations');
+		}
+
+		try {
+			return $this->agent()->edit($file, $operations);
+		} catch (AgentError $e) {
+			throw new ToolError($e->getMessage());
+		}
+	}
+}

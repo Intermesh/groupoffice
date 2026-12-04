@@ -1,11 +1,11 @@
 <?php
-namespace go\modules\business\documentserver\model;
+namespace go\modules\community\documentserver\model;
 
 use go\core\jmap\exception\InvalidArguments;
 use go\core\model\User;
 use go\core\util\DateTime;
-use go\modules\business\documentserver\controller\DocumentAgentJob as DocumentAgentJobController;
-use go\modules\business\documentserver\DocumentServerFixtureTrait;
+use go\modules\community\documentserver\controller\DocumentAgentJob as DocumentAgentJobController;
+use go\modules\community\documentserver\DocumentServerFixtureTrait;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -297,7 +297,7 @@ class DocumentAgentJobTest extends TestCase
 			DocumentAgentJob::complete((int) $job->id, $owner, 'tabFirst1', ['ok' => true]);
 
 			$file = \GO\Files\Model\File::model()->findByPk($fileId, false, true);
-			$controller = (new \ReflectionClass(\go\modules\business\documentserver\controller\CallbackController::class))->newInstanceWithoutConstructor();
+			$controller = (new \ReflectionClass(\go\modules\community\documentserver\controller\CallbackController::class))->newInstanceWithoutConstructor();
 			$afterSave = new \ReflectionMethod($controller, 'afterSave');
 			$data = ['history' => ['changes' => [['user' => ['id' => (string) $owner, 'name' => 'Owner'], 'created' => gmdate('Y-m-d H:i:s')]]]];
 			$afterSave->invoke($controller, $file, $data, EditSession::findById((int) $session->id), true);

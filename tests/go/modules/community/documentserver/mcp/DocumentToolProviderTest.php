@@ -1,5 +1,5 @@
 <?php
-namespace go\modules\business\documentserver\mcp;
+namespace go\modules\community\documentserver\mcp;
 
 use go\core\auth\TemporaryState;
 use go\core\event\Listeners;
@@ -12,7 +12,7 @@ use go\modules\business\mcp\Server;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
-require_once __DIR__ . '/../../mcp/McpFixtureTrait.php';
+require_once __DIR__ . '/../../../business/mcp/McpFixtureTrait.php';
 
 /**
  * The document tools share the "All files" item with the files tools. Whichever module adds its provider first, the

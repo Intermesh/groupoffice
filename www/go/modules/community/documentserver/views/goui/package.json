@@ -1,0 +1,24 @@
+{
+  "type": "module",
+  "name": "documentserver",
+  "devDependencies": {
+    "concurrently": "latest",
+    "esbuild": "latest",
+    "sass": "latest",
+    "typescript": "5.9.*"
+  },
+
+  "scripts": {
+    "start documentserver": "concurrently --kill-others \"npm run start:ts\" ",
+    "start:ts": "node ../../../../../../views/goui/esbuild-module.mjs watch",
+    "start:dts": "npx tsc -b --emitDeclarationOnly --declaration --watch",
+
+    "build": "npm run build:ts",
+    "build:clean": "rm -rf ./dist/*",
+    "build:ts": "node ../../../../../../views/goui/esbuild-module.mjs",
+    "build:dts": "npx tsc -b --emitDeclarationOnly --declaration",
+
+    "test": "npx tsc --noEmit",
+    "prepare": "npm run build"
+  }
+}

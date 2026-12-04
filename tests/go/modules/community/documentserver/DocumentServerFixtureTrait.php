@@ -1,5 +1,5 @@
 <?php
-namespace go\modules\business\documentserver;
+namespace go\modules\community\documentserver;
 
 use go\core\auth\TemporaryState;
 use go\core\model\User;
@@ -23,7 +23,7 @@ trait DocumentServerFixtureTrait
 		$state = go()->getAuthState();
 		try {
 			self::actAs(User::ID_SUPER_ADMIN);
-			if (!go()->getModule('business', 'documentserver')) {
+			if (!go()->getModule('community', 'documentserver')) {
 				self::assertNotFalse(Module::get()->install(), 'Could not install documentserver module');
 				self::$moduleInstalled = true;
 			}
@@ -89,7 +89,7 @@ trait DocumentServerFixtureTrait
 	 */
 	private static function grantModuleRights(array $users): void
 	{
-		$moduleId = \go\core\model\Module::findByName('business', 'documentserver', null)->id;
+		$moduleId = \go\core\model\Module::findByName('community', 'documentserver', null)->id;
 		$cache = self::rightsCache()->getValue();
 		foreach ($users as $user) {
 			$cache[$moduleId][$user->id] = (object) ['mayRead' => true, 'mayEdit' => true];

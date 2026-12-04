@@ -1,5 +1,5 @@
 <?php
-namespace go\modules\business\documentserver\controller;
+namespace go\modules\community\documentserver\controller;
 
 use go\core\exception\Forbidden;
 use PHPUnit\Framework\TestCase;
