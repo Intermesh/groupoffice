@@ -1,23 +1,13 @@
 go.Modules.register("community", 'dokuwiki', {
 
-	title: t("title", 'dokuwiki'),
+	// The GOUI script registers this module first, so only mainPanel and title of this registration are used
+	mainPanel: "go.modules.community.dokuwiki.MainPanel",
 
-	initModule: function () {
-		var module = go.Modules.get('community', 'dokuwiki'),
-			panel,
-			title;
+	// Read when the panel is added, after the module settings are loaded
+	get title() {
+		const module = go.Modules.get('community', 'dokuwiki');
+		const title = module && module.settings ? module.settings.title : null;
 
-		if (module.settings) {
-			title = module.settings.title;
-		}
-
-		if (go.util.empty(title)) {
-			title = t("title", 'dokuwiki', 'community');
-		}
-
-		this.title = title;
-
-		go.modules.community.dokuwiki.MainPanel.prototype.title = title;
-		this.addPanel(go.modules.community.dokuwiki.MainPanel);
+		return go.util.empty(title) ? t("title", 'dokuwiki', 'community') : title;
 	}
 });
