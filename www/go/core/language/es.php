@@ -1870,7 +1870,6 @@ Si no ha solicitado una nueva contraseña por favor ignore y borre este e-mail.'
   'Due' => 'Vencimiento',
   'Due at' => 'Vence el',
   'Duration' => 'Duración',
-  'Edit documents in Only Office.' => 'Editar documentos en Only Office.',
   'Email' => 'Correo electrónico',
   'Employee' => 'Empleado',
   'Employee number' => 'Número de empleado',

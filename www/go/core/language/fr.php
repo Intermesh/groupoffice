@@ -1331,7 +1331,6 @@ return array (
   'Each working day' => 'Chaque jour ouvrable',
   'Edit custom fields' => 'Modifier les champs personnalisés',
   'Edit custom select option' => 'Modifier l\'option de sélection personnalisée',
-  'Edit documents in Only Office.' => 'Modifier des documents dans OnlyOffice.',
   'Email' => 'E-mail',
   'Emoji' => 'Emoji',
   'Employee' => 'Employé',

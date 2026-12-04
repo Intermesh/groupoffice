@@ -1877,7 +1877,6 @@ Se non hai richiesto una nuova password ti preghiamo di eliminare questo messagg
   'No account' => 'Nessun account',
   'List' => 'Lista',
   'Lists' => 'Liste',
-  'Edit documents in Only Office.' => 'Modifica i documenti in Only Office.',
   'Path' => 'Percorso',
   'Creator' => 'Autore',
   'Modifier' => 'Modificato da',

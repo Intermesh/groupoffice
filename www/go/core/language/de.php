@@ -1957,7 +1957,6 @@ Sollten Sie kein neues Kennwort angefordert haben, können Sie diese Nachricht e
   'Due' => 'Fällig',
   'Due at' => 'Fällig am',
   'Duration' => 'Dauer',
-  'Edit documents in Only Office.' => 'Dokumente in Only Office bearbeiten.',
   'Email' => 'E-Mail',
   'Employee' => 'Mitarbeiter',
   'Employee number' => 'Mitarbeiternummer',
