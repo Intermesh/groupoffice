@@ -35,7 +35,7 @@
     "guzzlehttp/guzzle": "@stable",
     "steverhoades/oauth2-openid-connect-server": "@stable",
     "phpoffice/phpspreadsheet": "@stable",
-    "firebase/php-jwt": "6.*",
+    "firebase/php-jwt": "@stable",
     "donatj/phpuseragentparser": "@stable",
     "league/oauth2-client": "@stable",
     "league/oauth2-google": "@stable",
@@ -66,7 +66,6 @@
 
     ],
     "psr-4": {
-
       "go\\core\\": "go/core/",
       "go\\modules\\": "go/modules/"
     }
@@ -78,11 +77,6 @@
     "optimize-autoloader": true,
     "platform": {
       "php": "8.4"
-    },
-    "audit": {
-      "ignore": [
-        "PKSA-y2cr-5h3j-g3ys"
-      ]
     }
   }
 
