@@ -212,26 +212,76 @@ class ModuleTest extends TestCase
 	}
 
 	/**
-	 * The script of the Document Builder opens the file with a download URL. It's only served with a builder token
-	 * for the file, to a user who may read the file.
+	 * A running job of the Document Builder, as AgentService makes it
+	 */
+	private function builderJob(int $fileId, int $userId, string $path = model\DocumentAgentJob::PATH_BUILDER, array $operations = []): model\DocumentAgentJob
+	{
+		$job = model\DocumentAgentJob::make($fileId, $userId, 4, model\Author::agent(4, $userId), 'Claude (for Owner)', model\DocumentAgentJob::KIND_EDIT, $operations, $path);
+		$job->status = model\DocumentAgentJob::STATUS_RUNNING;
+		$this->assertTrue($job->save(), $job->getValidationErrorsAsString());
+		return $job;
+	}
+
+	private function builderToken(int $fileId, int $userId, ?int $jobId): string
+	{
+		return FileToken::create(FileToken::PURPOSE_BUILDER, $fileId, $userId, null, null, null, $jobId);
+	}
+
+	/**
+	 * The script of the Document Builder opens the file with a download URL and contains the job. It's only served
+	 * with a builder token for the file, for a running Document Builder job of the same user and file.
 	 */
 	public function testBuilderScript(): void
 	{
-		$script = $this->builderScript(FileToken::create(FileToken::PURPOSE_BUILDER, self::$file->id, self::$owner->id), (int) self::$file->id);
+		$operations = [['type' => 'insertParagraphs', 'after' => 0, 'text' => "Line\nbuilder.SaveFile(\"txt\", \"x.txt\");</script>'\""]];
+		$job = $this->builderJob((int) self::$file->id, (int) self::$owner->id, model\DocumentAgentJob::PATH_BUILDER, $operations);
+		$state = go()->getAuthState();
+		self::actAs(User::ID_SUPER_ADMIN);
+		file_put_contents(self::$ownerFolder->fsFolder->path() . '/other.docx', 'other');
+		$other = self::$ownerFolder->addFile('other.docx', true);
+		go()->setAuthState($state);
+		try {
+			$script = $this->builderScript($this->builderToken((int) self::$file->id, (int) self::$owner->id, (int) $job->id), (int) self::$file->id);
 
-		$this->assertMatchesRegularExpression('#^builder\.OpenFile\("([^"]+)"\);$#m', $script);
-		preg_match('#^builder\.OpenFile\("([^"]+)"\);$#m', $script, $m);
-		$url = json_decode('"' . $m[1] . '"');
-		$this->assertStringContainsString('/business/documentserver/download/' . self::$file->id, $url);
-		parse_str((string) parse_url($url, PHP_URL_QUERY), $query);
-		$download = FileToken::verify($query['token'] ?? '', FileToken::PURPOSE_DOWNLOAD, (int) self::$file->id);
-		$this->assertNotNull($download);
-		$this->assertSame((int) self::$owner->id, $download->userId);
-		$this->assertStringContainsString('builder.SaveFile("docx", "output.docx");', $script);
+			preg_match('#^builder\.OpenFile\("([^"]+)"\);$#m', $script, $m);
+			$this->assertNotEmpty($m, 'The script doesn\'t open the file');
+			$url = json_decode('"' . $m[1] . '"');
+			$this->assertStringContainsString('/business/documentserver/download/' . self::$file->id, $url);
+			parse_str((string) parse_url($url, PHP_URL_QUERY), $query);
+			$download = FileToken::verify($query['token'] ?? '', FileToken::PURPOSE_DOWNLOAD, (int) self::$file->id);
+			$this->assertNotNull($download);
+			$this->assertSame((int) self::$owner->id, $download->userId);
+			$this->assertStringContainsString('builder.SaveFile("docx", "output.docx");', $script);
 
-		// A download token, which the document server gets in the editor config, doesn't give the script
-		$this->assertSame(403, $this->builderScriptRefused(FileToken::create(FileToken::PURPOSE_DOWNLOAD, self::$file->id, self::$owner->id), (int) self::$file->id, FileToken::PURPOSE_DOWNLOAD));
-		$this->assertNull(Module::authenticateDocumentServer(FileToken::PURPOSE_BUILDER, self::$file->id, FileToken::create(FileToken::PURPOSE_BUILDER, self::$file->id + 1, self::$owner->id)));
+			// The job is data on one line, which text in it can't end
+			$this->assertSame(1, preg_match('/^var goAssistantJob = (.*);$/m', $script, $line));
+			$this->assertSame($operations, json_decode($line[1], true)['operations']);
+			$this->assertSame(2, preg_match_all('/^builder\.SaveFile/m', $script));
+			$this->assertStringNotContainsString('</script>', $script);
+
+			$refused = [
+				'download token' => [FileToken::create(FileToken::PURPOSE_DOWNLOAD, self::$file->id, self::$owner->id), FileToken::PURPOSE_DOWNLOAD],
+				'no job' => [$this->builderToken((int) self::$file->id, (int) self::$owner->id, null)],
+				'unknown job' => [$this->builderToken((int) self::$file->id, (int) self::$owner->id, (int) $job->id + 1000)],
+				'job of another file' => [$this->builderToken((int) self::$file->id, (int) self::$owner->id, (int) $this->builderJob((int) $other->id, (int) self::$owner->id)->id)],
+				'job in the editor' => [$this->builderToken((int) self::$file->id, (int) self::$owner->id, (int) $this->builderJob((int) self::$file->id, (int) self::$owner->id, model\DocumentAgentJob::PATH_TAB)->id)],
+			];
+			foreach ($refused as $case => $args) {
+				$this->assertSame(403, $this->builderScriptRefused($args[0], (int) self::$file->id, $args[1] ?? FileToken::PURPOSE_BUILDER), $case);
+			}
+
+			// A finished job
+			model\DocumentAgentJob::finish((int) $job->id, ['ok' => true]);
+			$this->assertSame(403, $this->builderScriptRefused($this->builderToken((int) self::$file->id, (int) self::$owner->id, (int) $job->id), (int) self::$file->id));
+
+			// A token of another file
+			$this->assertNull(Module::authenticateDocumentServer(FileToken::PURPOSE_BUILDER, self::$file->id, $this->builderToken((int) $other->id, (int) self::$owner->id, (int) $job->id)));
+		} finally {
+			self::actAs(User::ID_SUPER_ADMIN);
+			go()->getDbConnection()->delete('documentserver_agent_job', ['fileId' => [self::$file->id, $other->id]])->execute();
+			$other->delete(true);
+			go()->setAuthState($state);
+		}
 	}
 
 	public function testBuilderScriptNeedsReadPermission(): void
@@ -245,9 +295,15 @@ class ModuleTest extends TestCase
 		go()->setAuthState($state);
 
 		try {
-			$this->assertSame(403, $this->builderScriptRefused(FileToken::create(FileToken::PURPOSE_BUILDER, self::$file->id, $stranger->id), (int) self::$file->id));
+			// A job of the stranger, which AgentService would never make
+			$job = $this->builderJob((int) self::$file->id, (int) $stranger->id);
+			$this->assertSame(403, $this->builderScriptRefused($this->builderToken((int) self::$file->id, (int) $stranger->id, (int) $job->id), (int) self::$file->id));
+
+			// Nor is a job of another user served
+			$this->assertSame(403, $this->builderScriptRefused($this->builderToken((int) self::$file->id, (int) self::$owner->id, (int) $job->id), (int) self::$file->id));
 		} finally {
 			self::actAs(User::ID_SUPER_ADMIN);
+			go()->getDbConnection()->delete('documentserver_agent_job', ['fileId' => self::$file->id])->execute();
 			User::delete(['id' => $stranger->id]);
 			go()->setAuthState($state);
 		}

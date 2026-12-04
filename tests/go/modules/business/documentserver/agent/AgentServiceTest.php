@@ -69,9 +69,9 @@ class TestAgentService extends AgentService
  */
 class TestBuilderJob extends BuilderJob
 {
-	/** The script URL and argument it got */
+	/** The script URL it got, and the job in the script that the script page served for it */
 	public ?string $scriptUrl = null;
-	public ?array $argument = null;
+	public ?array $job = null;
 
 	/**
 	 * @param array<string, string> $files The files the script saves: name => content. A result.txt starts with a
@@ -94,10 +94,10 @@ class TestBuilderJob extends BuilderJob
 		return new self($files);
 	}
 
-	protected function build(string $scriptUrl, array $argument): array
+	protected function build(string $scriptUrl): array
 	{
 		$this->scriptUrl = $scriptUrl;
-		$this->argument = $argument;
+		$this->job = self::jobOfScript(self::fetchScript($scriptUrl));
 		if ($this->during) {
 			($this->during)();
 		}
@@ -109,6 +109,50 @@ class TestBuilderJob extends BuilderJob
 			$urls[$name] = 'https://docs.example.com/cache/' . $name;
 		}
 		return $urls;
+	}
+
+	/**
+	 * Get the script like the document server does: from the script page, with the token in the URL
+	 */
+	public static function fetchScript(string $scriptUrl): string
+	{
+		if (!preg_match('#/builder/(\d+)\?token=([^&]+)$#', $scriptUrl, $m)) {
+			throw new \RuntimeException('Not a script URL: ' . $scriptUrl);
+		}
+		$state = go()->getAuthState();
+		$disableModelCache = \GO::$disableModelCache;
+		\GO::$disableModelCache = true;
+		$response = \go\core\http\Response::get();
+		ob_start();
+		try {
+			$tokenState = Module::authenticateDocumentServer(\go\modules\business\documentserver\model\FileToken::PURPOSE_BUILDER, (int) $m[1], urldecode($m[2]));
+			if (!$tokenState) {
+				throw new \RuntimeException('The script token was refused');
+			}
+			go()->setAuthState($tokenState);
+			\GO::session()->setCurrentUser($tokenState->getUserId());
+			(new \ReflectionClass(\go\modules\business\documentserver\controller\BuilderController::class))->newInstanceWithoutConstructor()->script($m[1]);
+		} finally {
+			$script = (string) ob_get_clean();
+			$response->removeHeader('Content-Type');
+			$response->removeHeader('Cache-Control');
+			Module::authenticateDocumentServer(\go\modules\business\documentserver\model\FileToken::PURPOSE_DOWNLOAD, (int) $m[1], '');
+			\GO::$disableModelCache = $disableModelCache;
+			go()->setAuthState($state);
+			\GO::session()->setCurrentUser($state->getUserId());
+		}
+		return $script;
+	}
+
+	/**
+	 * The job on its line of a script
+	 */
+	public static function jobOfScript(string $script): array
+	{
+		if (!preg_match('/^var goAssistantJob = (.*);$/m', $script, $m)) {
+			throw new \RuntimeException('The script has no job');
+		}
+		return json_decode($m[1], true, 512, JSON_THROW_ON_ERROR);
 	}
 
 	protected function fetch(string $url): \GO\Base\Fs\File
@@ -451,7 +495,7 @@ class AgentServiceTest extends TestCase
 
 		$this->assertSame('file', $result['source']);
 		$this->assertSame('# Stored', $result['markdown']);
-		$this->assertSame(DocumentAgentJob::KIND_READ, $service->builder->argument['job']['kind']);
+		$this->assertSame(DocumentAgentJob::KIND_READ, $service->builder->job['kind']);
 
 		// The script is served for this file and user only
 		parse_str((string) parse_url($service->builder->scriptUrl, PHP_URL_QUERY), $query);
@@ -474,7 +518,7 @@ class AgentServiceTest extends TestCase
 
 		$this->assertSame(1, $result['applied']);
 		$this->assertStringContainsString('new version', $result['message']);
-		$job = $service->builder->argument['job'];
+		$job = $service->builder->job;
 		$this->assertSame(self::EDIT, $job['operations']);
 		$this->assertSame(Author::agent(5, (int) self::$writer->id), $job['authorId']);
 		$this->assertTrue($job['allowPlainTracking']);
