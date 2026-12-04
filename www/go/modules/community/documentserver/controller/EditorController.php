@@ -42,9 +42,6 @@ class EditorController extends Controller
 			throw new \go\core\http\Exception(403);
 		}
 
-		//theme to display favicon
-		$themeUrl = Extjs3::get()->getThemeUrl();
-
 		//permissions
 
 		//Module edit permission is required to edit files
@@ -142,8 +139,9 @@ class EditorController extends Controller
 					"help" => Settings::get()->customizationHelp,
 					"hideRightMenu" => Settings::get()->customizationHideRightMenu,
 					"logo" => [
-						"image" => $themeUrl . 'img/favicon/favicon-32x32.png',
-						"imageEmbedded" => $themeUrl . 'img/favicon/favicon-32x32.png',
+						"image" => DocumentServerModule::logoUrl(),
+						"imageDark" => DocumentServerModule::logoUrl(),
+						"imageEmbedded" => DocumentServerModule::logoUrl(),
 						"url" => App::get()->getSettings()->URL,
 					],
 					"macros" => Settings::get()->customizationMacros,

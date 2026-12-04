@@ -24,6 +24,19 @@ class ModuleTest extends TestCase
 		self::tearDownDocumentServer();
 	}
 
+	/**
+	 * The editor runs on the origin of the document server, so a logo without the host of GroupOffice is a broken image
+	 */
+	public function testLogoUrlIsAnAbsoluteUrlOfGroupOffice(): void
+	{
+		$base = rtrim(go()->getSettings()->URL, '/') . '/';
+		$url = Module::logoUrl();
+
+		$this->assertMatchesRegularExpression('#^https?://#', $url);
+		$this->assertStringStartsWith($base, $url);
+		$this->assertFileExists(go()->getEnvironment()->getInstallPath() . '/' . substr($url, strlen($base)));
+	}
+
 	public function testFileTokenRunsAsItsUser(): void
 	{
 		$token = FileToken::create(FileToken::PURPOSE_CALLBACK, self::$file->id, self::$owner->id, 8);

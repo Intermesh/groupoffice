@@ -142,6 +142,16 @@ class Module extends core\Module
 	}
 
 	/**
+	 * Absolute URL of the logo in the header of the editor
+	 *
+	 * The editor runs on the origin of the document server, so the URL must contain the host of GroupOffice.
+	 */
+	public static function logoUrl(): string
+	{
+		return rtrim(go()->getSettings()->URL, '/') . '/views/Extjs3/themes/' . core\webclient\Extjs3::get()->getTheme() . '/img/favicon/favicon-32x32.png';
+	}
+
+	/**
 	 * Absolute URL that the document server calls for a file, with a {@see FileToken} for the user
 	 *
 	 * @param string $purpose FileToken::PURPOSE_DOWNLOAD or FileToken::PURPOSE_CALLBACK, which is also the page
