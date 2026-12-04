@@ -408,6 +408,7 @@ class DocumentInviteTest extends TestCase
 			$this->assertTrue($config['document']['permissions']['print']);
 			$this->assertTrue($config['editorConfig']['customization']['review']['trackChanges']);
 			$this->assertFalse($config['editorConfig']['customization']['plugins']);
+			$this->assertSame('theme-system', $config['editorConfig']['customization']['uiTheme']);
 			// Never the plugin of AI assistants, which works for the user
 			$this->assertArrayNotHasKey('plugins', $config['editorConfig']);
 			$this->assertFalse($config['editorConfig']['customization']['macros']);

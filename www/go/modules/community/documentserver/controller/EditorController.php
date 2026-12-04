@@ -13,6 +13,7 @@ use go\core\webclient\CSP;
 use go\core\Controller;
 use go\core\model\User;
 use go\core\util\ActiveItem;
+use go\modules\community\documentserver\model\EditorTheme;
 use go\core\webclient\Extjs3;
 use go\modules\community\documentserver\agent\AgentService;
 use go\modules\community\documentserver\model\Document;
@@ -121,7 +122,7 @@ class EditorController extends Controller
 
 				],
 				"customization" => [
-//	               // "uiTheme" => "default-dark",
+					"uiTheme" => EditorTheme::uiTheme($userEntity->themeColorScheme),
 					"chat" => Settings::get()->customizationChat,
 					"commentAuthorOnly" => Settings::get()->customizationCommentAuthorOnly,
 					"comments" => Settings::get()->customizationComments,
@@ -229,6 +230,7 @@ class EditorController extends Controller
                   padding: 0;
               }
           </style>
+          <?= EditorTheme::head($userEntity->themeColorScheme) ?>
 
 				<?php
 

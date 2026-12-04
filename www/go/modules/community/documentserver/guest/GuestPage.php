@@ -16,6 +16,7 @@ use go\modules\community\documentserver\model\Author;
 use go\modules\community\documentserver\model\Backend;
 use go\modules\community\documentserver\model\Document;
 use go\modules\community\documentserver\model\DocumentInvite;
+use go\modules\community\documentserver\model\EditorTheme;
 use go\modules\community\documentserver\model\EditSession;
 use go\modules\community\documentserver\model\FileToken;
 use go\modules\community\documentserver\model\GuestSession;
@@ -320,6 +321,7 @@ final class GuestPage
 					"help" => false,
 					"feedback" => false,
 					"about" => false,
+					"uiTheme" => EditorTheme::uiTheme(null),
 				]
 			],
 		];
@@ -412,6 +414,7 @@ final class GuestPage
 		Response::get()->sendHeaders();
 
 		echo $this->head($config['document']['title'])
+			. EditorTheme::head(null)
 			. '</head><body><div id="editor"></div>'
 			. '<script src="' . self::e($documentServerUrl . '/web-apps/apps/api/documents/api.js') . '"></script>'
 			. '<script>(function(){'
