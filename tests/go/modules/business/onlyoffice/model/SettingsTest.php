@@ -2,6 +2,7 @@
 namespace go\modules\business\onlyoffice\model;
 
 use go\core\auth\TemporaryState;
+use go\core\exception\UserMessage;
 use go\core\model\User;
 use PHPUnit\Framework\TestCase;
 
@@ -46,7 +47,7 @@ class SettingsTest extends TestCase
 
 		$this->secret = Settings::get()->documentServerSecret;
 		$settings = Settings::get();
-		$settings->documentServerSecret = 'jwtSecretForTest';
+		$settings->documentServerSecret = 'jwtSecretForTestThatIsLongEnough123';
 		$this->assertTrue($settings->save());
 	}
 
@@ -63,13 +64,53 @@ class SettingsTest extends TestCase
 	{
 		$settings = Settings::get();
 		$this->assertNull($settings->toArray()['documentServerSecret']);
-		$this->assertStringNotContainsString('jwtSecretForTest', json_encode($settings));
+		$this->assertStringNotContainsString('jwtSecretForTestThatIsLongEnough123', json_encode($settings));
 	}
 
 	public function testSecretCanBeUsedOnTheServer()
 	{
 		Settings::flushCache();
 		go()->getCache()->delete(Settings::class);
-		$this->assertSame('jwtSecretForTest', Settings::get()->documentServerSecret);
+		$this->assertSame('jwtSecretForTestThatIsLongEnough123', Settings::get()->documentServerSecret);
+	}
+
+	public function testShortSecretIsRefused()
+	{
+		$settings = Settings::get();
+		$settings->documentServerSecret = str_repeat('a', Settings::MIN_SECRET_LENGTH - 1);
+
+		try {
+			$settings->save();
+			$this->fail('A secret shorter than ' . Settings::MIN_SECRET_LENGTH . ' bytes was saved');
+		} catch (UserMessage $e) {
+			$this->assertStringContainsString((string) Settings::MIN_SECRET_LENGTH, $e->getMessage());
+		}
+
+		Settings::flushCache();
+		go()->getCache()->delete(Settings::class);
+		$this->assertSame('jwtSecretForTestThatIsLongEnough123', Settings::get()->documentServerSecret, 'The short secret was stored');
+	}
+
+	public function testSecretOfMinimumLengthAndEmptySecretAreAccepted()
+	{
+		$settings = Settings::get();
+		$secret = str_repeat('a', Settings::MIN_SECRET_LENGTH);
+		$settings->documentServerSecret = $secret;
+		$this->assertTrue($settings->save());
+		$this->assertSame($secret, $settings->jwtSecret());
+
+		// An empty secret turns JWT off
+		$settings->documentServerSecret = '';
+		$this->assertTrue($settings->save());
+	}
+
+	public function testShortSecretIsRefusedWhenUsed()
+	{
+		// Like a short secret in the configuration file, which isn't saved through the settings
+		$settings = Settings::get();
+		$settings->documentServerSecret = 's3cr3t';
+
+		$this->expectException(UserMessage::class);
+		$settings->jwtSecret();
 	}
 }
