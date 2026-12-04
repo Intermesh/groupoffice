@@ -160,6 +160,39 @@ class DocumentAgentJobTest extends TestCase
 		$this->assertSame(DocumentAgentJob::STATUS_DONE, DocumentAgentJob::findById($job->id)->status);
 	}
 
+	/**
+	 * A job of the Document Builder is finished by the server, never by a tab, and only while it runs
+	 */
+	public function testFinishBuilderJob(): void
+	{
+		$job = DocumentAgentJob::make((int) self::$file->id, (int) self::$owner->id, 7, Author::agent(7, (int) self::$owner->id), 'Claude (for Owner)', DocumentAgentJob::KIND_READ, [], DocumentAgentJob::PATH_BUILDER);
+		$job->status = DocumentAgentJob::STATUS_RUNNING;
+		$this->assertTrue($job->save(), $job->getValidationErrorsAsString());
+		$this->assertNull(DocumentAgentJob::claim((int) self::$file->id, (int) self::$owner->id, 'tabFirst1'));
+		$this->assertFalse(DocumentAgentJob::complete((int) $job->id, (int) self::$owner->id, 'tabFirst1', ['ok' => true]));
+
+		DocumentAgentJob::finish((int) $job->id, ['ok' => true, 'data' => ['markdown' => 'Text']]);
+		$done = DocumentAgentJob::findById($job->id);
+		$this->assertSame(DocumentAgentJob::STATUS_DONE, $done->status);
+		$this->assertSame('Text', $done->getResult()['data']['markdown']);
+
+		// Finished once
+		DocumentAgentJob::finish((int) $job->id, ['ok' => false, 'error' => 'Again']);
+		$this->assertSame(DocumentAgentJob::STATUS_DONE, DocumentAgentJob::findById($job->id)->status);
+
+		$failed = DocumentAgentJob::make((int) self::$file->id, (int) self::$owner->id, 7, Author::agent(7, (int) self::$owner->id), 'Claude (for Owner)', DocumentAgentJob::KIND_EDIT, [], DocumentAgentJob::PATH_BUILDER);
+		$failed->status = DocumentAgentJob::STATUS_RUNNING;
+		$this->assertTrue($failed->save());
+		DocumentAgentJob::finish((int) $failed->id, ['ok' => false, 'error' => 'Operation 1: "x" wasn\'t found.']);
+		$this->assertSame(DocumentAgentJob::STATUS_FAILED, DocumentAgentJob::findById($failed->id)->status);
+
+		// Not a job of a tab
+		$tabJob = $this->job();
+		DocumentAgentJob::claim((int) self::$file->id, (int) self::$owner->id, 'tabFirst1');
+		DocumentAgentJob::finish((int) $tabJob->id, ['ok' => true]);
+		$this->assertSame(DocumentAgentJob::STATUS_RUNNING, DocumentAgentJob::findById($tabJob->id)->status);
+	}
+
 	public function testOnlyTheUserSeesJobs(): void
 	{
 		$job = $this->job();

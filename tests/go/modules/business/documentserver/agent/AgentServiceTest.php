@@ -15,6 +15,8 @@ use go\modules\business\documentserver\model\Author;
 use go\modules\business\documentserver\model\DocumentAgentJob;
 use go\modules\business\documentserver\model\EditSession;
 use go\modules\business\documentserver\model\Settings;
+use go\modules\business\documentserver\model\VersionAuthor;
+use go\modules\business\documentserver\Module;
 use go\modules\business\mcp\model\McpKey;
 use go\modules\business\mcp\model\McpKeyEntity;
 use go\modules\business\mcp\tool\ToolError;
@@ -52,6 +54,69 @@ class TestAgentService extends AgentService
 		}
 		return DocumentAgentJob::findById($id);
 	}
+
+	/** Plays the Document Builder. Without it the document server can't be reached. */
+	public ?TestBuilderJob $builder = null;
+
+	protected function builderJob(): BuilderJob
+	{
+		return $this->builder ?? new TestBuilderJob();
+	}
+}
+
+/**
+ * Plays the Document Builder of the document server: returns the files that the script would have saved
+ */
+class TestBuilderJob extends BuilderJob
+{
+	/** The script URL and argument it got */
+	public ?string $scriptUrl = null;
+	public ?array $argument = null;
+
+	/**
+	 * @param array<string, string> $files The files the script saves: name => content. A result.txt starts with a
+	 *   byte order mark, like the one of the document server.
+	 * @param \Closure|null $during Runs while the document server works on the file
+	 */
+	public function __construct(public array $files = [], public ?\Closure $during = null)
+	{
+	}
+
+	/**
+	 * The files of a script that did the job
+	 */
+	public static function result(array $result, ?string $output = null, string $format = 'docx'): self
+	{
+		$files = ['result.txt' => "\xEF\xBB\xBF\n" . json_encode($result) . "\n"];
+		if (isset($output)) {
+			$files['output.' . $format] = $output;
+		}
+		return new self($files);
+	}
+
+	protected function build(string $scriptUrl, array $argument): array
+	{
+		$this->scriptUrl = $scriptUrl;
+		$this->argument = $argument;
+		if ($this->during) {
+			($this->during)();
+		}
+		if (empty($this->files)) {
+			throw new AgentError('The document server couldn\'t do the job: unreachable. Nothing was changed.');
+		}
+		$urls = [];
+		foreach (array_keys($this->files) as $name) {
+			$urls[$name] = 'https://docs.example.com/cache/' . $name;
+		}
+		return $urls;
+	}
+
+	protected function fetch(string $url): \GO\Base\Fs\File
+	{
+		$file = \GO\Base\Fs\File::tempFile();
+		file_put_contents($file->path(), $this->files[basename($url)]);
+		return $file;
+	}
 }
 
 /**
@@ -66,6 +131,8 @@ class AgentServiceTest extends TestCase
 	private static ?User $reader = null;
 	private static ?User $stranger = null;
 	private static ?File $sheet = null;
+	private static ?File $odt = null;
+	private static ?File $rtf = null;
 	private static bool $plugins = true;
 	private static bool $disableModelCache = false;
 
@@ -96,6 +163,10 @@ class AgentServiceTest extends TestCase
 			self::actAs((int) self::$owner->id);
 			file_put_contents(self::$ownerFolder->fsFolder->path() . '/sheet.xlsx', 'content');
 			self::$sheet = self::$ownerFolder->addFile('sheet.xlsx', true);
+			file_put_contents(self::$ownerFolder->fsFolder->path() . '/notes.odt', 'odt content');
+			self::$odt = self::$ownerFolder->addFile('notes.odt', true);
+			file_put_contents(self::$ownerFolder->fsFolder->path() . '/letter.rtf', '{\\rtf1 Letter}');
+			self::$rtf = self::$ownerFolder->addFile('letter.rtf', true);
 
 			self::grantModuleRights([self::$owner, self::$writer, self::$reader, self::$stranger]);
 
@@ -137,7 +208,7 @@ class AgentServiceTest extends TestCase
 		if ($ids) {
 			User::delete(['id' => array_values($ids)]);
 		}
-		self::$writer = self::$reader = self::$stranger = self::$sheet = null;
+		self::$writer = self::$reader = self::$stranger = self::$sheet = self::$odt = self::$rtf = null;
 
 		self::uninstallModuleTables();
 		self::tearDownDocumentServer();
@@ -154,10 +225,12 @@ class AgentServiceTest extends TestCase
 	{
 		self::actAs(User::ID_SUPER_ADMIN);
 		$db = go()->getDbConnection();
-		$db->delete('documentserver_agent_job', ['fileId' => self::$file->id])->execute();
-		$db->delete('documentserver_session', ['fileId' => self::$file->id])->execute();
-		$db->delete('documentserver_audit', ['fileId' => [self::$file->id, self::$sheet->id]])->execute();
-		$db->update('fs_files', ['locked_user_id' => 0, 'lock_id' => null], ['id' => self::$file->id])->execute();
+		$ids = [self::$file->id, self::$sheet->id, self::$odt->id, self::$rtf->id];
+		$db->delete('documentserver_agent_job', ['fileId' => $ids])->execute();
+		$db->delete('documentserver_session', ['fileId' => $ids])->execute();
+		$db->delete('documentserver_audit', ['fileId' => $ids])->execute();
+		$db->delete('documentserver_version_author', ['fileId' => $ids])->execute();
+		$db->update('fs_files', ['locked_user_id' => 0, 'lock_id' => null, 'lock_expires_at' => null], ['id' => $ids])->execute();
 		$settings = Settings::get();
 		if (!$settings->customizationPlugins) {
 			$settings->customizationPlugins = true;
@@ -186,9 +259,9 @@ class AgentServiceTest extends TestCase
 		return new TestAgentService((int) $user->id, 5, 'Claude');
 	}
 
-	private function file(): File
+	private function file(?File $file = null): File
 	{
-		return File::model()->findByPk(self::$file->id, false, true);
+		return File::model()->findByPk(($file ?? self::$file)->id, false, true);
 	}
 
 	/**
@@ -215,10 +288,10 @@ class AgentServiceTest extends TestCase
 		};
 	}
 
-	private function lastAudit(): array
+	private function lastAudit(?File $file = null): array
 	{
 		return go()->getDbConnection()->select('action, userId, authorId, details')->from('documentserver_audit')
-			->where(['fileId' => self::$file->id])->orderBy(['id' => 'DESC'])->single();
+			->where(['fileId' => ($file ?? self::$file)->id])->orderBy(['id' => 'DESC'])->single();
 	}
 
 	private function assertAgentError(string $expected, callable $fn): void
@@ -321,11 +394,247 @@ class AgentServiceTest extends TestCase
 		$this->assertAgentError('open in the editor by other people', fn() => $service->edit($this->file(), self::EDIT));
 	}
 
-	public function testRefusedWhenNotOpen(): void
+	/**
+	 * The path of the job, its status and other details in the audit log
+	 */
+	private function auditDetails(?File $file = null): array
+	{
+		return json_decode($this->lastAudit($file)['details'], true);
+	}
+
+	private function lastJob(?File $file = null): DocumentAgentJob
+	{
+		$id = go()->getDbConnection()->selectSingleValue('id')->from('documentserver_agent_job')
+			->where(['fileId' => ($file ?? self::$file)->id])->orderBy(['id' => 'DESC'])->single();
+		$this->assertNotNull($id, 'No job was made');
+		return DocumentAgentJob::findById($id);
+	}
+
+	private function content(?File $file = null): string
+	{
+		$path = $this->file($file)->fsFile->path();
+		clearstatcache(true, $path);
+		return (string) file_get_contents($path);
+	}
+
+	/**
+	 * The lock of the file, as the editor of another user sees it
+	 */
+	private function lockId(?File $file = null): string
+	{
+		return (string) go()->getDbConnection()->selectSingleValue('lock_id')->from('fs_files')->where(['id' => ($file ?? self::$file)->id])->single();
+	}
+
+	/**
+	 * A docx file with a tracked change without author, as the Document Builder of Euro-Office saves it
+	 */
+	private static function docxWithoutAuthor(): string
+	{
+		$path = tempnam(sys_get_temp_dir(), 'dsdocx');
+		$zip = new \ZipArchive();
+		$zip->open($path, \ZipArchive::CREATE | \ZipArchive::OVERWRITE);
+		$zip->addFromString('word/document.xml', '<?xml version="1.0"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p>'
+			. '<w:ins w:id="1" w:date="' . gmdate('Y-m-d\\TH:i:s\\Z') . '"><w:r><w:t>new</w:t></w:r></w:ins></w:p></w:body></w:document>');
+		$zip->close();
+		$content = (string) file_get_contents($path);
+		unlink($path);
+		return $content;
+	}
+
+	public function testReadsTheStoredFileWhenNobodyHasItOpen(): void
+	{
+		$service = $this->service(self::$reader);
+		$service->builder = TestBuilderJob::result(['ok' => true, 'data' => ['markdown' => '# Stored', 'elements' => []]]);
+		$service->builder->during = fn() => $this->assertSame('', $this->lockId(), 'Reading locked the file');
+
+		$result = $service->read($this->file());
+
+		$this->assertSame('file', $result['source']);
+		$this->assertSame('# Stored', $result['markdown']);
+		$this->assertSame(DocumentAgentJob::KIND_READ, $service->builder->argument['job']['kind']);
+
+		// The script is served for this file and user only
+		parse_str((string) parse_url($service->builder->scriptUrl, PHP_URL_QUERY), $query);
+		$token = \go\modules\business\documentserver\model\FileToken::verify($query['token'] ?? '', \go\modules\business\documentserver\model\FileToken::PURPOSE_BUILDER, (int) self::$file->id);
+		$this->assertNotNull($token);
+		$this->assertSame((int) self::$reader->id, $token->userId);
+
+		$this->assertSame(Audit::AGENT_READ, $this->lastAudit()['action']);
+		$this->assertSame(DocumentAgentJob::PATH_BUILDER, $this->auditDetails()['path']);
+		$this->assertSame(DocumentAgentJob::STATUS_DONE, $this->lastJob()->status);
+	}
+
+	public function testEditsTheStoredFileWhenNobodyHasItOpen(): void
 	{
 		$service = $this->service(self::$writer);
-		$this->assertAgentError('Open "document.docx" in the editor', fn() => $service->edit($this->file(), self::EDIT));
-		$this->assertSame('not open', json_decode($this->lastAudit()['details'], true)['reason']);
+		$service->builder = TestBuilderJob::result(['ok' => true, 'applied' => 1, 'changed' => true], 'changed by the builder');
+		$service->builder->during = fn() => $this->assertSame(Module::AGENT_LOCK_ID, $this->lockId(), 'The file wasn\'t locked');
+
+		$result = $service->edit($this->file(), self::EDIT);
+
+		$this->assertSame(1, $result['applied']);
+		$this->assertStringContainsString('new version', $result['message']);
+		$job = $service->builder->argument['job'];
+		$this->assertSame(self::EDIT, $job['operations']);
+		$this->assertSame(Author::agent(5, (int) self::$writer->id), $job['authorId']);
+		$this->assertTrue($job['allowPlainTracking']);
+
+		$this->assertSame('changed by the builder', $this->content());
+		$this->assertSame('', $this->lockId());
+		$file = $this->file();
+		$this->assertSame([$job['authorId'] => $job['label']], VersionAuthor::find((int) $file->id, (int) $file->fsFile->mtime()));
+
+		$details = $this->auditDetails();
+		$this->assertSame(Audit::AGENT_EDIT, $this->lastAudit()['action']);
+		$this->assertSame(DocumentAgentJob::STATUS_DONE, $details['status']);
+		$this->assertTrue($details['saved']);
+		$this->assertSame(DocumentAgentJob::STATUS_DONE, $this->lastJob()->status);
+	}
+
+	/**
+	 * Euro-Office makes tracked changes without author in the Document Builder. GroupOffice adds it.
+	 */
+	public function testNamesTheAssistantInTrackedChangesWithoutAuthor(): void
+	{
+		$service = $this->service(self::$writer);
+		$service->builder = TestBuilderJob::result(['ok' => true, 'applied' => 1, 'plainTracking' => true], self::docxWithoutAuthor());
+		$service->edit($this->file(), self::EDIT);
+
+		$zip = new \ZipArchive();
+		$this->assertTrue($zip->open($this->file()->fsFile->path()));
+		$xml = $zip->getFromName('word/document.xml');
+		$zip->close();
+		$this->assertStringContainsString('w:author="Claude (for ' . htmlspecialchars(self::$writer->displayName) . ')"', $xml);
+	}
+
+	/**
+	 * Only in a docx file can GroupOffice add the author
+	 */
+	public function testOdtWithoutAuthorIsRefused(): void
+	{
+		$before = $this->content(self::$odt);
+		$service = $this->service(self::$writer);
+		$service->builder = TestBuilderJob::result(['ok' => true, 'applied' => 1, 'plainTracking' => true], 'changed odt', 'odt');
+
+		$this->assertAgentError('can\'t mark changes in odt files', fn() => $service->edit($this->file(self::$odt), self::EDIT));
+		$this->assertSame($before, $this->content(self::$odt));
+		$this->assertSame('', $this->lockId(self::$odt));
+		$this->assertSame(DocumentAgentJob::STATUS_FAILED, $this->auditDetails(self::$odt)['status']);
+		$this->assertSame(DocumentAgentJob::STATUS_FAILED, $this->lastJob(self::$odt)->status);
+	}
+
+	public function testOdtWithAuthorIsSaved(): void
+	{
+		$service = $this->service(self::$writer);
+		$service->builder = TestBuilderJob::result(['ok' => true, 'applied' => 1], 'changed odt', 'odt');
+		$service->edit($this->file(self::$odt), self::EDIT);
+		$this->assertSame('changed odt', $this->content(self::$odt));
+	}
+
+	/**
+	 * All or nothing: the file isn't saved when an operation failed
+	 */
+	public function testNothingIsSavedWhenAnOperationFails(): void
+	{
+		$before = $this->content();
+		$service = $this->service(self::$writer);
+		$service->builder = TestBuilderJob::result(['ok' => false, 'applied' => 1, 'error' => 'Operation 2: "x" wasn\'t found.'], 'half changed');
+
+		$this->assertAgentError('wasn\'t found. Nothing was changed.', fn() => $service->edit($this->file(), self::EDIT));
+		$this->assertSame($before, $this->content());
+		$this->assertSame('', $this->lockId());
+		$this->assertFalse($this->auditDetails()['saved']);
+		$this->assertSame(DocumentAgentJob::STATUS_FAILED, $this->lastJob()->status);
+	}
+
+	public function testNothingIsSavedWhenTheFileChangedMeanwhile(): void
+	{
+		$service = $this->service(self::$writer);
+		$service->builder = TestBuilderJob::result(['ok' => true, 'applied' => 1], 'changed by the builder');
+		$service->builder->during = function () {
+			file_put_contents($this->file()->fsFile->path(), 'saved by someone');
+			touch($this->file()->fsFile->path(), time() + 5);
+		};
+
+		$this->assertAgentError('changed or opened', fn() => $service->edit($this->file(), self::EDIT));
+		$this->assertSame('saved by someone', $this->content());
+		$this->assertSame('', $this->lockId());
+	}
+
+	public function testNothingIsSavedWhenSomeoneOpensItMeanwhile(): void
+	{
+		$before = $this->content();
+		$service = $this->service(self::$writer);
+		$service->builder = TestBuilderJob::result(['ok' => true, 'applied' => 1], 'changed by the builder');
+		$service->builder->during = fn() => $this->openBy(self::$reader);
+
+		$this->assertAgentError('changed or opened', fn() => $service->edit($this->file(), self::EDIT));
+		$this->assertSame($before, $this->content());
+		$this->assertSame('', $this->lockId());
+		$this->assertSame(DocumentAgentJob::STATUS_FAILED, $this->auditDetails()['status']);
+	}
+
+	public function testDocumentServerFails(): void
+	{
+		$before = $this->content();
+		$service = $this->service(self::$writer);
+		$service->builder = new TestBuilderJob();
+
+		$this->assertAgentError('The document server couldn\'t do the job', fn() => $service->edit($this->file(), self::EDIT));
+		$this->assertSame($before, $this->content());
+		$this->assertSame('', $this->lockId());
+		$this->assertSame(DocumentAgentJob::STATUS_FAILED, $this->lastJob()->status);
+		$this->assertSame(DocumentAgentJob::STATUS_FAILED, $this->auditDetails()['status']);
+	}
+
+	/**
+	 * After the last person leaves, the document server saves the document. Until then the stored file is old.
+	 */
+	public function testRefusedWhileTheEditorMayStillSave(): void
+	{
+		$service = $this->service(self::$writer);
+		$service->builder = new TestBuilderJob([], fn() => $this->fail('The builder was used'));
+
+		// Just closed: open, but nobody is in it
+		$this->openBy();
+		$this->assertAgentError('was just closed in the editor', fn() => $service->edit($this->file(), self::EDIT));
+		$this->assertRefused('closing');
+
+		// Locked by the editor
+		go()->getDbConnection()->delete('documentserver_session', ['fileId' => self::$file->id])->execute();
+		go()->getDbConnection()->update('fs_files', ['locked_user_id' => self::$owner->id, 'lock_id' => Module::LOCK_ID, 'lock_expires_at' => time() + 600], ['id' => self::$file->id])->execute();
+		$this->assertAgentError('was just closed in the editor', fn() => $service->read($this->file()));
+		$this->assertRefused('closing');
+
+		// An expired lock of the editor doesn't count
+		go()->getDbConnection()->update('fs_files', ['lock_expires_at' => time() - 1], ['id' => self::$file->id])->execute();
+		$service->builder = TestBuilderJob::result(['ok' => true, 'data' => []]);
+		$this->assertSame('file', $service->read($this->file())['source']);
+	}
+
+	public function testSessionWithoutActivityCountsAsClosed(): void
+	{
+		$session = $this->openBy();
+		go()->getDbConnection()->update('documentserver_session', ['createdAt' => new \go\core\util\DateTime('-10 minutes')], ['id' => $session->id])->execute();
+
+		$service = $this->service(self::$writer);
+		$service->builder = TestBuilderJob::result(['ok' => true, 'data' => []]);
+		$this->assertSame('file', $service->read($this->file())['source']);
+		$this->assertSame((int) $session->id, (int) $this->lastJob()->sessionId);
+	}
+
+	/**
+	 * Other text documents can be read with the Document Builder, but not changed
+	 */
+	public function testOnlyDocxAndOdtAreChanged(): void
+	{
+		$service = $this->service(self::$writer);
+		$service->builder = new TestBuilderJob([], fn() => $this->fail('The builder was used'));
+		$this->assertAgentError('can only change docx and odt files', fn() => $service->edit($this->file(self::$rtf), self::EDIT));
+		$this->assertSame('', $this->lockId(self::$rtf));
+
+		$service->builder = TestBuilderJob::result(['ok' => true, 'data' => ['markdown' => 'Letter']]);
+		$this->assertSame('Letter', $service->read($this->file(self::$rtf))['markdown']);
 	}
 
 	public function testReaderMayNotEdit(): void
@@ -510,10 +819,11 @@ class AgentServiceTest extends TestCase
 			$this->markTestSkipped('The MCP module is required');
 		}
 
-		// Not open: the message of the service reaches the model
+		// Open by someone else: the message of the service reaches the model
+		$this->openBy(self::$reader);
 		self::actAs((int) self::$writer->id);
 		$this->expectException(ToolError::class);
-		$this->expectExceptionMessage('in the editor of GroupOffice');
+		$this->expectExceptionMessage('open in the editor by other people');
 		(new ReadDocument($this->key(self::$writer, false)))->call(['fileId' => (string) self::$file->id]);
 	}
 }

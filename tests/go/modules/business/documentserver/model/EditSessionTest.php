@@ -92,6 +92,30 @@ class EditSessionTest extends TestCase
 		$this->assertSame([], $session->getConnectedUsers());
 	}
 
+	/**
+	 * The assistant only changes the stored file when nothing happened in the session for a while, see AgentService
+	 */
+	public function testLastActivity(): void
+	{
+		$session = EditSession::open(self::$file->id, 1000);
+		$db = go()->getDbConnection();
+		$db->update('documentserver_session', ['createdAt' => new \go\core\util\DateTime('-1 hour')], ['id' => $session->id])->execute();
+		$session = EditSession::findById($session->id);
+		$this->assertEqualsWithDelta(time() - 3600, $session->lastActivityAt()->getTimestamp(), 5);
+
+		// Someone who left
+		$session->setConnectedUsers(['1']);
+		$session->setConnectedUsers([]);
+		$this->assertEqualsWithDelta(time(), $session->lastActivityAt()->getTimestamp(), 5);
+
+		$db->update('documentserver_session_user', ['connectedAt' => new \go\core\util\DateTime('-50 minutes'), 'disconnectedAt' => new \go\core\util\DateTime('-40 minutes')], ['sessionId' => $session->id])->execute();
+		$this->assertEqualsWithDelta(time() - 2400, $session->lastActivityAt()->getTimestamp(), 5);
+
+		// A save of the document server
+		$session->saved(1000);
+		$this->assertEqualsWithDelta(time(), EditSession::findById($session->id)->lastActivityAt()->getTimestamp(), 5);
+	}
+
 	public function testCallbackKeyMustBeTheKeyOfTheSession(): void
 	{
 		$session = EditSession::open(self::$file->id, 1000);
