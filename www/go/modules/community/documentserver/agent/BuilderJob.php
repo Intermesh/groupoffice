@@ -3,6 +3,7 @@
 namespace go\modules\community\documentserver\agent;
 
 use GO\Files\Model\File;
+use go\modules\community\documentserver\model\Document;
 use go\modules\community\documentserver\model\DocumentAgentJob;
 use go\modules\community\documentserver\model\FileToken;
 use go\modules\community\documentserver\model\VersionAuthor;
@@ -22,9 +23,30 @@ use go\modules\community\documentserver\service\DocumentService;
 class BuilderJob
 {
 	/**
-	 * The formats that the Document Builder changes. Other text documents can only be read.
+	 * The formats of text documents that the Document Builder changes. Other text documents can only be read.
 	 */
 	public const FORMATS = ['docx', 'odt'];
+
+	/**
+	 * Per editor type ({@see \go\modules\community\documentserver\model\Document::getDocumentType()}): the code
+	 * that does the job and its function, the code that puts the result in the file, the format and name of the file
+	 * that has the result, and the formats that the Document Builder changes
+	 */
+	private const EDITORS = [
+		'word' => ['runner' => 'runner.js', 'function' => 'goAssistantRunJob', 'result' => 'builder-result.js', 'resultFormat' => 'txt', 'formats' => self::FORMATS],
+		'cell' => ['runner' => 'runner-cell.js', 'function' => 'goAssistantRunCellJob', 'result' => 'builder-result-cell.js', 'resultFormat' => 'csv', 'formats' => ['xlsx']],
+		'slide' => ['runner' => 'runner-slide.js', 'function' => 'goAssistantRunSlideJob', 'result' => 'builder-result-slide.js', 'resultFormat' => 'pptx', 'formats' => ['pptx']],
+	];
+
+	/**
+	 * The formats of an editor type that the Document Builder changes
+	 *
+	 * @return string[]
+	 */
+	public static function formats(string $editor): array
+	{
+		return self::EDITORS[$editor]['formats'] ?? [];
+	}
 
 	/**
 	 * Seconds that tracked changes may be older than the start of the job, for a document server clock that is behind
@@ -41,24 +63,38 @@ class BuilderJob
 	 *
 	 * @param string $downloadUrl The URL of the file for the document server
 	 * @param string $format The extension of the file
-	 * @param array $job The job for runner.js, see {@see jobData()}
+	 * @param array $job The job for the runner, see {@see jobData()}
+	 * @param string $editor The editor type of the file: word, cell or slide
 	 */
-	public static function script(string $downloadUrl, string $format, array $job): string
+	public static function script(string $downloadUrl, string $format, array $job, string $editor = 'word'): string
 	{
+		if (!isset(self::EDITORS[$editor])) {
+			throw new \InvalidArgumentException('The assistant doesn\'t work in ' . $editor . ' documents');
+		}
+		$type = self::EDITORS[$editor];
 		$dir = dirname(__DIR__);
 		$json = fn(mixed $value) => json_encode($value, JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_THROW_ON_ERROR);
 
 		$script = 'builder.OpenFile(' . $json($downloadUrl) . ");\n"
 			. 'var goAssistantJob = ' . $json($job) . ";\n"
-			. file_get_contents($dir . '/plugin/assistant/runner.js') . "\n"
+			. file_get_contents($dir . '/plugin/assistant/' . $type['runner']) . "\n"
+			. 'var goAssistantRunner = ' . $type['function'] . ";\n"
 			. file_get_contents($dir . '/agent/builder-run.js') . "\n";
-		if (in_array($format, self::FORMATS, true)) {
+		if (in_array($format, $type['formats'], true)) {
 			$script .= 'builder.SaveFile(' . $json($format) . ', ' . $json('output.' . $format) . ");\n";
 		}
 		return $script
-			. file_get_contents($dir . '/agent/builder-result.js') . "\n"
-			. "builder.SaveFile(\"txt\", \"result.txt\");\n"
+			. file_get_contents($dir . '/agent/' . $type['result']) . "\n"
+			. 'builder.SaveFile(' . $json($type['resultFormat']) . ', ' . $json(self::resultName($editor)) . ");\n"
 			. "builder.CloseFile();\n";
+	}
+
+	/**
+	 * The name of the file with the result of the script
+	 */
+	private static function resultName(string $editor): string
+	{
+		return 'result.' . self::EDITORS[$editor]['resultFormat'];
 	}
 
 	/**
@@ -94,9 +130,11 @@ class BuilderJob
 		$userId = (int) $job->userId;
 		$edit = $job->getKind() === DocumentAgentJob::KIND_EDIT;
 		$format = strtolower((string) $file->extension);
+		$editor = Document::getDocumentType($file);
+		$formats = self::formats($editor);
 
-		if ($edit && !in_array($format, self::FORMATS, true)) {
-			throw new AgentError('The assistant can only change ' . implode(' and ', self::FORMATS) . ' files that nobody has open. Open "' . $file->name . '" in the editor of GroupOffice, then try again.');
+		if ($edit && !in_array($format, $formats, true)) {
+			throw new AgentError('The assistant can only change ' . implode(' and ', $formats) . ' files that nobody has open. Open "' . $file->name . '" in the editor of GroupOffice, then try again.');
 		}
 
 		$since = (new \DateTimeImmutable())->modify('-' . self::CLOCK_MARGIN . ' seconds');
@@ -116,7 +154,7 @@ class BuilderJob
 				Module::pageUrl(FileToken::PURPOSE_BUILDER, $fileId, FileToken::create(FileToken::PURPOSE_BUILDER, $fileId, $userId, null, null, null, (int) $job->id))
 			);
 
-			$result = $this->result($urls);
+			$result = $this->result($urls, $editor);
 			if (!$edit || empty($result['ok']) || empty($result['applied'])) {
 				return $result;
 			}
@@ -216,20 +254,25 @@ class BuilderJob
 	}
 
 	/**
-	 * The result that the script saved as text
+	 * The result that the script saved
 	 *
 	 * @param array<string, string> $urls
 	 * @throws AgentError
 	 */
-	private function result(array $urls): array
+	private function result(array $urls, string $editor): array
 	{
-		if (!isset($urls['result.txt'])) {
+		$name = self::resultName($editor);
+		if (!isset($urls[$name])) {
 			throw new AgentError('The document server returned no result.');
 		}
 
-		$file = $this->fetch($urls['result.txt']);
+		$file = $this->fetch($urls[$name]);
 		try {
-			$text = (string) file_get_contents($file->path());
+			$text = match ($editor) {
+				'cell' => self::resultFromCsv($file->path()),
+				'slide' => self::resultFromPresentation($file->path()),
+				default => (string) file_get_contents($file->path()),
+			};
 		} finally {
 			$file->delete();
 		}
@@ -241,6 +284,56 @@ class BuilderJob
 			throw new AgentError('The document server returned an invalid result.');
 		}
 		return $result;
+	}
+
+	/**
+	 * The JSON that builder-result-cell.js put in the first column of a sheet, which the script saved as CSV
+	 */
+	public static function resultFromCsv(string $path): string
+	{
+		$csv = preg_replace('/^\xEF\xBB\xBF/', '', (string) file_get_contents($path)) ?? '';
+		$handle = fopen('php://memory', 'r+');
+		fwrite($handle, $csv);
+		rewind($handle);
+		$json = '';
+		while (($row = fgetcsv($handle, null, ',', '"', '')) !== false) {
+			$part = (string) ($row[0] ?? '');
+			if (!str_starts_with($part, '#')) {
+				break;
+			}
+			$json .= substr($part, 1);
+		}
+		fclose($handle);
+		return $json;
+	}
+
+	/**
+	 * The JSON that builder-result-slide.js put in the only slide of a presentation
+	 */
+	public static function resultFromPresentation(string $path): string
+	{
+		$zip = new \ZipArchive();
+		if ($zip->open($path, \ZipArchive::RDONLY) !== true) {
+			return '';
+		}
+		try {
+			$xml = $zip->getFromName('ppt/slides/slide1.xml');
+		} finally {
+			$zip->close();
+		}
+		if (!is_string($xml) || $xml === '') {
+			return '';
+		}
+
+		$dom = new \DOMDocument();
+		if (!$dom->loadXML($xml, LIBXML_NONET)) {
+			return '';
+		}
+		$text = '';
+		foreach ($dom->getElementsByTagNameNS('http://schemas.openxmlformats.org/drawingml/2006/main', 't') as $node) {
+			$text .= $node->textContent;
+		}
+		return $text;
 	}
 
 	/**

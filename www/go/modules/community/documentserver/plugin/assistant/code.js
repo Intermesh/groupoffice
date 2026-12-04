@@ -3,7 +3,8 @@
  *
  * Runs in the editor of the user. The GroupOffice editor page (window.top, the same origin as this plugin) passes it the
  * jobs of the user's AI assistant. The plugin makes the changes as tracked changes and the comments under the name of
- * the assistant, and returns the result to the page.
+ * the assistant, and returns the result to the page. In spreadsheets and presentations, which have no tracked changes,
+ * it only reads and comments.
  *
  * The operations are data. They are passed to the editor in Asc.scope and checked again here. Nothing of a job is ever
  * run as code.
@@ -29,19 +30,41 @@
 	window.Asc.plugin.button = function () {
 	};
 
-	var OPERATIONS = {
-		replaceText: true, insertParagraphs: true, addComment: true, insertImage: true, insertTable: true, insertTableRows: true,
-		deleteTableRows: true, setTableCell: true, deleteParagraphs: true,
-		formatParagraphs: true, formatText: true, addLink: true, replyComment: true, resolveComment: true
+	/**
+	 * Per editor type: the operations, and the function that does the job (runner.js, runner-cell.js, runner-slide.js)
+	 */
+	var EDITORS = {
+		word: {
+			operations: {
+				replaceText: true, insertParagraphs: true, addComment: true, insertImage: true, insertTable: true,
+				insertTableRows: true, deleteTableRows: true, setTableCell: true, deleteParagraphs: true,
+				formatParagraphs: true, formatText: true, addLink: true, replyComment: true, resolveComment: true
+			},
+			run: goAssistantRunJob
+		},
+		cell: {
+			operations: {readCells: true, addComment: true},
+			run: goAssistantRunCellJob
+		},
+		slide: {
+			operations: {addComment: true},
+			run: goAssistantRunSlideJob
+		}
 	};
+
+	function editor() {
+		var info = window.Asc.plugin.info || {};
+		return Object.prototype.hasOwnProperty.call(EDITORS, info.editorType) ? EDITORS[info.editorType] : null;
+	}
 
 	function isValidJob(job) {
 		if (!job || typeof job.id !== "string" || (job.kind !== "read" && job.kind !== "edit") ||
 			typeof job.label !== "string" || typeof job.authorId !== "string" || !Array.isArray(job.operations)) {
 			return false;
 		}
+		var operations = editor() ? editor().operations : {};
 		for (var i = 0; i < job.operations.length; i++) {
-			if (!job.operations[i] || !OPERATIONS[job.operations[i].type]) {
+			if (!job.operations[i] || !Object.prototype.hasOwnProperty.call(operations, job.operations[i].type)) {
 				return false;
 			}
 		}
@@ -78,7 +101,7 @@
 			// The editor names the assistant as author, see runner.js
 			allowPlainTracking: false
 		};
-		window.Asc.plugin.callCommand(goAssistantRunJob, false, true, function (result) {
+		window.Asc.plugin.callCommand(editor().run, false, true, function (result) {
 			var parsed;
 			try {
 				parsed = JSON.parse(result);

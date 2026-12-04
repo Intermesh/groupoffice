@@ -5,6 +5,7 @@ namespace go\modules\community\documentserver\controller;
 use go\core\http\Exception;
 use go\core\http\Response;
 use go\modules\community\documentserver\agent\BuilderJob;
+use go\modules\community\documentserver\model\Document;
 use go\modules\community\documentserver\model\DocumentAgentJob;
 use go\modules\community\documentserver\model\FileToken;
 use go\modules\community\documentserver\Module as DocumentServerModule;
@@ -50,6 +51,6 @@ class BuilderController extends Controller
 		$response->setHeader('Cache-Control', 'no-store');
 		$response->output(BuilderJob::script(DocumentServerModule::pageUrl(FileToken::PURPOSE_DOWNLOAD, (int) $file->id,
 			FileToken::create(FileToken::PURPOSE_DOWNLOAD, (int) $file->id, $token->userId, null, null, FileToken::BUILDER_LIFETIME)),
-			strtolower((string) $file->extension), BuilderJob::jobData($job)));
+			strtolower((string) $file->extension), BuilderJob::jobData($job), Document::getDocumentType($file)));
 	}
 }

@@ -32,7 +32,7 @@ namespace go\modules\community\documentserver\agent;
  * Paragraph and table numbers are the "index" of the elements that document_read returns. Rows and columns count from 0,
  * like the "rows" of a table in document_read.
  */
-final class Operations
+class Operations
 {
 	public const MAX_OPERATIONS = 50;
 
@@ -84,12 +84,7 @@ final class Operations
 	 */
 	public static function check(mixed $operations): array
 	{
-		if (!is_array($operations) || !array_is_list($operations) || empty($operations)) {
-			throw new \InvalidArgumentException('"operations" must be a list with at least one operation');
-		}
-		if (count($operations) > self::MAX_OPERATIONS) {
-			throw new \InvalidArgumentException('At most ' . self::MAX_OPERATIONS . ' operations per call');
-		}
+		self::checkList($operations);
 
 		$checked = [];
 		foreach ($operations as $i => $op) {
@@ -187,6 +182,19 @@ final class Operations
 	}
 
 	/**
+	 * @throws \InvalidArgumentException When the operations aren't a list of at most {@see MAX_OPERATIONS}
+	 */
+	protected static function checkList(mixed $operations): void
+	{
+		if (!is_array($operations) || !array_is_list($operations) || empty($operations)) {
+			throw new \InvalidArgumentException('"operations" must be a list with at least one operation');
+		}
+		if (count($operations) > self::MAX_OPERATIONS) {
+			throw new \InvalidArgumentException('At most ' . self::MAX_OPERATIONS . ' operations per call');
+		}
+	}
+
+	/**
 	 * Whether operations change the content, and not only add comments
 	 */
 	public static function changeContent(array $operations): bool
@@ -199,7 +207,7 @@ final class Operations
 		return false;
 	}
 
-	private static function index(array $op, string $key, string $at, int $min): int
+	protected static function index(array $op, string $key, string $at, int $min): int
 	{
 		$value = $op[$key] ?? null;
 		if (!is_int($value) || $value < $min || $value > 1000000) {
@@ -221,7 +229,7 @@ final class Operations
 		return ['row' => self::row($op, 'row', $at, 0), 'column' => self::column($op, 'column', $at)];
 	}
 
-	private static function row(array $op, string $key, string $at, int $min): int
+	protected static function row(array $op, string $key, string $at, int $min): int
 	{
 		$value = $op[$key] ?? null;
 		if (!is_int($value) || $value < $min || $value > 100000) {
@@ -230,7 +238,7 @@ final class Operations
 		return $value;
 	}
 
-	private static function column(array $op, string $key, string $at): int
+	protected static function column(array $op, string $key, string $at): int
 	{
 		$value = $op[$key] ?? null;
 		if (!is_int($value) || $value < 0 || $value >= 1000) {
@@ -239,7 +247,7 @@ final class Operations
 		return $value;
 	}
 
-	private static function count(array $op, string $at): int
+	protected static function count(array $op, string $at): int
 	{
 		$value = $op['count'] ?? 1;
 		if (!is_int($value) || $value < 1 || $value > self::MAX_TABLE_ROWS) {
@@ -248,7 +256,7 @@ final class Operations
 		return $value;
 	}
 
-	private static function flag(array $op, string $key, string $at, bool $default = false): bool
+	protected static function flag(array $op, string $key, string $at, bool $default = false): bool
 	{
 		$value = $op[$key] ?? $default;
 		if (!is_bool($value)) {
@@ -346,7 +354,7 @@ final class Operations
 		return $value;
 	}
 
-	private static function commentId(array $op, string $at): string
+	protected static function commentId(array $op, string $at): string
 	{
 		$value = $op['comment'] ?? null;
 		if (!is_string($value) || !preg_match('/^[A-Za-z0-9_-]{1,64}$/', $value)) {
@@ -376,7 +384,7 @@ final class Operations
 		return $value;
 	}
 
-	private static function text(array $op, string $key, string $at, int $maxLength, bool $mayBeEmpty, bool $mayHaveLines): string
+	protected static function text(array $op, string $key, string $at, int $maxLength, bool $mayBeEmpty, bool $mayHaveLines): string
 	{
 		$value = $op[$key] ?? null;
 		if (!is_string($value) || (!$mayBeEmpty && $value === '')) {

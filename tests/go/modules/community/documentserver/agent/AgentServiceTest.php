@@ -8,8 +8,12 @@ use GO\Files\Model\Folder;
 use go\core\model\User;
 use go\modules\community\documentserver\DocumentServerFixtureTrait;
 use go\modules\community\documentserver\mcp\DocumentToolProvider;
+use go\modules\community\documentserver\mcp\CommentPresentation;
+use go\modules\community\documentserver\mcp\CommentSpreadsheet;
 use go\modules\community\documentserver\mcp\EditDocument;
 use go\modules\community\documentserver\mcp\ReadDocument;
+use go\modules\community\documentserver\mcp\ReadPresentation;
+use go\modules\community\documentserver\mcp\ReadSpreadsheet;
 use go\modules\community\documentserver\model\Audit;
 use go\modules\community\documentserver\model\Author;
 use go\modules\community\documentserver\model\DocumentAgentJob;
@@ -22,6 +26,8 @@ use go\modules\business\mcp\model\McpKeyEntity;
 use go\modules\business\mcp\tool\ToolError;
 use go\modules\business\ModuleTablesTrait;
 use PHPUnit\Framework\TestCase;
+
+require_once __DIR__ . '/PresentationFile.php';
 
 require_once __DIR__ . '/../../../business/fixtures/ModuleTablesTrait.php';
 
@@ -69,8 +75,9 @@ class TestAgentService extends AgentService
  */
 class TestBuilderJob extends BuilderJob
 {
-	/** The script URL it got, and the job in the script that the script page served for it */
+	/** The script URL it got, the script that the script page served for it and the job in it */
 	public ?string $scriptUrl = null;
+	public ?string $script = null;
 	public ?array $job = null;
 
 	/**
@@ -97,7 +104,8 @@ class TestBuilderJob extends BuilderJob
 	protected function build(string $scriptUrl): array
 	{
 		$this->scriptUrl = $scriptUrl;
-		$this->job = self::jobOfScript(self::fetchScript($scriptUrl));
+		$this->script = self::fetchScript($scriptUrl);
+		$this->job = self::jobOfScript($this->script);
 		if ($this->during) {
 			($this->during)();
 		}
@@ -155,6 +163,27 @@ class TestBuilderJob extends BuilderJob
 		return json_decode($m[1], true, 512, JSON_THROW_ON_ERROR);
 	}
 
+	/**
+	 * The result.csv of a script for a spreadsheet: the JSON in parts that start with "#", in the first column, like
+	 * builder-result-cell.js puts them and the document server saves them
+	 */
+	public static function csvResult(array $result): string
+	{
+		$csv = "\xEF\xBB\xBF";
+		foreach (str_split(json_encode($result), 30000) as $part) {
+			$csv .= '"' . str_replace('"', '""', '#' . $part) . "\"\n";
+		}
+		return $csv;
+	}
+
+	/**
+	 * The result.pptx of a script for a presentation: the JSON in the only slide, like builder-result-slide.js puts it
+	 */
+	public static function presentationResult(array $result): string
+	{
+		return PresentationFile::make(json_encode($result));
+	}
+
 	protected function fetch(string $url): \GO\Base\Fs\File
 	{
 		$file = \GO\Base\Fs\File::tempFile();
@@ -175,6 +204,7 @@ class AgentServiceTest extends TestCase
 	private static ?User $reader = null;
 	private static ?User $stranger = null;
 	private static ?File $sheet = null;
+	private static ?File $slides = null;
 	private static ?File $odt = null;
 	private static ?File $rtf = null;
 	private static bool $plugins = true;
@@ -207,6 +237,8 @@ class AgentServiceTest extends TestCase
 			self::actAs((int) self::$owner->id);
 			file_put_contents(self::$ownerFolder->fsFolder->path() . '/sheet.xlsx', 'content');
 			self::$sheet = self::$ownerFolder->addFile('sheet.xlsx', true);
+			file_put_contents(self::$ownerFolder->fsFolder->path() . '/slides.pptx', 'slides');
+			self::$slides = self::$ownerFolder->addFile('slides.pptx', true);
 			file_put_contents(self::$ownerFolder->fsFolder->path() . '/notes.odt', 'odt content');
 			self::$odt = self::$ownerFolder->addFile('notes.odt', true);
 			file_put_contents(self::$ownerFolder->fsFolder->path() . '/letter.rtf', '{\\rtf1 Letter}');
@@ -252,7 +284,7 @@ class AgentServiceTest extends TestCase
 		if ($ids) {
 			User::delete(['id' => array_values($ids)]);
 		}
-		self::$writer = self::$reader = self::$stranger = self::$sheet = self::$odt = self::$rtf = null;
+		self::$writer = self::$reader = self::$stranger = self::$sheet = self::$slides = self::$odt = self::$rtf = null;
 
 		self::uninstallModuleTables();
 		self::tearDownDocumentServer();
@@ -269,7 +301,7 @@ class AgentServiceTest extends TestCase
 	{
 		self::actAs(User::ID_SUPER_ADMIN);
 		$db = go()->getDbConnection();
-		$ids = [self::$file->id, self::$sheet->id, self::$odt->id, self::$rtf->id];
+		$ids = [self::$file->id, self::$sheet->id, self::$slides->id, self::$odt->id, self::$rtf->id];
 		$db->delete('documentserver_agent_job', ['fileId' => $ids])->execute();
 		$db->delete('documentserver_session', ['fileId' => $ids])->execute();
 		$db->delete('documentserver_audit', ['fileId' => $ids])->execute();
@@ -746,6 +778,79 @@ class AgentServiceTest extends TestCase
 		$this->assertAgentError('Only text documents', fn() => $service->read(File::model()->findByPk(self::$sheet->id, false, true)));
 	}
 
+	/**
+	 * Each tool works in files of its own editor type only, and checks the operations of that type
+	 */
+	public function testFileMustHaveTheEditorType(): void
+	{
+		$service = $this->service(self::$writer);
+		$service->tab = fn() => $this->fail('A job was made');
+		$service->builder = new TestBuilderJob(during: fn() => $this->fail('The builder ran'));
+		$sheet = $this->file(self::$sheet);
+
+		$this->assertAgentError('isn\'t a spreadsheet', fn() => $service->read($this->file(), AgentService::CELL, SpreadsheetOperations::read(null, null)));
+		$this->assertAgentError('isn\'t a presentation', fn() => $service->edit($this->file(), [['type' => 'addComment', 'slide' => 0, 'text' => 'x']], AgentService::SLIDE));
+		$this->assertRefused('not a slide document');
+		$this->assertAgentError('isn\'t a spreadsheet', fn() => $service->edit($this->file(self::$slides), [['type' => 'addComment', 'cell' => 'A1', 'text' => 'x']], AgentService::CELL));
+
+		// Operations of text documents aren't operations of a spreadsheet
+		$this->assertAgentError('"type" must be one of addComment', fn() => $service->edit($sheet, self::EDIT, AgentService::CELL));
+		$this->assertAgentError('"type" must be one of addComment', fn() => $service->edit($this->file(self::$slides), [['type' => 'insertParagraphs', 'after' => 0, 'text' => 'x']], AgentService::SLIDE));
+	}
+
+	public function testReadsAStoredSpreadsheet(): void
+	{
+		$service = $this->service(self::$reader);
+		// Parts of 30000 characters, with commas and quotes that CSV escapes
+		$data = ['sheet' => 'Budget', 'values' => [['a, "b"', str_repeat('x', 40000)]], 'comments' => []];
+		$service->builder = new TestBuilderJob(['result.csv' => TestBuilderJob::csvResult(['ok' => true, 'data' => $data])]);
+		$service->builder->during = fn() => $this->assertSame('', $this->lockId(self::$sheet), 'Reading locked the file');
+
+		$result = $service->read($this->file(self::$sheet), AgentService::CELL, SpreadsheetOperations::read('Budget', 'a1:$B$2'));
+
+		$this->assertSame('file', $result['source']);
+		$this->assertSame($data['values'], $result['values']);
+		$this->assertSame([['type' => 'readCells', 'sheet' => 'Budget', 'range' => 'A1:B2', 'maxCells' => SpreadsheetOperations::MAX_READ_CELLS]], $service->builder->job['operations']);
+		$this->assertStringContainsString('var goAssistantRunner = goAssistantRunCellJob;', $service->builder->script);
+		$this->assertStringContainsString('builder.SaveFile("csv", "result.csv");', $service->builder->script);
+	}
+
+	public function testCommentsOnAStoredSpreadsheet(): void
+	{
+		$service = $this->service(self::$writer);
+		$service->builder = new TestBuilderJob(['result.csv' => TestBuilderJob::csvResult(['ok' => true, 'applied' => 1]), 'output.xlsx' => 'commented sheet']);
+		$service->builder->during = fn() => $this->assertSame(Module::AGENT_LOCK_ID, $this->lockId(self::$sheet), 'The file wasn\'t locked');
+
+		$result = $service->edit($this->file(self::$sheet), [['type' => 'addComment', 'sheet' => 'Budget', 'cell' => 'b3', 'text' => 'Why?']], AgentService::CELL);
+
+		$this->assertSame(1, $result['applied']);
+		$this->assertStringContainsString('the comments are saved in a new version', $result['message']);
+		$this->assertSame([['type' => 'addComment', 'sheet' => 'Budget', 'cell' => 'B3', 'text' => 'Why?']], $service->builder->job['operations']);
+		$this->assertStringContainsString('builder.SaveFile("xlsx", "output.xlsx");', $service->builder->script);
+		$this->assertSame('commented sheet', $this->content(self::$sheet));
+		$this->assertSame('', $this->lockId(self::$sheet));
+	}
+
+	public function testReadsAndCommentsOnAStoredPresentation(): void
+	{
+		$service = $this->service(self::$writer);
+		$data = ['slides' => [['index' => 0, 'shapes' => [['name' => 'Title', 'text' => "Q4 <review> & \"plans\""]]]], 'comments' => []];
+		$service->builder = new TestBuilderJob(['result.pptx' => TestBuilderJob::presentationResult(['ok' => true, 'data' => $data])]);
+
+		$result = $service->read($this->file(self::$slides), AgentService::SLIDE);
+
+		$this->assertSame($data['slides'], $result['slides']);
+		$this->assertSame([], $service->builder->job['operations']);
+		$this->assertStringContainsString('var goAssistantRunner = goAssistantRunSlideJob;', $service->builder->script);
+
+		$service->builder = new TestBuilderJob(['result.pptx' => TestBuilderJob::presentationResult(['ok' => true, 'applied' => 1]), 'output.pptx' => 'commented slides']);
+		$result = $service->edit($this->file(self::$slides), [['type' => 'addComment', 'slide' => 0, 'text' => 'Add a chart']], AgentService::SLIDE);
+
+		$this->assertSame(1, $result['applied']);
+		$this->assertSame([['type' => 'addComment', 'slide' => 0, 'text' => 'Add a chart']], $service->builder->job['operations']);
+		$this->assertSame('commented slides', $this->content(self::$slides));
+	}
+
 	public function testLockedByAnother(): void
 	{
 		$this->openBy(self::$writer);
@@ -861,23 +966,35 @@ class AgentServiceTest extends TestCase
 		$this->assertFalse($provider->mayPick('123', false));
 
 		self::actAs((int) self::$writer->id);
-		$this->assertSame(['document_read'], $this->toolNames($this->key(self::$writer, false)));
-		$this->assertSame(['document_read', 'document_edit'], $this->toolNames($this->key(self::$writer, true)));
+		$this->assertSame(['document_read', 'spreadsheet_read', 'presentation_read'], $this->toolNames($this->key(self::$writer, false)));
+		$this->assertSame(['document_read', 'spreadsheet_read', 'presentation_read', 'document_edit', 'spreadsheet_comment', 'presentation_comment'], $this->toolNames($this->key(self::$writer, true)));
 		$this->assertSame([], $this->toolNames($this->key(self::$writer, null)));
 	}
 
 	public static function toolGuardProvider(): array
 	{
-		return [
+		$cases = [
 			'key without files' => ['writer', null, true, 'Files aren\'t allowed'],
 			'read-only key edits' => ['writer', false, true, 'may only read'],
 			'reader edits' => ['reader', true, true, 'permission to change'],
 			'stranger reads' => ['stranger', true, false, 'wasn\'t found'],
 		];
+		$tools = [
+			'document' => [ReadDocument::class, EditDocument::class],
+			'spreadsheet' => [ReadSpreadsheet::class, CommentSpreadsheet::class],
+			'presentation' => [ReadPresentation::class, CommentPresentation::class],
+		];
+		$provided = [];
+		foreach ($tools as $kind => [$read, $edit]) {
+			foreach ($cases as $name => [$user, $mayWrite, $isEdit, $error]) {
+				$provided[$kind . ': ' . $name] = [$user, $mayWrite, $isEdit ? $edit : $read, $error];
+			}
+		}
+		return $provided;
 	}
 
 	#[\PHPUnit\Framework\Attributes\DataProvider('toolGuardProvider')]
-	public function testToolGuards(string $user, ?bool $mayWrite, bool $edit, string $error): void
+	public function testToolGuards(string $user, ?bool $mayWrite, string $toolClass, string $error): void
 	{
 		if (!class_exists(McpKey::class)) {
 			$this->markTestSkipped('The MCP module is required');
@@ -887,7 +1004,7 @@ class AgentServiceTest extends TestCase
 		$this->openBy($user);
 		self::actAs((int) $user->id);
 		$key = $this->key($user, $mayWrite);
-		$tool = $edit ? new EditDocument($key) : new ReadDocument($key);
+		$tool = new $toolClass($key);
 
 		try {
 			$tool->call(['fileId' => (string) self::$file->id, 'operations' => self::EDIT]);

@@ -47,8 +47,12 @@ class DocumentToolProvider implements ToolProvider, ActiveItemProvider
 				continue;
 			}
 			$tools[] = new ReadDocument($key);
+			$tools[] = new ReadSpreadsheet($key);
+			$tools[] = new ReadPresentation($key);
 			if ($item->mayWrite) {
 				$tools[] = new EditDocument($key);
+				$tools[] = new CommentSpreadsheet($key);
+				$tools[] = new CommentPresentation($key);
 			}
 			break;
 		}

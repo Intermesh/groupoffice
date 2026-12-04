@@ -4,11 +4,11 @@
 	"version": "1.0.0",
 	"variations": [
 		{
-			"description": "Makes the changes and comments of the user's AI assistant in this document",
+			"description": "Makes the changes and comments of the user's AI assistant in this document, spreadsheet or presentation",
 			"url": "index.html",
 			"icons": [],
 			"isViewer": true,
-			"EditorsSupport": ["word"],
+			"EditorsSupport": ["word", "cell", "slide"],
 			"isVisual": false,
 			"isModal": false,
 			"isInsideMode": false,

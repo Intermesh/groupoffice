@@ -29,6 +29,13 @@ use go\modules\community\documentserver\service\DocumentService;
 class AgentService
 {
 	/**
+	 * Editor types, see {@see Document::getDocumentType()}
+	 */
+	public const WORD = 'word';
+	public const CELL = 'cell';
+	public const SLIDE = 'slide';
+
+	/**
 	 * Seconds that a call waits for the editor of the user
 	 */
 	public const TAB_TIMEOUT = DocumentAgentJob::TIMEOUT;
@@ -122,31 +129,41 @@ class AgentService
 	}
 
 	/**
-	 * Read a document: its text as Markdown, its elements with their index, comments and tracked changes
+	 * Read a document: for a text document its text as Markdown, its elements with their index, comments and tracked
+	 * changes; for a spreadsheet the cells of a range and the comments; for a presentation the text of the slides,
+	 * their notes and the comments
 	 *
+	 * @param string $editor The editor type that the file must have: word, cell or slide
+	 * @param array[] $options For a spreadsheet the range to read, from {@see SpreadsheetOperations::read()}
 	 * @throws AgentError
 	 */
-	public function read(File $file): array
+	public function read(File $file, string $editor = self::WORD, array $options = []): array
 	{
-		$this->checkFile($file, false);
-		return $this->run($file, DocumentAgentJob::KIND_READ, []);
+		$this->checkFile($file, false, $editor);
+		return $this->run($file, DocumentAgentJob::KIND_READ, $editor === self::CELL ? $options : []);
 	}
 
 	/**
-	 * Change a document and comment on it
+	 * Change a document or comment on it
 	 *
-	 * @param array $operations From the AI client, see {@see Operations}
+	 * @param array $operations From the AI client, see {@see Operations}, {@see SpreadsheetOperations} and
+	 *   {@see PresentationOperations}
+	 * @param string $editor The editor type that the file must have: word, cell or slide
 	 * @throws AgentError
 	 */
-	public function edit(File $file, array $operations): array
+	public function edit(File $file, array $operations, string $editor = self::WORD): array
 	{
 		try {
-			$operations = Operations::check($operations);
+			$operations = match ($editor) {
+				self::CELL => SpreadsheetOperations::check($operations),
+				self::SLIDE => PresentationOperations::check($operations),
+				default => Operations::check($operations),
+			};
 		} catch (\InvalidArgumentException $e) {
 			throw new AgentError($e->getMessage());
 		}
 
-		$this->checkFile($file, true);
+		$this->checkFile($file, true, $editor);
 
 		try {
 			$operations = Images::resolve($operations, $this->userId);
@@ -163,14 +180,18 @@ class AgentService
 	 *
 	 * @throws AgentError
 	 */
-	private function checkFile(File $file, bool $change): void
+	private function checkFile(File $file, bool $change, string $editor): void
 	{
 		$fileId = (int) $file->id;
 		$audit = ['kind' => $change ? DocumentAgentJob::KIND_EDIT : DocumentAgentJob::KIND_READ];
 
-		if (Document::getDocumentType($file) !== 'word') {
-			$this->refuse($fileId, $audit, 'not a text document');
-			throw new AgentError('Only text documents are supported, not "' . $file->name . '"');
+		if (Document::getDocumentType($file) !== $editor) {
+			$this->refuse($fileId, $audit, 'not a ' . $editor . ' document');
+			throw new AgentError(match ($editor) {
+				self::CELL => '"' . $file->name . '" isn\'t a spreadsheet',
+				self::SLIDE => '"' . $file->name . '" isn\'t a presentation',
+				default => 'Only text documents are supported, not "' . $file->name . '"',
+			} . '. Use document_read for text documents, spreadsheet_read for spreadsheets and presentation_read for presentations.');
 		}
 
 		$max = DocumentInvite::maxPermission($fileId, $this->userId);
@@ -327,7 +348,9 @@ class AgentService
 		return [
 			'fileId' => (string) $fileId,
 			'applied' => (int) ($result['applied'] ?? 0),
-			'message' => 'Nobody had the document open, so the changes are saved in a new version of the file, as tracked changes by "' . $job->label . '". The user can accept or reject them.'
+			'message' => Operations::changeContent($operations)
+				? 'Nobody had the document open, so the changes are saved in a new version of the file, as tracked changes by "' . $job->label . '". The user can accept or reject them.'
+				: 'Nobody had the document open, so the comments are saved in a new version of the file, by "' . $job->label . '".'
 		];
 	}
 
@@ -396,7 +419,9 @@ class AgentService
 		return [
 			'fileId' => (string) $fileId,
 			'applied' => (int) ($result['applied'] ?? 0),
-			'message' => 'The changes are tracked changes by "' . $job->label . '". The user can accept or reject them.'
+			'message' => Operations::changeContent($operations)
+				? 'The changes are tracked changes by "' . $job->label . '". The user can accept or reject them.'
+				: 'The comments are by "' . $job->label . '".'
 		];
 	}
 

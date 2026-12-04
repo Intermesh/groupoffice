@@ -3,6 +3,8 @@ namespace go\modules\community\documentserver\agent;
 
 use PHPUnit\Framework\TestCase;
 
+require_once __DIR__ . '/PresentationFile.php';
+
 /**
  * The script for the Document Builder: its commands must be at the top level, and the job is data, never code
  */
@@ -34,7 +36,8 @@ class BuilderJobTest extends TestCase
 		$this->assertMatchesRegularExpression('/^var goAssistantJob = \{"kind":"edit".*\};$/m', $script);
 		// The editor plugin and the builder run the same code
 		$this->assertStringContainsString('function goAssistantRunJob(job)', $script);
-		$this->assertStringContainsString('goAssistantRunJob(goAssistantJob)', $script);
+		$this->assertStringContainsString('var goAssistantRunner = goAssistantRunJob;', $script);
+		$this->assertStringContainsString('goAssistantRunner(goAssistantJob)', $script);
 		// The result is saved after the changed file
 		$this->assertLessThan(strpos($script, 'builder.SaveFile("txt"'), strpos($script, 'RemoveAllElements'));
 		$this->assertGreaterThan(strpos($script, 'builder.SaveFile("docx"'), strpos($script, 'RemoveAllElements'));
@@ -55,6 +58,80 @@ class BuilderJobTest extends TestCase
 			$depth += substr_count($line, '(') - substr_count($line, ')');
 		}
 		$this->assertSame(0, $depth);
+	}
+
+	public static function editorProvider(): array
+	{
+		return [
+			'spreadsheet' => ['cell', 'xlsx', 'goAssistantRunCellJob', 'csv'],
+			'presentation' => ['slide', 'pptx', 'goAssistantRunSlideJob', 'pptx'],
+		];
+	}
+
+	/**
+	 * Spreadsheets and presentations can't be saved as text: the result is saved in a file of their own type
+	 */
+	#[\PHPUnit\Framework\Attributes\DataProvider('editorProvider')]
+	public function testScriptOfOtherEditors(string $editor, string $format, string $function, string $resultFormat): void
+	{
+		$script = BuilderJob::script('https://go.example.com/f', $format, self::JOB, $editor);
+
+		$this->assertSame([
+			'builder.OpenFile("https://go.example.com/f");',
+			'builder.SaveFile("' . $format . '", "output.' . $format . '");',
+			'builder.SaveFile("' . $resultFormat . '", "result.' . $resultFormat . '");',
+			'builder.CloseFile();'
+		], $this->commands($script));
+		$this->assertStringContainsString('function ' . $function . '(job)', $script);
+		$this->assertStringContainsString('var goAssistantRunner = ' . $function . ';', $script);
+		$this->assertStringNotContainsString('function goAssistantRunJob(job)', $script);
+
+		// A format that the builder doesn't change is only read
+		$this->assertCount(3, $this->commands(BuilderJob::script('https://go.example.com/f', 'od' . $format[0], self::JOB, $editor)));
+	}
+
+	public function testUnknownEditor(): void
+	{
+		$this->expectException(\InvalidArgumentException::class);
+		BuilderJob::script('https://go.example.com/f', 'pdf', self::JOB, 'pdf');
+	}
+
+	public function testResultFromCsv(): void
+	{
+		$json = json_encode(['ok' => true, 'data' => ['text' => 'a, "b"' . "\n" . str_repeat('x', 70000)]]);
+		$csv = "\xEF\xBB\xBF";
+		foreach (str_split($json, 30000) as $part) {
+			$csv .= '"' . str_replace('"', '""', '#' . $part) . "\"\r\n";
+		}
+		// Rows after the result are ignored
+		$csv .= "other,row\n";
+		$path = tempnam(sys_get_temp_dir(), 'csv');
+		file_put_contents($path, $csv);
+		try {
+			$this->assertSame($json, BuilderJob::resultFromCsv($path));
+		} finally {
+			unlink($path);
+		}
+	}
+
+	public function testResultFromPresentation(): void
+	{
+		$json = json_encode(['ok' => true, 'data' => ['text' => '<b> & "c"']]);
+		$path = tempnam(sys_get_temp_dir(), 'pptx');
+		file_put_contents($path, PresentationFile::make($json));
+		try {
+			$this->assertSame($json, BuilderJob::resultFromPresentation($path));
+		} finally {
+			unlink($path);
+		}
+
+		$path = tempnam(sys_get_temp_dir(), 'pptx');
+		file_put_contents($path, 'not a zip');
+		try {
+			$this->assertSame('', BuilderJob::resultFromPresentation($path));
+		} finally {
+			unlink($path);
+		}
 	}
 
 	public function testOtherFormatsAreOnlyRead(): void
@@ -90,3 +167,4 @@ class BuilderJobTest extends TestCase
 		$this->assertStringNotContainsString("\u{2028}", $script);
 	}
 }
+

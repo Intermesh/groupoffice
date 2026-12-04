@@ -173,7 +173,7 @@ class EditorController extends Controller
 
 		// The AI assistant of the user can work in the document through a plugin in their editor. Not for users who may
 		// not use AI assistants: their editor would wait for jobs that can't come.
-		$assistant = $config['documentType'] === 'word' && AgentService::isAvailable();
+		$assistant = in_array($config['documentType'], [AgentService::WORD, AgentService::CELL, AgentService::SLIDE], true) && AgentService::isAvailable();
 		if ($assistant) {
 			$config['editorConfig']['plugins'] = AgentService::editorPlugins();
 		}

@@ -173,6 +173,8 @@ class Module extends core\Module
 		'index.html' => 'text/html; charset=utf-8',
 		'plugins.js' => 'text/javascript',
 		'runner.js' => 'text/javascript',
+		'runner-cell.js' => 'text/javascript',
+		'runner-slide.js' => 'text/javascript',
 		'code.js' => 'text/javascript'
 	];
 
