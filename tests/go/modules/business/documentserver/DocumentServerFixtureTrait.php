@@ -1,0 +1,83 @@
+<?php
+namespace go\modules\business\documentserver;
+
+use go\core\auth\TemporaryState;
+use go\core\model\User;
+use GO\Files\Model\File;
+use GO\Files\Model\Folder;
+
+/**
+ * Installs the documentserver module and makes a user with a file in their home folder, once per test class
+ *
+ * Call setUpDocumentServer() in setUpBeforeClass() and tearDownDocumentServer() in tearDownAfterClass().
+ */
+trait DocumentServerFixtureTrait
+{
+	private static bool $moduleInstalled = false;
+	private static ?User $owner = null;
+	private static ?Folder $ownerFolder = null;
+	private static ?File $file = null;
+
+	private static function setUpDocumentServer(): void
+	{
+		$state = go()->getAuthState();
+		try {
+			self::actAs(User::ID_SUPER_ADMIN);
+			if (!go()->getModule('business', 'documentserver')) {
+				self::assertNotFalse(Module::get()->install(), 'Could not install documentserver module');
+				self::$moduleInstalled = true;
+			}
+
+			$name = uniqid('dsowner');
+			$user = new User();
+			$user->setValues([
+				'username' => $name,
+				'displayName' => 'Owner ' . $name,
+				'email' => $name . '@example.com',
+				'password' => 'Pa55word!!xyz'
+			]);
+			self::assertTrue($user->save(), var_export($user->getValidationErrors(), true));
+			self::$owner = $user;
+
+			self::actAs($user->id);
+			self::$ownerFolder = Folder::model()->findHomeFolder(\GO\Base\Model\User::model()->findByPk($user->id));
+			file_put_contents(self::$ownerFolder->fsFolder->path() . '/document.docx', 'content');
+			self::$file = self::$ownerFolder->addFile('document.docx', true);
+		} catch (\Throwable $e) {
+			// tearDownAfterClass() isn't called when setUpBeforeClass() fails
+			self::tearDownDocumentServer();
+			throw $e;
+		} finally {
+			go()->setAuthState($state);
+		}
+	}
+
+	private static function tearDownDocumentServer(): void
+	{
+		$state = go()->getAuthState();
+		$ignoreAcl = \GO::$ignoreAclPermissions;
+		self::actAs(User::ID_SUPER_ADMIN);
+		\GO::$ignoreAclPermissions = true;
+
+		self::$ownerFolder?->delete(true);
+		if (self::$owner) {
+			User::delete(['id' => self::$owner->id]);
+		}
+		if (self::$moduleInstalled) {
+			Module::get()->uninstall();
+		}
+
+		self::$ownerFolder = null;
+		self::$owner = null;
+		self::$file = null;
+		self::$moduleInstalled = false;
+		\GO::$ignoreAclPermissions = $ignoreAcl;
+		go()->setAuthState($state);
+	}
+
+	private static function actAs(int $userId): void
+	{
+		go()->setAuthState(new TemporaryState($userId));
+		\GO::session()->setCurrentUser($userId);
+	}
+}
