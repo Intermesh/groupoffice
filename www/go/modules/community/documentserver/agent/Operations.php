@@ -10,14 +10,20 @@ namespace go\modules\community\documentserver\agent;
  *
  * - replaceText: replace text in a paragraph. "find" must occur exactly once in the paragraph, so a change that
  *   someone made in the meantime makes the operation fail instead of changing the wrong text. An empty "replace"
- *   deletes the text.
+ *   deletes the text. With "row" and "column", "paragraph" is a table and the text is in that cell.
  * - insertParagraphs: insert paragraphs after an element, or at the start with "after": -1. Lines in "text" become
  *   paragraphs.
- * - addComment: comment on a paragraph, or on text in it.
+ * - addComment: comment on a paragraph, or on text in it. "row" and "column" work like in replaceText.
  * - insertImage: insert an image file of GroupOffice in a paragraph of its own after an element, or at the start with
  *   "after": -1. "width" is in millimetres; the height follows. See {@see Images} for the image itself.
+ * - insertTable: insert a table after an element, or at the start with "after": -1. "rows" is a list of rows with the
+ *   text of their cells; with "header" the first row is a header row.
+ * - insertTableRows: insert rows in a table after a row, or before the first with "after": -1.
+ * - deleteTableRows: delete "count" rows from "row" on.
+ * - setTableCell: put text in an empty cell. Text in a cell that isn't empty is changed with replaceText.
  *
- * Paragraph numbers are the "index" of the elements that document_read returns.
+ * Paragraph and table numbers are the "index" of the elements that document_read returns. Rows and columns count from 0,
+ * like the "rows" of a table in document_read.
  */
 final class Operations
 {
@@ -27,7 +33,14 @@ final class Operations
 
 	public const MAX_FIND_LENGTH = 1000;
 
-	public const TYPES = ['replaceText', 'insertParagraphs', 'addComment', 'insertImage'];
+	public const TYPES = ['replaceText', 'insertParagraphs', 'addComment', 'insertImage', 'insertTable', 'insertTableRows', 'deleteTableRows', 'setTableCell'];
+
+	/**
+	 * Size of the rows of one operation
+	 */
+	public const MAX_TABLE_ROWS = 100;
+	public const MAX_TABLE_COLUMNS = 20;
+	public const MAX_CELL_LENGTH = 2000;
 
 	/**
 	 * Width of an image in millimetres
@@ -66,7 +79,7 @@ final class Operations
 					'paragraph' => self::index($op, 'paragraph', $at, 0),
 					'find' => self::text($op, 'find', $at, self::MAX_FIND_LENGTH, false, false),
 					'replace' => self::text($op, 'replace', $at, self::MAX_TEXT_LENGTH, true, false),
-				],
+				] + self::cell($op, $at),
 				'insertParagraphs' => [
 					'type' => 'insertParagraphs',
 					'after' => self::index($op, 'after', $at, -1),
@@ -77,13 +90,38 @@ final class Operations
 					'paragraph' => self::index($op, 'paragraph', $at, 0),
 					'find' => isset($op['find']) && $op['find'] !== '' ? self::text($op, 'find', $at, self::MAX_FIND_LENGTH, false, false) : null,
 					'text' => self::text($op, 'text', $at, self::MAX_TEXT_LENGTH, false, true),
-				],
+				] + self::cell($op, $at),
 				'insertImage' => [
 					'type' => 'insertImage',
 					'after' => self::index($op, 'after', $at, -1),
 					'fileId' => self::fileId($op, $at),
 					'width' => self::width($op, $at),
 					'description' => isset($op['description']) && $op['description'] !== '' ? self::text($op, 'description', $at, self::MAX_DESCRIPTION_LENGTH, false, false) : null,
+				],
+				'insertTable' => [
+					'type' => 'insertTable',
+					'after' => self::index($op, 'after', $at, -1),
+					'rows' => self::rows($op, $at),
+					'header' => self::flag($op, 'header', $at),
+				],
+				'insertTableRows' => [
+					'type' => 'insertTableRows',
+					'table' => self::index($op, 'table', $at, 0),
+					'after' => self::row($op, 'after', $at, -1),
+					'rows' => self::rows($op, $at),
+				],
+				'deleteTableRows' => [
+					'type' => 'deleteTableRows',
+					'table' => self::index($op, 'table', $at, 0),
+					'row' => self::row($op, 'row', $at, 0),
+					'count' => self::count($op, $at),
+				],
+				'setTableCell' => [
+					'type' => 'setTableCell',
+					'table' => self::index($op, 'table', $at, 0),
+					'row' => self::row($op, 'row', $at, 0),
+					'column' => self::column($op, 'column', $at),
+					'text' => self::text($op, 'text', $at, self::MAX_CELL_LENGTH, false, true),
 				],
 			};
 		}
@@ -111,6 +149,83 @@ final class Operations
 			throw new \InvalidArgumentException($at . '"' . $key . '" must be the index of an element from document_read' . ($min < 0 ? ', or -1 for the start' : ''));
 		}
 		return $value;
+	}
+
+	/**
+	 * The table cell of replaceText and addComment: both "row" and "column", or neither
+	 *
+	 * @return array{row?: int, column?: int}
+	 */
+	private static function cell(array $op, string $at): array
+	{
+		if (!isset($op['row']) && !isset($op['column'])) {
+			return [];
+		}
+		return ['row' => self::row($op, 'row', $at, 0), 'column' => self::column($op, 'column', $at)];
+	}
+
+	private static function row(array $op, string $key, string $at, int $min): int
+	{
+		$value = $op[$key] ?? null;
+		if (!is_int($value) || $value < $min || $value > 100000) {
+			throw new \InvalidArgumentException($at . '"' . $key . '" must be the number of a row of the table, from 0' . ($min < 0 ? ', or -1 for the start' : ''));
+		}
+		return $value;
+	}
+
+	private static function column(array $op, string $key, string $at): int
+	{
+		$value = $op[$key] ?? null;
+		if (!is_int($value) || $value < 0 || $value >= 1000) {
+			throw new \InvalidArgumentException($at . '"' . $key . '" must be the number of a cell in the row, from 0');
+		}
+		return $value;
+	}
+
+	private static function count(array $op, string $at): int
+	{
+		$value = $op['count'] ?? 1;
+		if (!is_int($value) || $value < 1 || $value > self::MAX_TABLE_ROWS) {
+			throw new \InvalidArgumentException($at . '"count" must be a number of rows from 1 to ' . self::MAX_TABLE_ROWS);
+		}
+		return $value;
+	}
+
+	private static function flag(array $op, string $key, string $at): bool
+	{
+		$value = $op[$key] ?? false;
+		if (!is_bool($value)) {
+			throw new \InvalidArgumentException($at . '"' . $key . '" must be true or false');
+		}
+		return $value;
+	}
+
+	/**
+	 * Rows with the text of their cells
+	 *
+	 * @return string[][]
+	 */
+	private static function rows(array $op, string $at): array
+	{
+		$rows = $op['rows'] ?? null;
+		if (!is_array($rows) || !array_is_list($rows) || empty($rows) || count($rows) > self::MAX_TABLE_ROWS) {
+			throw new \InvalidArgumentException($at . '"rows" must be a list of 1 to ' . self::MAX_TABLE_ROWS . ' rows');
+		}
+
+		$length = 0;
+		foreach ($rows as $r => $cells) {
+			if (!is_array($cells) || !array_is_list($cells) || empty($cells) || count($cells) > self::MAX_TABLE_COLUMNS) {
+				throw new \InvalidArgumentException($at . 'row ' . $r . ' must be a list of the text of 1 to ' . self::MAX_TABLE_COLUMNS . ' cells');
+			}
+			foreach ($cells as $c => $cell) {
+				$rows[$r][$c] = self::text(['cell' => $cell], 'cell', $at . 'row ' . $r . ', cell ' . $c . ': ', self::MAX_CELL_LENGTH, true, true);
+				$length += mb_strlen($rows[$r][$c]);
+			}
+		}
+		if ($length > self::MAX_TEXT_LENGTH) {
+			throw new \InvalidArgumentException($at . 'the cells may have at most ' . self::MAX_TEXT_LENGTH . ' characters together');
+		}
+		return $rows;
 	}
 
 	private static function fileId(array $op, string $at): int

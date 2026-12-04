@@ -25,12 +25,14 @@ class EditDocument extends DocumentTool
 
 	public function getDescription(): string
 	{
-		return 'Change a text document, insert images and comment on it. Every change is a tracked change with you as author, which '
+		return 'Change a text document, insert images and tables, change tables and comment on it. Every change is a tracked change with you as author, which '
 			. 'the user can accept or reject. When the user has the document open in the editor of GroupOffice, the '
 			. 'changes appear there at once. When nobody has it open, they are saved in a new version of the file (docx '
 			. 'and odt), and only when all operations succeed. It\'s refused while only other people have it open. '
-			. 'Call document_read first: "paragraph" and "after" are the "index" of its '
+			. 'Call document_read first: "paragraph", "table" and "after" are the "index" of its '
 			. 'elements, and "find" must occur exactly once in that paragraph, also counting text of tracked deletions. '
+			. 'Rows and columns of a table count from 0, like its "rows" in document_read. To change text in a table cell, '
+			. 'give replaceText or addComment the table as "paragraph" and the cell with "row" and "column". '
 			. 'Don\'t change text that is already a tracked change. Operations run in order and stop at the '
 			. 'first error. Indexes refer to the document as it was before this call, so when you insert paragraphs, '
 			. 'put the operations with the highest index first.';
@@ -50,12 +52,14 @@ class EditDocument extends DocumentTool
 						'oneOf' => [
 							[
 								'type' => 'object',
-								'description' => 'Replace text within one paragraph. An empty "replace" deletes the text.',
+								'description' => 'Replace text within one paragraph or table cell. An empty "replace" deletes the text.',
 								'properties' => [
 									'type' => ['const' => 'replaceText'],
 									'paragraph' => ['type' => 'integer', 'minimum' => 0],
 									'find' => ['type' => 'string', 'minLength' => 1, 'maxLength' => Operations::MAX_FIND_LENGTH],
-									'replace' => ['type' => 'string', 'maxLength' => Operations::MAX_TEXT_LENGTH]
+									'replace' => ['type' => 'string', 'maxLength' => Operations::MAX_TEXT_LENGTH],
+									'row' => ['type' => 'integer', 'minimum' => 0, 'description' => 'With "column": the row of the cell when "paragraph" is a table'],
+									'column' => ['type' => 'integer', 'minimum' => 0, 'description' => 'With "row": the cell in the row']
 								],
 								'required' => ['type', 'paragraph', 'find', 'replace'],
 								'additionalProperties' => false
@@ -73,12 +77,14 @@ class EditDocument extends DocumentTool
 							],
 							[
 								'type' => 'object',
-								'description' => 'Comment on a paragraph, or on the text "find" in it.',
+								'description' => 'Comment on a paragraph or table cell, or on the text "find" in it.',
 								'properties' => [
 									'type' => ['const' => 'addComment'],
 									'paragraph' => ['type' => 'integer', 'minimum' => 0],
 									'find' => ['type' => 'string', 'maxLength' => Operations::MAX_FIND_LENGTH],
-									'text' => ['type' => 'string', 'minLength' => 1, 'maxLength' => Operations::MAX_TEXT_LENGTH]
+									'text' => ['type' => 'string', 'minLength' => 1, 'maxLength' => Operations::MAX_TEXT_LENGTH],
+									'row' => ['type' => 'integer', 'minimum' => 0, 'description' => 'With "column": the row of the cell when "paragraph" is a table'],
+									'column' => ['type' => 'integer', 'minimum' => 0, 'description' => 'With "row": the cell in the row']
 								],
 								'required' => ['type', 'paragraph', 'text'],
 								'additionalProperties' => false
@@ -97,6 +103,79 @@ class EditDocument extends DocumentTool
 									'description' => ['type' => 'string', 'maxLength' => Operations::MAX_DESCRIPTION_LENGTH, 'description' => 'Alternative text'],
 								],
 								'required' => ['type', 'after', 'fileId'],
+								'additionalProperties' => false
+							],
+							[
+								'type' => 'object',
+								'description' => 'Insert a table after an element, or at the start with "after": -1. It gets as many columns as the longest row. '
+									. 'With "header" the first row is a bold header row.',
+								'properties' => [
+									'type' => ['const' => 'insertTable'],
+									'after' => ['type' => 'integer', 'minimum' => -1],
+									'rows' => [
+										'type' => 'array',
+										'minItems' => 1,
+										'maxItems' => Operations::MAX_TABLE_ROWS,
+										'description' => 'The rows, each a list of the text of its cells. Lines in a cell become paragraphs.',
+										'items' => [
+											'type' => 'array',
+											'minItems' => 1,
+											'maxItems' => Operations::MAX_TABLE_COLUMNS,
+											'items' => ['type' => 'string', 'maxLength' => Operations::MAX_CELL_LENGTH]
+										]
+									],
+									'header' => ['type' => 'boolean']
+								],
+								'required' => ['type', 'after', 'rows'],
+								'additionalProperties' => false
+							],
+							[
+								'type' => 'object',
+								'description' => 'Insert rows in a table after a row, or before the first row with "after": -1. The new rows get the cells '
+									. 'of the row next to them; give at most that many cells.',
+								'properties' => [
+									'type' => ['const' => 'insertTableRows'],
+									'table' => ['type' => 'integer', 'minimum' => 0],
+									'after' => ['type' => 'integer', 'minimum' => -1],
+									'rows' => [
+										'type' => 'array',
+										'minItems' => 1,
+										'maxItems' => Operations::MAX_TABLE_ROWS,
+										'description' => 'The rows, each a list of the text of its cells. Lines in a cell become paragraphs.',
+										'items' => [
+											'type' => 'array',
+											'minItems' => 1,
+											'maxItems' => Operations::MAX_TABLE_COLUMNS,
+											'items' => ['type' => 'string', 'maxLength' => Operations::MAX_CELL_LENGTH]
+										]
+									],
+								],
+								'required' => ['type', 'table', 'after', 'rows'],
+								'additionalProperties' => false
+							],
+							[
+								'type' => 'object',
+								'description' => 'Delete "count" rows of a table, from "row" on.',
+								'properties' => [
+									'type' => ['const' => 'deleteTableRows'],
+									'table' => ['type' => 'integer', 'minimum' => 0],
+									'row' => ['type' => 'integer', 'minimum' => 0],
+									'count' => ['type' => 'integer', 'minimum' => 1, 'maximum' => Operations::MAX_TABLE_ROWS, 'default' => 1]
+								],
+								'required' => ['type', 'table', 'row'],
+								'additionalProperties' => false
+							],
+							[
+								'type' => 'object',
+								'description' => 'Put text in an empty table cell. Change text in a cell that isn\'t empty with replaceText.',
+								'properties' => [
+									'type' => ['const' => 'setTableCell'],
+									'table' => ['type' => 'integer', 'minimum' => 0],
+									'row' => ['type' => 'integer', 'minimum' => 0],
+									'column' => ['type' => 'integer', 'minimum' => 0],
+									'text' => ['type' => 'string', 'minLength' => 1, 'maxLength' => Operations::MAX_CELL_LENGTH]
+								],
+								'required' => ['type', 'table', 'row', 'column', 'text'],
 								'additionalProperties' => false
 							]
 						]

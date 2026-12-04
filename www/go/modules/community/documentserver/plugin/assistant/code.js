@@ -29,7 +29,10 @@
 	window.Asc.plugin.button = function () {
 	};
 
-	var OPERATIONS = {replaceText: true, insertParagraphs: true, addComment: true, insertImage: true};
+	var OPERATIONS = {
+		replaceText: true, insertParagraphs: true, addComment: true, insertImage: true, insertTable: true, insertTableRows: true,
+		deleteTableRows: true, setTableCell: true
+	};
 
 	function isValidJob(job) {
 		if (!job || typeof job.id !== "string" || (job.kind !== "read" && job.kind !== "edit") ||

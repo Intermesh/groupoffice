@@ -40,6 +40,31 @@ class OperationsTest extends TestCase
 		], $ops);
 	}
 
+	public function testTables(): void
+	{
+		$ops = Operations::check([
+			['type' => 'insertTable', 'after' => -1, 'rows' => [['Name', "a\r\nb"], ['', '3']], 'header' => true],
+			['type' => 'insertTable', 'after' => 2, 'rows' => [['x']]],
+			['type' => 'insertTableRows', 'table' => 1, 'after' => -1, 'rows' => [['a', 'b']]],
+			['type' => 'deleteTableRows', 'table' => 1, 'row' => 2],
+			['type' => 'deleteTableRows', 'table' => 1, 'row' => 0, 'count' => 3],
+			['type' => 'setTableCell', 'table' => 1, 'row' => 0, 'column' => 1, 'text' => 'x'],
+			['type' => 'replaceText', 'paragraph' => 1, 'row' => 2, 'column' => 0, 'find' => 'a', 'replace' => 'b'],
+			['type' => 'addComment', 'paragraph' => 1, 'row' => 0, 'column' => 3, 'text' => 'Why?'],
+		]);
+
+		$this->assertSame([
+			['type' => 'insertTable', 'after' => -1, 'rows' => [['Name', "a\nb"], ['', '3']], 'header' => true],
+			['type' => 'insertTable', 'after' => 2, 'rows' => [['x']], 'header' => false],
+			['type' => 'insertTableRows', 'table' => 1, 'after' => -1, 'rows' => [['a', 'b']]],
+			['type' => 'deleteTableRows', 'table' => 1, 'row' => 2, 'count' => 1],
+			['type' => 'deleteTableRows', 'table' => 1, 'row' => 0, 'count' => 3],
+			['type' => 'setTableCell', 'table' => 1, 'row' => 0, 'column' => 1, 'text' => 'x'],
+			['type' => 'replaceText', 'paragraph' => 1, 'find' => 'a', 'replace' => 'b', 'row' => 2, 'column' => 0],
+			['type' => 'addComment', 'paragraph' => 1, 'find' => null, 'text' => 'Why?', 'row' => 0, 'column' => 3],
+		], $ops);
+	}
+
 	public static function invalidProvider(): array
 	{
 		$long = str_repeat('a', Operations::MAX_TEXT_LENGTH + 1);
@@ -71,6 +96,25 @@ class OperationsTest extends TestCase
 			'image width as string' => [[['type' => 'insertImage', 'after' => 0, 'fileId' => '1', 'width' => '80']]],
 			'image description with a line break' => [[['type' => 'insertImage', 'after' => 0, 'fileId' => '1', 'description' => "a\nb"]]],
 			'image after below -1' => [[['type' => 'insertImage', 'after' => -2, 'fileId' => '1']]],
+			'table without rows' => [[['type' => 'insertTable', 'after' => 0, 'rows' => []]]],
+			'table rows not a list' => [[['type' => 'insertTable', 'after' => 0, 'rows' => ['a' => ['x']]]]],
+			'table row not a list' => [[['type' => 'insertTable', 'after' => 0, 'rows' => ['x']]]],
+			'table row without cells' => [[['type' => 'insertTable', 'after' => 0, 'rows' => [[]]]]],
+			'table cell not text' => [[['type' => 'insertTable', 'after' => 0, 'rows' => [[1]]]]],
+			'table cell with a control character' => [[['type' => 'insertTable', 'after' => 0, 'rows' => [["a\x07"]]]]],
+			'table cell too long' => [[['type' => 'insertTable', 'after' => 0, 'rows' => [[str_repeat('a', Operations::MAX_CELL_LENGTH + 1)]]]]],
+			'too many table rows' => [[['type' => 'insertTable', 'after' => 0, 'rows' => array_fill(0, Operations::MAX_TABLE_ROWS + 1, ['a'])]]],
+			'too many table columns' => [[['type' => 'insertTable', 'after' => 0, 'rows' => [array_fill(0, Operations::MAX_TABLE_COLUMNS + 1, 'a')]]]],
+			'table text too long' => [[['type' => 'insertTable', 'after' => 0, 'rows' => array_fill(0, 11, [str_repeat('a', Operations::MAX_CELL_LENGTH)])]]],
+			'table header not a boolean' => [[['type' => 'insertTable', 'after' => 0, 'rows' => [['a']], 'header' => 'yes']]],
+			'table rows without table' => [[['type' => 'insertTableRows', 'after' => 0, 'rows' => [['a']]]]],
+			'table rows after below -1' => [[['type' => 'insertTableRows', 'table' => 0, 'after' => -2, 'rows' => [['a']]]]],
+			'delete rows from -1' => [[['type' => 'deleteTableRows', 'table' => 0, 'row' => -1]]],
+			'delete 0 rows' => [[['type' => 'deleteTableRows', 'table' => 0, 'row' => 0, 'count' => 0]]],
+			'cell without column' => [[['type' => 'setTableCell', 'table' => 0, 'row' => 0, 'text' => 'a']]],
+			'cell with empty text' => [[['type' => 'setTableCell', 'table' => 0, 'row' => 0, 'column' => 0, 'text' => '']]],
+			'replace in a row without column' => [[['type' => 'replaceText', 'paragraph' => 0, 'row' => 0, 'find' => 'a', 'replace' => 'b']]],
+			'comment in a column without row' => [[['type' => 'addComment', 'paragraph' => 0, 'column' => 0, 'text' => 'a']]],
 			'second operation invalid' => [[['type' => 'addComment', 'paragraph' => 0, 'text' => 'ok'], ['type' => 'addComment', 'paragraph' => 0]]],
 		];
 	}
@@ -88,5 +132,6 @@ class OperationsTest extends TestCase
 		$this->assertTrue(Operations::changeContent([['type' => 'addComment'], ['type' => 'replaceText']]));
 		$this->assertTrue(Operations::changeContent([['type' => 'insertParagraphs']]));
 		$this->assertTrue(Operations::changeContent([['type' => 'insertImage']]));
+		$this->assertTrue(Operations::changeContent([['type' => 'deleteTableRows']]));
 	}
 }

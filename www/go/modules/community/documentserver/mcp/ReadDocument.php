@@ -25,7 +25,7 @@ class ReadDocument extends DocumentTool
 		return 'Read a text document (docx, odt and other formats of the editor) as the editor of GroupOffice shows it. '
 			. 'When the user has it open in the editor, that\'s the live document with the changes that aren\'t saved yet. '
 			. 'Returns the text as Markdown, the elements with their "index" for document_edit ("images" is the number of '
-			. 'images in a paragraph), the comments and the tracked changes. Text of tracked deletions that aren\'t accepted yet is still in the text: check "revisions".';
+			. 'images in a paragraph, "rows" the text of the cells of a table), the comments and the tracked changes. Text of tracked deletions that aren\'t accepted yet is still in the text: check "revisions".';
 	}
 
 	public function getInputSchema(): array
