@@ -148,16 +148,23 @@ class DocumentInviteTest extends TestCase
 	/**
 	 * Create an invite as a user through the model
 	 */
-	private function invite(User $as, array $values = []): DocumentInvite
+	private function invite(User $as, array $values = [], bool $expectSaved = true): DocumentInvite
 	{
 		self::actAs($as->id);
 		$invite = new DocumentInvite();
 		$invite->setValues($values + [
 			'fileId' => self::$file->id,
+			// The test mail server only delivers to its own mailboxes
 			'email' => 'admin@intermesh.localhost',
 			'permission' => DocumentInvite::PERMISSION_EDIT
 		]);
-		$invite->save();
+		$saved = $invite->save();
+		if ($expectSaved) {
+			$this->assertTrue($saved, var_export($invite->getValidationErrors(), true));
+		} else {
+			$this->assertFalse($saved, 'The invite was saved');
+			$this->assertTrue($invite->isNew());
+		}
 		return $invite;
 	}
 
@@ -214,7 +221,7 @@ class DocumentInviteTest extends TestCase
 	public function testReaderCanNotInvite(): void
 	{
 		foreach (DocumentInvite::PERMISSIONS as $permission) {
-			$invite = $this->invite(self::$reader, ['permission' => $permission]);
+			$invite = $this->invite(self::$reader, ['permission' => $permission], false);
 			$this->assertTrue($invite->isNew(), "A reader created an invite with permission " . $permission);
 			$this->assertArrayHasKey('permission', $invite->getValidationErrors());
 		}
@@ -276,7 +283,7 @@ class DocumentInviteTest extends TestCase
 
 		$result = $controller->set(['update' => [$invite->id => ['permission' => DocumentInvite::PERMISSION_EDIT]]])->getArray();
 		$this->assertArrayHasKey($invite->id, $result['notUpdated']);
-		$result = $controller->set(['update' => [$invite->id => ['email' => 'test1@intermesh.localhost']]])->getArray();
+		$result = $controller->set(['update' => [$invite->id => ['email' => 'other@example.com']]])->getArray();
 		$this->assertArrayHasKey($invite->id, $result['notUpdated']);
 		// Read only
 		$controller->set(['update' => [$invite->id => ['guestName' => 'Mallory', 'lastAccessAt' => '2020-01-01T00:00:00Z']]]);
@@ -301,8 +308,7 @@ class DocumentInviteTest extends TestCase
 
 	public function testExpiry(): void
 	{
-		$invite = $this->invite(self::$writer, ['expiresAt' => (new DateTime())->modify('-1 hour')]);
-		$this->assertTrue($invite->isNew());
+		$invite = $this->invite(self::$writer, ['expiresAt' => (new DateTime())->modify('-1 hour')], false);
 		$this->assertArrayHasKey('expiresAt', $invite->getValidationErrors());
 
 		$invite = $this->invite(self::$writer, ['expiresAt' => (new DateTime())->modify('+1 hour')]);
@@ -381,7 +387,8 @@ class DocumentInviteTest extends TestCase
 	public function testGuestSession(): void
 	{
 		$invite = $this->invite(self::$writer);
-		$other = $this->invite(self::$writer, ['email' => 'test1@intermesh.localhost']);
+		$other = $this->invite(self::$writer, ['permission' => DocumentInvite::PERMISSION_VIEW]);
+		$this->assertNotSame($invite->id, $other->id);
 
 		$cookie = GuestSession::create($invite);
 		$this->assertTrue(GuestSession::verify($cookie, $invite));
@@ -464,6 +471,56 @@ class DocumentInviteTest extends TestCase
 		$this->assertSame([Audit::GUEST_DISCONNECT, Audit::GUEST_CONNECT, Audit::INVITE_CREATE], $actions);
 		$this->assertNotNull(DocumentInvite::findById($invite->id)->lastAccessAt);
 		$this->assertSame(DocumentInvite::STATUS_ACTIVE, DocumentInvite::findById($invite->id)->getStatus());
+	}
+
+	public function testNoInviteWhenTheMailCanNotBeSent(): void
+	{
+		\go\core\mail\Mailer::$sendingDisabled = 'No e-mail now';
+		try {
+			$invite = $this->invite(self::$writer, [], false);
+			$this->assertArrayHasKey('email', $invite->getValidationErrors());
+		} finally {
+			\go\core\mail\Mailer::$sendingDisabled = null;
+		}
+		$this->assertSame(0, (int) go()->getDbConnection()->selectSingleValue('COUNT(*)')->from('documentserver_invite')->where(['fileId' => self::$file->id])->single());
+	}
+
+	/**
+	 * The page of a guest contains the download URL of the document server, so the guest can call it. It must stop
+	 * working when the guest may not open the file anymore.
+	 */
+	public function testDownloadTokenOfGuestStopsWorking(): void
+	{
+		$fileId = (int) self::$file->id;
+		$download = fn(DocumentInvite $invite) => FileToken::create(FileToken::PURPOSE_DOWNLOAD, $fileId, (int) $invite->createdBy, null, $invite);
+		$works = fn(string $token) => \go\modules\business\documentserver\Module::authenticateDocumentServer(FileToken::PURPOSE_DOWNLOAD, $fileId, $token) !== null;
+
+		// Revoked
+		$invite = $this->invite(self::$writer);
+		$token = $download($invite);
+		$callback = FileToken::create(FileToken::PURPOSE_CALLBACK, $fileId, (int) $invite->createdBy, null, $invite);
+		$this->assertTrue($works($token));
+		$this->assertArrayHasKey($invite->id, $this->controller(self::$writer)->set(['update' => [$invite->id => ['revoked' => true]]])->getArray()['updated']);
+		$this->assertFalse($works($token), 'The download token works after the invite was revoked');
+		// The callback of the document server still saves the changes of the others
+		$this->assertNotNull(\go\modules\business\documentserver\Module::authenticateDocumentServer(FileToken::PURPOSE_CALLBACK, $fileId, $callback));
+
+		// Sent again
+		$invite = $this->invite(self::$writer);
+		$token = $download($invite);
+		$this->assertTrue($this->controller(self::$writer)->resend(['id' => $invite->id])['success']);
+		$this->assertFalse($works($token), 'The download token of the old link works');
+		$this->assertTrue($works($download(DocumentInvite::findById($invite->id))));
+
+		// Expired
+		go()->getDbConnection()->update('documentserver_invite', ['expiresAt' => (new DateTime())->modify('-1 minute')], ['id' => $invite->id])->execute();
+		$this->assertFalse($works($download(DocumentInvite::findById($invite->id))));
+
+		// Deleted
+		$invite = $this->invite(self::$writer);
+		$token = $download($invite);
+		go()->getDbConnection()->delete('documentserver_invite', ['id' => $invite->id])->execute();
+		$this->assertFalse($works($token));
 	}
 
 	public function testAuthorInviteId(): void
