@@ -59,6 +59,7 @@ trait DocumentServerFixtureTrait
 		self::actAs(User::ID_SUPER_ADMIN);
 		\GO::$ignoreAclPermissions = true;
 
+		self::rightsCache()->setValue(null, []);
 		self::$ownerFolder?->delete(true);
 		if (self::$owner) {
 			User::delete(['id' => self::$owner->id]);
@@ -73,6 +74,27 @@ trait DocumentServerFixtureTrait
 		self::$moduleInstalled = false;
 		\GO::$ignoreAclPermissions = $ignoreAcl;
 		go()->setAuthState($state);
+	}
+
+	private static function rightsCache(): \ReflectionProperty
+	{
+		return new \ReflectionProperty(\go\core\model\Module::class, 'userRightsCache');
+	}
+
+	/**
+	 * Without a license the module is only available to administrators. The users get the rights that the module gives
+	 * the Internal group when it's installed.
+	 *
+	 * @param User[] $users
+	 */
+	private static function grantModuleRights(array $users): void
+	{
+		$moduleId = \go\core\model\Module::findByName('business', 'documentserver', null)->id;
+		$cache = self::rightsCache()->getValue();
+		foreach ($users as $user) {
+			$cache[$moduleId][$user->id] = (object) ['mayRead' => true, 'mayEdit' => true];
+		}
+		self::rightsCache()->setValue(null, $cache);
 	}
 
 	private static function actAs(int $userId): void

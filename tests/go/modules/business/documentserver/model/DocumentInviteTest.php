@@ -76,7 +76,6 @@ class DocumentInviteTest extends TestCase
 		$settings = Settings::get();
 		$settings->documentServerSecret = self::$secret;
 		$settings->save();
-		self::rightsCache()->setValue(null, []);
 
 		$ids = array_filter([self::$writer?->id, self::$reader?->id, self::$stranger?->id]);
 		foreach ($ids as $id) {
@@ -108,27 +107,6 @@ class DocumentInviteTest extends TestCase
 		go()->getDbConnection()->delete('documentserver_invite', ['fileId' => self::$file->id])->execute();
 		go()->getDbConnection()->delete('documentserver_audit', ['fileId' => self::$file->id])->execute();
 		go()->setAuthState($this->authState);
-	}
-
-	private static function rightsCache(): \ReflectionProperty
-	{
-		return new \ReflectionProperty(\go\core\model\Module::class, 'userRightsCache');
-	}
-
-	/**
-	 * Without a license the module is only available to administrators. The users get the rights that the module gives
-	 * the Internal group when it's installed.
-	 *
-	 * @param User[] $users
-	 */
-	private static function grantModuleRights(array $users): void
-	{
-		$moduleId = \go\core\model\Module::findByName('business', 'documentserver', null)->id;
-		$cache = self::rightsCache()->getValue();
-		foreach ($users as $user) {
-			$cache[$moduleId][$user->id] = (object) ['mayRead' => true, 'mayEdit' => true];
-		}
-		self::rightsCache()->setValue(null, $cache);
 	}
 
 	private static function createUser(string $prefix): User
@@ -430,6 +408,8 @@ class DocumentInviteTest extends TestCase
 			$this->assertTrue($config['document']['permissions']['print']);
 			$this->assertTrue($config['editorConfig']['customization']['review']['trackChanges']);
 			$this->assertFalse($config['editorConfig']['customization']['plugins']);
+			// Never the plugin of AI assistants, which works for the user
+			$this->assertArrayNotHasKey('plugins', $config['editorConfig']);
 			$this->assertFalse($config['editorConfig']['customization']['macros']);
 			$this->assertArrayNotHasKey('goback', $config['editorConfig']['customization']);
 

@@ -105,4 +105,61 @@ class ModuleTest extends TestCase
 	{
 		$this->assertNull(Module::authenticateDocumentServer(FileToken::PURPOSE_DOWNLOAD, self::$file->id, bin2hex(random_bytes(20))));
 	}
+
+	/**
+	 * Serve a file of the assistant plugin, and return its output and the headers that were set
+	 *
+	 * @return array{0: string, 1: array<string, mixed>}
+	 */
+	private function assistantFile(string $file): array
+	{
+		$response = \go\core\http\Response::get();
+		$names = ['Content-Type', 'Access-Control-Allow-Origin', 'X-Frame-Options', 'Status'];
+		$response->setHeader('X-Frame-Options', 'SAMEORIGIN');
+		ob_start();
+		try {
+			Module::get()->pageAssistant($file);
+		} finally {
+			$output = ob_get_clean();
+		}
+		$headers = [];
+		foreach ($names as $name) {
+			$headers[$name] = $response->getHeader($name)[0] ?? null;
+			$response->removeHeader($name);
+		}
+		$headers['frame-ancestors'] = (string) \go\core\webclient\CSP::get();
+		return [$output, $headers];
+	}
+
+	public function testAssistantPluginFiles(): void
+	{
+		$settings = model\Settings::get();
+		$url = $settings->documentServerUrl;
+		$settings->documentServerUrl = 'https://docs.example.com:8443/';
+		$this->assertTrue($settings->save());
+		try {
+			[$output, $headers] = $this->assistantFile('config.json');
+			$this->assertSame(agent\AgentService::PLUGIN_GUID, json_decode($output, true)['guid']);
+			$this->assertSame('application/json', $headers['Content-Type']);
+			// The editor loads it from the document server
+			$this->assertSame('https://docs.example.com:8443', $headers['Access-Control-Allow-Origin']);
+			$this->assertSame('SAMEORIGIN', $headers['X-Frame-Options']);
+
+			// The editor shows it in a frame of its own frame
+			[$output, $headers] = $this->assistantFile('index.html');
+			$this->assertStringContainsString('code.js', $output);
+			$this->assertNull($headers['X-Frame-Options']);
+			$this->assertNull($headers['Access-Control-Allow-Origin']);
+			$this->assertMatchesRegularExpression("#frame-ancestors [^;]*'self'[^;]* https://docs\.example\.com:8443#", $headers['frame-ancestors']);
+
+			// Only the files of the plugin
+			foreach (['README.md', '../Module.php', '..', '', 'config.json/', 'CONFIG.JSON'] as $file) {
+				$this->assertNull(Module::assistantFile($file), $file);
+			}
+			$this->assertFileExists(Module::assistantFile('plugins.js'));
+		} finally {
+			$settings->documentServerUrl = $url;
+			$settings->save();
+		}
+	}
 }
