@@ -482,6 +482,21 @@ abstract class Module extends Singleton implements ArrayableInterface {
 	}
 	
 	/**
+	 * Sub-namespaces of this module that can only be loaded when another module is available
+	 *
+	 * Their classes extend classes of the other module, like the tools of a module for the MCP server.
+	 * {@see ClassFinder} skips them when the other module isn't available. A business module is encoded, and loading
+	 * one of its classes without a SourceGuardian loader ends PHP, so the other module is only checked through its
+	 * Module class.
+	 *
+	 * @return array<string, string> The sub-namespace, like "mcp", and the Module class name of the other module
+	 */
+	public static function optionalNamespaces(): array
+	{
+		return [];
+	}
+
+	/**
 	 * Get a class finder instance that only searches this module
 	 * 
 	 * @return ClassFinder
