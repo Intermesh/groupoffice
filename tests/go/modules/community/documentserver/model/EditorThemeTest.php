@@ -25,7 +25,7 @@ class EditorThemeTest extends TestCase
 		$head = EditorTheme::head($scheme);
 		$this->assertStringContainsString('<meta name="theme-color" content="' . $color . '">', $head);
 		$this->assertStringContainsString('<meta name="color-scheme" content="' . $scheme . '">', $head);
-		$this->assertStringContainsString('background:' . $color, $head);
+		$this->assertStringContainsString('background-color:' . $color, $head);
 		$this->assertStringNotContainsString('prefers-color-scheme', $head);
 	}
 

@@ -41,14 +41,14 @@ final class EditorTheme
 			$color = self::COLORS[$scheme];
 			return '<meta name="color-scheme" content="' . $scheme . '">'
 				. '<meta name="theme-color" content="' . $color . '">'
-				. '<style>html,body{background:' . $color . '}</style>';
+				. '<style>html,body{background-color:' . $color . '}</style>';
 		}
 
 		$html = '<meta name="color-scheme" content="light dark">';
 		$style = '';
 		foreach (self::COLORS as $name => $color) {
 			$html .= '<meta name="theme-color" media="(prefers-color-scheme: ' . $name . ')" content="' . $color . '">';
-			$style .= '@media (prefers-color-scheme: ' . $name . '){html,body{background:' . $color . '}}';
+			$style .= '@media (prefers-color-scheme: ' . $name . '){html,body{background-color:' . $color . '}}';
 		}
 		return $html . '<style>' . $style . '</style>';
 	}

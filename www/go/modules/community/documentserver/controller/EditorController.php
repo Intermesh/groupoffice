@@ -209,7 +209,6 @@ class EditorController extends Controller
               }
 
               body {
-                  background: #fff;
                   color: #333;
                   font-family: Arial, Tahoma, sans-serif;
                   font-size: 12px;
