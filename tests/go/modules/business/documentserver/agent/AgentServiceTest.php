@@ -288,12 +288,27 @@ class AgentServiceTest extends TestCase
 		$this->assertSame(0, (int) go()->getDbConnection()->selectSingleValue('COUNT(*)')->from('documentserver_agent_job')->where(['fileId' => self::$file->id])->single());
 	}
 
-	public function testRefusedWhenTheDocumentServerClosedIt(): void
+	/**
+	 * ONLYOFFICE answers "info" with error 1 while the document is open, so the callbacks count
+	 */
+	public function testCallbacksCountWhenTheDocumentServerDoesNotKnowTheKey(): void
 	{
 		$this->openBy(self::$writer);
 		$service = $this->service(self::$writer);
 		$service->info = ['error' => 1];
-		$this->assertAgentError('Open "document.docx" in the editor', fn() => $service->read($this->file()));
+		$service->tab = $this->tab(self::$writer, ['ok' => true, 'data' => []]);
+		$this->assertSame('editor', $service->read($this->file())['source']);
+	}
+
+	/**
+	 * Euro-Office names the users in the answer, which is newer than the last callback
+	 */
+	public function testDocumentServerUsersCountOverCallbacks(): void
+	{
+		$this->openBy(self::$writer);
+		$service = $this->service(self::$writer);
+		$service->info = ['error' => 0, 'users' => [Author::user((int) self::$reader->id)]];
+		$this->assertAgentError('open in the editor by other people', fn() => $service->edit($this->file(), self::EDIT));
 	}
 
 	public function testRefusedWhenNotOpen(): void
