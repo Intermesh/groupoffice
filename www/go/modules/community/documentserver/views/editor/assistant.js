@@ -107,6 +107,20 @@
 		});
 	}
 
+	/**
+	 * Make this document the active item of the user again when the tab is shown, so the assistant knows which document
+	 * "this document" is. Another item that the user opened in GroupOffice replaced it meanwhile.
+	 */
+	function setActiveItem() {
+		if (config.activeItem && document.visibilityState === "visible") {
+			jmap("User/setActiveItem", config.activeItem).catch(function () {
+				// The editor works without it
+			});
+		}
+	}
+	document.addEventListener("visibilitychange", setActiveItem);
+	window.addEventListener("focus", setActiveItem);
+
 	window.addEventListener("message", function (e) {
 		if (e.origin !== origin || !e.data || typeof e.data.goAssistant !== "string") {
 			return;

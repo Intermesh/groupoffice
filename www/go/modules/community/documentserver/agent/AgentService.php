@@ -34,6 +34,12 @@ class AgentService
 	public const TAB_TIMEOUT = DocumentAgentJob::TIMEOUT;
 
 	/**
+	 * Entity name of a document in the active item of the web client, with the id {fileId}. The editor sets it, so an
+	 * assistant finds the document the user works in with get_active_item. See {@see \go\core\util\ActiveItem}.
+	 */
+	public const ACTIVE_ITEM_ENTITY = 'Document';
+
+	/**
 	 * Seconds without activity after which an open editing session that nobody is connected to counts as closed
 	 */
 	private const IDLE_SESSION = 300;

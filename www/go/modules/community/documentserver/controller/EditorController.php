@@ -12,6 +12,7 @@ use go\core\model\Module;
 use go\core\webclient\CSP;
 use go\core\Controller;
 use go\core\model\User;
+use go\core\util\ActiveItem;
 use go\core\webclient\Extjs3;
 use go\modules\community\documentserver\agent\AgentService;
 use go\modules\community\documentserver\model\Document;
@@ -64,6 +65,9 @@ class EditorController extends Controller
 
 		$authState = App::get()->getAuthState();
 		$userEntity = $authState->getUser();
+
+		// So AI assistants know which document "this document" is. The editor page sets it again when it's shown.
+		ActiveItem::set((int) $userEntity->id, AgentService::ACTIVE_ITEM_ENTITY, ['fileId' => (int) $fileRecord->id], $fileRecord->name);
 
 		// Everyone who opens the file while it's open in the editor gets the key of the same session
 		$session = EditSession::openForFile($fileRecord);
@@ -376,6 +380,11 @@ class EditorController extends Controller
           <script type="text/javascript">
 						window.goAssistantConfig = <?= json_encode([
 							'fileId' => (string) $fileRecord->id,
+							'activeItem' => [
+								'entity' => AgentService::ACTIVE_ITEM_ENTITY,
+								'id' => ['fileId' => (int) $fileRecord->id],
+								'title' => $fileRecord->name
+							],
 							'apiUrl' => go()->getAuthState()->getApiUrl(),
 							'sseUrl' => go()->getAuthState()->getEventSourceUrl(),
 							'csrfToken' => go()->getAuthState()->getToken()->CSRFToken,

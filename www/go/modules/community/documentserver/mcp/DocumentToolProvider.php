@@ -2,11 +2,15 @@
 
 namespace go\modules\community\documentserver\mcp;
 
+use GO\Base\Model\Acl;
 use GO\Files\Mcp\FilesToolProvider;
+use GO\Files\Model\File;
 use GO\Files\Model\Folder;
 use go\core\orm\EntityType;
+use go\modules\business\mcp\ActiveItemProvider;
 use go\modules\business\mcp\model\McpKey;
 use go\modules\business\mcp\ToolProvider;
+use go\modules\community\documentserver\agent\AgentService;
 
 /**
  * Tools for AI assistants to read and change text documents like the editor does
@@ -17,7 +21,7 @@ use go\modules\business\mcp\ToolProvider;
  *
  * Only used when the MCP module is available, see {@see \go\modules\community\documentserver\Module::onMcpToolProviders()}.
  */
-class DocumentToolProvider implements ToolProvider
+class DocumentToolProvider implements ToolProvider, ActiveItemProvider
 {
 	public function getEntityType(): EntityType
 	{
@@ -49,5 +53,31 @@ class DocumentToolProvider implements ToolProvider
 			break;
 		}
 		return $tools;
+	}
+
+	/**
+	 * The document the user has open in the editor, for get_active_item. Only for a key that may use the document
+	 * tools, and a file the user may read that isn't in the trash, like the files tools.
+	 */
+	public function resolveActiveItem(McpKey $key, string $entity, string|array $id): ?array
+	{
+		if ($entity !== AgentService::ACTIVE_ITEM_ENTITY || !is_array($id)) {
+			return null;
+		}
+		$fileId = $id['fileId'] ?? null;
+		if (!is_scalar($fileId) || !ctype_digit((string) $fileId)) {
+			return null;
+		}
+
+		if (!$key->findItem(Folder::entityType()->getId(), FilesToolProvider::ALL)) {
+			return null;
+		}
+		$file = File::model()->findByPk($fileId, false, true);
+		if (!$file || !$file->folder || $file->folder->path === 'trash' || str_starts_with($file->folder->path, 'trash/')
+			|| !$file->checkPermissionLevel(Acl::READ_PERMISSION)) {
+			return null;
+		}
+
+		return ['fileId' => (int) $file->id];
 	}
 }
