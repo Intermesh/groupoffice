@@ -24,6 +24,22 @@ class OperationsTest extends TestCase
 		], $ops);
 	}
 
+	/**
+	 * The image itself is added by the server (Images::resolve()), never taken from the client
+	 */
+	public function testInsertImage(): void
+	{
+		$ops = Operations::check([
+			['type' => 'insertImage', 'after' => -1, 'fileId' => '12', 'src' => 'http://internal.example.com/secret', 'widthEmu' => 1, 'heightEmu' => 1],
+			['type' => 'insertImage', 'after' => 3, 'fileId' => 13, 'width' => 80, 'description' => 'A map'],
+		]);
+
+		$this->assertSame([
+			['type' => 'insertImage', 'after' => -1, 'fileId' => 12, 'width' => null, 'description' => null],
+			['type' => 'insertImage', 'after' => 3, 'fileId' => 13, 'width' => 80, 'description' => 'A map'],
+		], $ops);
+	}
+
 	public static function invalidProvider(): array
 	{
 		$long = str_repeat('a', Operations::MAX_TEXT_LENGTH + 1);
@@ -47,6 +63,14 @@ class OperationsTest extends TestCase
 			'empty text' => [[['type' => 'insertParagraphs', 'after' => 0, 'text' => '']]],
 			'control character' => [[['type' => 'addComment', 'paragraph' => 0, 'text' => "a\x07b"]]],
 			'invalid UTF-8' => [[['type' => 'addComment', 'paragraph' => 0, 'text' => "a\xC3\x28"]]],
+			'image without file' => [[['type' => 'insertImage', 'after' => 0]]],
+			'image file not an ID' => [[['type' => 'insertImage', 'after' => 0, 'fileId' => '../12']]],
+			'image file 0' => [[['type' => 'insertImage', 'after' => 0, 'fileId' => '0']]],
+			'image too narrow' => [[['type' => 'insertImage', 'after' => 0, 'fileId' => '1', 'width' => Operations::MIN_IMAGE_WIDTH - 1]]],
+			'image too wide' => [[['type' => 'insertImage', 'after' => 0, 'fileId' => '1', 'width' => Operations::MAX_IMAGE_WIDTH + 1]]],
+			'image width as string' => [[['type' => 'insertImage', 'after' => 0, 'fileId' => '1', 'width' => '80']]],
+			'image description with a line break' => [[['type' => 'insertImage', 'after' => 0, 'fileId' => '1', 'description' => "a\nb"]]],
+			'image after below -1' => [[['type' => 'insertImage', 'after' => -2, 'fileId' => '1']]],
 			'second operation invalid' => [[['type' => 'addComment', 'paragraph' => 0, 'text' => 'ok'], ['type' => 'addComment', 'paragraph' => 0]]],
 		];
 	}
@@ -63,5 +87,6 @@ class OperationsTest extends TestCase
 		$this->assertFalse(Operations::changeContent([['type' => 'addComment']]));
 		$this->assertTrue(Operations::changeContent([['type' => 'addComment'], ['type' => 'replaceText']]));
 		$this->assertTrue(Operations::changeContent([['type' => 'insertParagraphs']]));
+		$this->assertTrue(Operations::changeContent([['type' => 'insertImage']]));
 	}
 }

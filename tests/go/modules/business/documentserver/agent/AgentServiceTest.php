@@ -684,6 +684,31 @@ class AgentServiceTest extends TestCase
 	}
 
 	/**
+	 * An image is passed to the document server as data, and only one that the user may read
+	 */
+	public function testInsertsAnImageTheUserMayRead(): void
+	{
+		$png = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC');
+		self::actAs((int) self::$writer->id);
+		$home = Folder::model()->findHomeFolder(\GO\Base\Model\User::model()->findByPk(self::$writer->id));
+		file_put_contents($home->fsFolder->path() . '/own.png', $png);
+		$own = $home->addFile('own.png', true);
+
+		$service = $this->service(self::$writer);
+		$service->builder = TestBuilderJob::result(['ok' => true, 'applied' => 1], 'with image');
+		$service->edit($this->file(), [['type' => 'insertImage', 'after' => 0, 'fileId' => (string) $own->id, 'width' => 20]]);
+		$op = $service->builder->job['operations'][0];
+		$this->assertSame('data:image/png;base64,' . base64_encode($png), $op['src']);
+		$this->assertSame([720000, 720000], [$op['widthEmu'], $op['heightEmu']]);
+
+		// The owner may change the document, but can't read the writer's image
+		$service = $this->service(self::$owner);
+		$service->builder = new TestBuilderJob([], fn() => $this->fail('The builder was used'));
+		$this->assertAgentError('Image file ' . $own->id . ' wasn\'t found', fn() => $service->edit($this->file(), [['type' => 'insertImage', 'after' => 0, 'fileId' => (string) $own->id]]));
+		$this->assertRefused('image');
+	}
+
+	/**
 	 * Other text documents can be read with the Document Builder, but not changed
 	 */
 	public function testOnlyDocxAndOdtAreChanged(): void
