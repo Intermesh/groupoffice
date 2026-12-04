@@ -22,16 +22,30 @@ function goAssistantRunJob(job) {
 	/**
 	 * Euro-Office (9.3) gives the author of SetAssistantTrackRevisions an incomplete colour: two of the three variants
 	 * of a user colour. Its editor then fails as soon as it shows a change of the assistant, reports an error and
-	 * closes the document. ONLYOFFICE registers a complete colour. The function that registers it has a minified name,
-	 * so it's found by its code: one argument and two colours rgb(8, 145, 178). Without it, the editor gives the
-	 * assistant a complete colour of its own, like any other author. Only this editor is affected: the colour is
-	 * registered where the changes are made.
+	 * closes the document. ONLYOFFICE registers a complete colour. Without the colour, the editor gives the assistant a
+	 * complete colour of its own, like any other author. Only this editor is affected: the colour is registered where
+	 * the changes are made.
+	 *
+	 * Up to 9.3.1 the function that registers it has a minified name, so it's found by its code: one argument and two
+	 * colours rgb(8, 145, 178). From 9.3.8 it's AscCommon.setUserColorById, which registers a light and a dark colour
+	 * but no normal one. It's left out for the assistant, whose user id starts with "uid-".
 	 */
 	function guardAuthorColor() {
 		if (typeof AscCommon === "undefined" || !AscCommon || AscCommon.goAssistantColorGuard) {
 			return;
 		}
 		AscCommon.goAssistantColorGuard = true;
+
+		var setUserColor = AscCommon.setUserColorById;
+		if (typeof setUserColor === "function" && String(setUserColor).indexOf("Normal") === -1) {
+			AscCommon.setUserColorById = function (userId) {
+				if (typeof userId === "string" && userId.indexOf("uid-") === 0) {
+					return;
+				}
+				return setUserColor.apply(this, arguments);
+			};
+		}
+
 		for (var key in AscCommon) {
 			var fn;
 			try {
