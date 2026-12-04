@@ -118,4 +118,25 @@ class CallbackControllerTest extends TestCase
 	{
 		$this->assertSame($expected, CallbackController::findJwt($data, $headers, $headerName));
 	}
+
+	public static function saveStatuses(): array
+	{
+		return [
+			'must save' => [CallbackController::TRACKER_STATUS_MUST_SAVE, false],
+			'corrupted' => [CallbackController::TRACKER_STATUS_CORRUPTED, false],
+			'forcesave' => [CallbackController::TRACKER_STATUS_FORCE_SAVE, true],
+			'corrupted forcesave' => [CallbackController::TRACKER_STATUS_CORRUPTED_FORCE_SAVE, true],
+			'forcesave as string' => ['6', true],
+			'nothing' => [null, false],
+		];
+	}
+
+	/**
+	 * The file stays locked after a forcesave, because people are still editing it
+	 */
+	#[DataProvider('saveStatuses')]
+	public function testIsForceSave(mixed $status, bool $expected): void
+	{
+		$this->assertSame($expected, CallbackController::isForceSave($status));
+	}
 }
