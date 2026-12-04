@@ -65,6 +65,35 @@ class OperationsTest extends TestCase
 		], $ops);
 	}
 
+	public function testParagraphsFormattingLinksAndReplies(): void
+	{
+		$ops = Operations::check([
+			['type' => 'insertParagraphs', 'after' => 0, 'text' => "a\nb", 'style' => 'Heading 2', 'list' => 'numbered'],
+			['type' => 'deleteParagraphs', 'paragraph' => 3],
+			['type' => 'formatParagraphs', 'paragraph' => 1, 'count' => 2, 'style' => 'Quote'],
+			['type' => 'formatText', 'paragraph' => 1, 'find' => 'x', 'bold' => true, 'italic' => false],
+			['type' => 'formatText', 'paragraph' => 1, 'row' => 0, 'column' => 1, 'find' => 'x', 'strikeout' => true],
+			['type' => 'addLink', 'paragraph' => 2, 'find' => 'site', 'url' => 'https://example.com/a?b=c'],
+			['type' => 'addLink', 'paragraph' => 2, 'find' => 'mail', 'url' => 'mailto:info@example.com'],
+			['type' => 'replyComment', 'comment' => '1584364171', 'text' => "Yes\nreally"],
+			['type' => 'resolveComment', 'comment' => '12'],
+			['type' => 'resolveComment', 'comment' => '12', 'solved' => false],
+		]);
+
+		$this->assertSame([
+			['type' => 'insertParagraphs', 'after' => 0, 'text' => "a\nb", 'style' => 'Heading 2', 'list' => 'numbered'],
+			['type' => 'deleteParagraphs', 'paragraph' => 3, 'count' => 1],
+			['type' => 'formatParagraphs', 'paragraph' => 1, 'count' => 2, 'style' => 'Quote'],
+			['type' => 'formatText', 'paragraph' => 1, 'find' => 'x', 'bold' => true, 'italic' => false],
+			['type' => 'formatText', 'paragraph' => 1, 'find' => 'x', 'row' => 0, 'column' => 1, 'strikeout' => true],
+			['type' => 'addLink', 'paragraph' => 2, 'find' => 'site', 'url' => 'https://example.com/a?b=c'],
+			['type' => 'addLink', 'paragraph' => 2, 'find' => 'mail', 'url' => 'mailto:info@example.com'],
+			['type' => 'replyComment', 'comment' => '1584364171', 'text' => "Yes\nreally"],
+			['type' => 'resolveComment', 'comment' => '12', 'solved' => true],
+			['type' => 'resolveComment', 'comment' => '12', 'solved' => false],
+		], $ops);
+	}
+
 	public static function invalidProvider(): array
 	{
 		$long = str_repeat('a', Operations::MAX_TEXT_LENGTH + 1);
@@ -115,6 +144,26 @@ class OperationsTest extends TestCase
 			'cell with empty text' => [[['type' => 'setTableCell', 'table' => 0, 'row' => 0, 'column' => 0, 'text' => '']]],
 			'replace in a row without column' => [[['type' => 'replaceText', 'paragraph' => 0, 'row' => 0, 'find' => 'a', 'replace' => 'b']]],
 			'comment in a column without row' => [[['type' => 'addComment', 'paragraph' => 0, 'column' => 0, 'text' => 'a']]],
+			'unknown style' => [[['type' => 'insertParagraphs', 'after' => 0, 'text' => 'a', 'style' => 'Evil']]],
+			'unknown list' => [[['type' => 'insertParagraphs', 'after' => 0, 'text' => 'a', 'list' => 'none']]],
+			'format paragraphs without style' => [[['type' => 'formatParagraphs', 'paragraph' => 0]]],
+			'format paragraphs as a list' => [[['type' => 'formatParagraphs', 'paragraph' => 0, 'list' => 'bullet']]],
+			'delete 0 paragraphs' => [[['type' => 'deleteParagraphs', 'paragraph' => 0, 'count' => 0]]],
+			'format text without format' => [[['type' => 'formatText', 'paragraph' => 0, 'find' => 'a']]],
+			'format text not a boolean' => [[['type' => 'formatText', 'paragraph' => 0, 'find' => 'a', 'bold' => 1]]],
+			'format text without find' => [[['type' => 'formatText', 'paragraph' => 0, 'bold' => true]]],
+			'javascript link' => [[['type' => 'addLink', 'paragraph' => 0, 'find' => 'a', 'url' => 'javascript:alert(1)']]],
+			'file link' => [[['type' => 'addLink', 'paragraph' => 0, 'find' => 'a', 'url' => 'file:///etc/passwd']]],
+			'link without scheme' => [[['type' => 'addLink', 'paragraph' => 0, 'find' => 'a', 'url' => 'example.com']]],
+			'link with a space' => [[['type' => 'addLink', 'paragraph' => 0, 'find' => 'a', 'url' => 'https://example.com/a b']]],
+			'link with a line break' => [[['type' => 'addLink', 'paragraph' => 0, 'find' => 'a', 'url' => "https://example.com/\njavascript:x"]]],
+			'mailto with a subject' => [[['type' => 'addLink', 'paragraph' => 0, 'find' => 'a', 'url' => 'mailto:a@example.com?subject=x']]],
+			'link too long' => [[['type' => 'addLink', 'paragraph' => 0, 'find' => 'a', 'url' => 'https://example.com/' . str_repeat('a', Operations::MAX_URL_LENGTH)]]],
+			'reply without comment' => [[['type' => 'replyComment', 'text' => 'a']]],
+			'reply to a comment id with odd characters' => [[['type' => 'replyComment', 'comment' => '1"; x', 'text' => 'a']]],
+			'reply to a comment number' => [[['type' => 'replyComment', 'comment' => 12, 'text' => 'a']]],
+			'empty reply' => [[['type' => 'replyComment', 'comment' => '12', 'text' => '']]],
+			'resolve not a boolean' => [[['type' => 'resolveComment', 'comment' => '12', 'solved' => 'yes']]],
 			'second operation invalid' => [[['type' => 'addComment', 'paragraph' => 0, 'text' => 'ok'], ['type' => 'addComment', 'paragraph' => 0]]],
 		];
 	}
@@ -133,5 +182,7 @@ class OperationsTest extends TestCase
 		$this->assertTrue(Operations::changeContent([['type' => 'insertParagraphs']]));
 		$this->assertTrue(Operations::changeContent([['type' => 'insertImage']]));
 		$this->assertTrue(Operations::changeContent([['type' => 'deleteTableRows']]));
+		$this->assertFalse(Operations::changeContent([['type' => 'replyComment'], ['type' => 'resolveComment'], ['type' => 'addComment']]));
+		$this->assertTrue(Operations::changeContent([['type' => 'replyComment'], ['type' => 'addLink']]));
 	}
 }

@@ -12,8 +12,15 @@ namespace go\modules\community\documentserver\agent;
  *   someone made in the meantime makes the operation fail instead of changing the wrong text. An empty "replace"
  *   deletes the text. With "row" and "column", "paragraph" is a table and the text is in that cell.
  * - insertParagraphs: insert paragraphs after an element, or at the start with "after": -1. Lines in "text" become
- *   paragraphs.
+ *   paragraphs. "style" is one of {@see STYLES}, "list" one of {@see LISTS}.
+ * - deleteParagraphs: delete "count" paragraphs from "paragraph" on.
+ * - formatParagraphs: give "count" paragraphs from "paragraph" on a style. The editor can't track making existing
+ *   paragraphs a list: delete them and insert them as a list instead.
+ * - formatText: make text in a paragraph or table cell bold, italic, underlined or struck out, or undo that.
+ * - addLink: make text in a paragraph or table cell a link to a web address or an e-mail address.
  * - addComment: comment on a paragraph, or on text in it. "row" and "column" work like in replaceText.
+ * - replyComment: reply to a comment, by its "id" from document_read.
+ * - resolveComment: mark a comment as resolved, or with "solved": false as open again.
  * - insertImage: insert an image file of GroupOffice in a paragraph of its own after an element, or at the start with
  *   "after": -1. "width" is in millimetres; the height follows. See {@see Images} for the image itself.
  * - insertTable: insert a table after an element, or at the start with "after": -1. "rows" is a list of rows with the
@@ -33,7 +40,25 @@ final class Operations
 
 	public const MAX_FIND_LENGTH = 1000;
 
-	public const TYPES = ['replaceText', 'insertParagraphs', 'addComment', 'insertImage', 'insertTable', 'insertTableRows', 'deleteTableRows', 'setTableCell'];
+	public const TYPES = ['replaceText', 'insertParagraphs', 'addComment', 'insertImage', 'insertTable', 'insertTableRows', 'deleteTableRows', 'setTableCell', 'deleteParagraphs',
+		'formatParagraphs', 'formatText', 'addLink', 'replyComment', 'resolveComment'];
+
+	/**
+	 * Operations on comments, which don't change the content
+	 */
+	public const COMMENT_TYPES = ['addComment', 'replyComment', 'resolveComment'];
+
+	/**
+	 * Paragraph styles that the assistant may use. The editor refuses a style that the document doesn't have.
+	 */
+	public const STYLES = ['Normal', 'Title', 'Subtitle', 'Heading 1', 'Heading 2', 'Heading 3', 'Heading 4', 'Heading 5',
+		'Heading 6', 'Quote'];
+
+	public const LISTS = ['bullet', 'numbered'];
+
+	public const TEXT_FORMATS = ['bold', 'italic', 'underline', 'strikeout'];
+
+	public const MAX_URL_LENGTH = 2000;
 
 	/**
 	 * Size of the rows of one operation
@@ -84,7 +109,7 @@ final class Operations
 					'type' => 'insertParagraphs',
 					'after' => self::index($op, 'after', $at, -1),
 					'text' => self::text($op, 'text', $at, self::MAX_TEXT_LENGTH, false, true),
-				],
+				] + self::paragraphFormat($op, $at),
 				'addComment' => [
 					'type' => 'addComment',
 					'paragraph' => self::index($op, 'paragraph', $at, 0),
@@ -97,6 +122,38 @@ final class Operations
 					'fileId' => self::fileId($op, $at),
 					'width' => self::width($op, $at),
 					'description' => isset($op['description']) && $op['description'] !== '' ? self::text($op, 'description', $at, self::MAX_DESCRIPTION_LENGTH, false, false) : null,
+				],
+				'formatParagraphs' => [
+					'type' => 'formatParagraphs',
+					'paragraph' => self::index($op, 'paragraph', $at, 0),
+					'count' => self::count($op, $at),
+					'style' => self::style($op, $at),
+				],
+				'formatText' => [
+					'type' => 'formatText',
+					'paragraph' => self::index($op, 'paragraph', $at, 0),
+					'find' => self::text($op, 'find', $at, self::MAX_FIND_LENGTH, false, false),
+				] + self::cell($op, $at) + self::textFormat($op, $at),
+				'addLink' => [
+					'type' => 'addLink',
+					'paragraph' => self::index($op, 'paragraph', $at, 0),
+					'find' => self::text($op, 'find', $at, self::MAX_FIND_LENGTH, false, false),
+					'url' => self::url($op, $at),
+				] + self::cell($op, $at),
+				'replyComment' => [
+					'type' => 'replyComment',
+					'comment' => self::commentId($op, $at),
+					'text' => self::text($op, 'text', $at, self::MAX_TEXT_LENGTH, false, true),
+				],
+				'resolveComment' => [
+					'type' => 'resolveComment',
+					'comment' => self::commentId($op, $at),
+					'solved' => self::flag($op, 'solved', $at, true),
+				],
+				'deleteParagraphs' => [
+					'type' => 'deleteParagraphs',
+					'paragraph' => self::index($op, 'paragraph', $at, 0),
+					'count' => self::count($op, $at),
 				],
 				'insertTable' => [
 					'type' => 'insertTable',
@@ -135,7 +192,7 @@ final class Operations
 	public static function changeContent(array $operations): bool
 	{
 		foreach ($operations as $op) {
-			if ($op['type'] !== 'addComment') {
+			if (!in_array($op['type'], self::COMMENT_TYPES, true)) {
 				return true;
 			}
 		}
@@ -191,9 +248,9 @@ final class Operations
 		return $value;
 	}
 
-	private static function flag(array $op, string $key, string $at): bool
+	private static function flag(array $op, string $key, string $at, bool $default = false): bool
 	{
-		$value = $op[$key] ?? false;
+		$value = $op[$key] ?? $default;
 		if (!is_bool($value)) {
 			throw new \InvalidArgumentException($at . '"' . $key . '" must be true or false');
 		}
@@ -226,6 +283,76 @@ final class Operations
 			throw new \InvalidArgumentException($at . 'the cells may have at most ' . self::MAX_TEXT_LENGTH . ' characters together');
 		}
 		return $rows;
+	}
+
+	private static function style(array $op, string $at): string
+	{
+		if (!in_array($op['style'] ?? null, self::STYLES, true)) {
+			throw new \InvalidArgumentException($at . '"style" must be one of ' . implode(', ', self::STYLES));
+		}
+		return $op['style'];
+	}
+
+	/**
+	 * The style and list of new paragraphs
+	 *
+	 * @return array{style?: string, list?: string}
+	 */
+	private static function paragraphFormat(array $op, string $at): array
+	{
+		$format = [];
+		if (isset($op['style'])) {
+			$format['style'] = self::style($op, $at);
+		}
+		if (isset($op['list'])) {
+			if (!in_array($op['list'], self::LISTS, true)) {
+				throw new \InvalidArgumentException($at . '"list" must be one of ' . implode(', ', self::LISTS));
+			}
+			$format['list'] = $op['list'];
+		}
+		return $format;
+	}
+
+	/**
+	 * @return array<string, bool> At least one of {@see TEXT_FORMATS}
+	 */
+	private static function textFormat(array $op, string $at): array
+	{
+		$format = [];
+		foreach (self::TEXT_FORMATS as $key) {
+			if (isset($op[$key])) {
+				$format[$key] = self::flag($op, $key, $at);
+			}
+		}
+		if (empty($format)) {
+			throw new \InvalidArgumentException($at . 'give at least one of ' . implode(', ', self::TEXT_FORMATS));
+		}
+		return $format;
+	}
+
+	/**
+	 * A web address or e-mail address. Never another scheme, like javascript: or file:.
+	 */
+	private static function url(array $op, string $at): string
+	{
+		$value = $op['url'] ?? null;
+		$valid = is_string($value) && strlen($value) <= self::MAX_URL_LENGTH && !preg_match('/[\x00-\x20\x7F]/', $value) && (
+			(preg_match('#^https?://#i', $value) && filter_var($value, FILTER_VALIDATE_URL) !== false) ||
+			(preg_match('#^mailto:#i', $value) && filter_var(substr($value, 7), FILTER_VALIDATE_EMAIL) !== false)
+		);
+		if (!$valid) {
+			throw new \InvalidArgumentException($at . '"url" must be an http, https or mailto address of at most ' . self::MAX_URL_LENGTH . ' characters');
+		}
+		return $value;
+	}
+
+	private static function commentId(array $op, string $at): string
+	{
+		$value = $op['comment'] ?? null;
+		if (!is_string($value) || !preg_match('/^[A-Za-z0-9_-]{1,64}$/', $value)) {
+			throw new \InvalidArgumentException($at . '"comment" must be the "id" of a comment from document_read');
+		}
+		return $value;
 	}
 
 	private static function fileId(array $op, string $at): int

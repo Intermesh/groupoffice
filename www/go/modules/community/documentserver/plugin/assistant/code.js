@@ -31,7 +31,8 @@
 
 	var OPERATIONS = {
 		replaceText: true, insertParagraphs: true, addComment: true, insertImage: true, insertTable: true, insertTableRows: true,
-		deleteTableRows: true, setTableCell: true
+		deleteTableRows: true, setTableCell: true, deleteParagraphs: true,
+		formatParagraphs: true, formatText: true, addLink: true, replyComment: true, resolveComment: true
 	};
 
 	function isValidJob(job) {

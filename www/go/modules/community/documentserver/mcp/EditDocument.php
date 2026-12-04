@@ -25,14 +25,16 @@ class EditDocument extends DocumentTool
 
 	public function getDescription(): string
 	{
-		return 'Change a text document, insert images and tables, change tables and comment on it. Every change is a tracked change with you as author, which '
+		return 'Change a text document: its text, paragraphs, headings, lists, formatting, links, images and tables, and '
+			. 'comment on it or reply to comments. Every change is a tracked change with you as author, which '
 			. 'the user can accept or reject. When the user has the document open in the editor of GroupOffice, the '
 			. 'changes appear there at once. When nobody has it open, they are saved in a new version of the file (docx '
 			. 'and odt), and only when all operations succeed. It\'s refused while only other people have it open. '
 			. 'Call document_read first: "paragraph", "table" and "after" are the "index" of its '
 			. 'elements, and "find" must occur exactly once in that paragraph, also counting text of tracked deletions. '
 			. 'Rows and columns of a table count from 0, like its "rows" in document_read. To change text in a table cell, '
-			. 'give replaceText or addComment the table as "paragraph" and the cell with "row" and "column". '
+			. 'give replaceText, addComment, formatText or addLink the table as "paragraph" and the cell with "row" and "column". '
+			. 'Deleted text, paragraphs and rows stay in document_read until the user accepts the deletion. '
 			. 'Don\'t change text that is already a tracked change. Operations run in order and stop at the '
 			. 'first error. Indexes refer to the document as it was before this call, so when you insert paragraphs, '
 			. 'put the operations with the highest index first.';
@@ -66,13 +68,95 @@ class EditDocument extends DocumentTool
 							],
 							[
 								'type' => 'object',
-								'description' => 'Insert paragraphs after an element, or at the start with "after": -1. Each line becomes a paragraph.',
+								'description' => 'Insert paragraphs after an element, or at the start with "after": -1. Each line becomes a paragraph, '
+									. 'with the "style" and in the "list" when given. The lines of one operation are one list: numbers continue.',
 								'properties' => [
 									'type' => ['const' => 'insertParagraphs'],
 									'after' => ['type' => 'integer', 'minimum' => -1],
-									'text' => ['type' => 'string', 'minLength' => 1, 'maxLength' => Operations::MAX_TEXT_LENGTH]
+									'text' => ['type' => 'string', 'minLength' => 1, 'maxLength' => Operations::MAX_TEXT_LENGTH],
+									'style' => ['type' => 'string', 'enum' => Operations::STYLES],
+									'list' => ['type' => 'string', 'enum' => Operations::LISTS]
 								],
 								'required' => ['type', 'after', 'text'],
+								'additionalProperties' => false
+							],
+							[
+								'type' => 'object',
+								'description' => 'Delete "count" paragraphs from "paragraph" on, with their paragraph marks. Not tables: delete their rows.',
+								'properties' => [
+									'type' => ['const' => 'deleteParagraphs'],
+									'paragraph' => ['type' => 'integer', 'minimum' => 0],
+									'count' => ['type' => 'integer', 'minimum' => 1, 'maximum' => Operations::MAX_TABLE_ROWS, 'default' => 1]
+								],
+								'required' => ['type', 'paragraph'],
+								'additionalProperties' => false
+							],
+							[
+								'type' => 'object',
+								'description' => 'Give "count" paragraphs from "paragraph" on a style, like a heading. To make existing paragraphs a '
+									. 'list, delete them and insert them again with "list".',
+								'properties' => [
+									'type' => ['const' => 'formatParagraphs'],
+									'paragraph' => ['type' => 'integer', 'minimum' => 0],
+									'count' => ['type' => 'integer', 'minimum' => 1, 'maximum' => Operations::MAX_TABLE_ROWS, 'default' => 1],
+									'style' => ['type' => 'string', 'enum' => Operations::STYLES]
+								],
+								'required' => ['type', 'paragraph', 'style'],
+								'additionalProperties' => false
+							],
+							[
+								'type' => 'object',
+								'description' => 'Make the text "find" in a paragraph or table cell bold, italic, underlined or struck out, or with false '
+									. 'not. Give at least one of them.',
+								'properties' => [
+									'type' => ['const' => 'formatText'],
+									'paragraph' => ['type' => 'integer', 'minimum' => 0],
+									'find' => ['type' => 'string', 'minLength' => 1, 'maxLength' => Operations::MAX_FIND_LENGTH],
+									'bold' => ['type' => 'boolean'],
+									'italic' => ['type' => 'boolean'],
+									'underline' => ['type' => 'boolean'],
+									'strikeout' => ['type' => 'boolean'],
+									'row' => ['type' => 'integer', 'minimum' => 0, 'description' => 'With "column": the row of the cell when "paragraph" is a table'],
+									'column' => ['type' => 'integer', 'minimum' => 0, 'description' => 'With "row": the cell in the row']
+								],
+								'required' => ['type', 'paragraph', 'find'],
+								'additionalProperties' => false
+							],
+							[
+								'type' => 'object',
+								'description' => 'Make the text "find" in a paragraph or table cell a link to a web address (http or https) or an '
+									. 'e-mail address (mailto:). It\'s tracked as replacing the text with the link.',
+								'properties' => [
+									'type' => ['const' => 'addLink'],
+									'paragraph' => ['type' => 'integer', 'minimum' => 0],
+									'find' => ['type' => 'string', 'minLength' => 1, 'maxLength' => Operations::MAX_FIND_LENGTH],
+									'url' => ['type' => 'string', 'maxLength' => Operations::MAX_URL_LENGTH],
+									'row' => ['type' => 'integer', 'minimum' => 0, 'description' => 'With "column": the row of the cell when "paragraph" is a table'],
+									'column' => ['type' => 'integer', 'minimum' => 0, 'description' => 'With "row": the cell in the row']
+								],
+								'required' => ['type', 'paragraph', 'find', 'url'],
+								'additionalProperties' => false
+							],
+							[
+								'type' => 'object',
+								'description' => 'Reply to a comment.',
+								'properties' => [
+									'type' => ['const' => 'replyComment'],
+									'comment' => ['type' => 'string', 'description' => 'The "id" of the comment from document_read'],
+									'text' => ['type' => 'string', 'minLength' => 1, 'maxLength' => Operations::MAX_TEXT_LENGTH]
+								],
+								'required' => ['type', 'comment', 'text'],
+								'additionalProperties' => false
+							],
+							[
+								'type' => 'object',
+								'description' => 'Mark a comment as resolved, or with "solved": false as open again.',
+								'properties' => [
+									'type' => ['const' => 'resolveComment'],
+									'comment' => ['type' => 'string', 'description' => 'The "id" of the comment from document_read'],
+									'solved' => ['type' => 'boolean', 'default' => true]
+								],
+								'required' => ['type', 'comment'],
 								'additionalProperties' => false
 							],
 							[

@@ -125,6 +125,16 @@ function goAssistantRunJob(job) {
 			if (drawings) {
 				element.images = drawings;
 			}
+			if (type === "paragraph") {
+				var style = el.GetStyle ? el.GetStyle() : null;
+				if (style && style.GetName() !== "Normal") {
+					element.style = style.GetName();
+				}
+				var numbering = el.GetNumbering ? el.GetNumbering() : null;
+				if (numbering) {
+					element.listLevel = numbering.GetLevelIndex();
+				}
+			}
 			if (type === "table") {
 				element.rows = tableRows(el);
 			}
@@ -134,10 +144,18 @@ function goAssistantRunJob(job) {
 		var comments = [];
 		var all = doc.GetAllComments ? doc.GetAllComments() : [];
 		for (var c = 0; c < all.length; c++) {
+			var replies = [];
+			for (var rr = 0; rr < all[c].GetRepliesCount(); rr++) {
+				var reply = all[c].GetReply(rr);
+				replies.push({author: reply.GetAuthorName(), text: reply.GetText()});
+			}
 			comments.push({
+				id: all[c].GetId ? all[c].GetId() : null,
 				author: all[c].GetAuthorName(),
 				text: all[c].GetText(),
-				quote: all[c].GetQuoteText ? all[c].GetQuoteText() : null
+				quote: all[c].GetQuoteText ? all[c].GetQuoteText() : null,
+				solved: !!all[c].IsSolved(),
+				replies: replies
 			});
 		}
 
@@ -248,13 +266,71 @@ function goAssistantRunJob(job) {
 		}
 	}
 
+	/**
+	 * Delete paragraphs with their paragraph marks, as a tracked change: the range from the start of the first to the
+	 * start of the paragraph after the last, or from the end of the paragraph before the first when the last is the
+	 * last paragraph of the document.
+	 */
+	function deleteParagraphs(op) {
+		var last = op.paragraph + op.count - 1;
+		for (var i = op.paragraph; i <= last; i++) {
+			paragraph(i);
+		}
+		var count = doc.GetElementsCount(), range;
+		var next = last + 1 < count ? doc.GetElement(last + 1) : null;
+		var previous = op.paragraph > 0 ? doc.GetElement(op.paragraph - 1) : null;
+		if (next && next.GetClassType() === "paragraph") {
+			range = doc.GetElement(op.paragraph).GetRange().ExpandTo(next.GetRange(0, 0));
+		} else if (previous && previous.GetClassType() === "paragraph") {
+			var end = text(previous).length;
+			range = previous.GetRange(end, end).ExpandTo(doc.GetElement(last).GetRange());
+		} else {
+			throw "Paragraph " + op.paragraph + " can't be deleted, because it is between tables or at the edge of the document.";
+		}
+		if (!range || !range.Delete()) {
+			throw "Paragraph " + op.paragraph + " couldn't be deleted.";
+		}
+	}
+
+	/**
+	 * A paragraph style of the document by its name. GetStyle() returns the default style for a name it doesn't know.
+	 */
+	function namedStyle(name) {
+		var style = doc.GetStyle(name);
+		return style && style.GetName() === name ? style : null;
+	}
+
+	function paragraphStyle(name) {
+		var style = namedStyle(name);
+		if (!style) {
+			throw "The document has no style \"" + name + "\".";
+		}
+		return style;
+	}
+
+	/**
+	 * Give new paragraphs a style and make them a list. One numbering for all, so numbers continue.
+	 */
+	function formatParagraphs(paragraphs, op) {
+		var style = op.style ? paragraphStyle(op.style) : null;
+		var level = op.list === "bullet" || op.list === "numbered" ? doc.CreateNumbering(op.list).GetLevel(0) : null;
+		for (var i = 0; i < paragraphs.length; i++) {
+			if (style) {
+				paragraphs[i].SetStyle(style);
+			}
+			if (level) {
+				paragraphs[i].SetNumbering(level);
+			}
+		}
+	}
+
 	function newTable(op) {
 		var columns = 0;
 		for (var r = 0; r < op.rows.length; r++) {
 			columns = Math.max(columns, op.rows[r].length);
 		}
 		var t = Api.CreateTable(columns, op.rows.length);
-		var style = doc.GetStyle ? doc.GetStyle("Table Grid") : null;
+		var style = namedStyle("Table Grid");
 		if (style) {
 			t.SetStyle(style);
 		}
@@ -306,7 +382,19 @@ function goAssistantRunJob(job) {
 	try {
 		for (var o = 0; o < job.operations.length; o++) {
 			var op = job.operations[o];
-			if (op.type === "addComment") {
+			if (op.type === "replyComment" || op.type === "resolveComment") {
+				var comment = typeof op.comment === "string" && op.comment !== "" ? doc.GetCommentById(op.comment) : null;
+				if (!comment || comment.GetId() !== op.comment) {
+					throw "Comment " + op.comment + " doesn't exist. Read the document again.";
+				}
+				if (op.type === "replyComment") {
+					if (!comment.AddReply(op.text, job.label, job.authorId)) {
+						throw "The reply couldn't be added.";
+					}
+				} else {
+					comment.SetSolved(op.solved);
+				}
+			} else if (op.type === "addComment") {
 				var target = textTarget(op);
 				var range = op.find ? find(target, op, op.find) : (typeof op.row === "number" ? target.GetContent().GetRange() : target);
 				if (!Api.AddComment(range, op.text, job.label, job.authorId)) {
@@ -328,12 +416,56 @@ function goAssistantRunJob(job) {
 						var lines = op.text.split("\n");
 						var position = op.after + 1;
 						checkAfter(op.after);
+						var added = [];
 						for (var l = 0; l < lines.length; l++) {
-							doc.AddElement(position + l, newParagraph(lines[l]));
+							added.push(newParagraph(lines[l]));
+						}
+						formatParagraphs(added, op);
+						for (l = 0; l < added.length; l++) {
+							doc.AddElement(position + l, added[l]);
 						}
 					} else if (op.type === "insertImage") {
 						checkAfter(op.after);
 						doc.AddElement(op.after + 1, imageParagraph(op));
+					} else if (op.type === "formatParagraphs") {
+						// Through a range, which the editor tracks like a style that a person sets. Setting it on the
+						// paragraph isn't tracked.
+						var styled = paragraphStyle(op.style);
+						for (var f = op.paragraph; f < op.paragraph + op.count; f++) {
+							if (!paragraph(f).GetRange().SetStyle(styled)) {
+								throw "The style couldn't be set on paragraph " + f + ".";
+							}
+						}
+					} else if (op.type === "formatText") {
+						var formatRange = find(textTarget(op), op, op.find);
+						var properties = ["bold", "italic", "underline", "strikeout"];
+						var setters = {bold: "SetBold", italic: "SetItalic", underline: "SetUnderline", strikeout: "SetStrikeout"};
+						for (var pr = 0; pr < properties.length; pr++) {
+							if (typeof op[properties[pr]] === "boolean") {
+								formatRange[setters[properties[pr]]](op[properties[pr]]);
+							}
+						}
+					} else if (op.type === "addLink") {
+						if (typeof op.url !== "string" || !/^(https?:\/\/|mailto:)/i.test(op.url)) {
+							throw "The link is invalid.";
+						}
+						// The editor tracks a link on text as inserted text without deleting the text, so rejecting it
+						// would remove the text. Instead a copy of the text becomes the link and the text is deleted.
+						var linked = find(textTarget(op), op, op.find);
+						var length = linked.GetText().length;
+						var start = linked.GetStartPos();
+						linked.AddText(linked.GetText(), "after");
+						// Positions in the document, which the link doesn't change. The copy is at the end of the range,
+						// which can have a position more than the text between the text and its copy.
+						var total = linked.GetEndPos() - linked.GetStartPos();
+						var copy = linked.GetRange(total - length, total);
+						var original = linked.GetRange(0, length);
+						if (!copy || !original || linked.GetStartPos() !== start || copy.GetText() !== original.GetText() ||
+							!copy.AddHyperlink(op.url) || !original.Delete()) {
+							throw "The link couldn't be added to the text in " + where(op) + ".";
+						}
+					} else if (op.type === "deleteParagraphs") {
+						deleteParagraphs(op);
 					} else if (op.type === "insertTable") {
 						checkAfter(op.after);
 						doc.AddElement(op.after + 1, newTable(op));
