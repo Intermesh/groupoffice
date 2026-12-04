@@ -148,6 +148,7 @@ class ModuleTest extends TestCase
 			// The editor shows it in a frame of its own frame
 			[$output, $headers] = $this->assistantFile('index.html');
 			$this->assertStringContainsString('code.js', $output);
+			$this->assertStringContainsString('runner.js', $output);
 			$this->assertNull($headers['X-Frame-Options']);
 			$this->assertNull($headers['Access-Control-Allow-Origin']);
 			$this->assertMatchesRegularExpression("#frame-ancestors [^;]*'self'[^;]* https://docs\.example\.com:8443#", $headers['frame-ancestors']);
@@ -157,9 +158,98 @@ class ModuleTest extends TestCase
 				$this->assertNull(Module::assistantFile($file), $file);
 			}
 			$this->assertFileExists(Module::assistantFile('plugins.js'));
+			$this->assertFileExists(Module::assistantFile('runner.js'));
 		} finally {
 			$settings->documentServerUrl = $url;
 			$settings->save();
+		}
+	}
+
+	/**
+	 * Run the script page of the Document Builder with a token, and return its output
+	 */
+	private function builderScript(string $token, int $fileId, string $purpose = FileToken::PURPOSE_BUILDER): string
+	{
+		$state = go()->getAuthState();
+		$disableModelCache = \GO::$disableModelCache;
+		// Cached models keep the permission level of the user that loaded them
+		\GO::$disableModelCache = true;
+		$tokenState = Module::authenticateDocumentServer($purpose, $fileId, $token);
+		$this->assertNotNull($tokenState, 'The token was refused');
+		go()->setAuthState($tokenState);
+		\GO::session()->setCurrentUser($tokenState->getUserId());
+
+		$response = \go\core\http\Response::get();
+		ob_start();
+		try {
+			(new \ReflectionClass(controller\BuilderController::class))->newInstanceWithoutConstructor()->script($fileId);
+		} finally {
+			$output = ob_get_clean();
+			$response->removeHeader('Content-Type');
+			$response->removeHeader('Cache-Control');
+			// Forget the token
+			Module::authenticateDocumentServer(FileToken::PURPOSE_DOWNLOAD, $fileId, '');
+			\GO::$disableModelCache = $disableModelCache;
+			go()->setAuthState($state);
+			\GO::session()->setCurrentUser($state->getUserId());
+		}
+		return $output;
+	}
+
+	/**
+	 * @return int The HTTP status of the refusal
+	 */
+	private function builderScriptRefused(string $token, int $fileId, string $purpose = FileToken::PURPOSE_BUILDER): int
+	{
+		try {
+			$this->builderScript($token, $fileId, $purpose);
+		} catch (\go\core\http\Exception $e) {
+			return $e->getCode();
+		} catch (\GO\Base\Exception\AccessDenied $e) {
+			return 403;
+		}
+		$this->fail('The script was served');
+	}
+
+	/**
+	 * The script of the Document Builder opens the file with a download URL. It's only served with a builder token
+	 * for the file, to a user who may read the file.
+	 */
+	public function testBuilderScript(): void
+	{
+		$script = $this->builderScript(FileToken::create(FileToken::PURPOSE_BUILDER, self::$file->id, self::$owner->id), (int) self::$file->id);
+
+		$this->assertMatchesRegularExpression('#^builder\.OpenFile\("([^"]+)"\);$#m', $script);
+		preg_match('#^builder\.OpenFile\("([^"]+)"\);$#m', $script, $m);
+		$url = json_decode('"' . $m[1] . '"');
+		$this->assertStringContainsString('/business/documentserver/download/' . self::$file->id, $url);
+		parse_str((string) parse_url($url, PHP_URL_QUERY), $query);
+		$download = FileToken::verify($query['token'] ?? '', FileToken::PURPOSE_DOWNLOAD, (int) self::$file->id);
+		$this->assertNotNull($download);
+		$this->assertSame((int) self::$owner->id, $download->userId);
+		$this->assertStringContainsString('builder.SaveFile("docx", "output.docx");', $script);
+
+		// A download token, which the document server gets in the editor config, doesn't give the script
+		$this->assertSame(403, $this->builderScriptRefused(FileToken::create(FileToken::PURPOSE_DOWNLOAD, self::$file->id, self::$owner->id), (int) self::$file->id, FileToken::PURPOSE_DOWNLOAD));
+		$this->assertNull(Module::authenticateDocumentServer(FileToken::PURPOSE_BUILDER, self::$file->id, FileToken::create(FileToken::PURPOSE_BUILDER, self::$file->id + 1, self::$owner->id)));
+	}
+
+	public function testBuilderScriptNeedsReadPermission(): void
+	{
+		$state = go()->getAuthState();
+		self::actAs(User::ID_SUPER_ADMIN);
+		$stranger = new User();
+		$name = uniqid('dsbuilder');
+		$stranger->setValues(['username' => $name, 'displayName' => $name, 'email' => $name . '@example.com', 'password' => 'Pa55word!!xyz']);
+		$this->assertTrue($stranger->save(), $stranger->getValidationErrorsAsString());
+		go()->setAuthState($state);
+
+		try {
+			$this->assertSame(403, $this->builderScriptRefused(FileToken::create(FileToken::PURPOSE_BUILDER, self::$file->id, $stranger->id), (int) self::$file->id));
+		} finally {
+			self::actAs(User::ID_SUPER_ADMIN);
+			User::delete(['id' => $stranger->id]);
+			go()->setAuthState($state);
 		}
 	}
 }

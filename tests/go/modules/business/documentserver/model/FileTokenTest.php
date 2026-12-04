@@ -56,6 +56,33 @@ class FileTokenTest extends TestCase
 		$this->assertNull(FileToken::verify($token, FileToken::PURPOSE_DOWNLOAD, 10));
 	}
 
+	/**
+	 * @return int The expiry time in the token
+	 */
+	private function expiry(string $token): int
+	{
+		return json_decode(base64_decode(strtr(explode('.', $token)[0], '-_', '+/')), true)['e'];
+	}
+
+	/**
+	 * The script of the Document Builder and the download URL in it work for minutes, not for a day
+	 */
+	public function testBuilderTokenIsShortLived(): void
+	{
+		$token = FileToken::create(FileToken::PURPOSE_BUILDER, 10, 5);
+		$this->assertNotNull(FileToken::verify($token, FileToken::PURPOSE_BUILDER, 10));
+		$this->assertNull(FileToken::verify($token, FileToken::PURPOSE_DOWNLOAD, 10));
+		$this->assertNull(FileToken::verify(FileToken::create(FileToken::PURPOSE_DOWNLOAD, 10, 5), FileToken::PURPOSE_BUILDER, 10));
+		$this->assertEqualsWithDelta(time() + FileToken::BUILDER_LIFETIME, $this->expiry($token), 2);
+
+		$download = FileToken::create(FileToken::PURPOSE_DOWNLOAD, 10, 5, null, null, FileToken::BUILDER_LIFETIME);
+		$this->assertEqualsWithDelta(time() + FileToken::BUILDER_LIFETIME, $this->expiry($download), 2);
+
+		// A lifetime is never longer than that of the purpose
+		$this->assertEqualsWithDelta(time() + FileToken::BUILDER_LIFETIME, $this->expiry(FileToken::create(FileToken::PURPOSE_BUILDER, 10, 5, null, null, 86400)), 2);
+		$this->assertEqualsWithDelta(time() + 1, $this->expiry(FileToken::create(FileToken::PURPOSE_BUILDER, 10, 5, null, null, -5)), 2);
+	}
+
 	public function testAccessTokenIsNotAFileToken(): void
 	{
 		$this->assertFalse(FileToken::isFileToken(uniqid() . bin2hex(random_bytes(16))));
