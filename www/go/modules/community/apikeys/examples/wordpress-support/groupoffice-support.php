@@ -163,8 +163,9 @@ final class GroupOfficeSupportForm
 
 		try {
 			self::validateAndSend();
-			// Post/Redirect/Get, so reloading the page doesn't submit again
-			wp_safe_redirect(add_query_arg('gosupport', 'sent', wp_get_referer() ?: home_url('/')));
+			// Post/Redirect/Get, so reloading the page doesn't submit again. Not wp_get_referer(): it returns false when the
+			// referer is the current page, which it always is here. wp_safe_redirect() only allows this site.
+			wp_safe_redirect(add_query_arg('gosupport', 'sent', wp_get_raw_referer() ?: home_url('/')));
 			exit;
 		} catch (GroupOfficeSupportUserError $e) {
 			self::$result = ['type' => 'error', 'message' => $e->getMessage()];
