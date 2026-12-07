@@ -20,6 +20,7 @@ class CalendarDestroyTest extends TestCase
 	private $authState;
 	private ?CalendarModel $calendar = null;
 	private ?int $eventId = null;
+	private ?int $calendarEventId = null;
 
 	public static function setUpBeforeClass(): void
 	{
@@ -68,6 +69,7 @@ class CalendarDestroyTest extends TestCase
 		$event->start = new DateTime('2030-03-04 10:00:00');
 		$event->duration = 'PT1H';
 		$this->assertTrue($event->save(), $event->getValidationErrorsAsString());
+		$this->calendarEventId = (int)$event->id;
 		$this->eventId = (int)go()->getDbConnection()->selectSingleValue('eventId')
 			->from('calendar_calendar_event')
 			->where(['id' => $event->id])
@@ -115,5 +117,20 @@ class CalendarDestroyTest extends TestCase
 		$this->assertContains($this->calendar->id, $result['destroyed']);
 		$this->assertSame(0, $this->linkCount());
 		$this->calendar = null;
+	}
+
+	/**
+	 * The events go with the database cascade, so the calendar deletes their search records itself #38444
+	 */
+	public function testDestroyDeletesSearchOfEvents(): void
+	{
+		$search = ['entityTypeId' => EventModel::entityType()->getId(), 'entityId' => $this->calendarEventId];
+		$searchCount = fn() => (int)go()->getDbConnection()->selectSingleValue('count(*)')->from('core_search')->where($search)->single();
+		$this->assertSame(1, $searchCount());
+
+		$this->assertTrue(CalendarModel::delete(['id' => $this->calendar->id]));
+		$this->calendar = null;
+
+		$this->assertSame(0, $searchCount(), 'The search record of the event is deleted with the calendar');
 	}
 }
