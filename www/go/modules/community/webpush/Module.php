@@ -5,7 +5,6 @@ namespace go\modules\community\webpush;
 use go\core;
 use go\core\model;
 use go\modules\community\webpush\model\AlertDismissal;
-use go\modules\community\webpush\model\PushSubscription;
 use go\modules\community\webpush\model\Settings;
 use go\modules\community\webpush\model\Vapid;
 
@@ -33,12 +32,6 @@ class Module extends core\Module
 		];
 	}
 
-
-	public function pagePush($sId)
-	{ // for testing
-		$sub = PushSubscription::findById($sId);
-		$sub->sendVerificationCode();
-	}
 
 	/**
 	 * Dismiss an alert when the user closes its push notification
