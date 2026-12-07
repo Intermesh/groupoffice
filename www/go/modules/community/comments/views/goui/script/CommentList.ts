@@ -305,7 +305,7 @@ class CommentList extends Component<CommentListEventMap> implements StoreCompone
 
 
 			const attachments = comp({
-				cls: "vbox"
+				cls: "vbox comment-attachments"
 			});
 
 			comment.attachments.forEach((a: any) => {

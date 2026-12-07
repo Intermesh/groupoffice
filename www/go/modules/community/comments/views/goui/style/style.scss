@@ -18,6 +18,12 @@
   padding: dp(8) 0 0;
 }
 
+// The draft buttons, attachments and time use the full width of the comment, also the padding that keeps the
+// text clear of the status icon.
+.goui.goui-toolbar.comment-actions, .goui.comment-attachments, .goui.comment-time {
+  margin-right: dp(-18);
+}
+
 .goui > .count-badge {
   background-color: var(--fg-main-tp);
   border-radius: 4rem;
@@ -103,7 +109,6 @@
 .goui.comment-time {
   display: block;
   text-align: right;
-  margin-right: dp(-18); // into the padding that the status icon keeps free
   font-size: .85em;
   color: $colorTextSecondary;
   white-space: nowrap;
