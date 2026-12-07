@@ -8,6 +8,7 @@ use go\core\model\Alert;
 use go\core\model\CronJob;
 use go\core\model\CronJobSchedule;
 use go\core\util\DateTime;
+use go\modules\community\webpush\model\AlertDismissal;
 use go\modules\community\webpush\model\PushSubscription;
 use go\modules\community\webpush\model\WebPush;
 
@@ -67,7 +68,10 @@ class AlertDispatcher extends CronJob
 				go()->debug("Dispatching: " . $alert->id . ' '.$search->name);
 				$this->webPush->queue($subscription, json_encode([
 					'id' => $alert->id,
+					'userId' => $alert->userId,
 					'tag' => 'alert-' . $alert->id,
+					// The service worker dismisses the alert with it when the user closes the notification
+					'dismissToken' => AlertDismissal::createToken($alert->id, $alert->userId),
 					'title' => $search->name,
 					'body' => $search->description,
 					'url' => $baseUrl

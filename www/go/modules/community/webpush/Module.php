@@ -4,6 +4,7 @@ namespace go\modules\community\webpush;
 
 use go\core;
 use go\core\model;
+use go\modules\community\webpush\model\AlertDismissal;
 use go\modules\community\webpush\model\PushSubscription;
 use go\modules\community\webpush\model\Settings;
 use go\modules\community\webpush\model\Vapid;
@@ -37,6 +38,38 @@ class Module extends core\Module
 	{ // for testing
 		$sub = PushSubscription::findById($sId);
 		$sub->sendVerificationCode();
+	}
+
+	/**
+	 * Dismiss an alert when the user closes its push notification
+	 *
+	 * The service worker posts the JSON body {alertId, userId, token} that it got with the push message. Public,
+	 * because the service worker has no access token: the token is checked in {@see AlertDismissal::dismiss()}.
+	 *
+	 * Responds 204 when the alert was dismissed or was already gone, 403 when the token is invalid.
+	 */
+	public function pageDismiss(): void
+	{
+		$response = core\http\Response::get();
+		if (core\http\Request::get()->getMethod() !== 'POST') {
+			$response->setStatus(405);
+			$response->setHeader('Allow', 'POST');
+			$response->sendHeaders();
+			return;
+		}
+
+		try {
+			$body = core\http\Request::get()->getBody();
+		} catch (\JsonException $e) {
+			$body = [];
+		}
+
+		$ok = isset($body['alertId'], $body['userId'], $body['token'])
+			&& is_scalar($body['alertId']) && is_scalar($body['userId']) && is_string($body['token'])
+			&& AlertDismissal::dismiss((string) $body['alertId'], (string) $body['userId'], $body['token']);
+
+		$response->setStatus($ok ? 204 : 403);
+		$response->sendHeaders();
 	}
 
 	protected function afterInstall(model\Module $model): bool
