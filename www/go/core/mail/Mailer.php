@@ -461,7 +461,8 @@ class Mailer {
 		if(count($readReceiptTo)) {
 			$headerValue = [];
 			foreach ($readReceiptTo as $a) {
-				$headerValue[] = $this->mail->addrFormat([$a->getEmail(), $a->getName()]);
+				// Only the address. A long non-ASCII name is encoded over several lines, which PHPMailer refuses in a custom header.
+				$headerValue[] = $this->mail->addrFormat([$a->getEmail()]);
 			}
 
 			$this->mail->addCustomHeader("Disposition-Notification-To", implode(", ", $headerValue));
