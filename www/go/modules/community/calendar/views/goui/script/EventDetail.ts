@@ -84,7 +84,8 @@ export class EventDetail extends DetailPanel<CalendarEvent> {
 							else
 								recurrenceField.dataSet.start = start;
 
-							if (data.participants && this.item!.calendarPrincipal) {
+							// participants of the occurrence, an override can have participants while the series has none
+							if (this.item!.participants && this.item!.calendarPrincipal) {
 								this.statusTbar.show();
 								this.pressButton(this.item!.calendarPrincipal.participationStatus);
 							}

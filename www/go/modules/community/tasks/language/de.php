@@ -109,4 +109,5 @@ return array (
   'Task list' => 'Aufgabenliste',
   'Tasklists' => 'Aufgabenlisten',
   'This task already has booked hours or progress' => 'Für diese Aufgabe wurden bereits Stunden gebucht oder ein Fortschritt erfasst',
+  'Take over' => 'Übernehmen',
 );

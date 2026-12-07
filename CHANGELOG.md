@@ -1,4 +1,8 @@
 - Calendar: fix 'access denied' error in case a user does not have access to the comments module
+- Tasks, Support: The "Assign me" button also shows when someone else is responsible, as "Take over", so you can take over a task or ticket
+- Files: A file opened in Office through WebDAV, WOPI or OnlyOffice still showed as locked after its lock had expired, for example when Office didn't unlock the file when it was closed #38430
+- Files: AI assistants can get the folder of a project of the projects module (projects2) and of items of other older modules with the MCP tool files_entity_folder. It only accepted items of newer modules, like Project3 and Contact #38420
+- Files: New MCP tool files_search: AI assistants can find folders and files by words in their name or path, like the name of a project, instead of only by folder ID. Matches in the name come first #38420
 - Supportclient: 'Show completed' filter will filter out canceled and failed tickets as well.
 - Projects2: Replace GOFS with extensions via a module
 - E-mail: sending with a read notification failed with "Invalid header name or value" when the sender had a long name with non-ASCII characters, like Cyrillic #38444 
