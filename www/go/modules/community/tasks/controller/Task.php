@@ -7,6 +7,7 @@
 namespace go\modules\community\tasks\controller;
 
 use Exception;
+use go\core\http\Exception as HttpException;
 use go\core\jmap\Entity;
 use go\core\jmap\EntityController;
 use go\core\jmap\exception\InvalidArguments;
@@ -131,13 +132,13 @@ class Task extends EntityController {
 	/**
 	 * In case that time registration is available to the end user, but the tasks module is not...
 	 *
-	 * @throws \go\core\http\Exception
+	 * @throws HttpException
 	 * @throws Exception
 	 */
 	protected function authenticate()
 	{
 		if (!go()->getAuthState()->isAuthenticated()) {
-			throw new Exception(401, "Unauthorized");
+			throw new HttpException(401, "Unauthorized");
 		}
 
 		$this->rights = $this->getClassRights();
@@ -146,10 +147,10 @@ class Task extends EntityController {
 			if (License::has("groupoffice-pro")) {
 				$regClsRights = go()->getAuthState()->getClassRights(RegistrationModule::class);
 				if (!$regClsRights->mayRead) {
-					throw new Exception(403, str_replace('{module}', ($mod->package ?? "legacy") . "/" . $mod->name, go()->t("Forbidden, you don't have access to module '{module}'.")));
+					throw new HttpException(403, str_replace('{module}', ($mod->package ?? "legacy") . "/" . $mod->name, go()->t("Forbidden, you don't have access to module '{module}'.")));
 				}
 			} else {
-				throw new Exception(403, str_replace('{module}', ($mod->package ?? "legacy") . "/" . $mod->name, go()->t("Forbidden, you don't have access to module '{module}'.")));
+				throw new HttpException(403, str_replace('{module}', ($mod->package ?? "legacy") . "/" . $mod->name, go()->t("Forbidden, you don't have access to module '{module}'.")));
 			}
 		}
 	}

@@ -2,6 +2,7 @@
 namespace go\modules\community\tasks\controller;
 
 use go\core\auth\TemporaryState;
+use go\core\http\Exception as HttpException;
 use go\core\model\Acl;
 use go\core\model\Group;
 use go\core\model\User;
@@ -10,7 +11,8 @@ use go\modules\community\tasks\model\TaskList;
 use PHPUnit\Framework\TestCase;
 
 /**
- * The default task list is a setting of the user, so countMine() may only count the tasks the user can read
+ * The default task list is a setting of the user, so countMine() may only count the tasks the user can read.
+ * Users without access to the module are refused with an HTTP error.
  */
 class TaskTest extends TestCase
 {
@@ -64,5 +66,32 @@ class TaskTest extends TestCase
 	{
 		go()->setAuthState(new TemporaryState($this->user->id));
 		$this->assertEquals(0, (new Task())->countMine());
+	}
+
+	public function testUnauthenticatedIsRefused(): void
+	{
+		go()->setAuthState(new TemporaryState());
+		try {
+			new Task();
+			$this->fail('The controller was created without a user');
+		} catch (HttpException $e) {
+			$this->assertSame(401, $e->getCode());
+		}
+	}
+
+	public function testWithoutModuleAccessIsForbidden(): void
+	{
+		// Access to the tasks module comes from the group "Internal"
+		$user = User::findById($this->user->id);
+		$user->groups = array_values(array_diff($user->groups, [Group::ID_INTERNAL]));
+		$this->assertTrue($user->save(), $user->getValidationErrorsAsString());
+
+		go()->setAuthState(new TemporaryState($this->user->id));
+		try {
+			new Task();
+			$this->fail('The controller was created for a user without access to the module');
+		} catch (HttpException $e) {
+			$this->assertSame(403, $e->getCode());
+		}
 	}
 }
