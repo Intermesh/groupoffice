@@ -251,8 +251,11 @@ export class CalendarList extends Component<CalendarListEventMap> {
 						target.findChild("unsubscribe")!.hidden = data.id === client.user.calendarPreferences?.personalCalendarId;
 
 						// Resources can be exported but not imported, because resource bookings need GroupOffice's handling
-						target.findChild("export")!.hidden = !data.myRights.mayAdmin;
-						target.findChild("import")!.hidden = !!data.groupId;
+						const exp = target.findChild("export")!,
+							imp = target.findChild("import")!;
+						exp.hidden = !data.myRights.mayAdmin;
+						imp.hidden = !!data.groupId;
+						target.findChild("sep-file")!.hidden = exp.hidden && imp.hidden;
 					}
 				}
 			},
