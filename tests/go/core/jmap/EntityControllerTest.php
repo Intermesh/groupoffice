@@ -108,6 +108,24 @@ class EntityControllerTest extends TestCase {
 		B::delete(['id' => $id]);
 	}
 
+	/**
+	 * Clients that read "destroyed", like the GOUI data sources, must see entities that were destroyed elsewhere
+	 */
+	public function testChangesReturnDestroyed(): void
+	{
+		$controller = new BController();
+		$set = $controller->set(['create' => ['c1' => ['propA' => 'destroyedA', 'propB' => 'destroyedB', 'propE' => 'destroyedE']]])->getArray();
+		$id = $set['created']['c1']['id'];
+
+		$destroy = $controller->set(['destroy' => [$id]])->getArray();
+		$this->assertContains($id, $destroy['destroyed']);
+
+		$changes = $controller->changes(['sinceState' => $destroy['oldState']])->getArray();
+		$this->assertContains($id, $changes['destroyed']);
+		$this->assertContains($id, $changes['removed']);
+		$this->assertNotContains($id, $changes['updated']);
+	}
+
 	public function testResultReference() {
 
 		$router = new Router();
