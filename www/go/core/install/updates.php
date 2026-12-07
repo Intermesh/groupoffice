@@ -1932,3 +1932,5 @@ $updates['202612031200'][] = "update core_user set language = 'zh_cn' where lang
 $updates['202612031200'][] = "update core_setting set value = 'zh_cn' where name = 'language' and value = 'cn' and moduleId = (select id from core_module where name = 'core' and package = 'core')";
 $updates['202612031200'][] = "update core_email_template set language = 'zh_cn' where language = 'cn'";
 $updates['202612031200'][] = "update core_pdf_template set language = 'zh_cn' where language = 'cn'";
+
+$updates['202612071200'][] = "delete from core_module where name='gota' and package is null";

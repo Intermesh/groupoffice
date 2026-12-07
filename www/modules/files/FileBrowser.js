@@ -959,9 +959,6 @@ Ext.extend(GO.files.FileBrowser, Ext.Panel,{
 		this.filesContextMenu.createDownloadLinkButton.setDisabled(!enable);
 		this.filesContextMenu.createDirectLinkButton.setDisabled(!enable);
 
-		if (!GO.util.empty(this.filesContextMenu.gotaButton))
-			this.filesContextMenu.gotaButton.setDisabled(!enable);
-
 		if (!GO.util.empty(this.filesContextMenu.downloadLinkButton))
 			this.filesContextMenu.downloadLinkButton.setDisabled(!enable);
 

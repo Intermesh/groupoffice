@@ -50,7 +50,7 @@ SF_USER="mschering"
 GIT_SSH_KEY="/root/.ssh/groupoffice-deploy"
 ENCODER=(/usr/local/share/sourceguardian/bin/sourceguardian --phpversion 8.2+)
 NOTIFY_EMAIL="info@intermesh.nl"
-PRO_MODULES=(gota documenttemplates savemailas professional tickets scanbox leavedays projects2 timeregistration2 hoursapproval2 pr2analyzer workflow filesearch assistant billing)
+PRO_MODULES=(documenttemplates savemailas professional tickets scanbox leavedays projects2 timeregistration2 hoursapproval2 pr2analyzer workflow filesearch assistant billing)
 
 if [[ -f "$BUILD_ROOT/config.sh" ]]; then
 	# shellcheck source=/dev/null
