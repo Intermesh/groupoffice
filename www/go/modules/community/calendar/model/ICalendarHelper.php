@@ -490,7 +490,22 @@ class ICalendarHelper {
 			$baseEvents[$event->uid] = $event; // so we can attach exceptions if that all we got
 		}
 
+		// One event has one UID. Some senders put events with another UID in the same VCALENDAR, like Zoom Events
+		// with an event per day. Merging those would save the event with the UID of the last one.
+		// A new event has a generated UID, so it takes the first one.
+		$uids = [];
 		foreach($vcalendar->VEVENT as $vevent) {
+			$uids[(string)$vevent->UID] = true;
+		}
+		$ownUid = null;
+		if(count($uids) > 1) {
+			$ownUid = !$event->isNew() && isset($uids[(string)$event->uid]) ? (string)$event->uid : (string)array_key_first($uids);
+		}
+
+		foreach($vcalendar->VEVENT as $vevent) {
+			if($ownUid !== null && (string)$vevent->UID !== $ownUid) {
+				continue;
+			}
 
 			$obj = self::parseOccurrence($vevent, (object)[
 				'uid' => (string) $vevent->UID // unset after merge

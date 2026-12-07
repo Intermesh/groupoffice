@@ -384,6 +384,21 @@ class Scheduler {
 			return null;
 		}
 
+		$parts = self::splitByUid($vcalendar);
+		if(count($parts) > 1) {
+			// Return the event of the first UID, the one handleIMIP() shows. Processed when all were processed.
+			$first = null;
+			$allProcessed = true;
+			foreach($parts as $part) {
+				$processed = false;
+				$event = self::processMessage($part, $userId, $sender, $processed);
+				$first ??= $event;
+				$allProcessed = $allProcessed && $processed;
+			}
+			$alreadyProcessed = $allProcessed;
+			return $first;
+		}
+
 		$method = $vcalendar->method->getValue();
 		// A CANCEL for an event that's not in the user's calendar (anymore) must not pull in and cancel someone else's copy
 		$event = self::eventByVEvent($vcalendar, $userId, $method === 'REQUEST');
@@ -500,6 +515,36 @@ class Scheduler {
 			->orderBy([new Expression('recurrenceRule IS NULL'), 'eventId' => 'ASC'])
 			->single();
 		return $eventId ? (int) $eventId : null;
+	}
+
+	/**
+	 * An iTIP message has one UID (RFC 5546 section 1.4), but some senders put several events in one message, like
+	 * Zoom Events with an event per conference day. Split it into one VCALENDAR per UID, so each is processed as its
+	 * own invitation.
+	 *
+	 * @return VCalendar[]
+	 */
+	private static function splitByUid(VCalendar $vcalendar): array
+	{
+		$uids = [];
+		foreach($vcalendar->select('VEVENT') as $vevent) {
+			$uids[(string)$vevent->UID] = true;
+		}
+		if(count($uids) < 2) {
+			return [$vcalendar];
+		}
+
+		$parts = [];
+		foreach(array_keys($uids) as $uid) {
+			$part = clone $vcalendar;
+			foreach($part->select('VEVENT') as $vevent) {
+				if((string)$vevent->UID !== (string)$uid) {
+					$part->remove($vevent);
+				}
+			}
+			$parts[] = $part;
+		}
+		return $parts;
 	}
 
 	private static function processRequest(VCalendar $vcalendar, ?CalendarEvent $event, bool &$alreadyProcessed) {
