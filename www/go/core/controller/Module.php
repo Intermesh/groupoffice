@@ -134,7 +134,7 @@ class Module extends EntityController {
 		
 		$cls = "go\\modules\\" . $params['package'] . "\\" . $params['name'] . "\Module";
 		if(!class_exists($cls)) {
-			throw new NotFound();
+			throw new NotFound("Module class '$cls' not found");
 		}
 		
 		// Admin only.

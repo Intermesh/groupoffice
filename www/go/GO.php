@@ -969,45 +969,7 @@ class GO{
 
 		return $classes;
 	}
-	
-	
-	/**
-	 * Find classes in a folder
-	 *
-	 * @param string $path Relative from $config['file_storage_path'].'php/'
-	 * @return \ReflectionClass[]
-	 */
-	public static function findFsClasses($subfolder, $subClassOf=null){
 
-		$classes=array();
-		$folder = new \GO\Base\Fs\Folder(\GO::config()->file_storage_path.'php/'.$subfolder);
-		if($folder->exists()){
-
-			$items = $folder->ls();
-
-			foreach($items as $item){
-				if($item instanceof \GO\Base\Fs\File){
-					$className = 'GOFS\\';
-					
-					$subFolders = explode('/', $subfolder);
-					
-					foreach($subFolders as $sf){
-						$className .= ucfirst($sf).'\\';
-					}
-					
-					$className .= $item->nameWithoutExtension();
-					
-					$rc = new \ReflectionClass($className);
-					
-					if($subClassOf==null || $rc->isSubclassOf($subClassOf))
-						$classes[] = $rc;
-				}
-			}
-		}
-
-		return $classes;
-	}
-	
 	
 	/**
 	 * Checks if GroupOffice is already installed.
