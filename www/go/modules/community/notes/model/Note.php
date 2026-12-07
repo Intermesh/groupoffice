@@ -13,7 +13,6 @@ use go\core\orm\SearchableTrait;
 use go\core\util\ArrayObject;
 use go\core\util\DateTime;
 use go\core\util\Markdown;
-use go\core\util\StringUtil;
 use go\core\validate\ErrorCode;
 use go\modules\community\notes\convert\Spreadsheet;
 
@@ -122,11 +121,8 @@ class Note extends AclItemEntity {
 
 		// Markdown is rendered and sanitized by the client. Sanitizing it as HTML would break it.
 		if($this->type == self::TYPE_HTML && $this->isModified(['content'])) {
+			// Removes scripts and event handlers. Text that only mentions a script, like "&lt;script&gt;", is allowed.
 			$this->content = StringHelper::sanitizeHtml($this->content, false);
-
-			if(StringUtil::detectXSS($this->content, false)) {
-				$this->setValidationError('content', ErrorCode::INVALID_INPUT, "You're not allowed to use scripts in the content");
-			}
 		}
 
 		parent::internalValidate();

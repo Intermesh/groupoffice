@@ -366,4 +366,36 @@ class CommentTest extends TestCase
 			$db->delete('core_entity', ['id' => $entityTypeId])->execute();
 		}
 	}
+
+	/**
+	 * sanitizeHtml() removes scripts and event handlers. Text that only mentions a script, like pasted code, is saved.
+	 */
+	public function testTextIsSanitizedAndTextAboutScriptsIsAllowed(): void
+	{
+		$result = $this->set(self::$writer->id, ['create' => [
+			'code' => ['entity' => 'Task', 'entityId' => self::$task->id,
+				'text' => 'Use &lt;script&gt; in the head. Set javascript: false'],
+			'xss' => ['entity' => 'Task', 'entityId' => self::$task->id,
+				'text' => '<p>Hi</p><img src=x onerror=alert(1)><script>alert(2)</script><a href="javascript:alert(3)">x</a>']
+		]]);
+
+		go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
+		try {
+			$this->assertArrayHasKey('code', $result['created'], json_encode($result['notCreated'] ?? null));
+			$this->assertEquals('Use &lt;script&gt; in the head. Set javascript: false',
+				Comment::findById($result['created']['code']['id'])->text);
+
+			$this->assertArrayHasKey('xss', $result['created'], json_encode($result['notCreated'] ?? null));
+			$text = Comment::findById($result['created']['xss']['id'])->text;
+			$this->assertStringContainsString('<p>Hi</p>', $text);
+			$this->assertStringNotContainsStringIgnoringCase('onerror', $text);
+			$this->assertStringNotContainsStringIgnoringCase('<script', $text);
+			$this->assertStringNotContainsStringIgnoringCase('javascript:', $text);
+
+			// The validateXSS property that switched a check off is gone, so a client can't set it
+			$this->assertArrayNotHasKey('validateXSS', Comment::getApiProperties());
+		} finally {
+			Comment::delete(['id' => array_column($result['created'] ?? [], 'id')]);
+		}
+	}
 }
