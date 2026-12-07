@@ -50,6 +50,16 @@ class PdfRenderer extends Fpdi {
 
 		$this->SetFont($this->defaultFont, "", $this->defaultFontSize);
 
+		// TCPDF set the header and footer font to PDF_FONT_NAME_MAIN in its constructor. Header() and Footer() would
+		// render Japanese text with that font, so use the default font there too.
+		$headerFont = $this->getHeaderFont();
+		$headerFont[0] = $this->defaultFont;
+		$this->setHeaderFont($headerFont);
+
+		$footerFont = $this->getFooterFont();
+		$footerFont[0] = $this->defaultFont;
+		$this->setFooterFont($footerFont);
+
 		$this->setAuthor(go()->getSettings()->title);
 
 		//Set normal font

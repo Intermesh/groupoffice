@@ -110,6 +110,38 @@ class SettingsTest extends TestCase
 		$this->assertSame('helvetica', $pdf->defaultFont);
 	}
 
+	/**
+	 * The header of a calendar print showed Japanese month names as "???", because TCPDF used helvetica there #38438
+	 */
+	public function testPdfRendererUsesLanguageFontInHeaderAndFooter(): void
+	{
+		$settings = go()->getSettings();
+		$settings->pdfFont = null;
+		$settings->language = 'ja';
+
+		// Static, because Output() unsets the properties of the PDF object
+		$pdf = new class extends PdfRenderer {
+			public static array $usedFonts = [];
+
+			public function Header() {
+				$this->SetFont(null, 'B', 16);
+				self::$usedFonts['header'] = $this->FontFamily;
+			}
+
+			public function Footer() {
+				$this->SetFont(null, '', 8);
+				self::$usedFonts['footer'] = $this->FontFamily;
+			}
+		};
+		$class = get_class($pdf);
+
+		$pdf->AddPage();
+		$pdf->Cell(0, 0, '予定');
+		$this->assertStringStartsWith('%PDF', $pdf->Output('', 'S'));
+
+		$this->assertSame(['header' => 'kozgopromedium', 'footer' => 'kozgopromedium'], $class::$usedFonts);
+	}
+
 	public static function browserLanguageProvider(): array
 	{
 		return [
