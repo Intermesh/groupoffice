@@ -50,10 +50,6 @@ class CommentList extends Component<CommentListEventMap> implements StoreCompone
 					path: "createdBy",
 					dataSource: principalDS
 				},
-				modifier: {
-					path: "modifiedBy",
-					dataSource: principalDS
-				},
 				labelEntities: {
 					path: "labels",
 					dataSource: commentLabelDS
@@ -150,21 +146,6 @@ class CommentList extends Component<CommentListEventMap> implements StoreCompone
 
 
 
-			let commentTitle = t("{author} wrote at {date}")
-				.replace("{author}", comment.creator.name)
-				.replace("{date}", Format.dateTime(comment.createdAt));
-
-			if (comment.createdAt != comment.modifiedAt && comment.modifier) {
-				commentTitle += "\n" + t("Edited by {author} at {date}")
-					.replace("{author}", comment.modifier.name ?? t("Unknown user"))
-					.replace("{date}", Format.dateTime(comment.modifiedAt));
-			}
-
-			if (comment.createdAt != comment.date) {
-				commentTitle += "\n" + t("The date was changed to {date}")
-					.replace("{date}", Format.dateTime(comment.date));
-			}
-
 			let body: string, quote: string = "";
 			if (this.stripQuotes) {
 				const qs = new QuoteStripper(comment.text);
@@ -182,7 +163,6 @@ class CommentList extends Component<CommentListEventMap> implements StoreCompone
 				style: {
 					backgroundColor: writtenByUser ? "var(--fg-main-tp)" : "var(--bg-mid)"
 				},
-				title: commentTitle,
 				html: body,
 				listeners: {
 					beforerender: ({target}) => {
@@ -287,31 +267,25 @@ class CommentList extends Component<CommentListEventMap> implements StoreCompone
 				);
 			}
 
-			// The time and the status icon in the top right corner. The day is in the header above.
-			const meta = comp({cls: "comment-meta"},
-				comp({tagName: "span", cls: "comment-time", text: Format.time(comment.date)})
-			);
-
 			if (comment.section === "private") {
-				meta.items.add(comp({
+				commentComp.items.add(comp({
 					tagName: "i",
 					cls: "goui icon comment-mail-status private",
 					title: t("Private")
 				}));
 			} else if (comment.section === "draft") {
-				meta.items.add(comp({
+				commentComp.items.add(comp({
 					tagName: "i",
 					cls: "goui icon comment-mail-status draft",
 					title: t("Draft")
 				}));
 			} else if (comment.mailStatus) {
-				meta.items.add(comp({
+				const mimeTypeCmp = comp({
 					tagName: "i",
 					cls: "goui icon comment-mail-status "+comment.mailStatus, title: comment.mailStatus
-				}));
+				})
+				commentComp.items.add(mimeTypeCmp);
 			}
-
-			commentComp.items.add(meta);
 
 			const labels = comp({
 				cls: "hbox"
@@ -362,8 +336,10 @@ class CommentList extends Component<CommentListEventMap> implements StoreCompone
 			commentComp.items.add(labels);
 			commentComp.items.add(attachments);
 
+			// The day is in the header above
+			commentComp.items.add(comp({tagName: "span", cls: "comment-time", text: Format.time(comment.date)}));
+
 			const triangle = comp({
-				title: commentTitle,
 				cls: writtenByUser ? "comment-triangle comment-triangle-right" : "comment-triangle comment-triangle-left"
 			})
 
