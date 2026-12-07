@@ -211,46 +211,6 @@ class CommentList extends Component<CommentListEventMap> implements StoreCompone
 				}
 			});
 
-			if (comment.section === "draft") {
-				commentComp.items.add(
-					tbar({cls: "comment-actions", overflowMenu: true},
-						// Posting the draft sends it, like a reply to the customer of a support ticket
-						comp({cls: "comment-draft-label", text: t("Draft")}),
-						btn({
-							icon: "edit",
-							text: t("Edit"),
-							disabled: !mayChange,
-							handler: () => {
-								const commentDlg = new CommentDialog();
-								void commentDlg.load(comment.id);
-								commentDlg.show();
-							}
-						}),
-						btn({
-							icon: "delete",
-							text: t("Delete"),
-							disabled: !mayChange,
-							handler: () => {
-								commentDS.confirmDestroy([comment.id]);
-							}
-						}),
-						'->',
-						btn({
-							cls: "filled primary",
-							icon: "send",
-							text: t("Send"),
-							disabled: !mayChange,
-							handler: async () => {
-								if (await Window.confirm(t("Send this draft?"))) {
-									commentDS.update(comment.id, {section: null}).catch((err) => {
-										void Window.error(err);
-									});
-								}
-							}
-						})
-					)
-				);
-			}
 
 			if (quote) {
 				commentComp.items.add(
@@ -338,6 +298,47 @@ class CommentList extends Component<CommentListEventMap> implements StoreCompone
 
 			// The day is in the header above
 			commentComp.items.add(comp({tagName: "span", cls: "comment-time", text: Format.time(comment.date)}));
+
+			if (comment.section === "draft") {
+				commentComp.items.add(
+					tbar({cls: "comment-actions", overflowMenu: true},
+						// Posting the draft sends it, like a reply to the customer of a support ticket
+						comp({cls: "comment-draft-label", text: t("Draft")}),
+						btn({
+							icon: "edit",
+							text: t("Edit"),
+							disabled: !mayChange,
+							handler: () => {
+								const commentDlg = new CommentDialog();
+								void commentDlg.load(comment.id);
+								commentDlg.show();
+							}
+						}),
+						btn({
+							icon: "delete",
+							text: t("Delete"),
+							disabled: !mayChange,
+							handler: () => {
+								commentDS.confirmDestroy([comment.id]);
+							}
+						}),
+						'->',
+						btn({
+							cls: "filled primary",
+							icon: "send",
+							text: t("Send"),
+							disabled: !mayChange,
+							handler: async () => {
+								if (await Window.confirm(t("Send this draft?"))) {
+									commentDS.update(comment.id, {section: null}).catch((err) => {
+										void Window.error(err);
+									});
+								}
+							}
+						})
+					)
+				);
+			}
 
 			const triangle = comp({
 				cls: writtenByUser ? "comment-triangle comment-triangle-right" : "comment-triangle comment-triangle-left"
