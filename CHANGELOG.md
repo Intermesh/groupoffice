@@ -1,4 +1,10 @@
+- Core: Creating an item through the API that you may create but not read gave the error "Item was created but not found?", although it was saved. Clients then created it again. The API now returns only its ID
+- Calendar: The window with the exceptions of a recurring event didn't scroll, so only the first exceptions could be seen. "Excluded" and "Override" in that list are now translated #38417
+- Tasks: A user without access to the tasks module got a server error instead of the message that they don't have access to the module
+- Support: Security: a customer could create a ticket in the name of another customer or contact through the API, so the replies of the agents were mailed to that person. Customers can now only submit tickets for themselves; agents and users with create permission on the support list can still create tickets for others #38425
+- Finance: added an optional Payment means column to the document grid #36553
 - Calendar: fix 'access denied' error in case a user does not have access to the comments module
+- Calendar: CalDAV apps showed only one of the occurrences of a series that you were invited to without the series, for example when an organizer in Outlook moved occurrences one by one. All of them are now sent to the app together. DAVx5 on Android may still show only one of them #38417
 - Tasks, Support: The "Assign me" button also shows when someone else is responsible, as "Take over", so you can take over a task or ticket
 - Files: A file opened in Office through WebDAV, WOPI or OnlyOffice still showed as locked after its lock had expired, for example when Office didn't unlock the file when it was closed #38430
 - Files: AI assistants can get the folder of a project of the projects module (projects2) and of items of other older modules with the MCP tool files_entity_folder. It only accepted items of newer modules, like Project3 and Contact #38420
