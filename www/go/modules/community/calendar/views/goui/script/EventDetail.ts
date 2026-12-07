@@ -221,7 +221,9 @@ export class EventDetail extends DetailPanel<CalendarEvent> {
 
 
 		this.addLinks();
-		this.scroller.items.add(new CommentsPanel(this.entityName));
+		if(modules.isAvailable("community", "comments")) {
+			this.scroller.items.add(new CommentsPanel(this.entityName));
+		}
 		this.addCustomFields();
 
 

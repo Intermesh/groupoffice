@@ -1,3 +1,4 @@
+- Calendar: fix 'access denied' error in case a user does not have access to the comments module
 - Supportclient: 'Show completed' filter will filter out canceled and failed tickets as well.
 - Projects2: Replace GOFS with extensions via a module
 - E-mail: sending with a read notification failed with "Invalid header name or value" when the sender had a long name with non-ASCII characters, like Cyrillic #38444 
