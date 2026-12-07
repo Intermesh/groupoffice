@@ -294,9 +294,42 @@ class File extends FileSystemObject {
 			//case 'vcf':		return 'text/vcard';
 			//case 'ics':		return 'text/calendar';
 			case 'eml':		return 'message/rfc822';
-			default: 		return mime_content_type($this->getPath());
-		}		
-		
+		}
+
+		$contentType = (string) mime_content_type($this->getPath());
+
+		// Office files are zip files. The contents tell an .xlsx from a .docx, but not an .xlsm from an .xlsx, so take
+		// the more specific type of the extension. Only for these containers, and never a type that a browser may show:
+		// the contents decide for everything else, so a renamed HTML file is still sent as HTML.
+		if($contentType === 'application/zip' || $contentType === 'application/octet-stream' || str_starts_with($contentType, 'application/vnd.openxmlformats-officedocument.')) {
+			$byExtension = self::contentTypeOfExtension($this->getExtension());
+			if(isset($byExtension) && str_starts_with($byExtension, 'application/vnd.') && Response::isSafeInlineContentType($byExtension)) {
+				return $byExtension;
+			}
+		}
+
+		return $contentType;
+	}
+
+	/**
+	 * Content type of a file extension, from mime.types
+	 *
+	 * @param string $extension Extension without the dot, like "xlsm"
+	 * @return string|null Null when the extension is unknown
+	 */
+	public static function contentTypeOfExtension(string $extension): ?string
+	{
+		if($extension === '') {
+			return null;
+		}
+
+		$types = file_get_contents(__DIR__ . '/../../base/fs/mime.types');
+
+		// "type ext1 ext2" per line. Skip comment lines and match whole extensions only.
+		if(preg_match('/^([^#\s]\S*)[ \t](?:[^\n]*[ \t])?' . preg_quote($extension, '/') . '(?=[ \t]|$)/mi', $types, $matches)) {
+			return $matches[1];
+		}
+		return null;
 	}
 
 	/**

@@ -277,16 +277,9 @@ class File extends Base{
 	 */
 	public function mimeType()
 	{
-		$types = file_get_contents(__DIR__ . '/mime.types');
-
-		if($this->extension()!='')
-		{			
-
-			// "type ext1 ext2" per line. Skip comment lines and match whole extensions only.
-			if(preg_match('/^([^#\s]\S*)[ \t](?:[^\n]*[ \t])?' . preg_quote($this->extension(), '/') . '(?=[ \t]|$)/mi', $types, $matches))
-			{
-				return $matches[1];
-			}
+		$contentType = \go\core\fs\File::contentTypeOfExtension($this->extension());
+		if(isset($contentType)) {
+			return $contentType;
 		}
 
 		//if($this->exists()){ Don't use exists function because MemoryFile returns true but it does not exist on disk
