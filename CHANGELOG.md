@@ -1,3 +1,4 @@
+- Supportclient: 'Show completed' filter will filter out canceled and failed tickets as well.
 - Projects2: Replace GOFS with extensions via a module
 - E-mail: sending with a read notification failed with "Invalid header name or value" when the sender had a long name with non-ASCII characters, like Cyrillic #38444 
 - Core: sorting the links of an item on "Name" failed with "Unknown column 'to'" #38444
