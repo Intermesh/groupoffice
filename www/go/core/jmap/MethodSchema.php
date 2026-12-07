@@ -112,6 +112,7 @@ final class MethodSchema
 					'changed' => ['type' => 'array', 'items' => $id, 'description' => 'IDs of created and updated entities.'],
 					'updated' => ['type' => 'array', 'items' => $id, 'description' => 'Same as "changed". Created entities are not returned separately.'],
 					'removed' => ['type' => 'array', 'items' => $id, 'description' => 'IDs of destroyed entities.'],
+					'destroyed' => ['type' => 'array', 'items' => $id, 'description' => 'Same as "removed".'],
 					'totalChanges' => ['type' => 'integer', 'deprecated' => true, 'description' => 'Deprecated. Always 0.']
 				], [], 'Returns a "cannotCalculateChanges" error when the state is too old. Then get all entities again.')
 			],

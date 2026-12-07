@@ -1065,6 +1065,10 @@ abstract class EntityController extends Controller {
 		if(isset($result['changed'])) {
 			$result['updated'] = $result['changed'];
 		}
+		// The GOUI data sources only read "destroyed". "removed" stays for older clients.
+		if(isset($result['removed'])) {
+			$result['destroyed'] = $result['removed'];
+		}
 
 		return new ArrayObject($result);
 	}
