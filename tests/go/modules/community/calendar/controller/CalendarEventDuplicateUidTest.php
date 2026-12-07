@@ -3,6 +3,8 @@
 namespace go\modules\community\calendar\controller;
 
 use go\core\auth\TemporaryState;
+use go\core\model\Acl;
+use go\core\model\Group;
 use go\core\model\User;
 use go\core\util\DateTime;
 use go\modules\community\calendar\model\Calendar;
@@ -28,7 +30,7 @@ class CalendarEventDuplicateUidTest extends TestCase
 	{
 		go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
 		try {
-			foreach (['organizer', 'attendee', 'outsider'] as $name) {
+			foreach (['organizer', 'attendee', 'outsider', 'delegate', 'reader', 'freebusy'] as $name) {
 				$username = uniqid('dupuid' . $name);
 				$user = new User();
 				$user->setValues([
@@ -42,9 +44,30 @@ class CalendarEventDuplicateUidTest extends TestCase
 				}
 				self::$users[$name] = $user;
 			}
+
+			// Calendars of others that are shared with a user, like the calendar of a colleague whose mail the user reads.
+			// By default every internal user may read a personal calendar, so that is taken away. The delegate may also
+			// read the calendar of the organizer, which has a lower ID.
+			$group = fn(string $name) => self::$users[$name]->getPersonalGroup()->id;
+			self::share('organizer', [Group::ID_INTERNAL => null, $group('delegate') => Acl::LEVEL_READ]);
+			self::share('attendee', [
+				Group::ID_INTERNAL => null,
+				$group('delegate') => 25, // RSVP
+				$group('reader') => Acl::LEVEL_READ,
+				$group('freebusy') => Calendar::LEVEL_FREEBUSY,
+			]);
 		} catch (\Throwable $e) {
 			self::tearDownAfterClass();
 			throw $e;
+		}
+	}
+
+	private static function share(string $owner, array $acl): void
+	{
+		$calendar = Calendar::findById(Calendar::fetchPersonal(self::$users[$owner]->id));
+		$calendar->setAcl($acl);
+		if (!$calendar->save()) {
+			throw new \Exception($calendar->getValidationErrorsAsString());
 		}
 	}
 
@@ -187,6 +210,37 @@ class CalendarEventDuplicateUidTest extends TestCase
 
 		$this->assertTrue($event->isNew(), 'A user without access must not get the event of others');
 		$this->assertSame($this->event->uid, $event->uid);
+	}
+
+	/**
+	 * #38431: a user who handles the invitations of a colleague opens the invitation in the colleague's mail. The event
+	 * is in the calendar of the colleague, not in one the user owns. A copy to add can't be saved, so the user must
+	 * get the event in the calendar of the colleague.
+	 */
+	public function testOpeningInvitationShowsTheEventInASharedCalendar(): void
+	{
+		$event = $this->openInvitationAs('delegate');
+
+		$this->assertFalse($event->isNew(), 'The event in the shared calendar must be returned, not an unsaved copy that can\'t be saved');
+		$this->assertEquals(Calendar::fetchPersonal(self::$users['attendee']->id), $event->calendarId,
+			'The calendar where the user may respond comes before the calendar of the organizer that the user may only read');
+		$this->assertSame($this->event->customFieldsModelId(), $event->customFieldsModelId());
+	}
+
+	public function testOpeningInvitationShowsTheEventInACalendarTheUserMayOnlyRead(): void
+	{
+		$event = $this->openInvitationAs('reader');
+
+		$this->assertFalse($event->isNew());
+		$this->assertEquals(Calendar::fetchPersonal(self::$users['attendee']->id), $event->calendarId);
+	}
+
+	public function testOpeningInvitationWithFreeBusyAccessDoesNotShowTheEvent(): void
+	{
+		$event = $this->openInvitationAs('freebusy');
+
+		$this->assertTrue($event->isNew(), 'Free / busy permission must not give the event of others');
+		$this->assertNotEquals(Calendar::fetchPersonal(self::$users['attendee']->id), $event->calendarId);
 	}
 
 	public function testEventWithoutParticipantsMayShareUid(): void

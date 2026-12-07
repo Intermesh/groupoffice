@@ -396,8 +396,8 @@ class CalendarEvent extends EntityController {
 	 * Read an event from an ICS file or e-mail attachment without saving it
 	 *
 	 * Reads the ICS data from a file, or else from a part of an e-mail message. The event is put in the personal
-	 * calendar of the user, when the user has one. When the event is already in a calendar the user owns, that event
-	 * is returned with its id.
+	 * calendar of the user, when the user has one. When the event is already in a calendar the user owns, or else in a
+	 * calendar the user can read, that event is returned with its id.
 	 *
 	 * @apiParam int fileId ID of a file with the ICS data
 	 * @apiParam int account_id E-mail account ID, when no fileId is given
@@ -405,7 +405,7 @@ class CalendarEvent extends EntityController {
 	 * @apiParam int uid UID of the message
 	 * @apiParam string number Number of the message part with the ICS data
 	 * @apiParam string encoding Encoding of the message part
-	 * @apiResponse {success: bool, data: CalendarEvent} The event. It is not saved, unless it was already in a calendar of the user.
+	 * @apiResponse {success: bool, data: CalendarEvent} The event. It is not saved, unless it was already in a calendar the user can read.
 	 * @apiPermission Checked in ActiveRecord::findByPk(): read permission on the folder of the file, or on the e-mail account. The event is parsed but not saved.
 	 * @param array $params
 	 * @return array
@@ -432,28 +432,60 @@ class CalendarEvent extends EntityController {
 
 	/**
 	 * The event of the ICS data. When the event is already in a calendar of the user, for example an invitation that
-	 * the user received, that event is returned, so the user responds to it instead of adding a copy.
+	 * the user received, that event is returned, so the user responds to it instead of adding a copy. Otherwise the
+	 * event in a calendar that the user can read is returned, like the calendar of a colleague that is shared with the
+	 * user. Saving a copy would be refused, see {@see model\CalendarEvent::scheduledEventWithSameUidExists()}.
 	 */
 	protected function eventFromIcs(string $data): model\CalendarEvent
 	{
 		$event = new model\CalendarEvent();
-		$personalCalendar = go()->getAuthState()->getUser(['calendarPreferences'])->calendarPreferences->personalCalendarId;
-		if(!empty($personalCalendar)) {
-			$event->calendarId = $personalCalendar;
+		$preferences = go()->getAuthState()->getUser(['calendarPreferences'])->calendarPreferences;
+		if(!empty($preferences->personalCalendarId)) {
+			$event->calendarId = $preferences->personalCalendarId;
 		}
 
 		$event = ICalendarHelper::parseVObject($data, $event);
 
-		if(!empty($event->uid)) {
-			$existing = model\CalendarEvent::findForUser($event->uid, go()->getUserId())
-				->andWhere('recurrenceId', '=', $event->recurrenceId)
-				->single();
-			if($existing) {
-				return $existing;
+		if(empty($event->uid)) {
+			return $event;
+		}
+
+		$existing = model\CalendarEvent::findForUser($event->uid, go()->getUserId())
+			->andWhere('recurrenceId', '=', $event->recurrenceId)
+			->single();
+
+		return $existing ?? $this->eventInReadableCalendar($event->uid, $event->recurrenceId,
+			[$preferences->personalCalendarId, $preferences->defaultCalendarId]) ?? $event;
+	}
+
+	/**
+	 * Find the event with this UID in a calendar the user may read. The event can be in several calendars, and the
+	 * participant the user responds as depends on the calendar. So the preferred calendars come first, then calendars
+	 * where the user may respond and then calendars the user may only read.
+	 *
+	 * @param array<string|int|null> $preferredCalendarIds
+	 */
+	private function eventInReadableCalendar(string $uid, ?string $recurrenceId, array $preferredCalendarIds): ?model\CalendarEvent
+	{
+		// Not findByUID(): its filter applies the default filters, which skip unsubscribed calendars
+		$find = fn(int $level) => model\CalendarEvent::applyAclToQuery(model\CalendarEvent::find()
+			->where(['eventdata.uid' => $uid])
+			->andWhere('recurrenceId', '=', $recurrenceId), $level);
+
+		foreach(array_unique(array_filter($preferredCalendarIds)) as $calendarId) {
+			$event = $find(Acl::LEVEL_READ)->andWhere('cce.calendarId', '=', $calendarId)->single();
+			if($event) {
+				return $event;
 			}
 		}
-		return $event;
 
+		foreach([25 /* RSVP */, Acl::LEVEL_READ] as $level) {
+			$event = $find($level)->orderBy(['cce.calendarId' => 'ASC'])->single();
+			if($event) {
+				return $event;
+			}
+		}
+		return null;
 	}
 
 	/**
