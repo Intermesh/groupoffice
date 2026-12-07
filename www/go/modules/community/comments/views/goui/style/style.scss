@@ -13,14 +13,20 @@
   position: relative;
 }
 
-// Buttons of a draft. The comment already has padding.
-.goui.goui-toolbar.comment-actions {
-  padding: dp(8) 0 0;
+// The attachments and the buttons of a draft ignore the padding of the comment and use its full width. The padding
+// of the buttons themselves lines them up with the text and the status icon.
+.goui.comment-attachments {
+  margin: 0 -3.4rem 0 -1.6rem;
 }
 
-// The draft buttons, attachments and time use the full width of the comment, also the padding that keeps the
-// text clear of the status icon.
-.goui.goui-toolbar.comment-actions, .goui.comment-attachments, .goui.comment-time {
+// At the bottom of the comment
+.goui.goui-toolbar.comment-actions {
+  margin: 0 -3.4rem -0.8rem -1.6rem;
+  padding: dp(8);
+}
+
+// Ends under the status icon
+.goui.comment-time {
   margin-right: dp(-18);
 }
 
@@ -51,11 +57,16 @@
   border-top: 15px solid var(--fg-main-tp);
 }
 
+// The icon of the file in line with the text, the download icon under the status icon
 .goui .comment-attachment button{
-  padding: 0.2rem;
+  padding: dp(2) dp(16);
   text-align: left;
   overflow: hidden;
   text-overflow: ellipsis;
+
+  &.with-icon:not(.with-text) {
+    padding: dp(2) dp(12);
+  }
 }
 
 .goui .comment-editor-label {
@@ -181,8 +192,9 @@
   }
 }
 
+// In line with the text
 .goui .comment-draft-label {
   color: $colorNotice;
   font-weight: bold;
-  margin-right: dp(8);
+  margin: 0 dp(8);
 }
