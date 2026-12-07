@@ -6,7 +6,6 @@ import {
 	ComponentEventMap,
 	datasourcestore,
 	DataSourceStore,
-	DateTime,
 	Format,
 	menu,
 	Notifier,
@@ -18,6 +17,7 @@ import {
 } from "@intermesh/goui";
 import {AclLevel, client, entities, Image, img, principalDS, viewFile} from "@intermesh/groupoffice-core";
 import {CommentDialog} from "./CommentDialog.js";
+import {formatCommentDay} from "./Format.js";
 import {commentDS, commentLabelDS} from "./Index.js";
 
 
@@ -99,7 +99,7 @@ class CommentList extends Component<CommentListEventMap> implements StoreCompone
 		const cmps: Component[] = []
 
 		records.forEach((comment) => {
-			let currentDate = this.formatDayHeader(comment.date);
+			let currentDate = formatCommentDay(comment.date);
 
 			if (!lastDate || currentDate !== lastDate) {
 				cmps.push(comp({
@@ -400,26 +400,6 @@ class CommentList extends Component<CommentListEventMap> implements StoreCompone
 			this.fire("listready", {});
 		});
 
-	}
-
-	/**
-	 * The day of a comment for the header above it, like "7 December". Adds the year when it isn't the current year.
-	 */
-	private formatDayHeader(date: string): string {
-		const d = new DateTime(date).toTimezone(Format.timezone);
-
-		// Put the day and month in the order of the user's date format
-		let dayIndex = Format.dateFormat.indexOf('d');
-		if (dayIndex == -1) {
-			dayIndex = Format.dateFormat.indexOf('j');
-		}
-		let format = dayIndex > Format.dateFormat.indexOf('m') ? "F j" : "j F";
-
-		if (d.getYear() !== new DateTime().toTimezone(Format.timezone).getYear()) {
-			format += " Y";
-		}
-
-		return d.format(format);
 	}
 
 	private makeLinksExternal(el: HTMLElement) {
