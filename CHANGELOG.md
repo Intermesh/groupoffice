@@ -1,6 +1,22 @@
 - Projects2: Replace GOFS with extensions via a module
 - E-mail: sending with a read notification failed with "Invalid header name or value" when the sender had a long name with non-ASCII characters, like Cyrillic #38444 
 - Core: sorting the links of an item on "Name" failed with "Unknown column 'to'" #38444
+- Core: Sending with an SMTP login to a server that doesn't offer authentication gave "Could not authenticate". The error now says to turn off authentication, or to set the encryption to TLS when the server only offers authentication on an encrypted connection. GroupOffice 6.1 skipped the login in this case: after upgrading, turn off authentication for accounts that send through a relay that accepts mail without a login #38444
+- Tasks: Deleting a task list left the search results, links and files of its tasks behind. Deleted tasks could still be found and selected as a link target until the nightly cleanup, and their files were never removed. This also applies to support lists #38444
+- Business: Deleting a contract book, project book or form book left the search results, links and files of its contracts, projects or forms behind. Address lists and boards now also remove their newsletters and cards in a way that synchronizing clients notice #38444
+- Calendar: Deleting a calendar left the search results and links of its events until the nightly cleanup #38444
+- Finance: Deleting a book left the search results, links and files of its documents behind #38444
+- Finance: Debtor profiles and their actions stayed behind when their business was deleted. The upgrade removes those that are left #38444
+- Business: Deleting a business with payments that don't belong to one of its documents gave a database error. It's now refused with a message to delete those payments first #38444
+- Business: Deleting a business failed when the finance module wasn't installed. Its catalog articles are now deleted completely, with their search results, links and files #38444
+- Kanban: Deleting a task list with several tasks only removed the card of the first task from boards #38444
+- Files: Office files with macros, like .xlsm, .docm and .pptm, were downloaded with the content type of the same format without macros #38444
+- E-mail: Rebuilding the search cache gave an error for every saved e-mail whose linked item had been deleted. These are now skipped. Run "Check database" to give saved e-mails that are still linked to other items the permissions of one of them, so they can be found again #38444
+- Core: Rebuilding the search cache stopped with "Entity type with id ... not found" when there were comments on items of a module that no longer exists, for example after an upgrade from 6.x #38444
+- Core: Deleting items with files is faster, because their folders are removed after the response #38444
+- Core: Scheduled jobs of a disabled module no longer run, like the DNS check of the mail domains module. They run again when the module is enabled #38444
+- Maildomains: Upgrading from 6.x no longer enables the mail domains module when the old postfixadmin module was disabled #38444
+- Files: GOTA (edit files locally with Java Web Start) has been removed. It stopped working in 26.0 because of a security fix that binds the session to the access token of its user. Use the assistant to edit files locally #38444
 - Core: Use configured PDF font in header and footer too
 - Core: The uptime check api/up.php now checks that the data folder can be written to. It wrote to the temporary folder twice. A failure to read the free disk space is logged as such, and the log says which folder is full
 - Core: Radio buttons shown as a row of buttons, like Busy/Free in the calendar event dialog, didn't fill their field and had a thicker border on iPhone
