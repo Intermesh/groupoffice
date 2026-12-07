@@ -23,8 +23,16 @@ function listenForVerification() {
 		if (ev.data?.type !== 'pushVerification') {
 			return;
 		}
-		void jmapds('PushSubscription').update(ev.data.pushSubscriptionId, {verificationCode: ev.data.verificationCode})
-			.then(() => stateListeners.forEach(fn => fn()))
+		// Not through the data source: the code often comes before the response that created the subscription, and
+		// an update with the state of the data source fails then
+		const id = ev.data.pushSubscriptionId;
+		void client.jmap("PushSubscription/set", {update: {[id]: {verificationCode: ev.data.verificationCode}}})
+			.then((response: any) => {
+				if (response.notUpdated?.[id]) {
+					throw response.notUpdated[id];
+				}
+				stateListeners.forEach(fn => fn());
+			})
 			.catch(e => console.error("Couldn't verify the push subscription", e));
 	});
 }

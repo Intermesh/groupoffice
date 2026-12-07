@@ -138,13 +138,9 @@ class PushSubscription extends Entity
 			$this->userId = (string) go()->getAuthState()->getUserId();
 			$this->verificationCode = $this->generateVerificationCode();
 			$this->expires = (new DateTime())->add(new \DateInterval('PT1H'));
-			$wasNew = true;
 		}
-		$success = parent::internalSave();
-		if ($success && !empty($wasNew)) {
-			$this->sendVerificationCode();
-		}
-		return $success;
+		// The controller sends the verification code after the commit
+		return parent::internalSave();
 	}
 
 	public function sendVerificationCode()

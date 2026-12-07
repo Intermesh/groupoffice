@@ -24,7 +24,14 @@ class PushSubscription extends EntityController {
 
 	public function set($params)
 	{
-		return $this->defaultSet($params);
+		$response = $this->defaultSet($params);
+
+		// After they are committed, because the browser confirms the code right away, often before this response arrives
+		foreach ($response['created'] ?? [] as $created) {
+			model\PushSubscription::findById($created['id'])?->sendVerificationCode();
+		}
+
+		return $response;
 	}
 
 	public function changes($params)
