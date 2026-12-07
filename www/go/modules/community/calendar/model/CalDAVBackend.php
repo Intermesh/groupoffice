@@ -662,7 +662,8 @@ class CalDAVBackend extends AbstractBackend implements
 			if(!$added) {
 				go()->debug('Could not add event to '.$calendarId);
 			}
-			$event = CalendarEvent::findById(go()->getDbConnection()->getPDO()->lastInsertId());
+			// Not lastInsertId(): that is the ID of an earlier insert when this one didn't add a row
+			$event = CalendarEvent::find()->where(['cce.calendarId' => $calendarId, 'cce.eventId' => $eventId])->single();
 		} else {
 			$mayChange = true;
 			$event = new CalendarEvent();
