@@ -6,6 +6,7 @@ import {
 	ComponentEventMap,
 	datasourcestore,
 	DataSourceStore,
+	DateTime,
 	Format,
 	menu,
 	Notifier,
@@ -98,15 +99,12 @@ class CommentList extends Component<CommentListEventMap> implements StoreCompone
 		const cmps: Component[] = []
 
 		records.forEach((comment) => {
-			let currentDate = Format.date(comment.date);
+			let currentDate = this.formatDayHeader(comment.date);
 
 			if (!lastDate || currentDate !== lastDate) {
 				cmps.push(comp({
 					tagName: "h5",
-					style: {
-						textAlign: "center",
-						padding: "0.8rem 0"
-					},
+					cls: "comment-day",
 					text: currentDate
 				}))
 
@@ -289,25 +287,31 @@ class CommentList extends Component<CommentListEventMap> implements StoreCompone
 				);
 			}
 
+			// The time and the status icon in the top right corner. The day is in the header above.
+			const meta = comp({cls: "comment-meta"},
+				comp({tagName: "span", cls: "comment-time", text: Format.time(comment.date)})
+			);
+
 			if (comment.section === "private") {
-				commentComp.items.add(comp({
+				meta.items.add(comp({
 					tagName: "i",
 					cls: "goui icon comment-mail-status private",
 					title: t("Private")
 				}));
 			} else if (comment.section === "draft") {
-				commentComp.items.add(comp({
+				meta.items.add(comp({
 					tagName: "i",
 					cls: "goui icon comment-mail-status draft",
 					title: t("Draft")
 				}));
 			} else if (comment.mailStatus) {
-				const mimeTypeCmp = comp({
+				meta.items.add(comp({
 					tagName: "i",
 					cls: "goui icon comment-mail-status "+comment.mailStatus, title: comment.mailStatus
-				})
-				commentComp.items.add(mimeTypeCmp);
+				}));
 			}
+
+			commentComp.items.add(meta);
 
 			const labels = comp({
 				cls: "hbox"
@@ -396,6 +400,26 @@ class CommentList extends Component<CommentListEventMap> implements StoreCompone
 			this.fire("listready", {});
 		});
 
+	}
+
+	/**
+	 * The day of a comment for the header above it, like "7 December". Adds the year when it isn't the current year.
+	 */
+	private formatDayHeader(date: string): string {
+		const d = new DateTime(date).toTimezone(Format.timezone);
+
+		// Put the day and month in the order of the user's date format
+		let dayIndex = Format.dateFormat.indexOf('d');
+		if (dayIndex == -1) {
+			dayIndex = Format.dateFormat.indexOf('j');
+		}
+		let format = dayIndex > Format.dateFormat.indexOf('m') ? "F j" : "j F";
+
+		if (d.getYear() !== new DateTime().toTimezone(Format.timezone).getYear()) {
+			format += " Y";
+		}
+
+		return d.format(format);
 	}
 
 	private makeLinksExternal(el: HTMLElement) {

@@ -7,7 +7,7 @@
 .goui .comment-comment {
   border-radius: 0.8rem;
   padding: 0.8rem 1.6rem;
-  padding-right: 3.4rem; // for status icon
+  padding-right: dp(96); // for the time and status icon
   overflow: hidden;
   text-overflow: ellipsis;
   position: relative;
@@ -93,13 +93,34 @@
 }
 
 
+// Header above the comments of a day
+.goui.comment-day {
+  text-align: center;
+  padding: dp(8) 0;
+}
+
+// Time and status icon in the top right corner of a comment
+.goui.comment-meta {
+  position: absolute;
+  top: dp(8);
+  right: dp(16);
+  display: flex;
+  align-items: center;
+  gap: dp(4);
+  margin-top: dp(6);
+  line-height: dp(16);
+}
+
+.goui.comment-time {
+  font-size: .85em;
+  color: $colorTextSecondary;
+  white-space: nowrap;
+}
+
 .goui.comment-mail-status {
 
   &:after {
-    position: absolute;
-    top: dp(8);
-    right: dp(16);
-    margin: dp(6) 0 0 0;
+    margin: 0;
     padding: 0;
     font-size: .85em !important;
     min-height: dp(16);
