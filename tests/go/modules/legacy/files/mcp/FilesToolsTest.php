@@ -445,6 +445,37 @@ class FilesToolsTest extends TestCase
 	}
 
 	/**
+	 * Folders and files with the words in their name come first, then the newest. Temporary files aren't searched.
+	 */
+	public function testSearchRanksNamesAndSkipsTemporaryFiles(): void
+	{
+		$key = $this->key(true);
+		$word = uniqid('zr');
+		$folder = $this->createFolder('mcp');
+		$exact = $this->upload($key, $folder, $word . '.txt', 'exact');
+		$named = $this->upload($key, $folder, 'notes ' . $word . ' 2026.txt', 'named');
+		$sub = $folder->addFolder($word . ' archive');
+		// Newer, but only the path has the word
+		$inPath = $this->upload($key, $sub, 'other.txt', 'path');
+
+		$tmp = Folder::model()->tmpFolder(self::$mcpUser->id);
+		$temp = $this->upload($key, $tmp, $word . ' attachment.txt', 'temporary');
+		try {
+			$this->assertNotNull(\go\core\model\Search::find()->where(['entityTypeId' => File::entityType()->getId(), 'entityId' => $temp['fileId']])->single(), 'temporary files are in the search index');
+
+			$result = $this->ok($this->key(false), 'files_search', ['query' => $word]);
+			$this->assertSame([$exact['fileId'], $named['fileId'], $inPath['fileId']], array_column($result['files'], 'fileId'));
+			$this->assertSame([(string) $sub->id], array_column($result['folders'], 'folderId'));
+
+			$result = $this->ok($this->key(false), 'files_search', ['query' => $word, 'limit' => 1]);
+			$this->assertSame([$exact['fileId']], array_column($result['files'], 'fileId'));
+			$this->assertTrue($result['moreFiles']);
+		} finally {
+			File::model()->findByPk($temp['fileId'], false, true)?->delete(true);
+		}
+	}
+
+	/**
 	 * The folder of an item needs read permission on the item. Creating it needs write permission on the item and a key
 	 * that may change files, because it saves the item.
 	 */
