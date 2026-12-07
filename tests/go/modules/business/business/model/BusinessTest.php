@@ -47,7 +47,10 @@ class BusinessTest extends TestCase
 
 	public function testDeleteWithoutFinanceAndCatalogInstalled(): void
 	{
-		$this->assertFalse(\go\core\model\Module::isInstalled('business', 'finance'), 'This test needs finance not installed');
+		if (\go\core\model\Module::isInstalled('business', 'finance')) {
+			// The upgrade test database has finance installed
+			$this->markTestSkipped('The finance module is installed');
+		}
 
 		$business = new Business();
 		$business->name = uniqid('business');
