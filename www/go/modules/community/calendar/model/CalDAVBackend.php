@@ -294,15 +294,21 @@ class CalDAVBackend extends AbstractBackend implements
 				$events = CalendarEvent::find()
 					->filter(['hideSecret' => 1, 'inCalendars' => $id, 'before' => $end, 'after' => $start]);
 				$groups = self::groupByUri($events);
-				// A resource is served with all its occurrences, also those outside the time range, so the ETag is the same
-				$occurrences = CalendarEvent::find()
-					->filter(['hideSecret' => 1, 'inCalendars' => $id])
-					->andWhere('recurrenceId', '!=', null);
-				foreach($occurrences as $occurrence) {
-					$uri = $occurrence->uri();
-					if(isset($groups[$uri]) && !in_array($occurrence->id, array_map(fn(CalendarEvent $e) => $e->id, $groups[$uri]))) {
-						$groups[$uri][] = $occurrence;
-						usort($groups[$uri], fn(CalendarEvent $a, CalendarEvent $b) => $a->id <=> $b->id);
+				// A resource with more events is served with all of them, also those outside the time range. Group them the
+				// same way here, so the listing has the same ETag as GET.
+				$sharedUris = go()->getDbConnection()->selectSingleValue('uri')
+					->from('calendar_calendar_event')
+					->where(['calendarId' => $id])
+					->groupBy(['uri'])
+					->having('COUNT(*) > 1')
+					->all();
+				$sharedUris = array_values(array_intersect($sharedUris, array_keys($groups)));
+				foreach(array_chunk($sharedUris, 900) as $chunk) {
+					$shared = CalendarEvent::find()
+						->filter(['hideSecret' => 1, 'inCalendars' => $id])
+						->where(['cce.uri' => $chunk]);
+					foreach(self::groupByUri($shared) as $uri => $group) {
+						$groups[$uri] = $group;
 					}
 				}
 				foreach($groups as $uri => $group) {
@@ -388,6 +394,8 @@ class CalDAVBackend extends AbstractBackend implements
 	 * same URI. CalDAV requires all components with the same UID in one resource (RFC 4791 4.1), so they're served
 	 * as one resource.
 	 *
+	 * A resource has only one event without recurrenceId, see oneMainEvent().
+	 *
 	 * @param iterable<CalendarEvent> $events
 	 * @return array<string, CalendarEvent[]> The events by URI, ordered by ID
 	 */
@@ -398,9 +406,40 @@ class CalDAVBackend extends AbstractBackend implements
 			$groups[$event->uri()][] = $event;
 		}
 		foreach($groups as &$group) {
-			usort($group, fn(CalendarEvent $a, CalendarEvent $b) => $a->id <=> $b->id);
+			$group = self::oneMainEvent($group);
 		}
 		return $groups;
+	}
+
+	/**
+	 * Keep one event without recurrenceId of a resource: the series, or else the oldest event.
+	 *
+	 * Older versions could save a copy of an event with the same UID in the calendar of the user, for example an
+	 * occurrence of a series. A VCALENDAR can't hold two events without RECURRENCE-ID with the same UID, so the copy is
+	 * left out. Otherwise the server returned one of them by chance.
+	 *
+	 * @param CalendarEvent[] $events Events with the same URI
+	 * @return CalendarEvent[] Ordered by ID
+	 */
+	private static function oneMainEvent(array $events): array
+	{
+		usort($events, fn(CalendarEvent $a, CalendarEvent $b) => $a->id <=> $b->id);
+		$main = null;
+		foreach($events as $event) {
+			if($event->recurrenceId === null && ($main === null || ($event->isRecurring() && !$main->isRecurring()))) {
+				$main = $event;
+			}
+		}
+		if($main === null) {
+			return $events;
+		}
+		return array_values(array_filter($events, function(CalendarEvent $event) use ($main) {
+			if($event->recurrenceId !== null || $event === $main) {
+				return true;
+			}
+			go()->debug("CalDAV leaves out event " . $event->id . " with the same URI as event " . $main->id);
+			return false;
+		}));
 	}
 
 	/**
@@ -825,17 +864,24 @@ class CalDAVBackend extends AbstractBackend implements
 		go()->debug(")");
 
 		$vCalendar = null;
+		$mainEvent = null;
 		if($type === 'c') {
 			$events = self::eventsByUri($id, $objectUri);
 			$vCalendar = VObject\Reader::read($calendarData, VObject\Reader::OPTION_FORGIVING + VObject\Reader::OPTION_IGNORE_INVALID_LINES);
 			if(!empty($events) && self::isOccurrences($vCalendar, count($events))) {
 				return $this->saveOccurrences($id, $objectUri, $events, $vCalendar);
 			}
+			// the event that GET serves, see oneMainEvent()
+			foreach($events as $event) {
+				if($event->recurrenceId === null) {
+					$mainEvent = $event;
+				}
+			}
 		}
 
 		//$extraData = $this->getDenormalizedData($calendarData);
 		/** @var CalendarEvent $object */
-		$object = $type==='c' ? CalendarEvent::find()->where(['cce.uri'=>$objectUri, 'calendarId'=>$id])->single() :
+		$object = $type==='c' ? ($mainEvent ?? CalendarEvent::find()->where(['cce.uri'=>$objectUri, 'calendarId'=>$id])->single()) :
 			Task::find()->where(['task.tasklistId' => $id, 'task.uid' => $uid])->single();
 		if(!$object){
 			throw new DAV\Exception\NotFound("Object $objectUri not found in calendar $calendarId");

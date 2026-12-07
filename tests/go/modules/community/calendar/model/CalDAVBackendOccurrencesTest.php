@@ -287,6 +287,52 @@ class CalDAVBackendOccurrencesTest extends TestCase
 		$this->assertCount(2, VObject\Reader::read($this->get())->select('VEVENT'));
 	}
 
+	/**
+	 * Older versions could save a copy of an occurrence as an event with the same UID and without recurrenceId. The
+	 * series must be served, not the copy, and the listing must have the same ETag.
+	 */
+	public function testCopyWithTheSameUidIsLeftOut(): void
+	{
+		self::actAs(self::$user->id);
+		$save = function (string $title, string $start, ?object $rule) {
+			$event = new CalendarEvent();
+			$event->calendarId = self::$calendarId;
+			$event->uid = $this->uid;
+			$event->title = $title;
+			$event->timeZone = 'Europe/Berlin';
+			$event->start = new \go\core\util\DateTime($start);
+			$event->duration = 'PT1H30M';
+			if ($rule) {
+				$event->setRecurrenceRule($rule);
+			}
+			$this->assertTrue($event->save(), json_encode($event->getValidationErrors()));
+			$event->icsBlob();
+			return $event;
+		};
+		// the copy is older than the time range of the listing and has the lower ID
+		$copy = $save('Copy', '2025-07-16 14:00:00', null);
+		$series = $save('Series', '2026-06-01 09:00:00', (object) ['frequency' => 'weekly']);
+		$this->assertLessThan($series->id, $copy->id);
+		go()->getDbConnection()->update('calendar_event', ['modifiedAt' => '2026-01-01 00:00:00'], ['uid' => $this->uid])->execute();
+
+		$vcalendar = VObject\Reader::read($this->get($etag));
+		$this->assertCount(1, $vcalendar->select('VEVENT'));
+		$this->assertSame('Series', (string) $vcalendar->VEVENT->SUMMARY);
+		$this->assertTrue(isset($vcalendar->VEVENT->RRULE));
+
+		$this->assertSame(207, $this->request('PROPFIND', '', '<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:getetag/></d:prop></d:propfind>', ['Depth' => '1'], $response));
+		$body = $response->getBodyAsString();
+		$this->assertSame(1, substr_count($body, $this->uri()));
+		$this->assertStringContainsString(htmlspecialchars($etag), $body, 'The listing must have the same ETag as GET');
+
+		// a change from the client goes to the served series, not to the copy
+		$vcalendar->VEVENT->SUMMARY = 'Series changed';
+		$this->assertSame(204, $this->request('PUT', $this->uri(), $vcalendar->serialize(), ['Content-Type' => 'text/calendar']));
+		$titles = go()->getDbConnection()->select('eventId, title')->from('calendar_event')->where(['uid' => $this->uid])->fetchMode(\PDO::FETCH_KEY_PAIR)->all();
+		$this->assertSame('Copy', $titles[$copy->customFieldsModelId()]);
+		$this->assertSame('Series changed', $titles[$series->customFieldsModelId()]);
+	}
+
 	public function testPutChangesOnlyItsOccurrence(): void
 	{
 		$this->inviteTwoOccurrences();
