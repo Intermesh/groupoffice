@@ -1,3 +1,4 @@
+07-12-2026: 26.0.67
 - Calendar: Invitations with several events, like the reminders of Zoom Events with an event per conference day, added another copy to the calendar each time the e-mail was opened, and only the last day was added. Each day is now added once as its own event. Existing copies are not removed #38417
 - Calendar: The "Scan e-mail for invites" task could process unread invitation mails again, because a user without new mail got the position of the previous user in the run. Updates and cancellations could then be applied again
 - Core: Items deleted in another browser, on another device or by a background job stayed visible in open views until the page was reloaded. They now disappear right away
