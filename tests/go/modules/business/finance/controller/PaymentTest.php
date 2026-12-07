@@ -201,4 +201,23 @@ class PaymentTest extends TestCase
 			$this->assertTrue($business->save());
 		}
 	}
+
+	/**
+	 * A payment that doesn't belong to a document of the business would be lost with it, so deleting the business is
+	 * refused with a message instead of a database error #38444
+	 */
+	public function testDeleteBusinessWithPaymentIsRefused(): void
+	{
+		self::actAs(User::ID_SUPER_ADMIN);
+
+		try {
+			Business::delete(['id' => self::$business->id]);
+			$this->fail('Deleting a business with a payment must be refused');
+		} catch (\go\core\exception\UserMessage $e) {
+			$this->assertStringContainsString('payments', $e->getMessage());
+		}
+
+		$this->assertNotNull(Business::findById(self::$business->id), 'The business still exists');
+		$this->assertNotNull(PaymentModel::findById(self::$payment->id), 'The payment still exists');
+	}
 }
