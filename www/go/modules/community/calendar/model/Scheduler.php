@@ -8,6 +8,8 @@ use go\core\exception\JsonPointerException;
 use go\core\http\PostResponseProcessor;
 use go\core\mail\Address;
 use go\core\mail\Attachment;
+use go\core\db\Criteria;
+use go\core\db\Expression;
 use go\core\model\User;
 use go\core\orm\exception\SaveException;
 use go\core\util\DateTime;
@@ -402,14 +404,16 @@ class Scheduler {
 		$uid = (string)$vevent->uid;
 		$recurId = !empty($vevent->{'RECURRENCE-ID'}) ? $vevent->{'RECURRENCE-ID'}->getDateTime()->format('Y-m-d\TH:i:s') : null;
 
-		$existingEvent = CalendarEvent::findForUser($uid, $userId)
-			->andWhere('recurrenceId','=', null)
-			->single();
+		// Invitations go into this calendar. The user doesn't have to own it, see Preferences::$personalCalendarId.
+		// Read the preference here: Calendar::fetchPersonal() creates a calendar when there is none.
+		$user = User::findById($userId, ['id', 'calendarPreferences']);
+		$preferredCalendarId = $user?->calendarPreferences->personalCalendarId ?? null;
+
+		$existingEvent = self::findInCalendarsOf($uid, null, $userId, $preferredCalendarId);
 
 		// if the current user doesn't have the main event of a recurrence we might have it saved for a single recurrence ID
 		if(!$existingEvent && $recurId !== null) {
-			$existingEvent = CalendarEvent::findForUser($uid, $userId)
-				->andWhere('recurrenceId','=', $recurId)->single();
+			$existingEvent = self::findInCalendarsOf($uid, $recurId, $userId, $preferredCalendarId);
 		}
 
 		if($existingEvent) {
@@ -422,31 +426,26 @@ class Scheduler {
 			return null;
 		}
 
-		// still not found. See if an event with the same UID exists in someone else its calendar and add it to ours
-		$eventCalendars = go()->getDbConnection()->select(['t.eventId, GROUP_CONCAT(calendarId) as calendarIds'])
-			->from('calendar_event', 't')
-			->join('calendar_calendar_event', 'c', 'c.eventId = t.eventId', 'LEFT')
-			->where(['uid'=>$uid, 'recurrenceId' => null])->single();
-		if(!$eventCalendars && $recurId !== null) {
-			// this happens when multiple users are invites to the same instance of a recurrence (but not too the series)
-			// we are then reusing the single instance eventdata for multiple calendars.
-			$eventCalendars = go()->getDbConnection()->select(['t.eventId, GROUP_CONCAT(calendarId) as calendarIds'])
-				->from('calendar_event', 't')
-				->join('calendar_calendar_event', 'c', 'c.eventId = t.eventId', 'LEFT')
-				->where(['uid'=>$uid, 'recurrenceId' => $recurId])->single();
-		}
 		$calendarId = Calendar::fetchPersonal($userId);
 		if(!$calendarId) {
 			throw new Exception("No personal calendar yet");
 		}
 
-		if(!empty($eventCalendars['eventId'])) {
+		// still not found. See if an event with the same UID exists in someone else its calendar and add it to ours
+		$eventId = self::eventIdByUid($uid, null);
+		if(!$eventId && $recurId !== null) {
+			// this happens when multiple users are invites to the same instance of a recurrence (but not too the series)
+			// we are then reusing the single instance eventdata for multiple calendars.
+			$eventId = self::eventIdByUid($uid, $recurId);
+		}
+
+		if($eventId) {
 			// add it to the current receivers personal calendar
 			go()->getDbConnection()->insertIgnore('calendar_calendar_event', [
-				['calendarId'=>$calendarId, 'eventId'=>$eventCalendars['eventId'], 'uri' => CalendarEvent::defaultUri($uid)]
+				['calendarId'=>$calendarId, 'eventId'=>$eventId, 'uri' => CalendarEvent::defaultUri($uid)]
 			])->execute();
-			// if added then
-			$event = CalendarEvent::findById(go()->getDbConnection()->getPDO()->lastInsertId());
+			// Not lastInsertId(): when the row exists, the insert is ignored and that returns the ID of an earlier insert
+			$event = CalendarEvent::find()->where(['cce.calendarId' => $calendarId, 'cce.eventId' => $eventId])->single();
 			if($event) {
 				return $event;
 			}
@@ -458,6 +457,49 @@ class Scheduler {
 		$event->replyTo = str_replace('mailto:', '', strtolower((string)$vcalendar->VEVENT[0]->{'ORGANIZER'}));
 
 		return $event;
+	}
+
+	/**
+	 * Find the event of the user with this UID in the calendars they own and in the calendar their invitations go into.
+	 *
+	 * Older versions could save copies with the same UID. The series comes first, then the oldest, like
+	 * CalDAVBackend::oneMainEvent(), so an update of the organizer changes the event that CalDAV clients get.
+	 *
+	 * @param string $uid
+	 * @param string|null $recurrenceId
+	 * @param int $userId
+	 * @param int|string|null $personalCalendarId
+	 * @return CalendarEvent|null
+	 */
+	private static function findInCalendarsOf(string $uid, ?string $recurrenceId, int $userId, int|string|null $personalCalendarId): ?CalendarEvent
+	{
+		$calendars = (new Criteria())->where('cal.ownerId', '=', $userId);
+		if($personalCalendarId) {
+			$calendars->orWhere('cce.calendarId', '=', $personalCalendarId);
+		}
+		return CalendarEvent::findFor($userId)
+			->where('eventdata.uid', '=', $uid)
+			->andWhere('recurrenceId', '=', $recurrenceId)
+			->andWhere($calendars)
+			->orderBy([new Expression('eventdata.recurrenceRule IS NULL'), 'cce.id' => 'ASC'])
+			->single();
+	}
+
+	/**
+	 * The event with this UID in any calendar. The series comes first, then the oldest, see findInCalendarsOf().
+	 *
+	 * @param string $uid
+	 * @param string|null $recurrenceId
+	 * @return int|null
+	 */
+	private static function eventIdByUid(string $uid, ?string $recurrenceId): ?int
+	{
+		$eventId = go()->getDbConnection()->selectSingleValue('eventId')
+			->from('calendar_event')
+			->where(['uid' => $uid, 'recurrenceId' => $recurrenceId])
+			->orderBy([new Expression('recurrenceRule IS NULL'), 'eventId' => 'ASC'])
+			->single();
+		return $eventId ? (int) $eventId : null;
 	}
 
 	private static function processRequest(VCalendar $vcalendar, ?CalendarEvent $event, bool &$alreadyProcessed) {
