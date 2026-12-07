@@ -1,3 +1,10 @@
+- Projects2: Replace GOFS with extensions via a module
+- E-mail: sending with a read notification failed with "Invalid header name or value" when the sender had a long name with non-ASCII characters, like Cyrillic #38444 
+- Core: sorting the links of an item on "Name" failed with "Unknown column 'to'" #38444
+- Core: Use configured PDF font in header and footer too
+- Core: The uptime check api/up.php now checks that the data folder can be written to. It wrote to the temporary folder twice. A failure to read the free disk space is logged as such, and the log says which folder is full
+- Core: Radio buttons shown as a row of buttons, like Busy/Free in the calendar event dialog, didn't fill their field and had a thicker border on iPhone
+- Core: Date fields were taller than the other fields on iPhone
 03-12-2026: 26.0.66
 - Core: The PDF font can be picked in System settings > General, below the language. "Automatic" uses a font for the system language #38438
 - Files: The path above the file list showed HTML entities, like "users/admin/bitte l&ouml;schen". Attaching files to an e-mail and compressing, extracting or pasting files in folders with characters like "&" or "ö" works again. Paths are now encoded where they're shown, also in the recent files list
