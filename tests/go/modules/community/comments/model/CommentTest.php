@@ -322,4 +322,48 @@ class CommentTest extends TestCase
 			Comment::delete(['id' => $draft->id]);
 		}
 	}
+
+	/**
+	 * A comment on an item of a module that is gone, like a module of an older version, must not stop rebuilding the
+	 * search cache #38444
+	 */
+	public function testRebuildSearchWithCommentOfUnavailableEntityType(): void
+	{
+		$db = go()->getDbConnection();
+		$this->assertTrue($db->insert('core_entity', [
+			'name' => uniqid('GoneEntity'),
+			'moduleId' => Comment::entityType()->getModuleId()
+		])->execute());
+		$entityTypeId = (int) $db->getPDO()->lastInsertId();
+		try {
+			$this->assertTrue($db->insert('comments_comment', [
+				'createdAt' => new \DateTime(),
+				'date' => new \DateTime(),
+				'entityId' => 1,
+				'entityTypeId' => $entityTypeId,
+				'text' => 'Comment of a gone module'
+			])->execute());
+			$commentId = (int) $db->getPDO()->lastInsertId();
+
+			// Two buffers, because the rebuild flushes one
+			ob_start();
+			ob_start();
+			try {
+				Comment::rebuildSearchForEntity();
+			} finally {
+				ob_end_clean();
+				ob_end_clean();
+			}
+
+			$comment = Comment::findById($commentId);
+			$this->assertNull($comment->findEntity());
+			$this->assertSame((string) $commentId, $comment->title());
+
+			go()->setAuthState(new TemporaryState(self::$writer->id));
+			$this->assertSame(0, $comment->getPermissionLevel(), "Without the item a user has no permission on the comment");
+		} finally {
+			// Deletes the comment too
+			$db->delete('core_entity', ['id' => $entityTypeId])->execute();
+		}
+	}
 }

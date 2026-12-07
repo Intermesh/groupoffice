@@ -280,7 +280,9 @@ trait SearchableTrait {
 					echo ".";
 
 				} catch (\Throwable $e) {
-					echo "Error: " . $m->id() . ' '. $m->title() ." : " . $e->getMessage() ."\n";
+					// Not the title: it may fail for the same reason, like a comment on an item whose module is gone, and then
+					// stop the whole rebuild
+					echo "Error: " . $m->id() . " : " . $e->getMessage() ."\n";
 					ErrorHandler::logException($e);
 
 					$offset++;
