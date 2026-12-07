@@ -418,7 +418,7 @@ export class EventWindow extends FormWindow<CalendarEvent> {
 			exceptionView = win({
 				title: t('Exceptions'),
 				height:400,
-			}, table({
+			}, comp({cls: "scroll", flex: 1}, table({
 				store: exceptionStore,
 				columns: [
 					column({id: "recurrenceId",htmlEncode:false, header:t('Start'), renderer(v,record) {
@@ -429,7 +429,7 @@ export class EventWindow extends FormWindow<CalendarEvent> {
 					}})
 					}),
 				]
-			}));
+			})));
 
 		exceptionView.show();
 	}
