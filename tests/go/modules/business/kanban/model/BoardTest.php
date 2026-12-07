@@ -100,4 +100,63 @@ class BoardTest extends TestCase
 		$this->assertContains($readable->id, $ids);
 		$this->assertNotContains($private->id, $ids);
 	}
+
+	/**
+	 * Add a card for the task to a new column of the board
+	 */
+	private function addCard(Task $task): void
+	{
+		$db = go()->getDbConnection();
+		$columnId = $db->selectSingleValue('id')->from('business_kanban_board_column')->where('boardId', '=', $this->board->id)->single();
+		if (!$columnId) {
+			$db->insert('business_kanban_board_column', ['boardId' => $this->board->id, 'label' => 'Todo', 'sortOrder' => 0])->execute();
+			$columnId = $db->getPDO()->lastInsertId();
+		}
+		$db->insert('business_kanban_card', [
+			'entityTypeId' => Task::entityType()->getId(),
+			'entityId' => $task->id,
+			'sortOrder' => 0,
+			'columnId' => $columnId,
+			'boardId' => $this->board->id
+		])->execute();
+	}
+
+	private function cardCount(): int
+	{
+		return (int) go()->getDbConnection()->selectSingleValue('count(*)')->from('business_kanban_card')
+			->where('boardId', '=', $this->board->id)->single();
+	}
+
+	/**
+	 * Deleting a list deletes all its tasks at once, so the cards of all of them must go #38444
+	 */
+	public function testDeletingListDeletesCardsOfAllItsTasks(): void
+	{
+		$first = $this->createTask([]);
+		$second = new Task();
+		$second->tasklistId = $first->tasklistId;
+		$second->title = uniqid('backlogtask');
+		$this->assertTrue($second->save(), $second->getValidationErrorsAsString());
+
+		$this->addCard($first);
+		$this->addCard($second);
+		$this->assertSame(2, $this->cardCount());
+
+		$this->assertTrue(TaskList::delete(['id' => $first->tasklistId]));
+		$this->assertSame(0, $this->cardCount());
+	}
+
+	/**
+	 * Deleting a list without tasks deletes no tasks, which the card cleanup must accept #38444
+	 */
+	public function testDeletingEmptyListWorks(): void
+	{
+		$taskList = new TaskList();
+		$taskList->name = uniqid('emptylist');
+		$this->assertTrue($taskList->save(), $taskList->getValidationErrorsAsString());
+		$this->taskLists[] = $taskList;
+
+		$this->assertTrue(TaskList::delete(['id' => $taskList->id]));
+		$this->assertNull(TaskList::findById($taskList->id));
+	}
 }
