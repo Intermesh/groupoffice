@@ -326,11 +326,11 @@ final class GroupOfficeSupportForm
 
 	/**
 	 * Plain text of the visitor to HTML. The text is escaped, never sent as HTML, so code that a customer pastes, like
-	 * <script>, shows as text.
+	 * <script>, shows as text. Not with esc_html(): it doesn't escape entities again, so "&lt;" would show as "<".
 	 */
 	private static function toHtml(string $text): string
 	{
-		return nl2br(esc_html($text), false);
+		return nl2br(htmlspecialchars($text, ENT_QUOTES | ENT_SUBSTITUTE | ENT_HTML5, 'UTF-8'), false);
 	}
 
 	/**
