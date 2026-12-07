@@ -8081,12 +8081,6 @@ parameters:
 			path: ../www/go/modules/community/calendar/Module.php
 
 		-
-			message: '#^PHPDoc tag @param references unknown parameter\: \$onDestroyRemoveEvents$#'
-			identifier: parameter.notFound
-			count: 1
-			path: ../www/go/modules/community/calendar/controller/Calendar.php
-
-		-
 			message: '#^Method go\\modules\\community\\calendar\\controller\\CalendarEvent\:\:countMine\(\) should return int but returns go\\modules\\community\\calendar\\model\\CalendarEvent\|null\.$#'
 			identifier: return.type
 			count: 1

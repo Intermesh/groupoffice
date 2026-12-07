@@ -177,4 +177,72 @@ class FileTest extends TestCase
 		$this->assertSame('Bestätigt café', $file->getContents());
 		$file->delete();
 	}
+
+	/**
+	 * A zip file like the Office formats make, with the entry that tells libmagic which format it is
+	 */
+	private static function officeZip(string $folder): string
+	{
+		$path = tempnam(sys_get_temp_dir(), 'officezip');
+		$zip = new \ZipArchive();
+		$zip->open($path, \ZipArchive::OVERWRITE);
+		$zip->addFromString('[Content_Types].xml', '<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>');
+		$zip->addFromString('_rels/.rels', '<?xml version="1.0"?><Relationships/>');
+		$zip->addFromString($folder . '/document.xml', '<?xml version="1.0"?><x/>');
+		$zip->close();
+		$data = file_get_contents($path);
+		unlink($path);
+		return $data;
+	}
+
+	public static function officeFileProvider(): array
+	{
+		return [
+			'xlsm' => ['report.xlsm', 'xl', 'application/vnd.ms-excel.sheet.macroEnabled.12'],
+			'xlsx' => ['report.xlsx', 'xl', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'],
+			'docm' => ['letter.docm', 'word', 'application/vnd.ms-word.document.macroEnabled.12'],
+			'pptm' => ['slides.pptm', 'ppt', 'application/vnd.ms-powerpoint.presentation.macroEnabled.12'],
+		];
+	}
+
+	/**
+	 * The contents don't tell the Office formats with macros from those without, so their extension decides #38444
+	 */
+	#[DataProvider('officeFileProvider')]
+	public function testContentTypeOfOfficeFileWithMacros(string $name, string $folder, string $contentType)
+	{
+		$file = File::tempFile($name);
+		$file->putContents(self::officeZip($folder));
+		try {
+			$this->assertSame($contentType, $file->getContentType());
+		} finally {
+			$file->delete();
+		}
+	}
+
+	/**
+	 * The extension only refines the type of a zip file. It doesn't change what the contents say.
+	 */
+	public function testExtensionDoesNotOverruleContents()
+	{
+		$headers = $this->outputHeaders('report.xlsm', '<html><body><script>alert(1)</script></body></html>');
+		$this->assertStringStartsWith('attachment;', $headers['Content-Disposition']);
+		$this->assertStringNotContainsString('macroEnabled', $headers['Content-Type']);
+
+		$file = File::tempFile('page.html');
+		$file->putContents(self::officeZip('xl'));
+		try {
+			$this->assertStringNotContainsString('html', $file->getContentType());
+		} finally {
+			$file->delete();
+		}
+	}
+
+	public function testContentTypeOfExtension()
+	{
+		$this->assertSame('application/vnd.ms-excel.sheet.macroEnabled.12', File::contentTypeOfExtension('xlsm'));
+		$this->assertSame('application/vnd.ms-excel', File::contentTypeOfExtension('xls'));
+		$this->assertNull(File::contentTypeOfExtension('notanextension'));
+		$this->assertNull(File::contentTypeOfExtension(''));
+	}
 }

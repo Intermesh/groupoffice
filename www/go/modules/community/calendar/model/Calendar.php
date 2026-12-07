@@ -592,4 +592,23 @@ class Calendar extends AclOwnerEntity {
 
 		return $calendar;
 	}
+
+	/**
+	 * Deletes the search records and links of the events in the calendar. The events themselves go with the database
+	 * cascade, not with CalendarEvent::delete(): that is for a user who deletes an event, and removes it from the
+	 * calendars of the participants too, or declines it.
+	 */
+	protected static function internalDelete(Query $query): bool
+	{
+		$events = (new Query())
+			->select('cce.id')
+			->from('calendar_calendar_event', 'cce')
+			->where('cce.calendarId', 'IN', $query);
+
+		if (!CalendarEvent::deleteSearchAndLinks($events)) {
+			return false;
+		}
+
+		return parent::internalDelete($query);
+	}
 }

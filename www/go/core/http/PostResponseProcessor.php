@@ -23,11 +23,8 @@ class PostResponseProcessor extends Singleton {
 	 */
 	public function runTasks() : void
 	{
-		if (empty($this->tasks)) {
-			return;
-		}
-
-		foreach ($this->tasks as $task) {
+		// A task runs only once, also when this is called again. Tasks that a task adds run as well.
+		while ($task = array_shift($this->tasks)) {
 			try {
 				call_user_func($task);
 			}catch (Throwable $e) {

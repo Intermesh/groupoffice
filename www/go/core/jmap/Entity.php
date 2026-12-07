@@ -7,6 +7,7 @@ use Exception;
 use GO\Base\Exception\AccessDenied;
 use go\core\App;
 use go\core\ErrorHandler;
+use go\core\http\PostResponseProcessor;
 use go\core\model\Alert;
 use go\core\model\Module;
 use go\core\orm\Property;
@@ -483,11 +484,35 @@ abstract class Entity  extends OrmEntity {
 		 	->groupWhere()
 			->andWhere($query->getTableAlias() . '.filesFolderId', '!=', null);
 
-		 $ids = $idsQuery->all();
+		$ids = $idsQuery->all();
+		if (empty($ids)) {
+			return true;
+		}
 
+		// Deleting folders is slow, so it's done after the response. The IDs must be read now, because they're gone with
+		// the entities.
+		PostResponseProcessor::get()->addTask(function () use ($ids) {
+			static::internalDeleteFilesFolders(static::unreferencedFolderIds($ids));
+		});
 
+		return true;
+	}
 
-		return static::internalDeleteFilesFolders($ids);
+	/**
+	 * Leave out the folders that entities still use, for example when the delete was rolled back
+	 *
+	 * @param int[] $folderIds
+	 * @return int[]
+	 */
+	protected static function unreferencedFolderIds(array $folderIds): array
+	{
+		$referenced = go()->getDbConnection()
+			->selectSingleValue('filesFolderId')
+			->from(static::getMapping()->getPrimaryTable()->getName())
+			->where('filesFolderId', 'IN', $folderIds)
+			->all();
+
+		return array_values(array_diff($folderIds, $referenced));
 	}
 
 	protected static function internalDeleteFilesFolders(array $folderIds): bool

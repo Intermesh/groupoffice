@@ -170,13 +170,18 @@ class Comment extends AclItemEntity {
 	/**
 	 * Find the entity this comment belongs to.
 	 *
-	 * @return Entity|ActiveRecord
+	 * @return Entity|ActiveRecord|null Null when the item or its module is not available
 	 * @noinspection PhpDocMissingThrowsInspection
 	 */
 	public function findEntity() {
 
 		if(!isset($this->relatedEntity)) {
-			$e = EntityType::findById($this->entityTypeId);
+			try {
+				$e = EntityType::findById($this->entityTypeId);
+			} catch (Exception) {
+				// The module of the item is not available, for example a module that was removed after an upgrade
+				return null;
+			}
 			$cls = $e->getClassName();
 			if (is_a($cls, ActiveRecord::class, true)) {
 				$this->relatedEntity = $cls::model()->findByPk($this->entityId, false, true);
@@ -233,6 +238,11 @@ class Comment extends AclItemEntity {
 
 		if(go()->getAuthState()->isAdmin()) {
 			return Acl::LEVEL_MANAGE;
+		}
+
+		// Without the item there is nothing to check the permission on
+		if(!$this->findEntity()) {
+			return 0;
 		}
 
 		$requiredLevel = isset($this->section) ? Acl::LEVEL_WRITE : Acl::LEVEL_READ;
@@ -322,8 +332,13 @@ class Comment extends AclItemEntity {
 			return false;
 		}
 
+		$entity = $this->findEntity();
+		if(!$entity) {
+			// Only an admin can get here, because the permission level is 0 without the item
+			return true;
+		}
+
 		if($added) {
-			$entity = $this->findEntity();
 			if(method_exists($entity, 'onCommentAdded')) {
 				$entity->onCommentAdded($this);
 			}elseif(property_exists($entity, 'lastContactAt')) {
@@ -456,6 +471,9 @@ class Comment extends AclItemEntity {
 		}
 
 		$entity = $this->findEntity();
+		if(!$entity) {
+			return;
+		}
 
 		foreach($new as $username) {
 			$userId = User::find(['id'])->selectSingleValue('id')->where('username', '=', $username)->single();

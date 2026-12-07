@@ -48,6 +48,7 @@ class FilesToolProvider implements ToolProvider
 		$tools = [
 			new ListFolder($key),
 			new EntityFolder($key),
+			new SearchFiles($key),
 			new Download($key)
 		];
 		foreach ($items as $item) {

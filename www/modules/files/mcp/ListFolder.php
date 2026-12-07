@@ -29,7 +29,8 @@ class ListFolder extends FilesTool
 	{
 		return 'List folders and files. Without folderId it returns your personal folder and the folders shared with you. '
 			. 'With folderId it returns the subfolders and files of that folder. Download a file with files_download. Get '
-			. 'the folder of an item, like a project or contact, with files_entity_folder.';
+			. 'the folder of an item, like a project or contact, with files_entity_folder. Find folders and files by name with '
+			. 'files_search.';
 	}
 
 	public function getInputSchema(): array

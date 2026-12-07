@@ -79,8 +79,26 @@ $updates['202212051053'][] = "alter table pa_mailboxes
 $updates['202404231045'][] = "alter table pa_mailboxes
     add fts boolean default false not null after smtpAllowed;";
 
-$updates['202503251427'][] = "update core_module set enabled=0 where name='postfixadmin'";
-$updates['202503251427'][] = function() {
-    echo "Installing maildomains module";
+// The enabled state of postfixadmin is read before it's disabled, so maildomains gets the same state. It stays null
+// when an earlier run already did the first update. Changed in place (#38444): installations that ran these updates
+// skip them, because the number of updates stays the same.
+$postfixadminWasEnabled = null;
+$updates['202503251427'][] = function() use (&$postfixadminWasEnabled) {
+    $postfixadminWasEnabled = (bool) go()->getDbConnection()
+        ->selectSingleValue('enabled')
+        ->from('core_module')
+        ->where('name', '=', 'postfixadmin')
+        ->andWhere('package IS NULL')
+        ->single();
+
+    go()->getDbConnection()->exec("update core_module set enabled=0 where name='postfixadmin'");
+};
+$updates['202503251427'][] = function() use (&$postfixadminWasEnabled) {
+    echo "Installing maildomains module\n";
     \go\modules\community\maildomains\Module::get()->install();
+
+    if ($postfixadminWasEnabled === false) {
+        echo "Disabling maildomains module because postfixadmin was disabled\n";
+        go()->getDbConnection()->update('core_module', ['enabled' => false], ['package' => 'community', 'name' => 'maildomains'])->execute();
+    }
 };

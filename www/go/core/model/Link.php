@@ -558,6 +558,13 @@ class Link extends AclItemEntity
 		if(isset($sort['toEntity'])) {
 			$sort->renameKey('toEntity','eTo.name' );
 		}
+
+		// The "Name" columns of the link grids sort on these
+		foreach(['to', 'name', 'toName'] as $key) {
+			if(isset($sort[$key])) {
+				$sort->renameKey($key, 'search.name');
+			}
+		}
 		return parent::sort($query, $sort);
 	}
 
