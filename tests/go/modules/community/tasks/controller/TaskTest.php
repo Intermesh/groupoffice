@@ -1,10 +1,12 @@
 <?php
 namespace go\modules\community\tasks\controller;
 
+use go\core\auth\State;
 use go\core\auth\TemporaryState;
 use go\core\http\Exception as HttpException;
 use go\core\model\Acl;
 use go\core\model\Group;
+use go\core\model\Module;
 use go\core\model\User;
 use go\modules\community\tasks\model\Task as TaskModel;
 use go\modules\community\tasks\model\TaskList;
@@ -85,6 +87,10 @@ class TaskTest extends TestCase
 		$user = User::findById($this->user->id);
 		$user->groups = array_values(array_diff($user->groups, [Group::ID_INTERNAL]));
 		$this->assertTrue($user->save(), $user->getValidationErrorsAsString());
+
+		// The module rights are cached per user ID during the request, also by other tests in the same run
+		(new \ReflectionProperty(Module::class, 'userRightsCache'))->setValue(null, []);
+		(new \ReflectionProperty(State::class, 'classRights'))->setValue(null, []);
 
 		go()->setAuthState(new TemporaryState($this->user->id));
 		try {
