@@ -340,5 +340,24 @@ class EntityFromParamsTest extends \go\core\jmap\EntityController
 		// ok: go-entity-from-params-without-acl
 		$user = User::findById($params['userId']);
 	}
-}
 
+	public static function onTaskDelete(\go\core\orm\Query $query)
+	{
+		// ruleid: go-delete-query-single
+		$task = Task::find()->mergeWith(clone $query)->single();
+		// ruleid: go-delete-query-single
+		$id = Task::find()->mergeWith(clone $query)->selectSingleValue('id')->single();
+
+		$tasks = Task::find()->mergeWith(clone $query);
+		// ruleid: go-delete-query-single
+		$task = $tasks->single();
+
+		// ok: go-delete-query-single
+		$ids = Task::find()->mergeWith(clone $query)->selectSingleValue('id')->all();
+		// ok: go-delete-query-single
+		$count = Task::find()->mergeWith(clone $query)->selectSingleValue('count(*)')->single();
+		// ok: go-delete-query-single
+		foreach (Task::find()->mergeWith(clone $query) as $task) {
+		}
+	}
+}

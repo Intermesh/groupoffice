@@ -697,3 +697,36 @@ rules:
       - pattern-not-inside: |
           if (<... $AUTH->isAdmin() ...>) { ... }
           ...
+
+  # ---------------------------------------------------------------------------------------------------------------
+  # Deleting
+  # ---------------------------------------------------------------------------------------------------------------
+
+  - id: go-delete-query-single
+    languages: [php]
+    severity: ERROR
+    message: >-
+      A delete query can be for none or many entities, like all tasks of a list that is deleted. single() only returns
+      the first one, or null when there are none. Loop over the entities, or select their IDs with
+      selectSingleValue('id')->all() and handle them all at once.
+    metadata:
+      category: correctness
+    paths:
+      exclude:
+        - "**/vendor/**"
+        - "**/node_modules/**"
+    patterns:
+      - pattern-either:
+          - pattern: $A->mergeWith(...)->single()
+          - pattern: $A->mergeWith(...)->$M(...)->single()
+          - pattern: $A->mergeWith(...)->$M(...)->$N(...)->single()
+          # The query was stored in a variable first
+          - patterns:
+              - pattern-inside: |
+                  $E = $A->mergeWith(...);
+                  ...
+              - pattern-either:
+                  - pattern: $E->single()
+                  - pattern: $E->$M(...)->single()
+      # A count, sum or other aggregate returns one value for all entities
+      - pattern-not-regex: (?i)selectSingleValue\(\s*["'](count|sum|min|max|avg)\s*\(
