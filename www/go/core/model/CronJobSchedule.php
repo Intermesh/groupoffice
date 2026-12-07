@@ -10,6 +10,7 @@ use go\core\jmap\Entity;
 use go\core\model\Module as ModuleModel;
 use go\core\orm\exception\SaveException;
 use go\core\orm\Mapping;
+use go\core\orm\Query;
 use go\core\util\DateTime;
 use go\core\validate\ErrorCode;
 use Exception;
@@ -175,14 +176,7 @@ class CronJobSchedule extends Entity
 	 */
 	public static function runNext(): bool
 	{
-		$now = (new self)->getLocalDateTime();
-		$jobs = CronJobSchedule::find()->where('enabled', '=', true)
-						->andWhere((new Criteria())
-							->andWhere('nextRunAt', '<=', $now)
-							->orWhere('nextRunAt', 'IS', null)
-						)
-						->orderBy(['nextRunAt' => 'ASC'])
-						->all();
+		$jobs = static::findDue()->all();
 
 		if(count($jobs) === 0) {
 			return false;
@@ -193,6 +187,28 @@ class CronJobSchedule extends Entity
 			$job->run();
 		}
 		return true;
+	}
+
+	/**
+	 * Find the enabled jobs that are due or not scheduled yet, the first due first.
+	 *
+	 * A job of a disabled module isn't due. It keeps its own enabled state, so it runs again when the module is enabled.
+	 *
+	 * @return Query<static>
+	 */
+	public static function findDue(): Query
+	{
+		$now = (new self)->getLocalDateTime();
+		$query = static::find();
+		$alias = $query->getTableAlias();
+		return $query->join('core_module', 'module', 'module.id = ' . $alias . '.moduleId')
+			->where($alias . '.enabled', '=', true)
+			->andWhere('module.enabled', '=', true)
+			->andWhere((new Criteria())
+				->andWhere($alias . '.nextRunAt', '<=', $now)
+				->orWhere($alias . '.nextRunAt', 'IS', null)
+			)
+			->orderBy([$alias . '.nextRunAt' => 'ASC']);
 	}
 
 	/**
