@@ -233,6 +233,7 @@ class FilesToolsTest extends TestCase
 		$this->assertContains('files_list', $names);
 		$this->assertContains('files_entity_folder', $names);
 		$this->assertContains('files_download', $names);
+		$this->assertContains('files_search', $names);
 		$this->assertNotContains('files_create_folder', $names, 'creating folders needs write access');
 		$this->assertNotContains('files_upload', $names, 'uploading needs write access');
 		$this->assertNotContains('files_move', $names, 'moving needs write access');
@@ -381,6 +382,66 @@ class FilesToolsTest extends TestCase
 		foreach (['1 OR 1', '-1', null] as $id) {
 			$this->error($key, 'files_list', ['folderId' => $id ?? [1]], '"folderId" must be');
 		}
+	}
+
+	/**
+	 * Search finds folders and files by the words in their name and path, but only those the user may read
+	 */
+	public function testSearch(): void
+	{
+		$key = $this->key(false);
+		$word = uniqid('zq');
+		$folder = $this->createFolder('mcp');
+		$sub = $folder->addFolder($word . ' reports');
+		$file = $this->upload($this->key(true), $sub, 'quarterly.txt', 'Q');
+		$this->assertNotNull(\go\core\model\Search::find()->where(['entityTypeId' => File::entityType()->getId(), 'entityId' => $file['fileId']])->single(), 'the search index is updated when a file is saved');
+
+		$result = $this->ok($key, 'files_search', ['query' => $word]);
+		$this->assertSame([(string) $sub->id], array_column($result['folders'], 'folderId'));
+		$this->assertSame([$file['fileId']], array_column($result['files'], 'fileId'), 'a word of the path finds the files in the folder');
+		$this->assertStringEndsWith($word . ' reports/quarterly.txt', $result['files'][0]['path']);
+		$this->assertFalse($result['moreFiles']);
+
+		$this->assertSame([$file['fileId']], array_column($this->ok($key, 'files_search', ['query' => 'quarter ' . $word])['files'], 'fileId'), 'the start of a word matches');
+		$this->assertSame([], $this->ok($key, 'files_search', ['query' => 'nomatch ' . $word])['files'], 'all words must match');
+
+		$result = $this->ok($key, 'files_search', ['query' => $word, 'type' => 'file']);
+		$this->assertArrayNotHasKey('folders', $result);
+		$this->assertCount(1, $result['files']);
+
+		// In a folder: only its subfolders and their files
+		$result = $this->ok($key, 'files_search', ['query' => $word, 'folderId' => (string) $folder->id]);
+		$this->assertSame([(string) $sub->id], array_column($result['folders'], 'folderId'));
+		$this->assertSame([$file['fileId']], array_column($result['files'], 'fileId'));
+		$result = $this->ok($key, 'files_search', ['query' => $word, 'folderId' => (string) $sub->id]);
+		$this->assertSame([], $result['folders'], 'not the folder itself');
+		$this->assertSame([$file['fileId']], array_column($result['files'], 'fileId'));
+		$other = $this->createFolder('other');
+		$result = $this->ok($key, 'files_search', ['query' => $word, 'folderId' => (string) $other->id]);
+		$this->assertSame([], $result['folders']);
+		$this->assertSame([], $result['files']);
+
+		// Folders of other users that the user may not read
+		self::actAs(User::ID_SUPER_ADMIN);
+		$hidden = self::$private->addFolder($word . ' hidden');
+		try {
+			$this->assertFalse($hidden->isNew);
+			$this->assertNotNull(\go\core\model\Search::find()->where(['entityTypeId' => Folder::entityType()->getId(), 'entityId' => $hidden->id])->single(), 'the hidden folder is in the search index');
+			self::actAs(self::$mcpUser->id);
+			$result = $this->ok($key, 'files_search', ['query' => $word]);
+			$this->assertNotContains((string) $hidden->id, array_column($result['folders'], 'folderId'));
+			$this->error($key, 'files_search', ['query' => $word, 'folderId' => (string) self::$private->id], 'wasn\'t found');
+		} finally {
+			self::actAs(User::ID_SUPER_ADMIN);
+			$hidden->delete(true);
+			self::actAs(self::$mcpUser->id);
+		}
+
+		foreach (['', ' ', '!!', ['x']] as $query) {
+			$this->error($key, 'files_search', ['query' => $query], '"query" must');
+		}
+		$this->error($key, 'files_search', ['query' => $word, 'type' => 'contact'], '"type" must');
+		$this->error($this->key(null), 'files_search', ['query' => $word], 'files_search');
 	}
 
 	/**
