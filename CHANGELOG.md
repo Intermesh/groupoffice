@@ -1,3 +1,4 @@
+- Calendar: fix 'access denied' error in case a user does not have access to the comments module
 - Tasks, Support: The "Assign me" button also shows when someone else is responsible, as "Take over", so you can take over a task or ticket
 - Files: A file opened in Office through WebDAV, WOPI or OnlyOffice still showed as locked after its lock had expired, for example when Office didn't unlock the file when it was closed #38430
 - Files: AI assistants can get the folder of a project of the projects module (projects2) and of items of other older modules with the MCP tool files_entity_folder. It only accepted items of newer modules, like Project3 and Contact #38420
