@@ -110,4 +110,5 @@ return array (
   'Task list' => 'Takenlijst',
   'Tasklists' => 'Takenlijsten',
   'Tasks in this list will be shown in the calendar' => 'Taken in deze lijst worden in de agenda getoond',
+  'Take over' => 'Overnemen',
 );

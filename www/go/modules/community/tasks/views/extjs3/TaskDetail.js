@@ -266,7 +266,9 @@ go.modules.community.tasks.TaskDetail = Ext.extend(go.detail.Panel, {
 		// this.deleteItem.setDisabled(this.data.permissionLevel < go.permissionLevels.writeAndDelete);
 		this.deleteItem.setVisible(this.data.permissionLevel >= go.permissionLevels.writeAndDelete);
 
-		this.assignMeBtn.setVisible(!this.data.responsibleUserId);
+		// Also offer it when someone else is responsible, so a ticket or task can be taken over
+		this.assignMeBtn.setVisible(this.data.responsibleUserId != go.User.id);
+		this.assignMeBtn.setText(this.data.responsibleUserId ? t("Take over") : t("Assign me"));
 
 		if (this.privateComments) {
 			this.privateComments.load(this.data.id);
