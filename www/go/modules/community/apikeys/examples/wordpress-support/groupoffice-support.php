@@ -2,7 +2,7 @@
 /**
  * Plugin Name: GroupOffice Support Form
  * Description: Example plugin that adds a support form to WordPress with the [groupoffice_support_form] shortcode. A submitted form becomes a ticket in the GroupOffice Support module through the JMAP API.
- * Version: 1.0.0
+ * Version: 1.1.0
  * Requires PHP: 8.0
  * Author: Intermesh BV
  * License: AGPLv3
@@ -10,17 +10,19 @@
  *
  * How it works
  *
- * 1. The visitor fills in name, e-mail, subject and message.
+ * 1. The visitor fills in name, e-mail, subject and message, and may attach files.
  * 2. The plugin checks the nonce, a honeypot field, a signed timestamp (bots submit too fast), a rate limit per IP
  *    address and in total, and optionally a Cloudflare Turnstile CAPTCHA.
  * 3. It finds the customer in GroupOffice by e-mail address (Principal/query, users first, like the IMAP import does),
  *    or creates a contact in the configured address book.
- * 4. It creates a SupportTicket in the configured support list with the message as description.
+ * 4. It uploads the attachments and creates a SupportTicket in the configured support list. The message is the first
+ *    comment of the ticket, posted as the customer with mailStatus "received", like a message imported from e-mail.
  *
- * The message is deliberately not posted as a comment. GroupOffice mails a comment that isn't written by the customer
- * to the customer, so a form that posts comments could be abused to send e-mail to any address. A ticket created
- * through the API doesn't send an auto-reply either: only agents get the "new ticket" notification, when the support
- * list has it enabled.
+ * GroupOffice mails a comment of anyone but the customer to the customer. A comment with mailStatus "received" is the
+ * customer's own message and isn't mailed. GroupOffice only allows this for the first comment of a ticket that the API
+ * user created, since 26.0.67. On older versions the plugin puts the message in the description of the ticket and
+ * doesn't offer attachments: there a comment would be mailed, and the form could be abused to send e-mail to any
+ * address.
  *
  * The API key is only used on the WordPress server and never sent to the browser.
  */
@@ -33,6 +35,9 @@ final class GroupOfficeSupportForm
 {
 	private const OPTION = 'gosupport_settings';
 	private const NONCE_ACTION = 'gosupport_submit';
+
+	/** The first version of GroupOffice that accepts the message of the customer as comment */
+	private const COMMENT_VERSION = '26.0.67';
 
 	private const MAX_NAME = 100;
 	private const MAX_SUBJECT = 200;
@@ -62,9 +67,52 @@ final class GroupOfficeSupportForm
 			'minSeconds' => 5,         // Minimum time between showing and submitting the form
 			'maxPerIp' => 3,           // Tickets per IP address per hour
 			'maxTotal' => 30,          // Tickets in total per hour
+			'maxFiles' => 3,           // Attachments per ticket, 0 to turn them off
+			'maxFileSize' => 5,        // MB per attachment
+			'fileTypes' => 'jpg,jpeg,png,gif,pdf,txt,doc,docx,xls,xlsx,odt,ods',
 			'turnstileSiteKey' => '',
 			'turnstileSecret' => '',
 		]);
+	}
+
+	/**
+	 * Whether GroupOffice accepts the message as first comment, so attachments are possible too.
+	 *
+	 * Checks the version of GroupOffice once per 12 hours. Use the "gosupport_supports_comment" filter to override it,
+	 * for example for a development version that has the feature but still reports the previous version number.
+	 */
+	private static function supportsComment(): bool
+	{
+		$s = self::settings();
+		$version = get_transient('gosupport_server_version');
+		if ($version === false && !empty($s['url']) && !empty($s['apiKey'])) {
+			try {
+				$version = (new GroupOfficeSupportJmapClient($s['url'], $s['apiKey']))->getVersion();
+				set_transient('gosupport_server_version', $version, 12 * HOUR_IN_SECONDS);
+			} catch (Throwable $e) {
+				error_log('GroupOffice support form: could not get the version of GroupOffice: ' . $e->getMessage());
+				$version = '';
+			}
+		}
+
+		$supported = is_string($version) && $version !== '' && version_compare($version, self::COMMENT_VERSION, '>=');
+		return (bool)apply_filters('gosupport_supports_comment', $supported, $version);
+	}
+
+	/**
+	 * @return string[] Allowed file extensions, lower case
+	 */
+	private static function fileTypes(): array
+	{
+		return array_values(array_filter(array_map(
+			fn($ext) => strtolower(trim($ext, " .\t\n\r")),
+			explode(',', (string)self::settings()['fileTypes'])
+		)));
+	}
+
+	private static function attachmentsEnabled(): bool
+	{
+		return (int)self::settings()['maxFiles'] > 0 && self::supportsComment();
 	}
 
 	// ----- Form -------------------------------------------------------------------------------------------------
@@ -96,8 +144,9 @@ final class GroupOfficeSupportForm
 		if (!empty($s['turnstileSiteKey'])) {
 			wp_enqueue_script('cf-turnstile', 'https://challenges.cloudflare.com/turnstile/v0/api.js', [], null, true);
 		}
+		$attachments = self::attachmentsEnabled();
 		?>
-		<form class="gosupport-form" method="post">
+		<form class="gosupport-form" method="post"<?php if ($attachments) echo ' enctype="multipart/form-data"'; ?>>
 			<?php wp_nonce_field(self::NONCE_ACTION, 'gosupport_nonce'); ?>
 			<input type="hidden" name="gosupport_token" value="<?php echo esc_attr(self::createTimeToken()); ?>">
 
@@ -124,6 +173,19 @@ final class GroupOfficeSupportForm
 				<label for="gosupport_message"><?php esc_html_e('Message', 'groupoffice-support'); ?></label><br>
 				<textarea id="gosupport_message" name="gosupport_message" rows="8" required maxlength="<?php echo self::MAX_MESSAGE; ?>"><?php echo $message; ?></textarea>
 			</p>
+
+			<?php if ($attachments): ?>
+				<p>
+					<label for="gosupport_files"><?php esc_html_e('Attachments', 'groupoffice-support'); ?></label><br>
+					<input type="file" id="gosupport_files" name="gosupport_files[]" multiple
+						accept="<?php echo esc_attr(implode(',', array_map(fn($ext) => '.' . $ext, self::fileTypes()))); ?>"><br>
+					<small><?php echo esc_html(sprintf(
+						/* translators: 1: number of files, 2: size in MB, 3: file types */
+						__('At most %1$d files of %2$d MB each: %3$s', 'groupoffice-support'),
+						(int)$s['maxFiles'], (int)$s['maxFileSize'], implode(', ', self::fileTypes())
+					)); ?></small>
+				</p>
+			<?php endif; ?>
 
 			<?php if (!empty($s['turnstileSiteKey'])): ?>
 				<div class="cf-turnstile" data-sitekey="<?php echo esc_attr($s['turnstileSiteKey']); ?>"></div>
@@ -157,7 +219,17 @@ final class GroupOfficeSupportForm
 
 	public static function handleSubmit(): void
 	{
-		if ($_SERVER['REQUEST_METHOD'] !== 'POST' || empty($_POST['gosupport_submit'])) {
+		if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+			return;
+		}
+
+		// When the request is larger than post_max_size of PHP, $_POST and $_FILES are empty
+		if (empty($_POST) && !empty($_SERVER['CONTENT_LENGTH']) && is_singular() && has_shortcode((string)get_post()?->post_content, 'groupoffice_support_form')) {
+			self::$result = ['type' => 'error', 'message' => __('The attachments are too large.', 'groupoffice-support')];
+			return;
+		}
+
+		if (empty($_POST['gosupport_submit'])) {
 			return;
 		}
 
@@ -210,7 +282,9 @@ final class GroupOfficeSupportForm
 		$name = sanitize_text_field(wp_unslash($_POST['gosupport_name'] ?? ''));
 		$email = sanitize_email(wp_unslash($_POST['gosupport_email'] ?? ''));
 		$subject = sanitize_text_field(wp_unslash($_POST['gosupport_subject'] ?? ''));
-		$message = sanitize_textarea_field(wp_unslash($_POST['gosupport_message'] ?? ''));
+		// Not sanitize_textarea_field(): it removes everything between < and >, like code a customer pasted. The message
+		// is escaped when it's sent.
+		$message = trim(wp_check_invalid_utf8(wp_unslash((string)($_POST['gosupport_message'] ?? '')), true));
 
 		if ($name === '' || $subject === '' || $message === '' || !is_email($email)) {
 			throw new GroupOfficeSupportUserError(__('Please fill in all fields with a valid e-mail address.', 'groupoffice-support'));
@@ -219,23 +293,116 @@ final class GroupOfficeSupportForm
 			throw new GroupOfficeSupportUserError(__('One of the fields is too long.', 'groupoffice-support'));
 		}
 
+		$asComment = self::supportsComment();
+		$files = $asComment ? self::validateFiles() : [];
+
 		// Count the attempt only after the cheap checks, so a bot that fails them doesn't lock out a real visitor
 		self::checkRateLimit((int)$s['maxPerIp'], (int)$s['maxTotal']);
 
 		$client = new GroupOfficeSupportJmapClient($s['url'], $s['apiKey']);
 		$customerId = $client->findOrCreateCustomer($email, $name, $s['addressBookId']);
-		$client->createTicket(
-			(string)$s['tasklistId'],
-			$customerId,
-			$subject,
-			sprintf(
+
+		if (!$asComment) {
+			$client->createTicketWithDescription((string)$s['tasklistId'], $customerId, $subject, sprintf(
 				"%s\n%s: %s\n%s: %s\n\n%s",
 				__('Submitted with the website support form', 'groupoffice-support'),
 				__('Name', 'groupoffice-support'), $name,
 				__('E-mail', 'groupoffice-support'), $email,
 				$message
-			)
-		);
+			));
+			return;
+		}
+
+		$attachments = [];
+		foreach ($files as $file) {
+			$attachments[] = [
+				'blobId' => $client->upload($file['tmp_name'], $file['name'], $file['type']),
+				'name' => $file['name'],
+			];
+		}
+
+		$client->createTicketWithComment((string)$s['tasklistId'], $customerId, $subject, self::toHtml($message), $attachments);
+	}
+
+	/**
+	 * Plain text of the visitor to HTML. The text is escaped, never sent as HTML.
+	 *
+	 * GroupOffice refuses a comment that looks like a script, also when it's escaped or encoded, like a customer who
+	 * pastes code with <script>. Then the ticket would be created without its message. The look-alikes ‹ and › replace
+	 * < and >, and a zero-width space breaks "javascript:", "style=" and encoded characters like %3C, so the message
+	 * reads the same and is accepted.
+	 */
+	private static function toHtml(string $text): string
+	{
+		$zw = "\u{200B}";
+		$text = str_replace(['<', '>'], ['‹', '›'], $text);
+		$text = preg_replace([
+			'/(script|mocha|binding)(\s*):/iu',    // javascript: and the like
+			'/(style)(\s*)=/iu',                   // style=...expression()
+			'/%(?=[0-9a-f]{2})/iu',                // URL encoding: %3C
+			'/(&#|\\\\)(?=x[0-9a-f])/iu',          // hexadecimal codes: &#x3C; \x3C
+		], ["$1$zw$2:", "$1$zw$2=", "%$zw", "$1$zw"], $text);
+		return nl2br(esc_html($text), false);
+	}
+
+	/**
+	 * Checks the uploaded files: number, size and type. The type is detected from the file name and content by
+	 * WordPress, not taken from the browser.
+	 *
+	 * @return array<array{tmp_name: string, name: string, type: string}>
+	 * @throws GroupOfficeSupportUserError
+	 */
+	private static function validateFiles(): array
+	{
+		$s = self::settings();
+		if ((int)$s['maxFiles'] <= 0 || empty($_FILES['gosupport_files']['name']) || !is_array($_FILES['gosupport_files']['name'])) {
+			return [];
+		}
+
+		$upload = $_FILES['gosupport_files'];
+		$maxSize = (int)$s['maxFileSize'] * MB_IN_BYTES;
+		$allowed = self::fileTypes();
+		$files = [];
+
+		foreach ($upload['name'] as $i => $originalName) {
+			$error = (int)$upload['error'][$i];
+			if ($error === UPLOAD_ERR_NO_FILE) {
+				continue;
+			}
+			if ($error === UPLOAD_ERR_INI_SIZE || $error === UPLOAD_ERR_FORM_SIZE || ($error === UPLOAD_ERR_OK && $upload['size'][$i] > $maxSize)) {
+				throw new GroupOfficeSupportUserError(sprintf(
+					/* translators: 1: file name, 2: size in MB */
+					__('The file "%1$s" is larger than %2$d MB.', 'groupoffice-support'), $originalName, (int)$s['maxFileSize']));
+			}
+			if ($error !== UPLOAD_ERR_OK || !is_uploaded_file($upload['tmp_name'][$i])) {
+				throw new GroupOfficeSupportUserError(sprintf(
+					/* translators: %s: file name */
+					__('The file "%s" could not be uploaded.', 'groupoffice-support'), $originalName));
+			}
+
+			$name = sanitize_file_name(wp_unslash($originalName));
+			$check = wp_check_filetype_and_ext($upload['tmp_name'][$i], $name);
+			$ext = strtolower((string)($check['ext'] ?: pathinfo($name, PATHINFO_EXTENSION)));
+			if (empty($check['type']) || !in_array($ext, $allowed, true)) {
+				throw new GroupOfficeSupportUserError(sprintf(
+					/* translators: 1: file name, 2: file types */
+					__('The file "%1$s" is not allowed. Allowed are: %2$s', 'groupoffice-support'), $originalName, implode(', ', $allowed)));
+			}
+
+			$files[] = [
+				'tmp_name' => $upload['tmp_name'][$i],
+				'name' => $check['proper_filename'] ?: $name,
+				'type' => $check['type'],
+			];
+		}
+
+		if (count($files) > (int)$s['maxFiles']) {
+			throw new GroupOfficeSupportUserError(sprintf(
+				/* translators: %d: number of files */
+				__('You can attach at most %d files.', 'groupoffice-support'), (int)$s['maxFiles']));
+		}
+
+		return $files;
 	}
 
 	/**
@@ -310,6 +477,9 @@ final class GroupOfficeSupportForm
 		$old = self::settings();
 		$input = is_array($input) ? $input : [];
 
+		// Another server or key may have another version
+		delete_transient('gosupport_server_version');
+
 		return [
 			'url' => esc_url_raw(rtrim(trim($input['url'] ?? ''), '/')),
 			// Leave the key field empty to keep the stored key. The page never shows it.
@@ -319,6 +489,9 @@ final class GroupOfficeSupportForm
 			'minSeconds' => max(0, (int)($input['minSeconds'] ?? 5)),
 			'maxPerIp' => max(0, (int)($input['maxPerIp'] ?? 3)),
 			'maxTotal' => max(0, (int)($input['maxTotal'] ?? 30)),
+			'maxFiles' => max(0, (int)($input['maxFiles'] ?? 3)),
+			'maxFileSize' => max(1, (int)($input['maxFileSize'] ?? 5)),
+			'fileTypes' => preg_replace('/[^a-z0-9,]/', '', strtolower((string)($input['fileTypes'] ?? ''))),
 			'turnstileSiteKey' => sanitize_text_field($input['turnstileSiteKey'] ?? ''),
 			'turnstileSecret' => !empty($input['turnstileSecret']) ? sanitize_text_field($input['turnstileSecret']) : (empty($input['turnstileSiteKey']) ? '' : $old['turnstileSecret']),
 		];
@@ -343,6 +516,13 @@ final class GroupOfficeSupportForm
 		<div class="wrap">
 			<h1>GroupOffice Support</h1>
 			<p><?php esc_html_e('Put the [groupoffice_support_form] shortcode on a page to show the form.', 'groupoffice-support'); ?></p>
+			<?php if (!empty($s['url']) && !self::supportsComment()): ?>
+				<div class="notice notice-warning inline"><p><?php echo esc_html(sprintf(
+					/* translators: %s: version number */
+					__('GroupOffice %s or newer is needed for attachments and to add the message as comment. With this version the message is the description of the ticket.', 'groupoffice-support'),
+					self::COMMENT_VERSION
+				)); ?></p></div>
+			<?php endif; ?>
 			<form method="post" action="options.php">
 				<?php settings_fields('gosupport'); ?>
 				<table class="form-table">
@@ -354,6 +534,9 @@ final class GroupOfficeSupportForm
 					$field('minSeconds', __('Minimum seconds to fill in', 'groupoffice-support'), __('Faster submits are refused as automated.', 'groupoffice-support'), 'number');
 					$field('maxPerIp', __('Tickets per IP address per hour', 'groupoffice-support'), __('0 is unlimited.', 'groupoffice-support'), 'number');
 					$field('maxTotal', __('Tickets in total per hour', 'groupoffice-support'), __('0 is unlimited. Limits a flood from many addresses.', 'groupoffice-support'), 'number');
+					$field('maxFiles', __('Attachments per ticket', 'groupoffice-support'), __('0 turns attachments off.', 'groupoffice-support'), 'number');
+					$field('maxFileSize', __('Maximum size per attachment (MB)', 'groupoffice-support'), __('PHP limits uploads too, with upload_max_filesize and post_max_size.', 'groupoffice-support'), 'number');
+					$field('fileTypes', __('Allowed file types', 'groupoffice-support'), __('Extensions separated by commas, e.g. jpg,png,pdf.', 'groupoffice-support'));
 					$field('turnstileSiteKey', __('Cloudflare Turnstile site key', 'groupoffice-support'), __('Optional CAPTCHA.', 'groupoffice-support'));
 					$field('turnstileSecret', __('Cloudflare Turnstile secret key', 'groupoffice-support'), '', 'password');
 					?>
@@ -381,6 +564,45 @@ final class GroupOfficeSupportJmapClient
 {
 	public function __construct(private string $url, private string $apiKey)
 	{
+	}
+
+	/**
+	 * The version of GroupOffice, from the JMAP session
+	 */
+	public function getVersion(): string
+	{
+		$response = wp_remote_get($this->url . '/api/jmap.php', [
+			'timeout' => 10,
+			'headers' => ['Authorization' => 'Bearer ' . $this->apiKey],
+		]);
+		$session = $this->decode($response);
+		return (string)($session['version'] ?? '');
+	}
+
+	/**
+	 * Uploads a file
+	 *
+	 * @return string The blob ID
+	 */
+	public function upload(string $path, string $name, string $type): string
+	{
+		$response = wp_remote_post($this->url . '/api/upload.php', [
+			'timeout' => 60,
+			'headers' => [
+				'Authorization' => 'Bearer ' . $this->apiKey,
+				'Content-Type' => $type,
+				// RFC 5987 encoding, which also keeps line breaks out of the header
+				'X-File-Name' => "UTF-8''" . rawurlencode($name),
+			],
+			'body' => file_get_contents($path),
+		]);
+		$blob = $this->decode($response, 201);
+		// "blobId" for older versions
+		$id = $blob['id'] ?? $blob['blobId'] ?? null;
+		if (empty($id)) {
+			throw new RuntimeException('GroupOffice did not return a blob ID for ' . $name);
+		}
+		return (string)$id;
 	}
 
 	/**
@@ -419,25 +641,62 @@ final class GroupOfficeSupportJmapClient
 	}
 
 	/**
-	 * Creates a support ticket. The message is the description, not a comment, see the top of this file.
+	 * Creates a support ticket with the message of the customer as first comment, in one request.
+	 *
+	 * The comment has mailStatus "received": it's the customer's own message, so GroupOffice doesn't mail it to the
+	 * customer and shows the customer as author. Needs GroupOffice 26.0.67 or newer.
+	 *
+	 * @param string $html The message as HTML
+	 * @param array<array{blobId: string, name: string}> $attachments
+	 * @return string Ticket ID
+	 */
+	public function createTicketWithComment(string $tasklistId, string $customerId, string $title, string $html, array $attachments): string
+	{
+		$responses = $this->request([
+			['SupportTicket/set', ['create' => ['t' => $this->ticket($tasklistId, $customerId, $title)]], 't'],
+			['Comment/set', ['create' => ['c' => [
+				'entity' => 'SupportTicket',
+				// The ID of the ticket created by the call above
+				'#entityId' => ['resultOf' => 't', 'name' => 'SupportTicket/set', 'path' => '/created/t/id'],
+				'text' => $html,
+				'mailStatus' => 'received',
+				'attachments' => $attachments,
+			]]], 'c'],
+		]);
+
+		$ticketId = $this->createdId($responses, 't', 't');
+		try {
+			$this->createdId($responses, 'c', 'c');
+		} catch (RuntimeException $e) {
+			// The ticket exists without the message. The API user may not delete it, so tell the admin which one it is.
+			throw new RuntimeException('Ticket ' . $ticketId . ' was created, but its message was not saved: ' . $e->getMessage(), 0, $e);
+		}
+		return $ticketId;
+	}
+
+	/**
+	 * Creates a support ticket with the message as description, for GroupOffice versions before 26.0.67
 	 *
 	 * @return string Ticket ID
 	 */
-	public function createTicket(string $tasklistId, string $customerId, string $title, string $description): string
+	public function createTicketWithDescription(string $tasklistId, string $customerId, string $title, string $description): string
 	{
-		$today = gmdate('Y-m-d');
 		$responses = $this->request([
-			['SupportTicket/set', ['create' => ['t' => [
-				'tasklistId' => $tasklistId,
-				'customerId' => $customerId,
-				'title' => $title,
-				'description' => $description,
-				'start' => $today,
-				'due' => gmdate('Y-m-d', strtotime('+1 day')),
-			]]], 't'],
+			['SupportTicket/set', ['create' => ['t' => $this->ticket($tasklistId, $customerId, $title) + ['description' => $description]]], 't'],
 		]);
 
 		return $this->createdId($responses, 't', 't');
+	}
+
+	private function ticket(string $tasklistId, string $customerId, string $title): array
+	{
+		return [
+			'tasklistId' => $tasklistId,
+			'customerId' => $customerId,
+			'title' => $title,
+			'start' => gmdate('Y-m-d'),
+			'due' => gmdate('Y-m-d', strtotime('+1 day')),
+		];
 	}
 
 	private function request(array $calls): array
@@ -451,13 +710,21 @@ final class GroupOfficeSupportJmapClient
 			'body' => wp_json_encode($calls),
 		]);
 
+		return $this->decode($response);
+	}
+
+	/**
+	 * @param array|WP_Error $response
+	 */
+	private function decode($response, int $expectedCode = 200): array
+	{
 		if (is_wp_error($response)) {
 			throw new RuntimeException('Request to GroupOffice failed: ' . $response->get_error_message());
 		}
 
 		$code = wp_remote_retrieve_response_code($response);
 		$body = wp_remote_retrieve_body($response);
-		if ($code !== 200) {
+		if ($code !== $expectedCode) {
 			throw new RuntimeException('GroupOffice returned HTTP ' . $code . ': ' . substr($body, 0, 500));
 		}
 

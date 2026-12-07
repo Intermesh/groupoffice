@@ -7,16 +7,27 @@ Use it as a starting point. It is an example, not a maintained plugin.
 
 ## What it does
 
-1. The `[groupoffice_support_form]` shortcode shows a form with name, e-mail, subject and message.
+1. The `[groupoffice_support_form]` shortcode shows a form with name, e-mail, subject, message and attachments.
 2. A submitted form is checked against automated submissions:
    - a WordPress nonce,
    - a hidden honeypot field,
    - a signed timestamp: a form submitted faster than the minimum time is refused,
    - a rate limit per IP address and in total per hour,
-   - optionally a [Cloudflare Turnstile](https://www.cloudflare.com/products/turnstile/) CAPTCHA.
+   - optionally a [Cloudflare Turnstile](https://www.cloudflare.com/products/turnstile/) CAPTCHA,
+   - the number, size and type of the attachments. WordPress detects the type from the file, not from the browser.
 3. The customer is found by e-mail address: first a user, then a contact. If there is none, the plugin creates a
    contact in the configured address book.
-4. The plugin creates a ticket in the configured support list with the message as description.
+4. The plugin uploads the attachments and creates a ticket in the configured support list. The message is the first
+   comment of the ticket, from the customer, with the attachments. It looks like a ticket that was sent by e-mail.
+
+### GroupOffice version
+
+The message as comment and the attachments need GroupOffice 26.0.67 or newer. The plugin checks the version (once per
+12 hours). With an older version the message is the description of the ticket, and the form has no attachments. The
+settings page shows a warning then.
+
+Use the `gosupport_supports_comment` filter only for a development version that has the feature but reports an older
+version number. On an older version a comment of the API user is mailed to the address in the form.
 
 GroupOffice doesn't send an e-mail to the address that was entered in the form. Only the agents get a notification,
 when "Notify agents" is enabled for the support list. The customer gets an e-mail only when an agent replies.
@@ -37,7 +48,7 @@ WordPress is compromised, delete the key in System settings → API keys right a
 2. Create a **support list** just for the website, e.g. "Website".
 3. Create an **address book** for new customers from the website, e.g. "Website customers".
 4. Create a **user** for the API, e.g. "wordpress". It needs no password login.
-5. Give this user access to the Support and Address book modules.
+5. Give this user access to the Support, Address book and Comments modules.
 6. Give the user:
    - **Create** permission on the website support list,
    - **Create** permission on the website address book.
@@ -70,11 +81,22 @@ add_filter('gosupport_client_ip', function (string $ip): string {
 
 Don't use `X-Forwarded-For` unless your proxy overwrites it: visitors can set it themselves.
 
-## Why the message isn't a comment
+## The message as comment
 
-The support client posts the first message as a comment. When an API user posts a comment on someone else's ticket,
-GroupOffice treats it as an agent reply and e-mails it to the customer. A public form that does this can be abused to
-send e-mail to any address. The plugin therefore puts the message in the description of the ticket.
+GroupOffice mails a comment on a ticket to the customer, unless the customer wrote it. When an API user posts a comment
+for a customer, GroupOffice would mail it to the address in the form, so the form could be used to send e-mail to any
+address.
+
+The plugin posts the message with `"mailStatus": "received"`, like a message that GroupOffice imported from e-mail.
+GroupOffice then shows the customer as the author and doesn't mail it. It only allows this for the first comment of a
+ticket that the API user created itself. Any other comment of the API user is mailed to the customer.
+
+GroupOffice refuses a comment that looks like a script, also when it's escaped, for example when a customer pastes code
+with `<script>`. The plugin replaces `<` and `>` with the look-alikes `‹` and `›`, and puts an invisible space in
+`javascript:`, `style=` and encoded characters like `%3C`. The message reads the same.
+
+If the comment is refused anyway, the ticket exists without its message. The PHP error log of WordPress has the ticket
+number.
 
 ## API calls
 
@@ -95,11 +117,28 @@ When nothing is found:
 
 The customer ID is the principal ID: a user ID like `"4"`, or `"Contact:<id>"` for a contact.
 
+Every attachment is uploaded to `<url>/api/upload.php` as the request body, with the headers `Content-Type` and
+`X-File-Name: UTF-8''<URL-encoded name>`. The response has the blob ID in `id`.
+
+The ticket and its first comment are created in one request. The comment refers to the new ticket with a result
+reference:
+
 ```json
-[["SupportTicket/set", {"create": {"t": {
-	"tasklistId": "3", "customerId": "Contact:57", "title": "Subject",
-	"description": "Message", "start": "2026-12-07", "due": "2026-12-08"
-}}}, "t"]]
+[
+	["SupportTicket/set", {"create": {"t": {
+		"tasklistId": "3", "customerId": "Contact:57", "title": "Subject",
+		"start": "2026-12-07", "due": "2026-12-08"
+	}}}, "t"],
+	["Comment/set", {"create": {"c": {
+		"entity": "SupportTicket",
+		"#entityId": {"resultOf": "t", "name": "SupportTicket/set", "path": "/created/t/id"},
+		"text": "Message as HTML",
+		"mailStatus": "received",
+		"attachments": [{"blobId": "4fdc...", "name": "invoice.pdf"}]
+	}}}, "c"]
+]
 ```
+
+Before 26.0.67 the plugin sends `"description": "Message"` with the ticket instead of the comment.
 
 More about the API: https://www.group-office.com/docs/latest/developer/jmap.html

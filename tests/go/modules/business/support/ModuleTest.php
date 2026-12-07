@@ -27,7 +27,10 @@ class ModuleTest extends TestCase
 	private $authState;
 	private static User $customer;
 	private static User $agent;
+	private static User $apiUser;
 	private static SupportList $list;
+	/** @var string[] Tickets created by a test */
+	private array $ticketIds = [];
 	private static SupportTicket $ticket;
 
 	public static function setUpBeforeClass(): void
@@ -39,6 +42,7 @@ class ModuleTest extends TestCase
 
 			self::$customer = self::createUser('supportcustomer');
 			self::$agent = self::createUser('supportagent');
+			self::$apiUser = self::createUser('supportapi');
 
 			self::$list = new SupportList();
 			self::$list->name = uniqid('support');
@@ -47,7 +51,9 @@ class ModuleTest extends TestCase
 				Group::ID_EVERYONE => null,
 				Group::ID_ADMINS => Acl::LEVEL_MANAGE,
 				self::$customer->getPersonalGroup()->id => SupportList::ACL_LEVEL_SUBMIT_AS_CUSTOMER,
-				self::$agent->getPersonalGroup()->id => Acl::LEVEL_WRITE
+				self::$agent->getPersonalGroup()->id => Acl::LEVEL_WRITE,
+				// Like the API user of a form on a website
+				self::$apiUser->getPersonalGroup()->id => Acl::LEVEL_CREATE
 			]);
 			self::$list->notifyCustomerReplyEnabled = true;
 			self::assertTrue(self::$list->save(), self::$list->getValidationErrorsAsString());
@@ -77,7 +83,7 @@ class ModuleTest extends TestCase
 			SupportList::delete(['id' => self::$list->id]);
 		}
 		$ids = [];
-		foreach (['customer', 'agent'] as $prop) {
+		foreach (['customer', 'agent', 'apiUser'] as $prop) {
 			if (isset(self::$$prop)) {
 				$ids[] = self::$$prop->id;
 			}
@@ -98,7 +104,12 @@ class ModuleTest extends TestCase
 	{
 		Mailer::$sendingDisabled = null;
 		go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
-		Comment::delete(['entityId' => self::$ticket->id, 'entityTypeId' => SupportTicket::entityType()->getId()]);
+		foreach (array_merge([self::$ticket->id], $this->ticketIds) as $id) {
+			Comment::delete(['entityId' => $id, 'entityTypeId' => SupportTicket::entityType()->getId()]);
+		}
+		if ($this->ticketIds) {
+			SupportTicket::delete(['id' => $this->ticketIds]);
+		}
 		go()->setAuthState($this->authState);
 	}
 
@@ -195,6 +206,98 @@ class ModuleTest extends TestCase
 		]]);
 
 		$this->assertArrayHasKey('reply', $result['created'], json_encode($result));
+	}
+
+	/**
+	 * Create a ticket for the customer as the API user, like a form on a website does
+	 */
+	private function createTicketAsApiUser(): SupportTicket
+	{
+		go()->setAuthState(new TemporaryState(self::$apiUser->id));
+		$ticket = new SupportTicket();
+		$ticket->tasklistId = self::$list->id;
+		$ticket->title = 'Question from the website';
+		$ticket->customerId = (string) self::$customer->id;
+		$this->assertTrue($ticket->save(), $ticket->getValidationErrorsAsString());
+		$this->ticketIds[] = $ticket->id;
+		return $ticket;
+	}
+
+	/**
+	 * Create comments through JMAP as the given user
+	 *
+	 * @return \ArrayObject The Comment/set response
+	 */
+	private function createCommentsAs(User $user, string $ticketId, array $comments): \ArrayObject
+	{
+		go()->setAuthState(new TemporaryState($user->id));
+		$create = [];
+		foreach ($comments as $key => $values) {
+			$create[$key] = ['entity' => 'SupportTicket', 'entityId' => $ticketId, 'text' => $key] + $values;
+		}
+		return (new CommentController())->set(['create' => $create]);
+	}
+
+	/**
+	 * The question of a ticket submitted with a form on a website is posted by the API user as the customer. It's the
+	 * customer's own message, so it isn't mailed: with sending disabled an agent reply would be refused.
+	 */
+	public function testApiUserPostsFirstCommentAsCustomer(): void
+	{
+		Mailer::$sendingDisabled = 'Sending is disabled in this test.';
+		$ticket = $this->createTicketAsApiUser();
+
+		$result = $this->createCommentsAs(self::$apiUser, $ticket->id, ['question' => ['mailStatus' => Comment::MAIL_STATUS_RECEIVED]]);
+		$this->assertArrayHasKey('question', $result['created'] ?? [], json_encode($result));
+
+		go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
+		$comment = Comment::findById($result['created']['question']['id']);
+		$this->assertSame((string) self::$customer->id, (string) $comment->createdBy);
+		$this->assertSame(Comment::MAIL_STATUS_RECEIVED, $comment->mailStatus);
+		$this->assertNull($comment->mimeMessageId);
+	}
+
+	public function testOnlyFirstCommentCanBePostedAsCustomer(): void
+	{
+		$ticket = $this->createTicketAsApiUser();
+		$result = $this->createCommentsAs(self::$apiUser, $ticket->id, ['question' => ['mailStatus' => Comment::MAIL_STATUS_RECEIVED]]);
+		$this->assertArrayHasKey('question', $result['created'] ?? [], json_encode($result));
+
+		$result = $this->createCommentsAs(self::$apiUser, $ticket->id, ['second' => ['mailStatus' => Comment::MAIL_STATUS_RECEIVED]]);
+		$this->assertArrayHasKey('mailStatus', $result['notCreated']['second']['validationErrors'] ?? [], json_encode($result));
+	}
+
+	public function testCommentOnTicketOfSomeoneElseCannotBePostedAsCustomer(): void
+	{
+		// The ticket of the fixtures is created by the administrator and has no comments
+		foreach ([self::$agent, self::$apiUser, self::$customer] as $user) {
+			$result = $this->createCommentsAs($user, self::$ticket->id, ['comment' => ['mailStatus' => Comment::MAIL_STATUS_RECEIVED]]);
+			$this->assertArrayHasKey('mailStatus', $result['notCreated']['comment']['validationErrors'] ?? [], $user->username . ': ' . json_encode($result));
+		}
+	}
+
+	/**
+	 * A private note isn't a message of the customer. The API user may not write private notes at all, with create
+	 * permission only, so it's refused either way.
+	 */
+	public function testPrivateCommentCannotBePostedAsCustomer(): void
+	{
+		$ticket = $this->createTicketAsApiUser();
+		$result = $this->createCommentsAs(self::$apiUser, $ticket->id, ['note' => ['mailStatus' => Comment::MAIL_STATUS_RECEIVED, 'section' => 'private']]);
+		$this->assertEmpty($result['created'], json_encode($result));
+		$this->assertArrayHasKey('note', $result['notCreated'] ?? [], json_encode($result));
+	}
+
+	/**
+	 * Without "received" a comment of the API user is a reply to the customer, which is mailed
+	 */
+	public function testOtherCommentOfApiUserIsAReply(): void
+	{
+		Mailer::$sendingDisabled = 'Sending is disabled in this test.';
+		$ticket = $this->createTicketAsApiUser();
+
+		$result = $this->createCommentsAs(self::$apiUser, $ticket->id, ['reply' => []]);
+		$this->assertArrayHasKey('section', $result['notCreated']['reply']['validationErrors'] ?? [], json_encode($result));
 	}
 
 	/**
