@@ -636,4 +636,59 @@ class CalDAVBackendPermissionTest extends TestCase
 		$this->assertSame('Moved by organizer', $row['title']);
 		$this->assertSame(1, (int) $row['sequence']);
 	}
+
+	/**
+	 * A VCALENDAR with only single occurrences of a series, like invitations to occurrences without the series (#38417)
+	 */
+	private function occurrencesIcs(string $uid, string $title, string ...$recurrenceIds): string
+	{
+		$ics = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Test//EN\r\n";
+		foreach ($recurrenceIds as $recurrenceId) {
+			$ics .= "BEGIN:VEVENT\r\nUID:$uid\r\nDTSTAMP:20261001T100000Z\r\nRECURRENCE-ID:$recurrenceId\r\n" .
+				"DTSTART:$recurrenceId\r\nDURATION:PT1H\r\nSUMMARY:$title\r\nEND:VEVENT\r\n";
+		}
+		return $ics . "END:VCALENDAR\r\n";
+	}
+
+	public function testReadOnlyUserCannotWriteOccurrences(): void
+	{
+		$uid = uniqid('davperm');
+		$this->actAs($this->users['owner']->id);
+		foreach (['20271001T100000Z', '20271008T100000Z'] as $recurrenceId) {
+			$event = new CalendarEvent();
+			$event->calendarId = $this->shared->id;
+			$event = ICalendarHelper::parseVObject($this->occurrencesIcs($uid, 'Original', $recurrenceId), $event);
+			$this->assertTrue($event->save(), json_encode($event->getValidationErrors()));
+			$this->eventIds[] = $event->customFieldsModelId();
+		}
+		$file = CalendarEvent::defaultUri($uid);
+		$titles = fn() => go()->getDbConnection()->selectSingleValue('title')->from('calendar_event')->where(['uid' => $uid])->all();
+
+		// change an occurrence and add one
+		$this->assertSame(403, $this->put('reader', $this->shared->id, $file, $this->occurrencesIcs($uid, 'Changed', '20271001T100000Z', '20271008T100000Z')));
+		$this->assertSame(403, $this->put('reader', $this->shared->id, $file, $this->occurrencesIcs($uid, 'Changed', '20271001T100000Z', '20271015T100000Z')));
+		$this->assertSame(403, $this->put('reader', $this->shared->id, 'new-' . $file, $this->occurrencesIcs(uniqid('davperm'), 'New', '20271001T100000Z', '20271008T100000Z')));
+
+		$this->assertSame(['Original', 'Original'], $titles());
+
+		// The Sabre ACL refuses these requests before the backend gets them. The backend must refuse them too.
+		$this->actAs($this->users['reader']->id);
+		$backend = new CalDAVBackend();
+		$calls = [
+			fn() => $backend->updateCalendarObject('c-' . $this->shared->id, $file, $this->occurrencesIcs($uid, 'Changed', '20271001T100000Z', '20271015T100000Z')),
+			fn() => $backend->createCalendarObject('c-' . $this->shared->id, 'new-' . $file, $this->occurrencesIcs(uniqid('davperm'), 'New', '20271001T100000Z', '20271008T100000Z')),
+		];
+		foreach ($calls as $call) {
+			try {
+				$call();
+				$this->fail('The backend saved occurrences in a calendar the user can only read');
+			} catch (DAV\Exception\Forbidden $e) {
+			}
+		}
+		$this->assertSame(['Original', 'Original'], $titles());
+
+		// the writer may change them
+		$this->assertSame(204, $this->put('writer', $this->shared->id, $file, $this->occurrencesIcs($uid, 'Changed', '20271001T100000Z', '20271008T100000Z')));
+		$this->assertSame(['Changed', 'Changed'], $titles());
+	}
 }

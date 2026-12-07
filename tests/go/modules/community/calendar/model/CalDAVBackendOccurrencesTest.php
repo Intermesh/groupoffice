@@ -257,6 +257,36 @@ class CalDAVBackendOccurrencesTest extends TestCase
 		$this->assertStringContainsString(htmlspecialchars($etag), $response->getBodyAsString());
 	}
 
+	public function testOccurrencesWithTimeZone(): void
+	{
+		// like Outlook sends them: a RECURRENCE-ID in a time zone and a VTIMEZONE
+		$vtimezone = "BEGIN:VTIMEZONE\r\nTZID:Europe/Berlin\r\n" .
+			"BEGIN:STANDARD\r\nDTSTART:16011028T030000\r\nRRULE:FREQ=YEARLY;BYDAY=-1SU;BYMONTH=10\r\nTZOFFSETFROM:+0200\r\nTZOFFSETTO:+0100\r\nEND:STANDARD\r\n" .
+			"BEGIN:DAYLIGHT\r\nDTSTART:16010325T020000\r\nRRULE:FREQ=YEARLY;BYDAY=-1SU;BYMONTH=3\r\nTZOFFSETFROM:+0100\r\nTZOFFSETTO:+0200\r\nEND:DAYLIGHT\r\n" .
+			"END:VTIMEZONE\r\n";
+		$vevent = fn(string $date, string $partStat) => str_replace(
+			["RECURRENCE-ID:{$date}T153000", "DTSTART:{$date}T153000"],
+			["RECURRENCE-ID;TZID=Europe/Berlin:{$date}T153000", "DTSTART;TZID=Europe/Berlin:{$date}T153000"],
+			$this->vevent("{$date}T153000", "{$date}T153000", $partStat)
+		);
+		$ics = fn(string $partStat) => "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Test//EN\r\n" . $vtimezone .
+			$vevent('20270406', 'NEEDS-ACTION') . $vevent('20270504', $partStat) . "END:VCALENDAR\r\n";
+
+		$this->assertSame(201, $this->request('PUT', $this->uri(), $ics('NEEDS-ACTION'), ['Content-Type' => 'text/calendar']));
+		$this->assertSame(['2027-04-06T15:30:00', '2027-05-04T15:30:00'], array_keys($this->occurrences()));
+
+		$data = VObject\Reader::read($this->get());
+		$this->assertCount(1, $data->select('VTIMEZONE'), 'The time zone must be served once');
+		$this->assertCount(2, $data->select('VEVENT'));
+
+		// sending it back must change the occurrences and not add new ones
+		$this->assertSame(204, $this->request('PUT', $this->uri(), $ics('ACCEPTED'), ['Content-Type' => 'text/calendar']));
+		$occurrences = $this->occurrences();
+		$this->assertSame(['2027-04-06T15:30:00', '2027-05-04T15:30:00'], array_keys($occurrences));
+		$this->assertSame('accepted', $occurrences['2027-05-04T15:30:00']['status']);
+		$this->assertCount(2, VObject\Reader::read($this->get())->select('VEVENT'));
+	}
+
 	public function testPutChangesOnlyItsOccurrence(): void
 	{
 		$this->inviteTwoOccurrences();

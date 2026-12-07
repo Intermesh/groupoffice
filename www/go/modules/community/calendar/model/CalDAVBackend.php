@@ -916,26 +916,33 @@ class CalDAVBackend extends AbstractBackend implements
 	 */
 	private function saveOccurrences(int|string $calendarId, string $objectUri, array $events, VObject\Component\VCalendar $vcalendar): null
 	{
+		self::checkCollectionPermission('c', $calendarId, Acl::LEVEL_WRITE);
+
 		$byRecurrenceId = [];
 		foreach($events as $event) {
 			$byRecurrenceId[$event->recurrenceId] = $event;
 		}
 
+		// Check every occurrence before saving one, so a refused request changes nothing
+		$occurrences = [];
 		foreach($vcalendar->select('VEVENT') as $vevent) {
 			$recurrenceId = self::recurrenceIdOf($vevent);
+			$event = $byRecurrenceId[$recurrenceId] ?? null;
+			if($event && !$event->hasPermissionLevel(Acl::LEVEL_WRITE)) {
+				throw new DAV\Exception\Forbidden("Permission denied");
+			}
 
 			$occurrence = new VObject\Component\VCalendar(isset($vcalendar->PRODID) ? ['PRODID' => (string) $vcalendar->PRODID] : []);
 			foreach($vcalendar->select('VTIMEZONE') as $vtimezone) {
 				$occurrence->add(clone $vtimezone);
 			}
 			$occurrence->add(clone $vevent);
-			$data = $occurrence->serialize();
+			$occurrences[] = [$recurrenceId, $event, $occurrence];
+		}
 
-			$event = $byRecurrenceId[$recurrenceId] ?? null;
+		foreach($occurrences as [$recurrenceId, $event, $occurrence]) {
+			$data = $occurrence->serialize();
 			if($event) {
-				if(!$event->hasPermissionLevel(Acl::LEVEL_WRITE)) {
-					throw new DAV\Exception\Forbidden("Permission denied");
-				}
 				$mayChange = self::mayChange($event, $occurrence);
 			} else {
 				$mayChange = true;
