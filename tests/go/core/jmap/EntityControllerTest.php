@@ -81,6 +81,33 @@ class EntityControllerTest extends TestCase {
 		$this->assertCount(2, $model->map);
   }
 
+	/**
+	 * A user may be allowed to create an item they can't read. The item is saved, so the create must succeed with only
+	 * its ID instead of an error, which would make the client create it again.
+	 */
+	public function testCreateWithoutReadPermissionReturnsOnlyId(): void
+	{
+		$bController = new class extends BController {
+			protected function canRead(Entity $entity): bool
+			{
+				return false;
+			}
+		};
+
+		$result = $bController->set([
+			'create' => [
+				'b' => ['propA' => 'unreadableA', 'propB' => 'unreadableB', 'propE' => 'unreadableE']
+			]
+		]);
+
+		$this->assertEmpty($result['notCreated'] ?? null, json_encode($result));
+		$this->assertSame(['id'], array_keys($result['created']['b']), json_encode($result));
+
+		$id = $result['created']['b']['id'];
+		$this->assertNotNull(B::findById($id), 'The item was saved');
+		B::delete(['id' => $id]);
+	}
+
 	public function testResultReference() {
 
 		$router = new Router();
