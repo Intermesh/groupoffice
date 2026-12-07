@@ -277,4 +277,6 @@ return [
 	'Print week and workweek in a grid with hours' => 'Imprimer la semaine et la semaine de travail dans une grille avec les heures',
 	'Only events from the first day of last month onward are published' => 'Seuls les événements à partir du premier jour du mois dernier sont publiés',
 	'Public URL' => 'URL publique',
+	'Excluded' => 'Supprimée',
+	'Override' => 'Modifiée',
 ];

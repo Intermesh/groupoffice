@@ -85,6 +85,17 @@ class NoteTest extends TestCase
 		$this->assertStringNotContainsString("<script", $note->content);
 	}
 
+	public function testHtmlWithTextAboutScriptsIsAllowed()
+	{
+		$content = "<p>Use &lt;script&gt; in the head. Set javascript: false</p>";
+		$note = $this->createNote($content . '<img src="x" onerror="alert(1)">');
+		$this->assertTrue($note->save(), json_encode($note->getValidationErrors()));
+
+		$note = Note::findById($note->id);
+		$this->assertStringContainsString($content, $note->content);
+		$this->assertStringNotContainsStringIgnoringCase("onerror", $note->content);
+	}
+
 	public function testInvalidTypeIsRejected()
 	{
 		$note = $this->createNote("Hello", "rtf");

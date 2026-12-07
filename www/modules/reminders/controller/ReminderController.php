@@ -75,11 +75,8 @@ class ReminderController extends \GO\Base\Controller\AbstractModelController{
 			$params['model_type_id']=0;
 		}
 
+		// Removes scripts and event handlers. Text that only mentions a script, like "&lt;script&gt;", is allowed.
 		$params['text'] =  StringUtil::sanitizeHtml($params['text'], false);
-
-		if (StringUtil::detectXSS($params['text'], false)) {
-			throw new \Exception("Scripts are not allowed in the reminder text.");
-		}
 		
 		$params['manual'] = 1;
 		$params['vtime']=$params['time']=$params['date'].' '.$params['time'];

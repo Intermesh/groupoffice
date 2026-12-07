@@ -76,4 +76,30 @@ class ReminderControllerTest extends TestCase
 			$this->assertEmpty($this->reminder->hasUser(User::ID_SUPER_ADMIN));
 		}
 	}
+
+	private function beforeSubmit(array $params): array
+	{
+		$method = new ReflectionMethod(ReminderController::class, 'beforeSubmit');
+		$response = [];
+		$model = $this->reminder;
+		$args = [&$response, &$model, &$params];
+		$method->invokeArgs(new ReminderController(), $args);
+		return $params;
+	}
+
+	/**
+	 * The text is sanitized. Text that only mentions a script, like pasted code, is allowed.
+	 */
+	public function testTextIsSanitizedAndTextAboutScriptsIsAllowed()
+	{
+		$params = $this->beforeSubmit([
+			'text' => 'Use &lt;script&gt; in the head<img src="x" onerror="alert(1)"><script>alert(2)</script>',
+			'date' => '2026-12-07',
+			'time' => '10:00'
+		]);
+
+		$this->assertStringContainsString('Use &lt;script&gt; in the head', $params['text']);
+		$this->assertStringNotContainsStringIgnoringCase('onerror', $params['text']);
+		$this->assertStringNotContainsStringIgnoringCase('<script', $params['text']);
+	}
 }

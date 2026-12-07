@@ -152,7 +152,10 @@ class Project3Test extends TestCase
 	 */
 	public function testFinanceWithoutRegistration(): void
 	{
-		$this->assertFalse(go()->getModule('business', 'registration'));
+		if (go()->getModule('business', 'registration')) {
+			// The upgrade test database has registration installed
+			$this->markTestSkipped('The registration module is enabled');
+		}
 
 		$finance = new ProjectFinance(Project3Model::findById($this->project->id));
 		$this->assertSame(0, $finance->billableMinutes);

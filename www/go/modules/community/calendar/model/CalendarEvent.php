@@ -228,9 +228,12 @@ class CalendarEvent extends AclItemEntity {
 	public ?string $uid = null;
 
 	/**
-	 * This is only set when somebody is invited to a single occurrence of a series.
+	 * This is only set when somebody is invited to a single occurrence of a series, without the series.
 	 *
-	 * Als een participant is uitgenodigd dan wordt er een aparte event met UID . ‘_’. RECURRENCE-ID gemaakt.
+	 * Each occurrence is saved as its own event with the same UID, this recurrence ID and no recurrence rule, like a
+	 * JSCalendar object with "recurrenceId" (RFC 8984 4.3.1). So there can be more events with the same UID in one
+	 * calendar. CalDAV requires all components with the same UID in one resource (RFC 4791 4.1), so
+	 * CalDAVBackend::groupByUri() serves them together.
 	 *
 	 * @var string|null
 	 */

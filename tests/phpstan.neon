@@ -53,6 +53,8 @@ parameters:
             - ../www/go/modules/community/activesync (?)
             # DokuWiki plugins extend classes of DokuWiki, which isn't part of GroupOffice.
             - ../www/go/modules/community/dokuwiki/lib
+            # A WordPress plugin, which uses the functions of WordPress.
+            - ../www/go/modules/community/apikeys/examples/wordpress-support
             # Extends PfPdfPlugin, which doesn't exist.
             - ../www/go/base/util/PdfGantt.php
 

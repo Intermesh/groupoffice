@@ -195,4 +195,6 @@ return array (
   'Print week and workweek in a grid with hours' => 'Stampa la settimana e la settimana lavorativa in una griglia con le ore',
   'Only events from the first day of last month onward are published' => 'Vengono pubblicati solo gli eventi a partire dal primo giorno del mese scorso',
   'Public URL' => 'URL pubblico',
+  'Excluded' => 'Eliminata',
+  'Override' => 'Modificata',
 );

@@ -58,7 +58,7 @@ return array (
   'This' => 'Dieser Kalender',
   'Organizer' => 'Organisator',
   'Exceptions' => 'Ausnahmen',
-  'Override' => 'Überschreiben',
+  'Override' => 'Geändert',
   'Enter a title, name or place' => 'Tragen Sie einen Titel, Namen oder Ort ein',
   'All day' => 'Ganztägig',
   'Check availability' => 'Verfügbarkeit prüfen',
@@ -282,4 +282,5 @@ return array (
   'Get the notifications that the creator set on an event instead of your default notifications' => 'Sie erhalten die Benachrichtigungen, die der Ersteller für einen Termin eingestellt hat, statt Ihrer Standardbenachrichtigungen',
   'Only events from the first day of last month onward are published' => 'Es werden nur Termine ab dem ersten Tag des letzten Monats veröffentlicht',
   'Public URL' => 'Öffentliche URL',
+  'Excluded' => 'Entfernt',
 );

@@ -755,10 +755,18 @@ abstract class EntityController extends Controller {
 
 				//refetch from server when mapping has a query object.
 				if($entity::getMapping()->getQuery() != null) {
-					$entity = $this->getEntity($entity->id());
+					$cls = $this->entityClass();
+					$entity = $cls::findById($entity->id());
 					if(!$entity) {
 						throw new NotFound("Item was created but not found?");
 					}
+				}
+
+				// A user may be allowed to create an item that they can't read. It's created, so it's reported as such, but
+				// only with its ID. Throwing here would make the client think it failed and create it again.
+				if(!$this->canRead($entity)) {
+					$result['created'][$clientId] = ['id' => $entity->id()];
+					continue;
 				}
 
 				$entityProps = new ArrayObject($entity->toArray());

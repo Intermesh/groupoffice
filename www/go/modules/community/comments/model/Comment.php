@@ -40,7 +40,6 @@ class Comment extends AclItemEntity {
 	public ?string $createdBy = null;
 	public ?string $modifiedBy = null;
 	public ?\DateTimeInterface $date;
-	public bool $validateXSS = true;
 
 	/**
 	 * Label ID's
@@ -286,11 +285,9 @@ class Comment extends AclItemEntity {
 	protected function internalValidate()
 	{
 		if($this->isModified(['text']) && !empty($this->text)) {
+			// sanitizeHtml() removes scripts and event handlers. detectXSS() isn't used after it, because it refuses text
+			// that only mentions a script, like "&lt;script&gt;" in pasted code.
 			$this->text = StringUtil::sanitizeHtml($this->text, false);
-
-			if ($this->validateXSS && StringUtil::detectXSS($this->text, false)) {
-				$this->setValidationError('text', ErrorCode::INVALID_INPUT, "You're not allowed to use scripts in the content");
-			}
 		}
 
 		if(!isset($this->date)) {

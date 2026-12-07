@@ -55,7 +55,7 @@ return array (
   'This' => 'To',
   'Organizer' => 'Organizator',
   'Exceptions' => 'Wyjątki',
-  'Override' => 'Zastąp',
+  'Override' => 'Zmienione',
   'Enter a title, name or place' => 'Wprowadź tytuł, nazwę lub miejsce',
   'All day' => 'Cały dzień',
   'Check availability' => 'Sprawdź dostępność',
@@ -226,4 +226,5 @@ return array (
   'Print week and workweek in a grid with hours' => 'Drukuj tydzień i tydzień roboczy w siatce z godzinami',
   'Only events from the first day of last month onward are published' => 'Publikowane są tylko wydarzenia od pierwszego dnia poprzedniego miesiąca',
   'Public URL' => 'Publiczny adres URL',
+  'Excluded' => 'Usunięte',
 );

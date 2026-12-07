@@ -60,7 +60,8 @@ class ScanEmailForInvites extends CronJob {
 
 				if (empty($setting->lastProcessed)) {
 					$setting->lastProcessed = date('d-M-Y');
-					go()->getDbConnection()->update('calendar_preferences', ['lastProcessed' => $setting->lastProcessed], ['userId' => $setting->userId]);
+					go()->getDbConnection()->update('calendar_preferences', ['lastProcessed' => $setting->lastProcessed], ['userId' => $setting->userId])
+						->execute();
 				}
 
 				//only find unseen messages since the last process date
@@ -68,7 +69,10 @@ class ScanEmailForInvites extends CronJob {
 					->find($account, 'INBOX', 0, 50, 'ARRIVAL', false, 'SINCE "' . $setting->lastProcessed . '" UNSEEN');
 
 
+				// Per user: the message of the previous user in this loop must not be saved as this user's last message
+				$lastMessage = null;
 				foreach ($messages as $message) {
+					$lastMessage = $message;
 					if ($message->uid <= $setting->lastProcessedUid) {
 						continue;
 					}
@@ -100,10 +104,10 @@ class ScanEmailForInvites extends CronJob {
 					}
 				}
 
-				if (!empty($message)) { // if there is at least one message found
+				if ($lastMessage !== null) { // if there is at least one message found
 					go()->getDbConnection()->update('calendar_preferences', [
-						'lastProcessed' => explode(' ', $message->internal_date, 2)[0],
-						'lastProcessedUid' => $message->uid
+						'lastProcessed' => explode(' ', $lastMessage->internal_date, 2)[0],
+						'lastProcessedUid' => $lastMessage->uid
 					], ['userId' => $setting->userId])
 						->execute();
 				}

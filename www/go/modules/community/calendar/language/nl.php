@@ -35,7 +35,7 @@ return array (
   'Events without time (Full-day)' => 'Afspraken zonder tijd (Hele dag)',
   'Default notifications' => 'Standaard meldingen',
   'Exceptions' => 'Uitzonderingen',
-  'Override' => 'Overschreven',
+  'Override' => 'Aangepast',
   'Create calendar' => 'Nieuwe agenda maken',
   'Change organizer' => 'Wijzig organizer',
   'Edit calendar' => 'Agenda bewerken',
@@ -279,4 +279,5 @@ return array (
   'Get the notifications that the creator set on an event instead of your default notifications' => 'U krijgt de meldingen die de maker bij een afspraak heeft ingesteld in plaats van uw standaard meldingen',
   'Only events from the first day of last month onward are published' => 'Alleen afspraken vanaf de eerste dag van de vorige maand worden gepubliceerd',
   'Public URL' => 'Openbare URL',
+  'Excluded' => 'Verwijderd',
 );
