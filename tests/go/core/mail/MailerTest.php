@@ -41,4 +41,20 @@ class MailerTest extends TestCase
 		// Rendering a message, like an e-mail draft, still works
 		$this->assertStringContainsString('Subject: Test', $message->toString());
 	}
+
+	/**
+	 * A long non-ASCII name is encoded over several lines, which PHPMailer refused in the Disposition-Notification-To
+	 * header with "Invalid header name or value" #38444
+	 */
+	public function testReadReceiptWithLongNonAsciiName(): void
+	{
+		$message = go()->getMailer()->compose()
+			->setFrom('from@example.com', 'Лиляна Василева Браткова')
+			->setTo('to@example.com')
+			->setReadReceiptTo(new Address('from@example.com', 'Лиляна Василева Браткова'))
+			->setSubject('Test')
+			->setBody('Test');
+
+		$this->assertMatchesRegularExpression('/^Disposition-Notification-To: <?from@example\.com>?\r?$/m', $message->toString());
+	}
 }
