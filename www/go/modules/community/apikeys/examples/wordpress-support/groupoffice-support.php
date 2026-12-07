@@ -325,23 +325,11 @@ final class GroupOfficeSupportForm
 	}
 
 	/**
-	 * Plain text of the visitor to HTML. The text is escaped, never sent as HTML.
-	 *
-	 * GroupOffice refuses a comment that looks like a script, also when it's escaped or encoded, like a customer who
-	 * pastes code with <script>. Then the ticket would be created without its message. The look-alikes ‹ and › replace
-	 * < and >, and a zero-width space breaks "javascript:", "style=" and encoded characters like %3C, so the message
-	 * reads the same and is accepted.
+	 * Plain text of the visitor to HTML. The text is escaped, never sent as HTML, so code that a customer pastes, like
+	 * <script>, shows as text.
 	 */
 	private static function toHtml(string $text): string
 	{
-		$zw = "\u{200B}";
-		$text = str_replace(['<', '>'], ['‹', '›'], $text);
-		$text = preg_replace([
-			'/(script|mocha|binding)(\s*):/iu',    // javascript: and the like
-			'/(style)(\s*)=/iu',                   // style=...expression()
-			'/%(?=[0-9a-f]{2})/iu',                // URL encoding: %3C
-			'/(&#|\\\\)(?=x[0-9a-f])/iu',          // hexadecimal codes: &#x3C; \x3C
-		], ["$1$zw$2:", "$1$zw$2=", "%$zw", "$1$zw"], $text);
 		return nl2br(esc_html($text), false);
 	}
 

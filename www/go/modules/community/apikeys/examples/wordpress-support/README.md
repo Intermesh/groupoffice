@@ -91,12 +91,10 @@ The plugin posts the message with `"mailStatus": "received"`, like a message tha
 GroupOffice then shows the customer as the author and doesn't mail it. It only allows this for the first comment of a
 ticket that the API user created itself. Any other comment of the API user is mailed to the customer.
 
-GroupOffice refuses a comment that looks like a script, also when it's escaped, for example when a customer pastes code
-with `<script>`. The plugin replaces `<` and `>` with the look-alikes `‹` and `›`, and puts an invisible space in
-`javascript:`, `style=` and encoded characters like `%3C`. The message reads the same.
+The plugin escapes the message, so code that a customer pastes, like `<script>`, shows as text. GroupOffice also removes
+scripts and event handlers from the HTML of a comment.
 
-If the comment is refused anyway, the ticket exists without its message. The PHP error log of WordPress has the ticket
-number.
+If the comment is refused, the ticket exists without its message. The PHP error log of WordPress has the ticket number.
 
 ## API calls
 
