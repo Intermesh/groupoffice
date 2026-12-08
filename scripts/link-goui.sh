@@ -24,6 +24,7 @@ cd  links
 
 #sync_repo "git@github.com:Intermesh/goui.git"
 cd goui
+git checkout develop
 npm install
 npm link
 
