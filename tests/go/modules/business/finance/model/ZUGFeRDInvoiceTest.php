@@ -34,6 +34,7 @@ class ZUGFeRDInvoiceTest extends TestCase
 
 	private static ?Business $business = null;
 	private static ?FinanceBook $book = null;
+	private static ?FinanceBook $creditNoteBook = null;
 	private static ?Contact $seller = null;
 	private static ?Contact $customer = null;
 	private ?FinanceDocument $doc = null;
@@ -71,6 +72,12 @@ class ZUGFeRDInvoiceTest extends TestCase
 			self::$book->businessId = self::$business->id;
 			self::$book->type = FinanceBook::TYPE_SALES_INVOICE;
 			self::assertTrue(self::$book->save(), self::$book->getValidationErrorsAsString());
+
+			self::$creditNoteBook = new FinanceBook();
+			self::$creditNoteBook->name = $name . 'credit';
+			self::$creditNoteBook->businessId = self::$business->id;
+			self::$creditNoteBook->type = FinanceBook::TYPE_CREDIT_NOTE;
+			self::assertTrue(self::$creditNoteBook->save(), self::$creditNoteBook->getValidationErrorsAsString());
 		} catch (\Throwable $e) {
 			self::tearDownAfterClass();
 			throw $e;
@@ -102,10 +109,12 @@ class ZUGFeRDInvoiceTest extends TestCase
 	{
 		$authState = go()->getAuthState();
 		go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
-		if (isset(self::$book->id)) {
-			PdfTemplate::delete(['key' => 'fb-def-' . self::$book->id]);
-			EmailTemplate::delete(['key' => 'fb-def-' . self::$book->id]);
-			FinanceBook::delete(['id' => self::$book->id]);
+		foreach ([self::$book, self::$creditNoteBook] as $book) {
+			if (isset($book->id)) {
+				PdfTemplate::delete(['key' => 'fb-def-' . $book->id]);
+				EmailTemplate::delete(['key' => 'fb-def-' . $book->id]);
+				FinanceBook::delete(['id' => $book->id]);
+			}
 		}
 		if (isset(self::$business->id)) {
 			Business::delete(['id' => self::$business->id]);
@@ -139,10 +148,10 @@ class ZUGFeRDInvoiceTest extends TestCase
 		go()->setAuthState($this->authState);
 	}
 
-	private function create(array $values = []): FinanceDocument
+	private function create(array $values = [], ?FinanceBook $book = null): FinanceDocument
 	{
 		$this->doc = new FinanceDocument();
-		$this->doc->bookId = self::$book->id;
+		$this->doc->bookId = ($book ?? self::$book)->id;
 		$this->doc->setCustomerId(self::$customer->id);
 		$this->doc->setValues($values + [
 			'date' => new \DateTime('2026-11-03'),
@@ -253,6 +262,80 @@ class ZUGFeRDInvoiceTest extends TestCase
 			self::$customer->buyerReference = null;
 			self::$customer->save();
 		}
+	}
+
+	public function testPurchaseOrderNumberAndNote(): void
+	{
+		$doc = $this->create(['poNumber' => 'PO-4711', 'greeting' => '<p>Repair of the cello as agreed on <b>October 1</b> &amp; 2.</p>']);
+		$x = $this->xpath($doc);
+
+		$this->assertSame('PO-4711', $this->value($x, '//ram:ApplicableHeaderTradeAgreement/ram:BuyerOrderReferencedDocument/ram:IssuerAssignedID'));
+		$note = $this->value($x, '/rsm:CrossIndustryInvoice/rsm:ExchangedDocument/ram:IncludedNote/ram:Content');
+		// Html2Text writes bold text in capitals, like the plain text part of an e-mail
+		$this->assertStringContainsStringIgnoringCase('October 1', $note);
+		$this->assertStringContainsString('& 2.', $note);
+		$this->assertStringNotContainsString('<', $note);
+
+		$ubl = new DOMDocument();
+		$ubl->loadXML((new UblInvoice($doc))->getXML());
+		$cbc = 'urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2';
+		$this->assertSame('PO-4711', trim($ubl->getElementsByTagNameNS('urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2', 'OrderReference')->item(0)->getElementsByTagNameNS($cbc, 'ID')->item(0)->textContent));
+		$this->assertSame($note, $ubl->getElementsByTagNameNS($cbc, 'Note')->item(0)->textContent);
+	}
+
+	public function testNoNoteWithoutGreeting(): void
+	{
+		$x = $this->xpath($this->create(['greeting' => null]));
+
+		$this->assertSame(0, $x->query('//ram:IncludedNote')->length);
+		$this->assertSame(0, $x->query('//ram:BuyerOrderReferencedDocument')->length);
+	}
+
+	/**
+	 * XRechnung doesn't accept type code 84. A credit note is 381 with positive amounts.
+	 */
+	public function testCreditNote(): void
+	{
+		$x = $this->xpath($this->create(['itemGroups' => [['items' => [
+			['description' => 'Refund', 'quantity' => 2, 'unitPrice' => -50, 'vatRate' => 19],
+		]]]]));
+
+		$this->assertSame('381', $this->value($x, '//rsm:ExchangedDocument/ram:TypeCode'));
+		$this->assertSame('50.0000', $this->value($x, '//ram:IncludedSupplyChainTradeLineItem/ram:SpecifiedLineTradeAgreement/ram:NetPriceProductTradePrice/ram:ChargeAmount'));
+		$this->assertSame('2.0000', $this->value($x, '//ram:IncludedSupplyChainTradeLineItem/ram:SpecifiedLineTradeDelivery/ram:BilledQuantity'));
+		$this->assertSame('100.00', $this->value($x, '//ram:IncludedSupplyChainTradeLineItem/ram:SpecifiedLineTradeSettlement/ram:SpecifiedTradeSettlementLineMonetarySummation/ram:LineTotalAmount'));
+		$this->assertSame('100.00', $this->value($x, '//ram:ApplicableHeaderTradeSettlement/ram:ApplicableTradeTax/ram:BasisAmount'));
+		$this->assertSame('19.00', $this->value($x, '//ram:ApplicableHeaderTradeSettlement/ram:ApplicableTradeTax/ram:CalculatedAmount'));
+		$summation = '//ram:SpecifiedTradeSettlementHeaderMonetarySummation';
+		$this->assertSame('100.00', $this->value($x, $summation . '/ram:TaxBasisTotalAmount'));
+		$this->assertSame('119.00', $this->value($x, $summation . '/ram:GrandTotalAmount'));
+		$this->assertSame('119.00', $this->value($x, $summation . '/ram:DuePayableAmount'));
+	}
+
+	public function testCreditNoteBookWithPositiveAmounts(): void
+	{
+		$x = $this->xpath($this->create([], self::$creditNoteBook));
+
+		$this->assertSame('381', $this->value($x, '//rsm:ExchangedDocument/ram:TypeCode'));
+		$this->assertSame('119.00', $this->value($x, '//ram:SpecifiedTradeSettlementHeaderMonetarySummation/ram:GrandTotalAmount'));
+	}
+
+	/**
+	 * A discount has a negative quantity, because the price can't be negative (BR-27)
+	 */
+	public function testDiscountLine(): void
+	{
+		$x = $this->xpath($this->create(['itemGroups' => [['items' => [
+			['description' => 'Repair', 'quantity' => 1, 'unitPrice' => 100, 'vatRate' => 19],
+			['description' => 'Discount', 'quantity' => 1, 'unitPrice' => -10, 'vatRate' => 19],
+		]]]]));
+
+		$line = '//ram:IncludedSupplyChainTradeLineItem[2]';
+		$this->assertSame('380', $this->value($x, '//rsm:ExchangedDocument/ram:TypeCode'));
+		$this->assertSame('10.0000', $this->value($x, $line . '/ram:SpecifiedLineTradeAgreement/ram:NetPriceProductTradePrice/ram:ChargeAmount'));
+		$this->assertSame('-1.0000', $this->value($x, $line . '/ram:SpecifiedLineTradeDelivery/ram:BilledQuantity'));
+		$this->assertSame('-10.00', $this->value($x, $line . '/ram:SpecifiedLineTradeSettlement/ram:SpecifiedTradeSettlementLineMonetarySummation/ram:LineTotalAmount'));
+		$this->assertSame('107.10', $this->value($x, '//ram:SpecifiedTradeSettlementHeaderMonetarySummation/ram:GrandTotalAmount'));
 	}
 
 	public function testDeliveryDate(): void
