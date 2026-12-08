@@ -134,6 +134,18 @@ class ToolsTest extends TestCase
 		$this->assertArrayHasKey('Filter', $result['structuredContent']['$defs']);
 		$this->assertArrayHasKey('FilterCondition', $result['structuredContent']['$defs'], 'Definitions that Filter refers to');
 		$this->assertArrayNotHasKey('SetError', $result['structuredContent']['$defs'], 'Only definitions that are used');
+
+		// The syntax of a filter type is in the description of jmap_read, not in every filter
+		$filters = json_decode(json_encode($result['structuredContent']['$defs']['FilterCondition']['properties']), true);
+		$this->assertSame(['x-filterType' => 'text'], $filters['name']);
+		$this->assertSame('datetime', $filters['createdAt']['x-filterType']);
+		$this->assertStringNotContainsString('SQL LIKE', json_encode($filters['createdAt']));
+		$this->assertArrayHasKey('type', $filters['exclude'], 'A filter with its own schema keeps it');
+
+		$tools = (new Server(self::$key))->handle(['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/list'])['body']['result']['tools'];
+		$jmapRead = array_values(array_filter($tools, fn($t) => $t['name'] === 'jmap_read'))[0];
+		$this->assertStringContainsString('- datetime:', $jmapRead['description']);
+		$this->assertStringContainsString('SQL LIKE', $jmapRead['description']);
 	}
 
 	/**
