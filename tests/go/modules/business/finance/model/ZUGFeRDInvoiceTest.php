@@ -225,6 +225,36 @@ class ZUGFeRDInvoiceTest extends TestCase
 		$this->assertSame('DE02120300000000202051', $this->value($x, $settlement . '/ram:SpecifiedTradeSettlementPaymentMeans/ram:PayeePartyCreditorFinancialAccount/ram:IBANID'));
 	}
 
+	/**
+	 * The Leitweg-ID is stored as buyer reference of the customer. A new document gets it as reference, and a document
+	 * without reference gets it in the e-invoice.
+	 */
+	public function testBuyerReferenceOfCustomer(): void
+	{
+		self::$customer->buyerReference = '991-01234-56';
+		$this->assertTrue(self::$customer->save(), self::$customer->getValidationErrorsAsString());
+		try {
+			$doc = $this->create();
+			$this->assertSame('991-01234-56', $doc->reference);
+
+			// A document made before the customer had a buyer reference
+			$doc->reference = null;
+			$x = $this->xpath($doc);
+			$this->assertSame('991-01234-56', $this->value($x, '//ram:ApplicableHeaderTradeAgreement/ram:BuyerReference'));
+			$ubl = new DOMDocument();
+			$ubl->loadXML((new UblInvoice($doc))->getXML());
+			$this->assertSame('991-01234-56', $ubl->getElementsByTagNameNS('urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2', 'BuyerReference')->item(0)->textContent);
+
+			// The reference of the document comes first
+			$doc->reference = 'Order 12';
+			$x = $this->xpath($doc);
+			$this->assertSame('Order 12', $this->value($x, '//ram:ApplicableHeaderTradeAgreement/ram:BuyerReference'));
+		} finally {
+			self::$customer->buyerReference = null;
+			self::$customer->save();
+		}
+	}
+
 	public function testDeliveryDate(): void
 	{
 		$x = $this->xpath($this->create(['deliveredAt' => new \DateTime('2026-10-20')]));
