@@ -152,11 +152,11 @@ GO.email.MessagePanel = Ext.extend(Ext.Panel, {
 				'</div>'+
 			'</tpl>';
 
-		// The message is shown in a sandboxed iframe without "allow-scripts", so scripts in it can't run, also when they
-		// get past the sanitizer on the server. "allow-same-origin" lets this panel handle its events and lets inline
-		// images load with the session cookie. See renderBody().
+		// The message is shown in an iframe with a Content Security Policy, so scripts in it can't run, also when they get
+		// past the sanitizer on the server. See renderBody() and frameDocumentStart(). It's not sandboxed, because Safari
+		// then runs none of the event listeners of this panel on it.
 		templateStr += '<div id="'+this.bodyId+'" class="message-body">' +
-			'<iframe class="message-body-frame" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" title="'+t("Message", "email")+'"></iframe>'+
+			'<iframe class="message-body-frame" title="'+t("Message", "email")+'"></iframe>'+
 			'<tpl if="body_truncated">'+
 			'<br /><a href="#" onclick="GO.email.showMessageDialog({uid},\'{[this.addSlashes(values.mailbox)]}\',{account_id},true);return false;" class="normal-link">'+t("The actual message is larger than can be shown here. Click here to see the entire message.", "email")+'</a>'+
 			'</tpl>'+
@@ -239,7 +239,8 @@ GO.email.MessagePanel = Ext.extend(Ext.Panel, {
 
 	/**
 	 * The start of an HTML document for an iframe, with the stylesheets and theme classes of this page, so the message
-	 * looks the same as the rest of GroupOffice.
+	 * looks the same as the rest of GroupOffice. It starts with a Content Security Policy, so scripts in the message
+	 * can't run.
 	 *
 	 * @param {string} title
 	 * @param {string} htmlCls Extra classes for the html element
@@ -267,7 +268,7 @@ GO.email.MessagePanel = Ext.extend(Ext.Panel, {
 
 		return '<!DOCTYPE html><html class="' + enc(cls(document.documentElement) + ' ' + htmlCls) + '"' +
 			(htmlStyle ? ' style="' + enc(htmlStyle) + '"' : '') + '>' +
-			'<head><meta charset="utf-8"><title>' + enc(title) + '</title>' +
+			'<head>' + GO.util.contentSecurityPolicyMeta() + '<meta charset="utf-8"><title>' + enc(title) + '</title>' +
 			// Links open in a new window. Without this they would open in the frame.
 			'<base target="_blank">' + links + styles + '</head>' +
 			'<body class="' + enc(cls(document.body)) + '"' + (bodyStyle ? ' style="' + enc(bodyStyle) + '"' : '') + '>';
@@ -374,7 +375,7 @@ GO.email.MessagePanel = Ext.extend(Ext.Panel, {
 	},
 
 	onFrameClick : function(ev) {
-		const a = ev.target.closest ? ev.target.closest('a[href]') : null;
+		const a = ev.target.closest ? ev.target.closest('a[href], area[href]') : null;
 		if(!a) {
 			return;
 		}
@@ -400,7 +401,13 @@ GO.email.MessagePanel = Ext.extend(Ext.Panel, {
 			if(target) {
 				target.scrollIntoView();
 			}
+			return;
 		}
+
+		// Open other links in a new window without access to this page. The message could set target="_top" to open a
+		// link in place of GroupOffice, which a sandbox used to prevent.
+		a.target = '_blank';
+		a.rel = 'noopener noreferrer';
 	},
 
 	/**
@@ -424,7 +431,8 @@ GO.email.MessagePanel = Ext.extend(Ext.Panel, {
 	},
 
 	/**
-	 * Print the message. The message body is printed in a sandboxed iframe too, so scripts in it can't run.
+	 * Print the message. The message body is printed in an iframe with a Content Security Policy too, so scripts in it
+	 * can't run.
 	 */
 	print : function() {
 		if(!this.data) {
@@ -451,8 +459,6 @@ GO.email.MessagePanel = Ext.extend(Ext.Panel, {
 			this.printFrame.remove();
 		}
 		const printFrame = this.printFrame = document.createElement('iframe');
-		// allow-modals is needed for print(). Scripts can't run without allow-scripts.
-		printFrame.setAttribute('sandbox', 'allow-same-origin allow-modals');
 		printFrame.className = 'message-print-frame';
 		let printed = false;
 		printFrame.addEventListener('load', () => {

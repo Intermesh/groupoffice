@@ -1261,21 +1261,12 @@ if(GO.util.isMobileOrTablet()) {
 }
 Ext.override(Ext.form.HtmlEditor, {
 	/**
-	 * Content Security Policy of the editor document, so scripts in the edited HTML can't run, like event attributes
-	 * in a quoted e-mail, also when they get past the sanitizer on the server. It also blocks plugins, frames, a <base>
-	 * and form submits. The editor, which runs on this page, still writes the document and handles its events.
-	 *
-	 * This replaces a sandboxed iframe: Safari (WebKit) doesn't run any event listener on a document sandboxed without
-	 * "allow-scripts", also not the listeners of this page, so the editor got no key, paste or drop events.
-	 */
-	contentSecurityPolicy: "script-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'",
-
-	/**
-	 * Puts the Content Security Policy first in the head, so it applies to everything after it
+	 * Puts a Content Security Policy first in the head, so scripts in the edited HTML can't run, like event attributes
+	 * in a quoted e-mail. See GO.util.contentSecurityPolicyMeta().
 	 */
 	getDocMarkup: (function(original) {
 		return function() {
-			return original.call(this).replace('<head>', '<head><meta http-equiv="Content-Security-Policy" content="' + this.contentSecurityPolicy + '">');
+			return original.call(this).replace('<head>', '<head>' + GO.util.contentSecurityPolicyMeta());
 		};
 	})(Ext.form.HtmlEditor.prototype.getDocMarkup)
 });
