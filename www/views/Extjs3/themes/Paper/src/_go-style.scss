@@ -588,7 +588,7 @@ a {
 
 #secondary-menu {
 	padding-right: utils.dp(56);
-	#start-menu-link, #search_query, #global-add-btn {
+	#search_query, #global-add-btn {
 		float: left;
 		text-decoration: none;
 		height:utils.dp(40);
@@ -2680,10 +2680,6 @@ table[id^="comments-ext"] b {
 		margin: utils.dp(24) utils.dp(16) utils.dp(16);
 		@include compat.var(color, fg-main);
 	}
-}
-
-#startMenu .x-menu-item-icon {
-	height: utils.dp(26);
 }
 
 .x-form {
