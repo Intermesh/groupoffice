@@ -496,7 +496,8 @@ modules.register(  {
 				return new PreferencesPanel();
 			});
 
-			if(session.capabilities["go:community:calendar"].mayManage) {
+			// The calendar module has no "mayManage" right, so only admins may change its settings, like Module/set checks
+			if(session.capabilities["go:community:calendar"].mayManage ?? client.user.isAdmin) {
 				modules.addSystemSettingsPanel("community", "calendar", "calendar", t("Calendar"), "today", () => {
 					return new SystemSettings();
 				});
