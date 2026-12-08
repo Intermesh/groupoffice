@@ -1526,6 +1526,11 @@ table[id^="comments-ext"] b {
 		
 		&-row {
 			border-bottom: 0;
+			// no row line: the row colour must not reach below the row, that adds a scroll bar to a grid with autoHeight
+			background-image: none;
+			&::before {
+				bottom: 0;
+			}
 		}
 	}
 	//.x-panel-tbar {
@@ -1772,6 +1777,11 @@ table[id^="comments-ext"] b {
 	.x-grid3-row {
 		border-bottom: 0;
 		margin-bottom: utils.dp(4);
+		// no row line: the row colour must not reach below the row, that adds a scroll bar to a grid with autoHeight
+		background-image: none;
+		&::before {
+			bottom: 0;
+		}
 	}
 	
 	.x-panel-bbar .x-toolbar {

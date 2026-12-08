@@ -1257,6 +1257,11 @@ span.x-tree-node-cb input:not(.x-tree-node-cb) { // email folder subscription
 .x-grid3-no-row-borders{
 	.x-grid3-row{
 		border-bottom: 0px;
+		background-image: none;
+
+		&::before {
+			bottom: 0;
+		}
 	}
 }
 
@@ -1320,6 +1325,14 @@ span.x-tree-node-cb input:not(.x-tree-node-cb) { // email folder subscription
 			padding-right:0;
 		}
 	}
+
+	// Like the first cell on the left, so the text keeps away from the rounded corner of the row. The GridView override
+	// in overrides.js sets the class, because hidden columns can follow the last visible one.
+	&-cell-last-visible {
+		.x-grid3-cell-inner, .x-grid3-hd-inner {
+			padding-right: utils.dp(16);
+		}
+	}
 	&-cell-inner, &-hd-inner {
 		@extend .ellipsis;
 		// min-height: dp(40); //Seems to cause slightly off positioning in grid cells
@@ -1354,24 +1367,67 @@ span.x-tree-node-cb input:not(.x-tree-node-cb) { // email folder subscription
 
 	&-row {
 		border:0;
-		border-bottom:1px solid var(--fg-divider);
+		// The row line is a background image, so it can start and end where the rounded corners of the row colour do.
+		// The transparent border keeps room for it.
+		border-bottom:1px solid transparent;
+		background-image: linear-gradient(var(--fg-divider), var(--fg-divider));
+		background-origin: border-box;
+		background-repeat: no-repeat;
+		background-position: center bottom;
+		background-size: calc(100% - 2 * var(--row-line-inset)) 1px;
+
+		// The row colour is painted on a pseudo element, so it can have rounded corners and space at the sides like a
+		// button. isolation makes the row a stacking context, so z-index -1 paints it under the cells.
+		position: relative;
+		isolation: isolate;
+		--row-radius-top: #{config.$tableRowBorderRadius};
+		--row-radius-bottom: #{config.$tableRowBorderRadius};
+		--row-inset: #{config.$tableRowInset};
+		--row-line-inset: #{config.$tableRowInset + config.$tableRowBorderRadius};
+
+		// One end of a row is out of view when the grid scrolls horizontally. Square rows from edge to edge then. The
+		// GridView override in overrides.js sets the class.
+		.x-grid3-overflow-x & {
+			--row-radius-top: 0;
+			--row-radius-bottom: 0;
+			// with a unit: calc(100% - 2 * 0) is invalid and makes the row line fill the row
+			--row-inset: 0px;
+			--row-line-inset: 0px;
+		}
+
+		&::before {
+			content: "";
+			position: absolute;
+			// cover the row line too, like the background of the row did
+			inset: 0 var(--row-inset) -1px;
+			z-index: -1;
+			border-radius: var(--row-radius-top) var(--row-radius-top) var(--row-radius-bottom) var(--row-radius-bottom);
+			background-color: var(--row-bg, transparent);
+			pointer-events: none;
+		}
 
 		&:hover {
-			background-color:compat.$cHover;
+			--row-bg: #{compat.$cHover};
 		}
 
 		&-selected {
 			&:hover {
-				background-color: compat.$cSelected;
+				--row-bg: #{compat.$cSelected};
 			}
-			background-color: compat.$cSelected;
+			--row-bg: #{compat.$cSelected};
 
-			//border-bottom-color: transparent;
-			background-image: none;
+			// Selected rows next to each other look like one block
+			& + & {
+				--row-radius-top: 0;
+			}
+
+			&:has(+ &) {
+				--row-radius-bottom: 0;
+			}
 		}
-		
+
 		&-alt{ // for strips
-			background-color:compat.$cHover;
+			--row-bg: #{compat.$cHover};
 		}
 		/*
 		.ux-row-action {
@@ -1704,10 +1760,12 @@ td.x-grid3-hd-over .x-grid3-hd-inner, td.sort-desc .x-grid3-hd-inner, td.sort-as
 .x-tree{
 	&-node-el {
 		padding: utils.dp(6) utils.dp(8);
-		padding-right: 0;
 		display: table;
-		width: 100%;
-		
+		// rounded with space at the sides like the grid rows. A table includes its padding in its width.
+		width: calc(100% - 2 * #{config.$tableRowInset});
+		margin: 0 config.$tableRowInset;
+		border-radius: config.$tableRowBorderRadius;
+
 		.secondary {
 			float: right;
 			

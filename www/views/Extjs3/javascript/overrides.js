@@ -589,6 +589,7 @@ Ext.override(Ext.grid.GridView, {
 			cellTemplate = templates.cell,
 			rowTemplate = templates.row,
 			last = colCount - 1,
+			lastVisible = this.getLastVisibleColumn(),
 			// buffers
 			rowBuffer = [],
 			colBuffer = [],
@@ -620,6 +621,9 @@ Ext.override(Ext.grid.GridView, {
 
 				meta.id    = column.id;
 				meta.css   = i === 0 ? 'x-grid3-cell-first ' : (i == last ? 'x-grid3-cell-last ' : '');
+				if (i === lastVisible) {
+					meta.css += 'x-grid3-cell-last-visible ';
+				}
 				meta.attr  = meta.cellAttr = '';
 				meta.style = column.style;
 
@@ -923,6 +927,7 @@ Ext.override(Ext.grid.GridView,{
             properties = {},
             colCount   = colModel.getColumnCount(),
             last       = colCount - 1,
+            lastVisible = this.getLastVisibleColumn(),
             cells      = [],
             i, cssCls;
         
@@ -931,6 +936,9 @@ Ext.override(Ext.grid.GridView,{
                 cssCls = 'x-grid3-cell-first ';
             } else {
                 cssCls = i == last ? 'x-grid3-cell-last ' : '';
+            }
+            if (i === lastVisible) {
+                cssCls += 'x-grid3-cell-last-visible ';
             }
             
             properties = {
@@ -1248,8 +1256,80 @@ Ext.override(Ext.grid.GridView, {
 						this.scrollToTop();
 				}
 			}
-			this.scrollToTopOnLoad=true;			
+			this.scrollToTopOnLoad=true;
 	}
+});
+
+// The theme rounds the corners of the rows. When the columns are wider than the grid, it scrolls horizontally and one end
+// of a row is out of view. The class x-grid3-overflow-x makes the rows square from edge to edge then.
+Ext.override(Ext.grid.GridView, {
+	updateOverflowX: function() {
+		if(!this.el || !this.scroller) {
+			return;
+		}
+		const viewWidth = this.scroller.dom.clientWidth;
+		if(!viewWidth) {
+			// hidden
+			return;
+		}
+		// 1px margin for rounding of fractional widths
+		const overflow = this.cm.getTotalWidth(false) > viewWidth + 1;
+		this.el[overflow ? 'addClass' : 'removeClass']('x-grid3-overflow-x');
+	},
+
+	/**
+	 * The index of the last column that isn't hidden, or -1. Columns after it can be hidden, so it is not always the
+	 * column with x-grid3-cell-last. The theme pads it on the right like the first column on the left.
+	 */
+	getLastVisibleColumn: function() {
+		for (let i = this.cm.getColumnCount() - 1; i >= 0; i--) {
+			if (!this.cm.isHidden(i)) {
+				return i;
+			}
+		}
+		return -1;
+	},
+
+	/**
+	 * Moves x-grid3-cell-last-visible after a column was hidden or shown. updateColumnHidden() doesn't render the rows
+	 * again.
+	 */
+	updateLastVisibleCell: function() {
+		if (!this.mainBody) {
+			return;
+		}
+		const lastVisible = this.getLastVisibleColumn(), colCount = this.cm.getColumnCount(), rows = this.getRows();
+
+		for (let i = 0; i < colCount; i++) {
+			const headerCell = this.getHeaderCell(i);
+			if (headerCell) {
+				headerCell.classList.toggle('x-grid3-cell-last-visible', i === lastVisible);
+			}
+		}
+
+		for (let r = 0, l = rows.length; r < l; r++) {
+			const table = rows[r].firstChild;
+			if (!table || !table.rows) {
+				continue;
+			}
+			const cells = table.rows[0].childNodes;
+			for (let i = 0; i < cells.length; i++) {
+				cells[i].classList.toggle('x-grid3-cell-last-visible', i === lastVisible);
+			}
+		}
+	}
+});
+
+// Check after everything that changes the width of the grid or its columns. refresh() also runs after a load, which can
+// add a vertical scroll bar.
+['layout', 'refresh', 'updateColumnWidth', 'updateAllColumnWidths', 'updateColumnHidden'].forEach(function(method) {
+	Ext.grid.GridView.prototype[method] = Ext.grid.GridView.prototype[method].createSequence(function() {
+		this.updateOverflowX();
+	});
+});
+
+Ext.grid.GridView.prototype.updateColumnHidden = Ext.grid.GridView.prototype.updateColumnHidden.createSequence(function() {
+	this.updateLastVisibleCell();
 });
 
 
