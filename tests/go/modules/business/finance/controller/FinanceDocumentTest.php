@@ -238,7 +238,7 @@ class FinanceDocumentTest extends TestCase
 
 	public static function documentMethods(): array
 	{
-		return [['pdf'], ['email'], ['savePdf'], ['createPurchaseOrders']];
+		return [['pdf'], ['ubl'], ['email'], ['savePdf'], ['createPurchaseOrders']];
 	}
 
 	#[DataProvider('documentMethods')]
@@ -256,6 +256,16 @@ class FinanceDocumentTest extends TestCase
 		self::actAs(self::$user->id);
 		$this->expectException(Forbidden::class);
 		$this->controller()->savePdf(['id' => $this->document->id]);
+	}
+
+	public function testUblNeedsReadPermission(): void
+	{
+		$this->createDocument();
+		$this->grant($this->orderBook, 0);
+
+		self::actAs(self::$user->id);
+		$this->expectException(\go\core\exception\NotFound::class);
+		$this->controller()->ubl(['id' => $this->document->id]);
 	}
 
 	/**
