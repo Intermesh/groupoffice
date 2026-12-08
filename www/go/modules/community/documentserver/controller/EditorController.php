@@ -275,9 +275,9 @@ class EditorController extends Controller
 				$cssMtime = filemtime($webclient->getThemePath() . "/style.css");
 				$theme = $userEntity->getTheme();
 
-				echo '<link rel="stylesheet" type="text/css" as="style" href="' . $baseUrl . 'views/Extjs3/themes/' . $theme . '/style.css?v=' . $cssMtime . '" media="print, (min-device-width:1201px)">';
+				echo '<link rel="stylesheet" type="text/css" as="style" href="' . $baseUrl . 'views/Extjs3/themes/' . $theme . '/style.css?v=' . $cssMtime . '" media="print, screen">';
 				echo '<link rel="stylesheet" type="text/css" as="style" href="' . $baseUrl . 'views/Extjs3/css.php?theme=' . $theme . '&amp;v=' . $cssMtime . '">';
-                echo '<link rel="stylesheet" href="' . $baseUrl . 'views/goui/dist/groupoffice-core/style/' . $webclient->gouiStyleSheet.'" >';
+                echo '<link rel="stylesheet" href="' . $baseUrl . 'node_modules/@intermesh/groupoffice-core/dist/' . $webclient->gouiStyleSheet . '?v=' . $cssMtime . '" >';
 
 
 				echo '<script type="text/javascript" src="' . $baseUrl . 'views/Extjs3/javascript/ext-base-debug.js?mtime=' . $jsModifiedTime . '"></script>';
