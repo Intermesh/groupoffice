@@ -15,9 +15,10 @@ use PHPUnit\Framework\TestCase;
 require_once __DIR__ . '/../../fixtures/ModuleTablesTrait.php';
 
 /**
- * The due date comes from the debtor profile, but a purchase invoice keeps the due date of the supplier
+ * The due date comes from the debtor profile, but a purchase invoice keeps the due date of the supplier. Calculated
+ * properties, like the total, are right when only they are requested.
  */
-class FinanceDocumentExpiresAtTest extends TestCase
+class FinanceDocumentTest extends TestCase
 {
 	use ModuleTablesTrait;
 
@@ -40,7 +41,7 @@ class FinanceDocumentExpiresAtTest extends TestCase
 			self::installModuleTables('business', 'business', $path . 'business/install/install.sql');
 			self::installModuleTables('business', 'finance', $path . 'finance/install/install.sql');
 
-			$name = uniqid('expires');
+			$name = uniqid('findoc');
 			self::$business = new Business();
 			self::$business->name = $name;
 			self::assertTrue(self::$business->save(), self::$business->getValidationErrorsAsString());
@@ -170,5 +171,26 @@ class FinanceDocumentExpiresAtTest extends TestCase
 	{
 		$doc = $this->create(FinanceBook::TYPE_SALES_INVOICE, ['date' => '2026-11-08', 'expiresAt' => '2026-11-15']);
 		$this->assertSame(self::profileDate('2026-11-08'), $doc->expiresAt->format('Y-m-d'));
+	}
+
+	/**
+	 * Like FinanceDocument/get with "properties": the getters load the items and dates they need, but those aren't
+	 * returned
+	 */
+	public function testCalculatedPropertiesWithoutTheirSources(): void
+	{
+		$doc = $this->create(FinanceBook::TYPE_PURCHASE_INVOICE, ['date' => '2026-11-08', 'expiresAt' => '2026-11-15', 'completedAt' => '2026-11-11']);
+
+		$result = (new \go\modules\business\finance\controller\FinanceDocument())->get([
+			'ids' => [$doc->id],
+			'properties' => ['totalPrice', 'subtotalPrice', 'vatTotals', 'status']
+		]);
+		$item = $result['list'][0];
+
+		$this->assertEquals(100, $item['totalPrice']);
+		$this->assertEquals(100, $item['subtotalPrice']);
+		$this->assertCount(1, $item['vatTotals']);
+		$this->assertSame('complete', $item['status']);
+		$this->assertEqualsCanonicalizing(['id', 'totalPrice', 'subtotalPrice', 'vatTotals', 'status'], array_keys($item), 'Only what was requested');
 	}
 }
