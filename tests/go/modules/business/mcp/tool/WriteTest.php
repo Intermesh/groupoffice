@@ -254,7 +254,7 @@ class WriteTest extends TestCase
 		$result = $this->callTool('describe_entity', ['entity' => 'Note'])['result'];
 
 		$this->assertStringContainsString('noteBookId', $result['structuredContent']['recipe']);
-		$this->assertContains('set', array_keys($result['structuredContent']['methods']));
+		$this->assertContains('set', $result['structuredContent']['methods']);
 	}
 
 	/**
