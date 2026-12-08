@@ -2335,6 +2335,8 @@ Sollten Sie kein neues Kennwort angefordert haben, können Sie diese Nachricht e
   'Total remaining' => 'Gesamt verbleibend',
   'There are no address books' => 'Es gibt keine Adressbücher',
   'Invalid value' => 'Ungültiger Wert',
+  'The IMAP server {server} didn\'t answer the login of {username} within {seconds} seconds. Please try again later.' => 'Der IMAP-Server {server} hat nicht innerhalb von {seconds} Sekunden auf die Anmeldung von {username} geantwortet. Bitte versuchen Sie es später erneut.',
+  'The IMAP server {server} closed the connection during the login of {username}. Please try again later.' => 'Der IMAP-Server {server} hat die Verbindung während der Anmeldung von {username} getrennt. Bitte versuchen Sie es später erneut.',
   'Skip' => 'Überspringen',
   '{current} of {total}' => '{current} von {total}',
   'Take the tour' => 'Rundgang starten',

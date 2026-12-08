@@ -6,6 +6,7 @@ use Exception;
 use GO;
 use GO\Base\Fs\File;
 use GO\Base\Mail\Exception\ImapAuthenticationFailedException;
+use GO\Base\Mail\Exception\ImapNoResponseException;
 use go\core\ErrorHandler;
 use go\core\util\DateTime;
 
@@ -53,6 +54,17 @@ class Imap extends ImapBodyStruct
 	var $permittedFlags = false;
 
 	public $ignoreInvalidCertificates = false;
+
+	/**
+	 * Seconds to wait for data from the server
+	 */
+	public int $timeout = 10;
+
+	/**
+	 * Seconds to wait for the reply to the login. Longer than $timeout, because a mail server can take a while
+	 * to set up a new mailbox at its first login.
+	 */
+	public int $loginTimeout = 60;
 
 	public static $systemFlags = array(
 		'Seen',
@@ -150,7 +162,7 @@ class Imap extends ImapBodyStruct
 		if (!is_resource($this->handle)) {
 			throw new \Exception('Failed to open socket #' . $errorno . '. ' . $errorstr);
 		}
-		stream_set_timeout($this->handle, 10);
+		stream_set_timeout($this->handle, $this->timeout);
 //		$this->metadata = stream_get_meta_data($this->handle); // for debugging purposes
 		$greeting = trim(fgets($this->handle, 8192));
 //		$this->handleGreeting($greeting);
@@ -302,7 +314,15 @@ class Imap extends ImapBodyStruct
 				fputs($this->handle, $login);
 				break;
 		}
+		// A mail server can take a while to set up a new mailbox at its first login. OAuth2 replies to a
+		// failed login with a continuation request and waits, so it keeps the normal timeout.
+		$timeout = in_array(strtolower($this->auth), ['googleoauth2', 'azure', 'xoauth2']) ? $this->timeout : $this->loginTimeout;
+		stream_set_timeout($this->handle, $timeout);
 		$res = $this->get_response();
+		$timedOut = stream_get_meta_data($this->handle)['timed_out'];
+		stream_set_timeout($this->handle, $this->timeout);
+
+		$this->assertLoginReply($res, $username, $timedOut, $timeout);
 
 		$authed = false;
 		if (is_array($res) && !empty($res)) {
@@ -345,6 +365,41 @@ class Imap extends ImapBodyStruct
 			}
 		}
 		return $authed;
+	}
+
+	/**
+	 * Check that the server answered the login at all
+	 *
+	 * Without a reply the server didn't answer in time or closed the connection. That isn't an authentication
+	 * failure, because the credentials may be right.
+	 *
+	 * @param mixed $res The result of get_response()
+	 * @param string $username
+	 * @param bool $timedOut The read timed out
+	 * @param int $timeout The seconds that were waited
+	 * @throws ImapNoResponseException
+	 */
+	private function assertLoginReply($res, string $username, bool $timedOut, int $timeout): void
+	{
+		foreach ((array) $res as $line) {
+			if (is_string($line) && trim($line) !== '') {
+				return;
+			}
+		}
+
+		ErrorHandler::log("IMAP NO LOGIN REPLY for " . $username . '@' . $this->server . ($timedOut ? ': timed out after ' . $timeout . ' seconds' : ': connection closed'));
+
+		if ($timedOut) {
+			throw new ImapNoResponseException(strtr(
+				go()->t("The IMAP server {server} didn't answer the login of {username} within {seconds} seconds. Please try again later."),
+				['{server}' => $this->server, '{username}' => $username, '{seconds}' => $timeout]
+			));
+		}
+
+		throw new ImapNoResponseException(strtr(
+			go()->t("The IMAP server {server} closed the connection during the login of {username}. Please try again later."),
+			['{server}' => $this->server, '{username}' => $username]
+		));
 	}
 
 	private function _escape(string $str) :string

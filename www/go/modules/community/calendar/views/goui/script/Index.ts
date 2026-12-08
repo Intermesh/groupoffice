@@ -15,6 +15,7 @@ import {
 import {CalendarEvent, CalendarItem} from "./CalendarItem.js";
 import {EventDetail, EventDetailWindow} from "./EventDetail.js";
 import {PreferencesPanel} from "./PreferencesPanel";
+import {SystemSettings} from "./SystemSettings.js";
 import {EventWindow} from "./EventWindow";
 import {CalendarAdapter} from "./CalendarAdapter";
 

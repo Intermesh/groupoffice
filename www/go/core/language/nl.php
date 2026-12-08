@@ -2291,4 +2291,6 @@ Als u niet om een nieuw wachtwoord heeft gevraagd verwijder dan deze e-mail.',
   'The SMTP server doesn\'t offer authentication on an unencrypted connection. Set the encryption to TLS.' => 'De SMTP-server biedt geen authenticatie aan via een onversleutelde verbinding. Stel de encryptie in op TLS.',
   'The SMTP server doesn\'t offer authentication. Turn off authentication in the SMTP settings if the server accepts mail without a login.' => 'De SMTP-server biedt geen authenticatie aan. Zet authenticatie uit in de SMTP-instellingen als de server e-mail zonder inloggen accepteert.',
   'Invalid value' => 'Ongeldige waarde',
+  'The IMAP server {server} didn\'t answer the login of {username} within {seconds} seconds. Please try again later.' => 'De IMAP-server {server} heeft niet binnen {seconds} seconden geantwoord op het inloggen van {username}. Probeer het later opnieuw.',
+  'The IMAP server {server} closed the connection during the login of {username}. Please try again later.' => 'De IMAP-server {server} heeft de verbinding verbroken tijdens het inloggen van {username}. Probeer het later opnieuw.',
 );

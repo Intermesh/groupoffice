@@ -67,6 +67,8 @@ class FinanceDocumentTest extends TestCase
 			self::$contact->isOrganization = true;
 			self::$contact->name = $name;
 			self::$contact->addressBookId = go()->getAuthState()->getUser(['addressBookSettings'])->addressBookSettings->getDefaultAddressBookId();
+			// The seller of an e-invoice needs an address
+			self::$contact->setValues(['addresses' => [['type' => \go\modules\community\addressbook\model\Address::TYPE_POSTAL, 'address' => 'Street 1', 'zipCode' => '1234 AB', 'city' => 'Den Bosch', 'countryCode' => 'NL']]]);
 			self::assertTrue(self::$contact->save(), self::$contact->getValidationErrorsAsString());
 		} catch (\Throwable $e) {
 			self::tearDownAfterClass();

@@ -112,6 +112,13 @@ go.modules.community.addressbook.ContactDialog = Ext.extend(go.form.Dialog, {
 							xtype: "textfield",
 							name: "debtorNumber",
 							fieldLabel: t("Customer number")
+						},
+						{
+							xtype: "textfield",
+							name: "buyerReference",
+							fieldLabel: t("Buyer reference"),
+							maxLength: 100,
+							hint: t("The reference the customer wants on its invoices, like the Leitweg-ID of a German public authority")
 						}
 					]
 				},

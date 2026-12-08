@@ -242,7 +242,7 @@ go.modules.community.addressbook.ContactDetail = Ext.extend(go.detail.Panel, {
 
 					title: t('Company'),
 					onLoad: function (dv) {
-						this.setVisible(dv.data.IBAN || dv.data.vatNo || dv.data.vatReverseCharge || dv.data.registrationNumber || dv.data.debtorNumber);
+						this.setVisible(dv.data.IBAN || dv.data.vatNo || dv.data.vatReverseCharge || dv.data.registrationNumber || dv.data.debtorNumber || dv.data.buyerReference);
 					},
 					collapsible:true,
 					tpl: '<p class="s6 pad">\
@@ -252,7 +252,8 @@ go.modules.community.addressbook.ContactDetail = Ext.extend(go.detail.Panel, {
 					</p>\
 					<p class="s6 pad">\
 						<tpl if="values.registrationNumber"><label>{[t("Registration number")]}</label><span>{registrationNumber}</span><br><br></tpl>\
-						<tpl if="values.debtorNumber"><label>{[t("Debtor number")]}</label><span>{debtorNumber}</span></tpl>\
+						<tpl if="values.debtorNumber"><label>{[t("Debtor number")]}</label><span>{debtorNumber}</span><br><br></tpl>\
+						<tpl if="values.buyerReference"><label>{[t("Buyer reference")]}</label><span>{buyerReference}</span></tpl>\
 					</p>'
 				}]
 			},{

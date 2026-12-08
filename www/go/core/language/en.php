@@ -479,4 +479,6 @@ Copyright (c) 2003-{current_year}, {company_name}<br/>
 All rights reserved.' => 'Version: {version}<br/>
 Copyright (c) 2003-{current_year}, {company_name}<br/>
 All rights reserved.',
+  'The IMAP server {server} didn\'t answer the login of {username} within {seconds} seconds. Please try again later.' => 'The IMAP server {server} didn\'t answer the login of {username} within {seconds} seconds. Please try again later.',
+  'The IMAP server {server} closed the connection during the login of {username}. Please try again later.' => 'The IMAP server {server} closed the connection during the login of {username}. Please try again later.',
 );
