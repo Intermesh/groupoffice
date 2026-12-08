@@ -2,12 +2,13 @@
 @use '@intermesh/goui/style/config' as *;
 
 .goui .comments-list {
-  padding: 0 1.8rem;
+  padding: 0.8rem;
 }
+
 .goui .comment-comment {
   border-radius: 0.8rem;
-  padding: 0.8rem 1.6rem;
-  padding-right: 3.4rem; // for status icon
+  padding: 0.8rem dp(10);
+  padding-right: dp(28); // for status icon
   overflow: hidden;
   text-overflow: ellipsis;
   position: relative;
@@ -16,13 +17,13 @@
 // The attachments and the buttons of a draft ignore the padding of the comment and use its full width. The padding
 // of the buttons themselves lines them up with the text and the status icon.
 .goui.comment-attachments {
-  margin: 0 -3.4rem 0 -1.6rem;
+  margin: 0 dp(-28) 0 dp(-10);
 }
 
 // At the bottom of the comment
 .goui.goui-toolbar.comment-actions {
-  margin: 0 -3.4rem -0.8rem -1.6rem;
-  padding: dp(8);
+  margin: 0 dp(-28) -0.8rem dp(-10);
+  padding: dp(8) dp(2);
 }
 
 // Ends under the status icon
@@ -59,13 +60,13 @@
 
 // The icon of the file in line with the text, the download icon under the status icon
 .goui .comment-attachment button{
-  padding: dp(2) dp(16);
+  padding: dp(2) dp(10);
   text-align: left;
   overflow: hidden;
   text-overflow: ellipsis;
 
   &.with-icon:not(.with-text) {
-    padding: dp(2) dp(12);
+    padding: dp(2) dp(6);
   }
 }
 
@@ -130,7 +131,7 @@
   &:after {
     position: absolute;
     top: dp(8);
-    right: dp(16);
+    right: dp(10);
     margin: dp(6) 0 0 0;
     padding: 0;
     font-size: .85em !important;
@@ -197,4 +198,35 @@
   color: $colorNotice;
   font-weight: bold;
   margin: 0 dp(8);
+}
+
+// Column with the avatar and the triangle that points to the comment
+.goui.comment-avatar-column {
+  width: dp(70);
+  flex-shrink: 0;
+}
+
+.goui.comment-avatar .goui-avatar {
+  cursor: pointer;
+}
+
+// Smaller avatars on small screens leave more room for the text
+@media only screen and (max-width: $breakpointSmall) {
+  .goui.comment-avatar-column {
+    width: dp(52);
+  }
+
+  .goui.comment-avatar .goui-avatar {
+    width: dp(32);
+    height: dp(32);
+    font-size: dp(12);
+  }
+
+  .goui .comment-triangle-left {
+    margin-left: dp(4);
+  }
+
+  .goui .comment-triangle-right {
+    margin-right: dp(4);
+  }
 }

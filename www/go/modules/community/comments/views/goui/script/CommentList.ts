@@ -115,6 +115,7 @@ class CommentList extends Component<CommentListEventMap> implements StoreCompone
 
 			const avatarCnt = comp({
 					itemId: "avatar-container",
+					cls: "comment-avatar",
 					listeners: {
 						render: ({target}) => {
 							target.el.onclick = () => {
@@ -131,11 +132,9 @@ class CommentList extends Component<CommentListEventMap> implements StoreCompone
 				comment.creator.avatarId ?
 					img({
 						cls: "goui-avatar",
-						style: {cursor: "pointer"},
 						blobId: comment.creator.avatarId
 					}) :
 					avatar({
-						style: {cursor: "pointer"},
 						displayName: comment.creator.name
 					})
 			);
@@ -345,8 +344,7 @@ class CommentList extends Component<CommentListEventMap> implements StoreCompone
 			})
 
 			const avatarComp = comp({
-					cls: "hbox",
-					width: 70
+					cls: "hbox comment-avatar-column"
 				},
 				writtenByUser ? triangle : avatarCnt,
 				writtenByUser ? avatarCnt : triangle,
