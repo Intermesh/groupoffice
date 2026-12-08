@@ -5,6 +5,7 @@ namespace go\core\data;
 use ArrayAccess;
 use go\core\App;
 use go\core\ErrorHandler;
+use go\core\exception\InvalidPropertyValue;
 use go\core\util\ArrayObject;
 use go\core\util\DateTime;
 use InvalidArgumentException;
@@ -461,10 +462,25 @@ abstract class Model implements ArrayableInterface, JsonSerializable, ArrayAcces
 		}
 
 		if($props[$propName]['setter']) {
-			$setter = 'set' . $propName;	
-			$this->$setter($value);
+			$setter = 'set' . $propName;
+			try {
+				$this->$setter($value);
+			} catch(\TypeError $e) {
+				// Only an argument of the wrong type. A type error inside the setter is a bug.
+				$frame = $e->getTrace()[0] ?? [];
+				if(strcasecmp($frame['function'] ?? '', $setter) !== 0 || ($frame['file'] ?? null) !== __FILE__) {
+					throw $e;
+				}
+				throw new InvalidPropertyValue($propName, static::class, $e);
+			}
 		} else if(!$checkAPIRights || $props[$propName]['access'] == self::PROP_PUBLIC){
-			$this->{$propName} = $this->normalizeValue($propName, $value);
+			$value = $this->normalizeValue($propName, $value);
+			try {
+				$this->{$propName} = $value;
+			} catch(\TypeError $e) {
+				// A typed property
+				throw new InvalidPropertyValue($propName, static::class, $e);
+			}
 		}	else if($props[$propName]['access'] == self::PROP_PUBLIC_READONLY || $props[$propName]['getter']) {
 			go()->warn("Ignoring setting of read only property ". $propName ." for " . static::class);
 		} else{

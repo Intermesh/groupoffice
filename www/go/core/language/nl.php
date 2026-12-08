@@ -2251,4 +2251,5 @@ Als u niet om een nieuw wachtwoord heeft gevraagd verwijder dan deze e-mail.',
   'The PDF font isn\'t installed' => 'Het PDF-lettertype is niet geïnstalleerd',
   'The SMTP server doesn\'t offer authentication on an unencrypted connection. Set the encryption to TLS.' => 'De SMTP-server biedt geen authenticatie aan via een onversleutelde verbinding. Stel de encryptie in op TLS.',
   'The SMTP server doesn\'t offer authentication. Turn off authentication in the SMTP settings if the server accepts mail without a login.' => 'De SMTP-server biedt geen authenticatie aan. Zet authenticatie uit in de SMTP-instellingen als de server e-mail zonder inloggen accepteert.',
+  'Invalid value' => 'Ongeldige waarde',
 );

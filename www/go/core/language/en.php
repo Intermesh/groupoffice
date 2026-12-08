@@ -468,4 +468,5 @@ If you did not request a new password please delete this mail.',
   'The PDF font isn\'t installed' => 'The PDF font isn\'t installed',
   'The SMTP server doesn\'t offer authentication on an unencrypted connection. Set the encryption to TLS.' => 'The SMTP server doesn\'t offer authentication on an unencrypted connection. Set the encryption to TLS.',
   'The SMTP server doesn\'t offer authentication. Turn off authentication in the SMTP settings if the server accepts mail without a login.' => 'The SMTP server doesn\'t offer authentication. Turn off authentication in the SMTP settings if the server accepts mail without a login.',
+  'Invalid value' => 'Invalid value',
 );

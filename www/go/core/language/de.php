@@ -2335,4 +2335,5 @@ Sollten Sie kein neues Kennwort angefordert haben, können Sie diese Nachricht e
   'This panel expects an address list ID that is positive, but did not receive one. Please contact the administrator.' => 'Dieses Panel erwartet eine positive Adresslisten-ID, hat aber keine erhalten. Bitte wenden Sie sich an den Administrator.',
   'Total remaining' => 'Gesamt verbleibend',
   'There are no address books' => 'Es gibt keine Adressbücher',
+  'Invalid value' => 'Ungültiger Wert',
 );
