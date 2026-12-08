@@ -160,6 +160,74 @@ class RouterTest extends TestCase
 		}
 	}
 
+	/**
+	 * A set call can refer to an entity created by an earlier call in the same request with "#<creation id>"
+	 */
+	public function testCreationIdReferences(): void
+	{
+		$router = new Router();
+		$router->run([
+			['NoteBook/set', ['create' => ['nb' => ['name' => 'Creation id test']]], 'c1'],
+			// "#nb" is the notebook above, "#ff0000" isn't a creation ID and stays
+			['Note/set', ['create' => ['n' => ['noteBookId' => '#nb', 'name' => '#ff0000', 'content' => 'Created']]], 'c2'],
+			['Note/set', ['update' => ['#n' => ['content' => 'Updated']]], 'c3'],
+			['Note/get', ['ids' => ['#n'], 'properties' => ['noteBookId', 'name', 'content']], 'c4'],
+		], false);
+		[$book, $note, $update, $get] = array_slice(Response::get()->getData(), -4);
+
+		$bookId = $book[1]['created']['nb']['id'] ?? null;
+		try {
+			$this->assertNotNull($bookId, json_encode($book));
+			$noteId = $note[1]['created']['n']['id'] ?? null;
+			$this->assertNotNull($noteId, json_encode($note));
+			$this->assertSame(['nb' => $bookId, 'n' => $noteId], $router->getCreatedIds());
+
+			$this->assertSame("Note/set", $update[0], json_encode($update));
+			$this->assertArrayHasKey($noteId, $update[1]["updated"], json_encode($update));
+
+			$this->assertCount(1, $get[1]['list'], json_encode($get));
+			$this->assertEquals($bookId, $get[1]['list'][0]['noteBookId']);
+			$this->assertSame('#ff0000', $get[1]['list'][0]['name']);
+			$this->assertSame('Updated', $get[1]['list'][0]['content']);
+
+			// Creation IDs are only known in the request that created them
+			$next = new Router();
+			$next->run([['Note/get', ['ids' => ['#n']], 'c5']], false);
+			$data = Response::get()->getData();
+			$response = end($data);
+			$this->assertSame(['#n'], $response[1]['notFound']);
+			$this->assertSame([], $next->getCreatedIds());
+		} finally {
+			if ($bookId) {
+				\go\modules\community\notes\model\NoteBook::delete(['id' => $bookId]);
+			}
+		}
+	}
+
+	/**
+	 * Only params that hold IDs are resolved, so a reference can't replace a limit
+	 */
+	public function testCreationIdsOnlyReplaceIds(): void
+	{
+		$router = new Router();
+		$router->run([
+			['NoteBook/set', ['create' => ['nb' => ['name' => 'Creation id test']]], 'c1'],
+			['Note/query', ['filter' => ['noteBookId' => '#nb']], 'c2'],
+		], false);
+		[$book, $query] = array_slice(Response::get()->getData(), -2);
+
+		$bookId = $book[1]['created']['nb']['id'] ?? null;
+		try {
+			$this->assertNotNull($bookId, json_encode($book));
+			$this->assertSame('Note/query', $query[0], json_encode($query));
+			$this->assertSame([], $query[1]['ids'], 'The filter must not be resolved');
+		} finally {
+			if ($bookId) {
+				\go\modules\community\notes\model\NoteBook::delete(['id' => $bookId]);
+			}
+		}
+	}
+
 	public function testEntityControllerClass(): void
 	{
 		$this->assertEquals(

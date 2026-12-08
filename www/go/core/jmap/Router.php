@@ -55,6 +55,13 @@ class Router
 	public ?string $requestIdPrefix = null;
 
 	/**
+	 * IDs of the entities created in this request by their creation ID, the client's key in "create"
+	 *
+	 * @var array<string, mixed>
+	 */
+	private array $createdIds = [];
+
+	/**
 	 * Run the router
 	 *
 	 * Takes the request and loops through each method call. For each method a
@@ -397,8 +404,97 @@ class Router
 		}
 
 		$params = $this->resolveResultReferences($params);
+		$params = $this->resolveCreationIds($method, $params);
 
-		return call_user_func([$controller, $controllerMethod[1]], $params);
+		$response = call_user_func([$controller, $controllerMethod[1]], $params);
+
+		if (str_ends_with($method, '/set')) {
+			$this->addCreatedIds($params, $response);
+		}
+
+		return $response;
+	}
+
+	/**
+	 * The IDs of the entities created in this request by their creation ID
+	 *
+	 * @link https://jmap.io/spec-core.html#creation-id-references
+	 * @return array<string, mixed>
+	 */
+	public function getCreatedIds(): array
+	{
+		return $this->createdIds;
+	}
+
+	/**
+	 * Remember the IDs of the entities that a set call created, by their creation ID
+	 *
+	 * Only the keys of "create" are added. The "created" result also has other entities that were saved along, by
+	 * their real ID.
+	 */
+	private function addCreatedIds(array $params, mixed $response): void
+	{
+		if (empty($params['create']) || !is_array($params['create']) || !isset($response['created'])) {
+			return;
+		}
+
+		foreach (array_keys($params['create']) as $creationId) {
+			if (isset($response['created'][$creationId]['id'])) {
+				$this->createdIds[(string) $creationId] = $response['created'][$creationId]['id'];
+			}
+		}
+	}
+
+	/**
+	 * Replace creation ID references like "#note1" by the ID of the entity created earlier in this request
+	 *
+	 * Only where the params hold IDs: the values in "create" and "update", the keys of "update" and the IDs of
+	 * "destroy" in a set call and the "ids" of a get call. Other params, like the limit of a query, stay as they are.
+	 * A string that isn't a known creation ID, like a color "#ff0000", stays as well.
+	 *
+	 * @link https://jmap.io/spec-core.html#creation-id-references
+	 */
+	private function resolveCreationIds(string $method, array $params): array
+	{
+		if (empty($this->createdIds)) {
+			return $params;
+		}
+
+		if (str_ends_with($method, '/set')) {
+			if (isset($params['create']) && is_array($params['create'])) {
+				$params['create'] = $this->replaceCreationIds($params['create']);
+			}
+			if (isset($params['update']) && is_array($params['update'])) {
+				$update = [];
+				foreach ($params['update'] as $id => $patch) {
+					$update[$this->creationIdToId($id)] = is_array($patch) ? $this->replaceCreationIds($patch) : $patch;
+				}
+				$params['update'] = $update;
+			}
+			if (isset($params['destroy']) && is_array($params['destroy'])) {
+				$params['destroy'] = array_map([$this, 'creationIdToId'], $params['destroy']);
+			}
+		} else if (str_ends_with($method, '/get') && isset($params['ids']) && is_array($params['ids'])) {
+			$params['ids'] = array_map([$this, 'creationIdToId'], $params['ids']);
+		}
+
+		return $params;
+	}
+
+	private function replaceCreationIds(array $values): array
+	{
+		foreach ($values as $key => $value) {
+			$values[$key] = is_array($value) ? $this->replaceCreationIds($value) : $this->creationIdToId($value);
+		}
+		return $values;
+	}
+
+	private function creationIdToId(mixed $value): mixed
+	{
+		if (is_string($value) && str_starts_with($value, '#')) {
+			return $this->createdIds[substr($value, 1)] ?? $value;
+		}
+		return $value;
 	}
 
 	/**
@@ -413,7 +509,8 @@ class Router
 	 */
 	private function resolveResultReferences(array $params) : array {
 		foreach ($params as $name => $possibleResultReference) {
-			if (substr($name, 0, 1) == '#') {
+			// A key like "#note1" in "update" is a creation ID reference, see resolveCreationIds()
+			if (substr($name, 0, 1) == '#' && isset($possibleResultReference['resultOf'])) {
 				$params[substr($name, 1)] = $this->resolveResultReference($possibleResultReference);
 				unset($params[$name]);
 			} else if(is_array($possibleResultReference)) {
