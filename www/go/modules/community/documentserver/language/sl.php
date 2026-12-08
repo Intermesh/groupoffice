@@ -41,7 +41,7 @@ return array (
   'Save file' => 'Shranite datoteko',
   'Ok' => 'V redu',
   '{filename} already exists, do you want to overwrite the file?' => '{Ime datoteke} Že obstaja, ali želite prepisati datoteko?',
-  'File sucessfully saved' => 'Datoteka uspešno shranjena',
+  'File successfully saved' => 'Datoteka uspešno shranjena',
   'Save as PDF' => 'Shrani kot pdf',
   'Download as PDF' => 'Prenesite kot PDF',
   'Add to favorites' => 'Dodaj med priljubljene',

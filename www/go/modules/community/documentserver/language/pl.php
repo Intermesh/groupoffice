@@ -28,7 +28,7 @@ return array (
   'Save file' => 'Zapisz plik',
   'Ok' => 'Ok',
   '{filename} already exists, do you want to overwrite the file?' => '{filename} już istnieje. Czy chcesz nadpisać ten plik?',
-  'File sucessfully saved' => 'Plik zapisano pomyślnie',
+  'File successfully saved' => 'Plik zapisano pomyślnie',
   'Save as PDF' => 'Zapisz jako PDF',
   'Download as PDF' => 'Pobierz jako PDF',
   'Add to favorites' => 'Dodaj do ulubionych',

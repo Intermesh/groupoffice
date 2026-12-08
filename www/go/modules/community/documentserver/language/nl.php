@@ -20,7 +20,7 @@ return array (
   'Save file' => 'Bestand opslaan',
   'Ok' => 'OK',
   '{filename} already exists, do you want to overwrite the file?' => '{bestandsnaam} bestaat al, wilt u het bestand overschrijven?',
-  'File sucessfully saved' => 'Bestand succesvol opgeslagen',
+  'File successfully saved' => 'Bestand succesvol opgeslagen',
   'Save as PDF' => 'Opslaan als PDF',
   'Download as PDF' => 'Downloaden als PDF',
   'Add to favorites' => 'Aan favorieten toevoegen',

@@ -27,7 +27,7 @@ return array (
   'Zoom' => 'Zoom',
   'Save file' => 'Save file',
   '{filename} already exists, do you want to overwrite the file?' => '{filename} already exists, do you want to overwrite the file?',
-  'File sucessfully saved' => 'File sucessfully saved',
+  'File successfully saved' => 'File salvato correttamente',
   'Save as PDF' => 'Save as PDF',
   'Download as PDF' => 'Download as PDF',
   'Add to favorites' => 'Add to favorites',

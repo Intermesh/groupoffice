@@ -10,7 +10,7 @@ return array (
   'Save file' => 'ファイルを保存',
   'Ok' => 'Ok',
   '{filename} already exists; do you want to overwrite the file?' => '{filename} は既に存在します。ファイルを上書きしますか?',
-  'File sucessfully saved' => 'ファイルは正常に保存されました',
+  'File successfully saved' => 'ファイルは正常に保存されました',
   'Path' => 'パス',
   'Creator' => 'クリエイター',
   'Modifier' => 'モディファイア',

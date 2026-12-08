@@ -56,4 +56,5 @@ return array (
 	"Tell the guest the password yourself. It isn't in the e-mail." => "Tell the guest the password yourself. It isn't in the e-mail.",
 	"The invitation was sent to {email}." => "The invitation was sent to {email}.",
 	"Choose a valid permission." => "Choose a valid permission.",
+	"File successfully saved" => "File successfully saved",
 );

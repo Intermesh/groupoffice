@@ -136,7 +136,7 @@ go.modules.community.documentserver.SaveAsDialog = Ext.extend(go.Window, {
 
             Ext.MessageBox.alert(
                 t("Success"),
-                t("File sucessfully saved")
+                t("File successfully saved")
             );
 
             me.close();

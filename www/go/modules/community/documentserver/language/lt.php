@@ -40,7 +40,7 @@ return array (
   'Please select only one item' => 'Pasirinkite tik vieną elementą',
   'Save file' => 'Išsaugoti dokumentą',
   '{filename} already exists, do you want to overwrite the file?' => '{filename} jau egzistuoja, ar norite perrašyti dokumentą?',
-  'File sucessfully saved' => 'Dokumentas sėkmingai išsaugotas',
+  'File successfully saved' => 'Dokumentas sėkmingai išsaugotas',
   'Save as PDF' => 'Išsaugokite kaip PDF',
   'Download as PDF' => 'Atsisiųskite kaip PDF',
   'Add to favorites' => 'Pridėkite prie mėgstamiausių',

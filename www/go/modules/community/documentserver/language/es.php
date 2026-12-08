@@ -48,7 +48,7 @@ return array (
   'Save file' => 'Guardar archivo',
   'Ok' => 'Aceptar',
   '{filename} already exists, do you want to overwrite the file?' => '{filename} ya existe, ¿desea sobrescribir el archivo?',
-  'File sucessfully saved' => 'Archivo guardado correctamente',
+  'File successfully saved' => 'Archivo guardado correctamente',
   'description' => 'Editar documentos en GroupOffice Docs.',
   'Percentage, -1 to fit the page or -2 to fit the width' => 'Porcentaje, -1 para ajustar a la página o -2 para ajustar al ancho',
 );

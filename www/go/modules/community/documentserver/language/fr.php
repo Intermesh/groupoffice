@@ -10,7 +10,7 @@ return array (
   'Customisation' => 'Personnalisation',
   'Feedback URL' => 'URL de retour d\'expérience',
   'File info' => 'Informations sur le fichier',
-  'File sucessfully saved' => 'Fichier enregistré avec succès',
+  'File successfully saved' => 'Fichier enregistré avec succès',
   'Force Save' => 'Forcer l\'enregistrement',
   'Hide Right Menu' => 'Masquer le menu de droite',
   'Macros' => 'Macros',

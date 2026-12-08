@@ -15,7 +15,7 @@ return array (
   'Please select only one item' => 'Vyberte prosím pouze jednu položku',
   'Save file' => 'Uložit soubor',
   '{filename} already exists, do you want to overwrite the file?' => '{název souboru} již existuje, chcete soubor přepsat?',
-  'File sucessfully saved' => 'Soubor byl uložen',
+  'File successfully saved' => 'Soubor byl uložen',
   'Save as PDF' => 'Uložit jako PDF',
   'Download as PDF' => 'Stáhnout jako PDF',
   'Add to favorites' => 'Přidat do oblíbených',

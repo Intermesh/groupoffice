@@ -37,7 +37,7 @@ return array (
   'Save file' => 'Datei speichern',
   'Ok' => 'OK',
   '{filename} already exists, do you want to overwrite the file?' => '{filename} existiert bereits. Möchten Sie die Datei überschreiben?',
-  'File sucessfully saved' => 'Datei erfolgreich gespeichert',
+  'File successfully saved' => 'Datei erfolgreich gespeichert',
   '\'"You can\'\'t edit this folder"\'' => 'Sie können diesen Ordner nicht bearbeiten',
   '\'"Can\'\'t do this when in search mode."\'' => 'Dies kann im Suchmodus nicht ausgeführt werden',
   'Thumbnails' => 'Vorschaubilder',
