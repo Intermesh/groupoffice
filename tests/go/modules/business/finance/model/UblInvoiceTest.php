@@ -34,6 +34,7 @@ class UblInvoiceTest extends TestCase
 	private static ?Contact $seller = null;
 	private static ?Contact $customer = null;
 	private ?FinanceDocument $doc = null;
+	private ?Contact $consumer = null;
 
 	public static function setUpBeforeClass(): void
 	{
@@ -66,6 +67,7 @@ class UblInvoiceTest extends TestCase
 			self::$book->name = $name;
 			self::$book->businessId = self::$business->id;
 			self::$book->type = FinanceBook::TYPE_SALES_INVOICE;
+			self::$book->enableUbl = true;
 			self::assertTrue(self::$book->save(), self::$book->getValidationErrorsAsString());
 
 			self::$creditNoteBook = new FinanceBook();
@@ -135,6 +137,9 @@ class UblInvoiceTest extends TestCase
 		if (isset($this->doc->id)) {
 			FinanceDocument::delete(['id' => $this->doc->id]);
 		}
+		if (isset($this->consumer->id)) {
+			Contact::delete(['id' => $this->consumer->id]);
+		}
 		go()->setAuthState($this->authState);
 	}
 
@@ -168,11 +173,11 @@ class UblInvoiceTest extends TestCase
 		$this->assertSame($expected, UblInvoice::currencyCode($currency)->value);
 	}
 
-	private function create(array $items, array $values = [], ?FinanceBook $book = null): FinanceDocument
+	private function create(array $items, array $values = [], ?FinanceBook $book = null, ?Contact $customer = null): FinanceDocument
 	{
 		$this->doc = new FinanceDocument();
 		$this->doc->bookId = ($book ?? self::$book)->id;
-		$this->doc->setCustomerId(self::$customer->id);
+		$this->doc->setCustomerId(($customer ?? self::$customer)->id);
 		$this->doc->setValues($values + [
 			'date' => new \DateTime('2026-12-01'),
 			'itemGroups' => [['items' => $items]]
@@ -312,5 +317,59 @@ class UblInvoiceTest extends TestCase
 
 		$this->expectException(UserMessage::class);
 		(new UblInvoice($doc))->getXML();
+	}
+
+	/**
+	 * The controller checks access to the finance module in its constructor. Without a license only administrators
+	 * have access, so it's skipped as if the user may use the module.
+	 */
+	private function email(): array
+	{
+		$controller = (new \ReflectionClass(\go\modules\business\finance\controller\FinanceDocument::class))->newInstanceWithoutConstructor();
+		return $controller->email(['id' => $this->doc->id]);
+	}
+
+	private static function ublBlobs(array $response): array
+	{
+		return array_values(array_filter($response['blobs'], fn($blob) => str_ends_with($blob['name'], '-ubl.xml')));
+	}
+
+	public function testEmailAttachesUblForBusinesses(): void
+	{
+		$this->create([['description' => 'Work', 'quantity' => 1, 'unitPrice' => 100, 'vatRate' => 21]]);
+
+		$response = $this->email();
+
+		$this->assertCount(1, self::ublBlobs($response));
+		$this->assertArrayNotHasKey('warnings', $response);
+	}
+
+	public function testEmailHasNoUblForConsumers(): void
+	{
+		$this->create(
+			[['description' => 'Work', 'quantity' => 1, 'unitPrice' => 100, 'vatRate' => 21]],
+			['businessModel' => FinanceBook::B2C]
+		);
+
+		$response = $this->email();
+
+		$this->assertCount(0, self::ublBlobs($response));
+		$this->assertArrayNotHasKey('warnings', $response);
+	}
+
+	/**
+	 * The UBL is an extra in an e-mail, so a customer without company details doesn't stop the e-mail
+	 */
+	public function testEmailWithoutUblWhenItCantBeMade(): void
+	{
+		$this->consumer = self::createContact(uniqid('nodetails'), []);
+		$this->create([['description' => 'Work', 'quantity' => 1, 'unitPrice' => 100, 'vatRate' => 21]], [], null, $this->consumer);
+
+		$response = $this->email();
+
+		$this->assertCount(0, self::ublBlobs($response));
+		$this->assertNotEmpty($response['blobs'], 'The PDF is still attached');
+		$this->assertCount(1, $response['warnings']);
+		$this->assertStringContainsString('e-mail address for e-invoices', $response['warnings'][0]);
 	}
 }
