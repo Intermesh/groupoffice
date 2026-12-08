@@ -160,12 +160,39 @@ class WriteTest extends TestCase
 		$this->assertArrayHasKey('n', $result['structuredContent']['responses'][0][1]['notCreated']);
 	}
 
+	/**
+	 * A change and a get of the result in one call, with the limits of jmap_read
+	 */
+	public function testReadInWriteCall(): void
+	{
+		$result = $this->write([
+			['Note/set', ['create' => ['n' => ['noteBookId' => self::$writableBook->id, 'name' => 'Read back', 'content' => 'Content']]], 's'],
+			['Note/get', ['ids' => ['#n'], 'properties' => ['name', 'createdAt']], 'g'],
+			// Read-only entities of the key can be read too
+			['NoteBook/get', ['ids' => [self::$writableBook->id], 'properties' => ['name']], 'b'],
+		]);
+		$this->assertFalse($result['isError'], json_encode($result));
+		[, $get, $book] = $result['structuredContent']['responses'];
+		$this->assertSame('Note/get', $get[0], json_encode($get));
+		$this->assertSame('Read back', $get[1]['list'][0]['name']);
+		$this->assertNotEmpty($get[1]['list'][0]['createdAt'], 'Values that set no longer returns');
+		$this->assertSame(self::$writableBook->name, $book[1]['list'][0]['name']);
+
+		$result = $this->write([['Note/get', [], 'g']]);
+		$this->assertTrue($result['isError'], 'get without IDs would return everything');
+		$this->assertStringContainsString('get needs "ids"', $result['structuredContent']['error']);
+
+		$result = $this->write([['Note/query', ['limit' => 1000], 'q']]);
+		$this->assertFalse($result['isError'], json_encode($result));
+		$this->assertLessThanOrEqual(JmapTool::MAX_RESULTS, count($result['structuredContent']['responses'][0][1]['ids']));
+	}
+
 	public function testEntityWithoutWriteAccessIsRefused(): void
 	{
 		$result = $this->write([['NoteBook/set', ['create' => ['b' => ['name' => 'New book']]], 's']]);
 
 		$this->assertTrue($result['isError']);
-		$this->assertStringContainsString('only set, on entities with write access', $result['structuredContent']['error']);
+		$this->assertStringContainsString('set on entities with write access', $result['structuredContent']['error']);
 	}
 
 	public function testReadKeyCanNotWrite(): void
@@ -222,7 +249,7 @@ class WriteTest extends TestCase
 		$params = ['account_id' => 1, 'mailbox' => 'INBOX', 'uid' => 1, 'number' => '2', 'encoding' => 'base64'];
 		$write = $this->write([['CalendarEvent/loadICS', $params, 'l']], $key);
 		$this->assertTrue($write['isError']);
-		$this->assertStringContainsString('only set', $write['structuredContent']['error']);
+		$this->assertStringContainsString('can be called with this tool on CalendarEvent', $write['structuredContent']['error']);
 
 		$read = $this->callTool('jmap_read', ['calls' => [['CalendarEvent/loadICS', $params, 'l']]], $key)['result'];
 		$this->assertTrue($read['isError']);
