@@ -360,6 +360,33 @@ class ZUGFeRDInvoiceTest extends TestCase
 		$this->assertSame('USD', $this->value($x, '//ram:SpecifiedTradeSettlementHeaderMonetarySummation/ram:TaxTotalAmount/@currencyID'));
 	}
 
+	/**
+	 * With reverse charge the lines keep their VAT rate, but the buyer pays the VAT. The breakdown must add up to the
+	 * total without VAT.
+	 */
+	public function testReverseCharge(): void
+	{
+		$x = $this->xpath($this->create(['vatReverseCharge' => true, 'itemGroups' => [['items' => [
+			['description' => 'Repair', 'quantity' => 1, 'unitPrice' => 100, 'vatRate' => 19],
+			['description' => 'Strings', 'quantity' => 2, 'unitPrice' => 10, 'vatRate' => 7],
+		]]]]));
+
+		$lineTax = '//ram:IncludedSupplyChainTradeLineItem/ram:SpecifiedLineTradeSettlement/ram:ApplicableTradeTax';
+		$this->assertSame(2, $x->query($lineTax . "[ram:CategoryCode='AE'][ram:RateApplicablePercent='0.00']")->length);
+
+		$tax = '//ram:ApplicableHeaderTradeSettlement/ram:ApplicableTradeTax';
+		$this->assertSame(1, $x->query($tax)->length);
+		$this->assertSame('AE', $this->value($x, $tax . '/ram:CategoryCode'));
+		$this->assertSame('120.00', $this->value($x, $tax . '/ram:BasisAmount'));
+		$this->assertSame('0.00', $this->value($x, $tax . '/ram:CalculatedAmount'));
+		// BR-AE-10
+		$this->assertSame('Reverse charge', $this->value($x, $tax . '/ram:ExemptionReason'));
+
+		$summation = '//ram:SpecifiedTradeSettlementHeaderMonetarySummation';
+		$this->assertSame('0.00', $this->value($x, $summation . '/ram:TaxTotalAmount'));
+		$this->assertSame('120.00', $this->value($x, $summation . '/ram:GrandTotalAmount'));
+	}
+
 	public function testCreditNoteBookWithPositiveAmounts(): void
 	{
 		$x = $this->xpath($this->create([], self::$creditNoteBook));
