@@ -1,0 +1,174 @@
+<?php
+namespace go\modules\business\finance\model;
+
+use go\core\auth\TemporaryState;
+use go\core\model\EmailTemplate;
+use go\core\model\PdfTemplate;
+use go\core\model\User;
+use go\core\util\DateTime;
+use go\modules\business\business\model\Business;
+use go\modules\business\ModuleTablesTrait;
+use go\modules\community\addressbook\model\Contact;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
+
+require_once __DIR__ . '/../../fixtures/ModuleTablesTrait.php';
+
+/**
+ * The due date comes from the debtor profile, but a purchase invoice keeps the due date of the supplier
+ */
+class FinanceDocumentExpiresAtTest extends TestCase
+{
+	use ModuleTablesTrait;
+
+	private $authState;
+
+	private static ?Business $business = null;
+	private static ?DebtorProfile $profile = null;
+	/** @var FinanceBook[] By type */
+	private static array $books = [];
+	private static ?Contact $contact = null;
+	private ?FinanceDocument $doc = null;
+
+	public static function setUpBeforeClass(): void
+	{
+		$authState = go()->getAuthState();
+		go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
+
+		try {
+			$path = go()->getEnvironment()->getInstallPath() . '/go/modules/business/';
+			self::installModuleTables('business', 'business', $path . 'business/install/install.sql');
+			self::installModuleTables('business', 'finance', $path . 'finance/install/install.sql');
+
+			$name = uniqid('expires');
+			self::$business = new Business();
+			self::$business->name = $name;
+			self::assertTrue(self::$business->save(), self::$business->getValidationErrorsAsString());
+
+			self::$profile = DebtorProfile::find()->where(['businessId' => self::$business->id])->single();
+			if (!self::$profile) {
+				self::$profile = new DebtorProfile();
+				self::$profile->businessId = self::$business->id;
+				self::$profile->name = $name;
+				self::assertTrue(self::$profile->save(), self::$profile->getValidationErrorsAsString());
+			}
+
+			foreach ([FinanceBook::TYPE_PURCHASE_INVOICE, FinanceBook::TYPE_SALES_INVOICE] as $type) {
+				$book = new FinanceBook();
+				$book->name = $name . $type;
+				$book->businessId = self::$business->id;
+				$book->type = $type;
+				self::assertTrue($book->save(), $book->getValidationErrorsAsString());
+				self::$books[$type] = $book;
+			}
+
+			self::$contact = new Contact();
+			self::$contact->isOrganization = true;
+			self::$contact->name = $name;
+			self::$contact->addressBookId = go()->getAuthState()->getUser(['addressBookSettings'])->addressBookSettings->getDefaultAddressBookId();
+			self::assertTrue(self::$contact->save(), self::$contact->getValidationErrorsAsString());
+		} catch (\Throwable $e) {
+			self::tearDownAfterClass();
+			throw $e;
+		} finally {
+			go()->setAuthState($authState);
+		}
+	}
+
+	public static function tearDownAfterClass(): void
+	{
+		$authState = go()->getAuthState();
+		go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
+		foreach (self::$books as $book) {
+			PdfTemplate::delete(['key' => 'fb-def-' . $book->id]);
+			EmailTemplate::delete(['key' => 'fb-def-' . $book->id]);
+			FinanceBook::delete(['id' => $book->id]);
+		}
+		self::$books = [];
+		if (isset(self::$business->id)) {
+			// Also deletes the debtor and the debtor profile
+			Business::delete(['id' => self::$business->id]);
+		}
+		if (isset(self::$contact->id)) {
+			Contact::delete(['id' => self::$contact->id]);
+		}
+
+		self::uninstallModuleTables();
+		go()->setAuthState($authState);
+	}
+
+	protected function setUp(): void
+	{
+		$this->authState = go()->getAuthState();
+		go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
+	}
+
+	protected function tearDown(): void
+	{
+		if (isset($this->doc->id)) {
+			FinanceDocument::delete(['id' => $this->doc->id]);
+		}
+		go()->setAuthState($this->authState);
+	}
+
+	private function create(string $type, array $values): FinanceDocument
+	{
+		$this->doc = new FinanceDocument();
+		$this->doc->bookId = self::$books[$type]->id;
+		$this->doc->setCustomerId(self::$contact->id);
+		$this->doc->setValues($values + [
+			'itemGroups' => [['items' => [['description' => 'Work', 'quantity' => 1, 'unitPrice' => 100, 'vatRate' => 0]]]]
+		]);
+		$this->assertTrue($this->doc->save(), $this->doc->getValidationErrorsAsString());
+		return FinanceDocument::findById($this->doc->id);
+	}
+
+	/**
+	 * The date plus the days of the debtor profile
+	 */
+	private static function profileDate(string $date): string
+	{
+		return (new DateTime($date))->modify('+' . self::$profile->expireDays . ' days')->format('Y-m-d');
+	}
+
+	public function testPurchaseInvoiceKeepsTheGivenDueDate(): void
+	{
+		$doc = $this->create(FinanceBook::TYPE_PURCHASE_INVOICE, ['date' => '2026-11-08', 'expiresAt' => '2026-11-15']);
+		$this->assertSame('2026-11-15', $doc->expiresAt->format('Y-m-d'));
+	}
+
+	public function testPurchaseInvoiceWithoutDueDateGetsTheProfile(): void
+	{
+		$doc = $this->create(FinanceBook::TYPE_PURCHASE_INVOICE, ['date' => '2026-11-08']);
+		$this->assertSame(self::profileDate('2026-11-08'), $doc->expiresAt->format('Y-m-d'));
+	}
+
+	public static function dateChanges(): array
+	{
+		return [
+			// The dialog has no due date: it moves with the date. Null is the date of the profile.
+			'only the date' => [['date' => '2026-11-10'], null],
+			'date and due date' => [['date' => '2026-11-10', 'expiresAt' => '2026-12-01'], '2026-12-01'],
+		];
+	}
+
+	#[DataProvider('dateChanges')]
+	public function testPurchaseInvoiceDateChange(array $change, ?string $expected): void
+	{
+		$doc = $this->create(FinanceBook::TYPE_PURCHASE_INVOICE, ['date' => '2026-11-08', 'expiresAt' => '2026-11-15']);
+		$doc->setValues($change);
+		$this->assertTrue($doc->save(), $doc->getValidationErrorsAsString());
+
+		$expected ??= self::profileDate($change['date']);
+		$this->assertSame($expected, FinanceDocument::findById($doc->id)->expiresAt->format('Y-m-d'));
+	}
+
+	/**
+	 * Unchanged: a sales invoice gets the due date of the profile of the customer
+	 */
+	public function testSalesInvoiceGetsTheProfile(): void
+	{
+		$doc = $this->create(FinanceBook::TYPE_SALES_INVOICE, ['date' => '2026-11-08', 'expiresAt' => '2026-11-15']);
+		$this->assertSame(self::profileDate('2026-11-08'), $doc->expiresAt->format('Y-m-d'));
+	}
+}
