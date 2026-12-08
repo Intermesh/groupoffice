@@ -126,6 +126,32 @@ class WriteTest extends TestCase
 		$this->assertSame('Functional design v2', Note::findById($id)->name);
 	}
 
+	/**
+	 * A later call refers to a new entity with "#<creation id>", and set responses only have what the model doesn't
+	 * know yet
+	 */
+	public function testCreationIdReferenceAndCompactResponse(): void
+	{
+		$result = $this->write([
+			// The server trims the name, so it's returned
+			['Note/set', ['create' => ['n' => ['noteBookId' => self::$writableBook->id, 'name' => '  Spaced  ', 'content' => 'Content']]], 'c'],
+			['Note/set', ['update' => ['#n' => ['content' => 'Updated']]], 'u'],
+		]);
+		$this->assertFalse($result['isError'], json_encode($result));
+		[$create, $update] = $result['structuredContent']['responses'];
+
+		$id = $create[1]['created']['n']['id'] ?? null;
+		$this->assertNotNull($id, json_encode($create));
+		$this->assertSame(['id' => $id, 'name' => 'Spaced'], $create[1]['created']['n'], 'Only the ID and what the server changed');
+		$this->assertSame(['n' => $id], $result['structuredContent']['createdIds']);
+		$this->assertArrayNotHasKey('accountId', $create[1]);
+		$this->assertArrayNotHasKey('notCreated', $create[1]);
+
+		$this->assertArrayHasKey($id, $update[1]['updated'], json_encode($update));
+		$this->assertNull($update[1]['updated'][$id], 'Nothing changed than what was sent');
+		$this->assertSame('Updated', Note::findById($id)->content);
+	}
+
 	public function testUserPermissionsStillApply(): void
 	{
 		$result = $this->createNote(self::$readOnlyBook, 'Not allowed');
