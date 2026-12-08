@@ -460,7 +460,7 @@ class AccountController extends \GO\Base\Controller\AbstractModelController
 			}
 
 			$sortIndex = 5;
-			$node['iconCls'] = 'c-primary ';
+			$node['iconCls'] = 'fg-main '; // same colour as the account icon
 			switch ($mailbox->name) {
 				case 'INBOX':
 					$node['iconCls'] .= 'ic-inbox';
