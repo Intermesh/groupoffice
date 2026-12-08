@@ -157,7 +157,7 @@ abstract class Property extends Model {
 		$this->fetchProperties = $fetchProperties;
 		$this->readOnly = $readOnly;
 		$this->owner = $owner;
-		$this->selectedProperties = array_unique(array_merge($this->getRequiredProperties(), $this->fetchProperties));
+		$this->selectedProperties = static::selectProperties($this->fetchProperties);
 
 		$this->loadConstants();
 
@@ -1031,6 +1031,37 @@ abstract class Property extends Model {
 	}
 
 	/**
+	 * The properties to load for the given ones: the required properties and what the requested getters need
+	 *
+	 * @param string[] $fetchProperties The requested properties
+	 * @return string[]
+	 */
+	protected static final function selectProperties(array $fetchProperties): array
+	{
+		$select = array_merge(static::getRequiredProperties(), $fetchProperties);
+		$dependencies = static::propertyDependencies();
+		foreach ($fetchProperties as $propName) {
+			if (isset($dependencies[$propName])) {
+				array_push($select, ...$dependencies[$propName]);
+			}
+		}
+		return array_values(array_unique($select));
+	}
+
+	/**
+	 * Override when a getter needs other properties, like a total that is calculated from the items
+	 *
+	 * They are loaded too when only the getter's property is requested, like with "properties" in Foo/get, but they
+	 * aren't returned. Without them the getter would calculate with empty values.
+	 *
+	 * @return array<string, string[]> Property name => the properties it needs
+	 */
+	protected static function propertyDependencies(): array
+	{
+		return [];
+	}
+
+	/**
 	 * Override to always select these properties.
 	 *
 	 * This is cached so after changing this run /install/upgrade.php to reset the cache.
@@ -1052,7 +1083,7 @@ abstract class Property extends Model {
 	private static function buildSelect(Query $query, array $fetchProperties, $readOnly) {
 
 		$select = [];
-		$selectProps = array_unique(array_merge(static::getRequiredProperties(), $fetchProperties));
+		$selectProps = static::selectProperties($fetchProperties);
 		foreach (self::getMapping()->getTables() as $table) {
 
 			if($table->isUserTable && !go()->getUserId()) {
