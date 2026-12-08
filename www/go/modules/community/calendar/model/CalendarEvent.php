@@ -968,21 +968,14 @@ class CalendarEvent extends AclItemEntity {
 
 		if(!empty($this->participants)) {
 			// reset participation status if event changes "materially"
-			if($this->isModified(['start', 'duration', 'recurrenceRule', 'location'])) {
-				foreach ($this->participants as $participant) {
-					if (!$participant->isNew() && !$participant->isOwner())
-						$participant->participationStatus = Participant::NeedsAction;
+			$materialChange = $this->isModified(['start', 'duration', 'recurrenceRule', 'location']);
+			foreach ($this->participants as $participant) {
+				if ($materialChange && !$participant->isNew() && !$participant->isOwner())
+					$participant->participationStatus = Participant::NeedsAction;
 
-					// AUTO-ACCEPT resources if checkbox is on
-					if($participant->kind === 'resource') {
-						$resource = Calendar::findById(str_replace('Calendar:', '', $participant->pid()));
-						if($resource && !empty($resource->groupId)) {
-							$rgroup = ResourceGroup::findById($resource->groupId);
-							if ($rgroup && $rgroup->autoAccept && $participant->isFree($this->start(), $this->end())) {
-								$participant->participationStatus = Participant::Accepted;
-							}
-						}
-					}
+				// A resource that is added to an existing event is auto-accepted too, not only when the time changes
+				if ($participant->kind === 'resource' && ($materialChange || $participant->isNew())) {
+					$this->autoAcceptResource($participant);
 				}
 			}
 			if (empty($this->replyTo)) {
@@ -1672,6 +1665,25 @@ class CalendarEvent extends AclItemEntity {
 		]);
 		$this->participants[$principal->id] = $p;
 		return $p;
+	}
+
+	/**
+	 * Accepts the booking of a resource that has not answered yet when its resource group accepts available resources
+	 * automatically and the resource is free at the time of this event.
+	 */
+	private function autoAcceptResource(Participant $participant): void
+	{
+		if ($participant->participationStatus !== Participant::NeedsAction) {
+			return;
+		}
+		$resource = Calendar::findById(str_replace('Calendar:', '', $participant->pid()), ['groupId']);
+		if (!$resource || empty($resource->groupId)) {
+			return;
+		}
+		$rgroup = ResourceGroup::findById($resource->groupId, ['autoAccept']);
+		if ($rgroup && $rgroup->autoAccept && $participant->isFree($this->start(), $this->end())) {
+			$participant->participationStatus = Participant::Accepted;
+		}
 	}
 
 	/**
