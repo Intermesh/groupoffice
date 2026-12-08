@@ -39,6 +39,8 @@ class ZUGFeRDInvoiceTest extends TestCase
 	private static ?Contact $customer = null;
 	private ?FinanceDocument $doc = null;
 	private ?Contact $otherSeller = null;
+	private ?FinanceDocument $invoice = null;
+	private ?FinanceBook $dollarBook = null;
 
 	public static function setUpBeforeClass(): void
 	{
@@ -137,8 +139,20 @@ class ZUGFeRDInvoiceTest extends TestCase
 
 	protected function tearDown(): void
 	{
+		if (isset($this->invoice->id)) {
+			if (isset($this->doc->id)) {
+				$type = FinanceDocument::entityType()->getId();
+				\go\core\model\Link::deleteLinkWithIds($this->doc->id, $type, $this->invoice->id, $type);
+			}
+			FinanceDocument::delete(['id' => $this->invoice->id]);
+		}
 		if (isset($this->doc->id)) {
 			FinanceDocument::delete(['id' => $this->doc->id]);
+		}
+		if (isset($this->dollarBook->id)) {
+			PdfTemplate::delete(['key' => 'fb-def-' . $this->dollarBook->id]);
+			EmailTemplate::delete(['key' => 'fb-def-' . $this->dollarBook->id]);
+			FinanceBook::delete(['id' => $this->dollarBook->id]);
 		}
 		if (isset($this->otherSeller->id)) {
 			self::$business->contactId = self::$seller->id;
@@ -310,6 +324,40 @@ class ZUGFeRDInvoiceTest extends TestCase
 		$this->assertSame('100.00', $this->value($x, $summation . '/ram:TaxBasisTotalAmount'));
 		$this->assertSame('119.00', $this->value($x, $summation . '/ram:GrandTotalAmount'));
 		$this->assertSame('119.00', $this->value($x, $summation . '/ram:DuePayableAmount'));
+	}
+
+	/**
+	 * A credit note made from an invoice refers to it (BG-3), like the UBL credit note
+	 */
+	public function testCreditNoteRefersToLinkedInvoice(): void
+	{
+		$this->invoice = $this->create(['date' => new \DateTime('2026-10-15')]);
+		$this->doc = null;
+		$creditNote = $this->create(['itemGroups' => [['items' => [
+			['description' => 'Refund', 'quantity' => 1, 'unitPrice' => -100, 'vatRate' => 19],
+		]]]]);
+		\go\core\model\Link::create($creditNote, $this->invoice);
+
+		$x = $this->xpath($creditNote);
+
+		$reference = '//ram:ApplicableHeaderTradeSettlement/ram:InvoiceReferencedDocument';
+		$this->assertSame($this->invoice->number, $this->value($x, $reference . '/ram:IssuerAssignedID'));
+		$this->assertSame('20261015', $this->value($x, $reference . '/ram:FormattedIssueDateTime/*'));
+	}
+
+	public function testCurrencyOfBook(): void
+	{
+		$this->dollarBook = new FinanceBook();
+		$this->dollarBook->name = uniqid('dollar');
+		$this->dollarBook->businessId = self::$business->id;
+		$this->dollarBook->type = FinanceBook::TYPE_SALES_INVOICE;
+		$this->dollarBook->currency = '$';
+		$this->assertTrue($this->dollarBook->save(), $this->dollarBook->getValidationErrorsAsString());
+
+		$x = $this->xpath($this->create([], $this->dollarBook));
+
+		$this->assertSame('USD', $this->value($x, '//ram:ApplicableHeaderTradeSettlement/ram:InvoiceCurrencyCode'));
+		$this->assertSame('USD', $this->value($x, '//ram:SpecifiedTradeSettlementHeaderMonetarySummation/ram:TaxTotalAmount/@currencyID'));
 	}
 
 	public function testCreditNoteBookWithPositiveAmounts(): void
