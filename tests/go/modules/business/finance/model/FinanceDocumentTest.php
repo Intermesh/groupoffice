@@ -216,4 +216,35 @@ class FinanceDocumentTest extends TestCase
 		$this->assertSame('complete', $item['status']);
 		$this->assertEqualsCanonicalizing(['id', 'totalPrice', 'subtotalPrice', 'vatTotals', 'status'], array_keys($item), 'Only what was requested');
 	}
+
+	/**
+	 * The contact of the business is the seller of an e-invoice. Without it the XML was invalid, with an error about
+	 * BuyerTradeParty that the user couldn't act on.
+	 */
+	public function testZUGFeRDNeedsTheContactOfTheBusiness(): void
+	{
+		$vatRate = Business::findById(self::$business->id)->vatRates[0];
+		$doc = $this->create(FinanceBook::TYPE_SALES_INVOICE, ['date' => '2026-11-08',
+			'itemGroups' => [['items' => [['description' => 'Work', 'quantity' => 1, 'unitPrice' => 100, 'vatRateId' => $vatRate->id, 'vatRate' => $vatRate->rate]]]]
+		]);
+
+		try {
+			(new ZUGFeRDInvoice($doc))->getXML();
+			$this->fail('A business without contact must give a message');
+		} catch (\go\core\exception\UserMessage $e) {
+			$this->assertStringContainsString('contact of the business', $e->getMessage());
+		}
+
+		try {
+			self::$business->contactId = self::$contact->id;
+			$this->assertTrue(self::$business->save(), self::$business->getValidationErrorsAsString());
+
+			$xml = (new ZUGFeRDInvoice($doc))->getXML();
+			$this->assertStringContainsString('SellerTradeParty', $xml);
+			$this->assertLessThan(strpos($xml, 'BuyerTradeParty'), strpos($xml, 'SellerTradeParty'));
+		} finally {
+			self::$business->contactId = null;
+			self::$business->save();
+		}
+	}
 }
