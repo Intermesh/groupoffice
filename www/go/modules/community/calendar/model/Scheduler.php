@@ -181,7 +181,8 @@ class Scheduler {
 			}
 
 			$subject = go()->t($method=='REQUEST' ? ($participant->kind == 'resource' ? 'Resource request' : 'Invitation') : 'Cancellation', 'community', 'calendar');
-			if($method==='REQUEST' && $participant->participationStatus !== Participant::NeedsAction) {
+			// A new participant can already have accepted, like an auto-accepted resource. That is no update.
+			if($method==='REQUEST' && !$participant->isNew() && $participant->participationStatus !== Participant::NeedsAction) {
 				$subject .= ' ('.go()->t('updated', 'community', 'calendar').')';
 			}
 
@@ -254,6 +255,8 @@ class Scheduler {
 		}
 		ob_start();
 		$url = '';
+		// Marks the current answer, like an auto-accepted resource, as on the invitation page (Module::pageInvite())
+		$status = [$participant->participationStatus => 'active'];
 		if($method ==='REQUEST') {
 			$url = go()->getAuthState()->getPageUrl().'/community/calendar/invite/'.$event->uid.'/'.$participant->scheduleSecret();
 		}
