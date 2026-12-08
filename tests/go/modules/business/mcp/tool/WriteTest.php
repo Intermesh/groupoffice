@@ -126,6 +126,32 @@ class WriteTest extends TestCase
 		$this->assertSame('Functional design v2', Note::findById($id)->name);
 	}
 
+	/**
+	 * A later call refers to a new entity with "#<creation id>", and set responses only have what the model doesn't
+	 * know yet
+	 */
+	public function testCreationIdReferenceAndCompactResponse(): void
+	{
+		$result = $this->write([
+			// The server trims the name, so it's returned
+			['Note/set', ['create' => ['n' => ['noteBookId' => self::$writableBook->id, 'name' => '  Spaced  ', 'content' => 'Content']]], 'c'],
+			['Note/set', ['update' => ['#n' => ['content' => 'Updated']]], 'u'],
+		]);
+		$this->assertFalse($result['isError'], json_encode($result));
+		[$create, $update] = $result['structuredContent']['responses'];
+
+		$id = $create[1]['created']['n']['id'] ?? null;
+		$this->assertNotNull($id, json_encode($create));
+		$this->assertSame(['id' => $id, 'name' => 'Spaced'], $create[1]['created']['n'], 'Only the ID and what the server changed');
+		$this->assertSame(['n' => $id], $result['structuredContent']['createdIds']);
+		$this->assertArrayNotHasKey('accountId', $create[1]);
+		$this->assertArrayNotHasKey('notCreated', $create[1]);
+
+		$this->assertArrayHasKey($id, $update[1]['updated'], json_encode($update));
+		$this->assertNull($update[1]['updated'][$id], 'Nothing changed than what was sent');
+		$this->assertSame('Updated', Note::findById($id)->content);
+	}
+
 	public function testUserPermissionsStillApply(): void
 	{
 		$result = $this->createNote(self::$readOnlyBook, 'Not allowed');
@@ -134,12 +160,39 @@ class WriteTest extends TestCase
 		$this->assertArrayHasKey('n', $result['structuredContent']['responses'][0][1]['notCreated']);
 	}
 
+	/**
+	 * A change and a get of the result in one call, with the limits of jmap_read
+	 */
+	public function testReadInWriteCall(): void
+	{
+		$result = $this->write([
+			['Note/set', ['create' => ['n' => ['noteBookId' => self::$writableBook->id, 'name' => 'Read back', 'content' => 'Content']]], 's'],
+			['Note/get', ['ids' => ['#n'], 'properties' => ['name', 'createdAt']], 'g'],
+			// Read-only entities of the key can be read too
+			['NoteBook/get', ['ids' => [self::$writableBook->id], 'properties' => ['name']], 'b'],
+		]);
+		$this->assertFalse($result['isError'], json_encode($result));
+		[, $get, $book] = $result['structuredContent']['responses'];
+		$this->assertSame('Note/get', $get[0], json_encode($get));
+		$this->assertSame('Read back', $get[1]['list'][0]['name']);
+		$this->assertNotEmpty($get[1]['list'][0]['createdAt'], 'Values that set no longer returns');
+		$this->assertSame(self::$writableBook->name, $book[1]['list'][0]['name']);
+
+		$result = $this->write([['Note/get', [], 'g']]);
+		$this->assertTrue($result['isError'], 'get without IDs would return everything');
+		$this->assertStringContainsString('get needs "ids"', $result['structuredContent']['error']);
+
+		$result = $this->write([['Note/query', ['limit' => 1000], 'q']]);
+		$this->assertFalse($result['isError'], json_encode($result));
+		$this->assertLessThanOrEqual(JmapTool::MAX_RESULTS, count($result['structuredContent']['responses'][0][1]['ids']));
+	}
+
 	public function testEntityWithoutWriteAccessIsRefused(): void
 	{
 		$result = $this->write([['NoteBook/set', ['create' => ['b' => ['name' => 'New book']]], 's']]);
 
 		$this->assertTrue($result['isError']);
-		$this->assertStringContainsString('only set, on entities with write access', $result['structuredContent']['error']);
+		$this->assertStringContainsString('set on entities with write access', $result['structuredContent']['error']);
 	}
 
 	public function testReadKeyCanNotWrite(): void
@@ -196,7 +249,7 @@ class WriteTest extends TestCase
 		$params = ['account_id' => 1, 'mailbox' => 'INBOX', 'uid' => 1, 'number' => '2', 'encoding' => 'base64'];
 		$write = $this->write([['CalendarEvent/loadICS', $params, 'l']], $key);
 		$this->assertTrue($write['isError']);
-		$this->assertStringContainsString('only set', $write['structuredContent']['error']);
+		$this->assertStringContainsString('can be called with this tool on CalendarEvent', $write['structuredContent']['error']);
 
 		$read = $this->callTool('jmap_read', ['calls' => [['CalendarEvent/loadICS', $params, 'l']]], $key)['result'];
 		$this->assertTrue($read['isError']);
@@ -254,7 +307,7 @@ class WriteTest extends TestCase
 		$result = $this->callTool('describe_entity', ['entity' => 'Note'])['result'];
 
 		$this->assertStringContainsString('noteBookId', $result['structuredContent']['recipe']);
-		$this->assertContains('set', array_keys($result['structuredContent']['methods']));
+		$this->assertContains('set', $result['structuredContent']['methods']);
 	}
 
 	/**

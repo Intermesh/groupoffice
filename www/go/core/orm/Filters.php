@@ -231,18 +231,24 @@ class Filters {
 	}
 
 	/**
-	 * JSON schema of a single filter value
+	 * JSON schema of the value of a filter type: text, number, date and datetime. Generic filters have no fixed schema.
 	 */
-	private function filterSchema(array $filter, bool $withTypeSyntax): array
+	public static function typeSchema(string $type): array
 	{
-		$typeSchema = match ($filter['type']) {
+		return match ($type) {
 			'text' => ['anyOf' => [['type' => 'string'], ['type' => 'array', 'items' => ['type' => 'string']]]],
 			'number' => ['type' => ['number', 'string']],
 			'date', 'datetime' => ['type' => ['string', 'null']],
 			default => []
 		};
+	}
 
-		$schema = $filter['schema'] ?? $typeSchema;
+	/**
+	 * JSON schema of a single filter value
+	 */
+	private function filterSchema(array $filter, bool $withTypeSyntax): array
+	{
+		$schema = $filter['schema'] ?? self::typeSchema($filter['type']);
 
 		$syntax = $withTypeSyntax ? (self::getTypeSyntax()[$filter['type']] ?? '') : '';
 		$description = trim(($filter['description'] ?? '') . ' ' . $syntax);

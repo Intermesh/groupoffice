@@ -142,4 +142,37 @@ class EntityControllerTest extends TestCase {
 
 		(new UserController())->get(['ids' => [1], 'properties' => 'username']);
 	}
+
+	/**
+	 * A value of the wrong type fails for that entity only, like a creation ID reference that couldn't be resolved
+	 */
+	public function testWrongValueTypeIsInvalidProperty(): void
+	{
+		$controller = new \go\modules\community\notes\controller\NoteBook();
+
+		// A typed property
+		$result = $controller->set(['create' => [
+			'bad' => ['name' => ['not', 'a', 'string']],
+			'good' => ['name' => 'Value type test'],
+		]]);
+		$goodId = $result['created']['good']['id'] ?? null;
+
+		try {
+			$this->assertNotNull($goodId, 'The other entity of the call is still created');
+			$this->assertSame('invalidProperties', $result['notCreated']['bad']->type);
+			$this->assertSame(['name'], $result['notCreated']['bad']->properties);
+			$this->assertStringNotContainsString('/', (string) $result['notCreated']['bad']->description, 'No server paths');
+
+			$result = $controller->set(['update' => [$goodId => ['name' => ['x']]]]);
+			$this->assertSame(['name'], $result['notUpdated'][$goodId]->properties);
+		} finally {
+			if ($goodId) {
+				\go\modules\community\notes\model\NoteBook::delete(['id' => $goodId]);
+			}
+		}
+
+		// A setter with a typed parameter
+		$result = (new \go\core\controller\Link())->set(['create' => ['bad' => ['fromEntity' => ['x']]]]);
+		$this->assertSame(['fromEntity'], $result['notCreated']['bad']->properties);
+	}
 }

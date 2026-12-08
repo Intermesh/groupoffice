@@ -1047,6 +1047,11 @@ GO.mainLayout.onReady(function(){
 	GO.email.addressContextMenu=new GO.email.AddressContextMenu();
 	GO.email.search_type_default = localStorage && localStorage.email_search_type  ? localStorage.email_search_type : 'any';
 
+	// Without access to the module the request is denied and logged on every check
+	if(!go.Modules.isAvailable("legacy", "email")) {
+		return;
+	}
+
 	//register a new request to the checker. It will poll unseen tickets every two minutes
 	GO.checker.registerRequest("email/account/checkUnseen",{},function(checker, data){
 

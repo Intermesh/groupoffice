@@ -120,7 +120,7 @@ class JsonTest extends TestCase
 
 	public function testItemWithInvalidDataIsReported(): void
 	{
-		// groups must be an array, setting a string throws a TypeError, which is an Error and not an Exception
+		// groups must be an array, setting a string is reported as an invalid value
 		$result = $this->import(json_encode([
 			['name' => $this->prefix . 'invalid', 'groups' => 'invalid'],
 			['name' => $this->prefix . 'valid'],
@@ -130,7 +130,7 @@ class JsonTest extends TestCase
 		$this->assertSame(1, $result['count']);
 		$this->assertCount(1, $result['errors']);
 		$this->assertStringStartsWith('Item 0:', $result['errors'][0]);
-		$this->assertStringContainsString('of type array', $result['errors'][0]);
+		$this->assertStringContainsString('Invalid value for property groups', $result['errors'][0]);
 		$this->assertNotNull(AddressBook::find()->where(['name' => $this->prefix . 'valid'])->single());
 	}
 

@@ -7,14 +7,10 @@ ini_set('display_startup_errors', '1');
 
 use go\core;
 use go\core\App;
-use go\core\cli\controller\System;
 use go\core\cli\State;
 use GO\Base\Model\Module;
-use go\core\db\Connection;
-use go\core\db\Table;
 use go\core\model\User;
 use go\core\orm\Property;
-use GO\Demodata\Controller\DemodataController;
 
 const INSTALL_NEW = 0;
 const INSTALL_UPGRADE = 1;

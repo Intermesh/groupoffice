@@ -5,6 +5,8 @@ namespace go\core\jmap;
 use Exception;
 use go\core\db\DbException;
 use go\core\event\EventEmitterTrait;
+use go\core\ErrorHandler;
+use go\core\exception\InvalidPropertyValue;
 use go\core\exception\NotFound;
 use go\core\acl\model\AclOwnerEntity;
 use go\core\fs\File;
@@ -744,7 +746,12 @@ abstract class EntityController extends Controller {
 	private function createEntitites(array $create, ArrayObject $result) {
 		foreach ($create as $clientId => $properties) {
 
-			$entity = $this->create($properties);
+			try {
+				$entity = $this->create($properties);
+			} catch(InvalidPropertyValue $e) {
+				$result['notCreated'][$clientId] = $this->invalidValueError($e);
+				continue;
+			}
 			
 			if(!$this->canCreate($entity)) {
 				$result['notCreated'][$clientId] = new SetError("forbidden", go()->t("Permission denied"));
@@ -780,6 +787,19 @@ abstract class EntityController extends Controller {
 				$result['notCreated'][$clientId]->validationErrors = $entity->getValidationErrors();
 			}
 		}
+	}
+
+	/**
+	 * The error of an entity with a property value of the wrong type
+	 *
+	 * The message of the type error has server paths, so it's only logged.
+	 */
+	private function invalidValueError(InvalidPropertyValue $e): SetError
+	{
+		ErrorHandler::logException($e);
+		$error = new SetError("invalidProperties", go()->t("Invalid value"), [$e->property]);
+		$error->validationErrors = [$e->property => ['description' => go()->t("Invalid value")]];
+		return $error;
 	}
 
 	/**
@@ -918,7 +938,12 @@ abstract class EntityController extends Controller {
 			$clientProps = JSON::patch($entity->toArray(), $properties);
 			
 			//apply new values before canUpdate so this function can check for modified properties too.
-			$entity = JSON::patch($entity, $properties);
+			try {
+				$entity = JSON::patch($entity, $properties);
+			} catch(InvalidPropertyValue $e) {
+				$result['notUpdated'][$id] = $this->invalidValueError($e);
+				continue;
+			}
 //			$entity->setValues($properties);
 			
 			

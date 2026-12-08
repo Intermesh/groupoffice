@@ -128,9 +128,46 @@ class ToolsTest extends TestCase
 		$result = $this->callTool('describe_entity', ['entity' => 'Note']);
 
 		$this->assertFalse($result['isError']);
-		$this->assertEqualsCanonicalizing(['get', 'query', 'changes'], array_keys($result['structuredContent']['methods']));
+		// The standard methods only by name: the jmap_read and jmap_write tools describe them
+		$this->assertEqualsCanonicalizing(['get', 'query', 'changes'], $result['structuredContent']['methods']);
 		$this->assertArrayHasKey('Note', $result['structuredContent']['$defs']);
 		$this->assertArrayHasKey('Filter', $result['structuredContent']['$defs']);
+		$this->assertArrayHasKey('FilterCondition', $result['structuredContent']['$defs'], 'Definitions that Filter refers to');
+		$this->assertArrayNotHasKey('SetError', $result['structuredContent']['$defs'], 'Only definitions that are used');
+
+		// The syntax of a filter type is in the description of jmap_read, not in every filter
+		$filters = json_decode(json_encode($result['structuredContent']['$defs']['FilterCondition']['properties']), true);
+		$this->assertSame(['x-filterType' => 'text'], $filters['name']);
+		$this->assertSame('datetime', $filters['createdAt']['x-filterType']);
+		$this->assertStringNotContainsString('SQL LIKE', json_encode($filters['createdAt']));
+		$this->assertArrayHasKey('type', $filters['exclude'], 'A filter with its own schema keeps it');
+
+		$tools = (new Server(self::$key))->handle(['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/list'])['body']['result']['tools'];
+		$jmapRead = array_values(array_filter($tools, fn($t) => $t['name'] === 'jmap_read'))[0];
+		$this->assertStringContainsString('- datetime:', $jmapRead['description']);
+		$this->assertStringContainsString('SQL LIKE', $jmapRead['description']);
+	}
+
+	/**
+	 * A read-only property that refers to another object becomes a plain object, and its definition is left out
+	 */
+	public function testDescribeEntityLeavesOutReadOnlyObjects(): void
+	{
+		$defs = ['Doc' => ['type' => 'object', 'properties' => (object) [
+			'contract' => ['$ref' => '#/$defs/Contract', 'readOnly' => true, 'description' => 'The contract'],
+			'items' => ['type' => 'array', 'items' => ['$ref' => '#/$defs/Item']],
+			'status' => new \stdClass(),
+		]], 'Contract' => ['type' => 'object'], 'Item' => ['type' => 'object', 'properties' => ['article' => ['$ref' => '#/$defs/Article']]], 'Article' => ['type' => 'object'], 'Unused' => []];
+
+		$describe = \Closure::bind(function (array $defs) {
+			$defs['Doc'] = self::withoutReadOnlyRefs($defs['Doc']);
+			return self::reachableDefs($defs, ['Doc'], []);
+		}, null, \go\modules\business\mcp\tool\DescribeEntity::class);
+		$result = $describe($defs);
+
+		$this->assertEqualsCanonicalizing(['Doc', 'Item', 'Article'], array_keys($result));
+		$this->assertSame(['readOnly' => true, 'description' => 'The contract', 'type' => 'object'], $result['Doc']['properties']['contract']);
+		$this->assertEquals(new \stdClass(), $result['Doc']['properties']['status'], 'An empty schema stays an object');
 	}
 
 	public function testDescribeEntityThatIsNotPicked(): void

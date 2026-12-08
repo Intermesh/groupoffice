@@ -6,6 +6,7 @@ use DateTime;
 use DateTimeImmutable;
 use DateTimeZone;
 use Exception;
+use go\core\exception\InvalidPropertyValue;
 use go\core\util\DateTime as GoDateTime;
 use go\core\util\JSON;
 use LogicException;
@@ -329,7 +330,7 @@ class Column {
 				if ($this->trimInput) {
 					
 					if(!is_string($value) && !is_numeric($value)) {	 //is_numeric should be gone but gave a problem with custom function fields
-						throw new Exception("No string given for ".$this->name);						
+						throw new InvalidPropertyValue($this->name, static::class);						
 					}
 					
 					$value = trim($value);
