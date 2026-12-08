@@ -8,9 +8,12 @@ use go\core\model\Group;
 use go\core\model\User;
 use go\modules\business\business\model\Business;
 use go\modules\business\ModuleTablesTrait;
+use go\modules\business\finance\model\FinanceBook;
+use go\modules\business\finance\model\FinanceDocument;
 use go\modules\business\projects3\model\Project3 as Project3Model;
 use go\modules\business\projects3\model\ProjectBook;
 use go\modules\business\projects3\model\ProjectFinance;
+use go\modules\community\addressbook\model\Contact;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -162,6 +165,60 @@ class Project3Test extends TestCase
 		$this->assertSame(0, $finance->bookedMinutes);
 		$this->assertSame(0, $finance->billedMinutes);
 		$this->assertEquals(0, $finance->feeCosts);
+	}
+
+	public static function references(): array
+	{
+		return [
+			'Customer with buyer reference' => ['991-01234-56', '991-01234-56'],
+			'Customer without buyer reference' => [null, 'P-1 {name}'],
+		];
+	}
+
+	/**
+	 * The reference is the buyer reference of e-invoices, so the Leitweg-ID of the customer isn't replaced by the project
+	 */
+	#[DataProvider('references')]
+	public function testCreateInvoiceKeepsBuyerReference(?string $buyerReference, string $expected): void
+	{
+		$customer = new Contact();
+		$customer->isOrganization = true;
+		$customer->name = uniqid('p3customer');
+		$customer->buyerReference = $buyerReference;
+		$customer->addressBookId = go()->getAuthState()->getUser(['addressBookSettings'])->addressBookSettings->getDefaultAddressBookId();
+		$this->assertTrue($customer->save(), $customer->getValidationErrorsAsString());
+
+		$financeBook = new FinanceBook();
+		$financeBook->name = uniqid('p3invoices');
+		$financeBook->businessId = $this->business->id;
+		$financeBook->type = FinanceBook::TYPE_SALES_INVOICE;
+		$invoiceId = null;
+
+		try {
+			$this->assertTrue($financeBook->save(), $financeBook->getValidationErrorsAsString());
+
+			$project = Project3Model::findById($this->project->id);
+			$project->number = 'P-1';
+			$project->customerId = $customer->id;
+			$this->assertTrue($project->save(), $project->getValidationErrorsAsString());
+
+			$invoice = $this->controller()->createInvoice(['projectId' => $project->id, 'bookId' => $financeBook->id, 'daterange' => '2026-11-01..2026-11-30']);
+			$invoiceId = $invoice['id'];
+
+			$this->assertSame(str_replace('{name}', $project->name, $expected), FinanceDocument::findById($invoiceId)->reference);
+		} finally {
+			if ($invoiceId) {
+				FinanceDocument::delete(['id' => $invoiceId]);
+			}
+			if (isset($financeBook->id)) {
+				\go\core\model\PdfTemplate::delete(['key' => 'fb-def-' . $financeBook->id]);
+				\go\core\model\EmailTemplate::delete(['key' => 'fb-def-' . $financeBook->id]);
+				FinanceBook::delete(['id' => $financeBook->id]);
+			}
+			Project3Model::delete(['id' => $this->project->id]);
+			$this->project = null;
+			Contact::delete(['id' => $customer->id]);
+		}
 	}
 
 	public function testCreateInvoiceInUnknownBook(): void
