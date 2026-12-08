@@ -35,6 +35,7 @@ class UblInvoiceTest extends TestCase
 	private static ?Contact $customer = null;
 	private ?FinanceDocument $doc = null;
 	private ?Contact $consumer = null;
+	private ?FinanceDocument $invoice = null;
 
 	public static function setUpBeforeClass(): void
 	{
@@ -135,6 +136,13 @@ class UblInvoiceTest extends TestCase
 
 	protected function tearDown(): void
 	{
+		if (isset($this->invoice->id)) {
+			if (isset($this->doc->id)) {
+				$type = FinanceDocument::entityType()->getId();
+				\go\core\model\Link::deleteLinkWithIds($this->doc->id, $type, $this->invoice->id, $type);
+			}
+			FinanceDocument::delete(['id' => $this->invoice->id]);
+		}
 		if (isset($this->doc->id)) {
 			FinanceDocument::delete(['id' => $this->doc->id]);
 		}
@@ -297,6 +305,28 @@ class UblInvoiceTest extends TestCase
 		$this->assertSame('100.00', $this->value($x, '/*/cac:CreditNoteLine/cbc:LineExtensionAmount'));
 		$this->assertSame('21.00', $this->value($x, '/*/cac:TaxTotal/cbc:TaxAmount'));
 		$this->assertSame('121.00', $this->value($x, '/*/cac:LegalMonetaryTotal/cbc:PayableAmount'));
+		// Without a linked invoice there's nothing to refer to
+		$this->assertSame(0, $x->query('/*/cac:BillingReference')->length);
+	}
+
+	/**
+	 * A credit note made from an invoice is linked to it. Dutch rule NL-R-001 requires the reference to that invoice.
+	 */
+	public function testCreditNoteRefersToLinkedInvoice(): void
+	{
+		$this->invoice = $this->create(
+			[['description' => 'Work', 'quantity' => 2, 'unitPrice' => 50, 'vatRate' => 21]],
+			['date' => new \DateTime('2026-11-15')]
+		);
+		$this->doc = null;
+		$creditNote = $this->create([['description' => 'Work', 'quantity' => 2, 'unitPrice' => -50, 'vatRate' => 21]]);
+		\go\core\model\Link::create($creditNote, $this->invoice);
+
+		$x = $this->xpath($creditNote);
+
+		$reference = '/*/cac:BillingReference/cac:InvoiceDocumentReference';
+		$this->assertSame($this->invoice->number, $this->value($x, $reference . '/cbc:ID'));
+		$this->assertSame('2026-11-15', $this->value($x, $reference . '/cbc:IssueDate'));
 	}
 
 	public function testCreditNoteBookWithPositiveAmounts(): void
