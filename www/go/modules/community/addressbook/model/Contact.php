@@ -186,6 +186,13 @@ class Contact extends AclItemEntity {
 	public ?string $debtorNumber = null;
 
 	/**
+	 * Reference that the customer wants on its invoices, like the Leitweg-ID of a German public authority.
+	 *
+	 * It's the default reference of a new finance document and the buyer reference (BT-10) of e-invoices.
+	 */
+	public ?string $buyerReference = null;
+
+	/**
 	 * 
 	 * @var string
 	 */							
