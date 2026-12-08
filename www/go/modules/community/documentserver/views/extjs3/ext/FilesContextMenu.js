@@ -11,6 +11,14 @@
  * @author Merijn Schering <mschering@intermesh.nl>
  */
 
+/**
+ * go.Modules.isAvailable() reads the module list of the GOUI core, which the editor page doesn't load. Its "Save as"
+ * dialog has none of the dialogs of other modules either, so it shows no menu items for them.
+ */
+var documentServerIsModuleAvailable = function (package, name) {
+    return !!window.groupofficeCore && go.Modules.isAvailable(package, name);
+};
+
 GO.files.FilesContextMenu = function(config)
 {
     if(!config)
@@ -137,7 +145,7 @@ GO.files.FilesContextMenu = function(config)
 
     config['items'] = [this.downloadButton];
 
-    if (go.Modules.isAvailable("business", "fileconverter")) {
+    if (documentServerIsModuleAvailable("business", "fileconverter")) {
         config['items'].push('-');
         config['items'].push(this.saveAsPdf);
         config['items'].push(this.downloadAsPdf);
@@ -166,7 +174,7 @@ GO.files.FilesContextMenu = function(config)
     });
     config['items'].push(this.createDownloadLinkButton);
 
-    if(go.Modules.isAvailable("legacy", "email")) {
+    if(documentServerIsModuleAvailable("legacy", "email")) {
         this.downloadLinkButton = new Ext.menu.Item({
             iconCls: 'ic-email',
             text: t("Email download link", "files"),
@@ -238,7 +246,7 @@ Ext.extend(GO.files.FilesContextMenu, Ext.menu.Menu,{
             this.copyButton.setVisible(!forFileSearchModule);
             this.downloadSelectedFilesButton.setVisible(!forFileSearchModule);
             this.compressButton.setVisible(!forFileSearchModule);
-            if (go.Modules.isAvailable("business", "fileconverter")) {
+            if (documentServerIsModuleAvailable("business", "fileconverter")) {
                 this.downloadAsPdf.setVisible(!forFileSearchModule);
                 this.saveAsPdf.setVisible(!forFileSearchModule);
             }
@@ -265,7 +273,7 @@ Ext.extend(GO.files.FilesContextMenu, Ext.menu.Menu,{
                     case 'ods':
                     case 'odt':
                     case 'odp':
-                        if (go.Modules.isAvailable("business", "fileconverter")) {
+                        if (documentServerIsModuleAvailable("business", "fileconverter")) {
                             this.saveAsPdf.show();
                             this.downloadAsPdf.show();
                         }
