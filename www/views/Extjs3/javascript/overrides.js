@@ -1261,25 +1261,21 @@ if(GO.util.isMobileOrTablet()) {
 }
 Ext.override(Ext.form.HtmlEditor, {
 	/**
-	 * The editor frame is sandboxed without "allow-scripts", so scripts in the edited HTML can't run, like event
-	 * attributes in a quoted e-mail, also when they get past the sanitizer on the server. "allow-same-origin" lets the
-	 * editor, which runs on this page, write the document, edit it and handle its events.
+	 * Content Security Policy of the editor document, so scripts in the edited HTML can't run, like event attributes
+	 * in a quoted e-mail, also when they get past the sanitizer on the server. It also blocks plugins, frames, a <base>
+	 * and form submits. The editor, which runs on this page, still writes the document and handles its events.
+	 *
+	 * This replaces a sandboxed iframe: Safari (WebKit) doesn't run any event listener on a document sandboxed without
+	 * "allow-scripts", also not the listeners of this page, so the editor got no key, paste or drop events.
 	 */
-	createIFrame: function() {
-		const iframe = document.createElement('iframe');
-		iframe.setAttribute('sandbox', 'allow-same-origin');
-		iframe.name = Ext.id();
-		iframe.frameBorder = '0';
-		iframe.style.overflow = 'auto';
-		iframe.src = Ext.SSL_SECURE_URL;
+	contentSecurityPolicy: "script-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'",
 
-		this.wrap.dom.appendChild(iframe);
-		this.iframe = iframe;
-
-		this.monitorTask = Ext.TaskMgr.start({
-			run: this.checkDesignMode,
-			scope: this,
-			interval: 100
-		});
-	}
+	/**
+	 * Puts the Content Security Policy first in the head, so it applies to everything after it
+	 */
+	getDocMarkup: (function(original) {
+		return function() {
+			return original.call(this).replace('<head>', '<head><meta http-equiv="Content-Security-Policy" content="' + this.contentSecurityPolicy + '">');
+		};
+	})(Ext.form.HtmlEditor.prototype.getDocMarkup)
 });
