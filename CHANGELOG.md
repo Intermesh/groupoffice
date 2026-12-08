@@ -1,3 +1,12 @@
+- Finance: Security: A user who may change payments in one business could link a payment to an invoice of another business and so mark it as paid. The invoice of a payment must now belong to the business of the payment. A payment also takes its business and customer from its invoice when they aren't given
+- Finance: Requesting only the total, status or address of documents through the API, like an AI assistant does, returned a total of 0 and the status "draft". They are now calculated correctly
+- Finance: A purchase invoice got the due date of the payment term in the debtor profile, also when a due date was given, like through the API. The given due date is now kept. Without one, and when only the date of the invoice is changed, the payment term is still used
+- MCP: Security: AI assistants with write access can upload a local file, like a PDF, through a new upload URL (/api/page.php/business/mcp/upload/...) instead of sending it through the model. The create_upload_url tool makes the URL; it works once, for 5 minutes, only for MCP keys that may change something, and checks the key and its user again when the file is sent. At most 5 MB
+- Core: An API request can refer to an item created by an earlier call in the same request with "#<client ID>", like creating a supplier and an invoice for it at once (JMAP creation ID references)
+- Core: Saving an item through the API with a value of the wrong type, like a text for an ID, failed the whole call with a server error. Only that item now fails with an "Invalid value" error for that property, and the other items of the call are saved
+- MCP: AI assistants use fewer tokens: describe_entity returns about half as much, changes only return the new IDs and the values that the server saved differently, and a change can be read back in the same call
+- MCP: AI assistants have instructions for booking a purchase invoice and registering its payment
+
 07-12-2026: 26.0.67
 - Calendar: Invitations with several events, like the reminders of Zoom Events with an event per conference day, added another copy to the calendar each time the e-mail was opened, and only the last day was added. Each day is now added once as its own event. Existing copies are not removed #38417
 - Calendar: The "Scan e-mail for invites" task could process unread invitation mails again, because a user without new mail got the position of the previous user in the run. Updates and cancellations could then be applied again
