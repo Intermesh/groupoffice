@@ -27,6 +27,7 @@ use go\modules\community\calendar\model\BusyPeriod;
 use go\modules\community\calendar\model\CalendarEvent;
 use go\modules\community\calendar\model\ICalendarHelper;
 use go\modules\community\calendar\model\Scheduler;
+use go\modules\community\calendar\model\Settings;
 
 class Module extends core\Module
 {
@@ -38,6 +39,16 @@ class Module extends core\Module
 
 	public function getStatus() : string {
 		return self::STATUS_STABLE;
+	}
+
+	/**
+	 * The system settings of the calendar module
+	 *
+	 * @return Settings
+	 */
+	public function getSettings()
+	{
+		return Settings::get();
 	}
 
 	/**

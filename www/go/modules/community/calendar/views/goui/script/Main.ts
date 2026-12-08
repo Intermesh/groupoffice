@@ -894,7 +894,7 @@ export class Main extends Component {
 			}
 		});
 
-		if(modules.isAvailable("community", "addressbook"))
+		if(modules.isAvailable("community", "addressbook") && modules.get("community", "calendar")?.settings?.enableBirthdayCalendar !== false)
 		adapter.registerProvider('birthday', {
 			enabled: client.user.calendarPreferences?.birthdaysAreVisible,
 			checkbox: {color:'#009c63', label: t('Birthdays'), onChange},

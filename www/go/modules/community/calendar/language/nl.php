@@ -280,4 +280,5 @@ return array (
   'Only events from the first day of last month onward are published' => 'Alleen afspraken vanaf de eerste dag van de vorige maand worden gepubliceerd',
   'Public URL' => 'Openbare URL',
   'Excluded' => 'Verwijderd',
+  'Enable birthday calendar' => 'Verjaardagsagenda inschakelen',
 );

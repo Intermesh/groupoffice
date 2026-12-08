@@ -4,6 +4,7 @@ import {BaseEntity, datasourcestore, DateTime, E, Format, t as coreT, translate,
 import {CalendarEvent, CalendarItem} from "./CalendarItem.js";
 import {EventDetail, EventDetailWindow} from "./EventDetail.js";
 import {PreferencesPanel} from "./PreferencesPanel";
+import {SystemSettings} from "./SystemSettings.js";
 import {EventWindow} from "./EventWindow";
 import {CalendarAdapter} from "./CalendarAdapter";
 
@@ -494,6 +495,12 @@ modules.register(  {
 			modules.addAccountSettingsPanel("community", "calendar", "calendar", t("Calendar"), "today", () => {
 				return new PreferencesPanel();
 			});
+
+			if(session.capabilities["go:community:calendar"].mayManage) {
+				modules.addSystemSettingsPanel("community", "calendar", "calendar", t("Calendar"), "today", () => {
+					return new SystemSettings();
+				});
+			}
 		});
 
 
