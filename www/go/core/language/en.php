@@ -469,4 +469,6 @@ If you did not request a new password please delete this mail.',
   'The SMTP server doesn\'t offer authentication on an unencrypted connection. Set the encryption to TLS.' => 'The SMTP server doesn\'t offer authentication on an unencrypted connection. Set the encryption to TLS.',
   'The SMTP server doesn\'t offer authentication. Turn off authentication in the SMTP settings if the server accepts mail without a login.' => 'The SMTP server doesn\'t offer authentication. Turn off authentication in the SMTP settings if the server accepts mail without a login.',
   'Invalid value' => 'Invalid value',
+  'The IMAP server {server} didn\'t answer the login of {username} within {seconds} seconds. Please try again later.' => 'The IMAP server {server} didn\'t answer the login of {username} within {seconds} seconds. Please try again later.',
+  'The IMAP server {server} closed the connection during the login of {username}. Please try again later.' => 'The IMAP server {server} closed the connection during the login of {username}. Please try again later.',
 );

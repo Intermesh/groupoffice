@@ -150,6 +150,96 @@ class ImapTest extends TestCase {
 		}
 	}
 
+	/**
+	 * Start a fake IMAP server in a child process. It sends the greeting, reads the login and then runs $afterLogin
+	 * with the client connection in $c.
+	 *
+	 * @return array{0: resource, 1: array, 2: int, 3: string} process, pipes, port and script file
+	 */
+	private function startFakeServer(string $afterLogin): array
+	{
+		$script = tempnam(sys_get_temp_dir(), 'imapsrv');
+		file_put_contents($script, '<?php
+			$srv = stream_socket_server("tcp://127.0.0.1:0");
+			echo explode(":", stream_socket_get_name($srv, false))[1] . "\n";
+			$c = stream_socket_accept($srv, 10);
+			fwrite($c, "* OK ready\r\n");
+			fgets($c);
+			' . $afterLogin);
+		$proc = proc_open([PHP_BINARY, $script], [1 => ['pipe', 'w']], $pipes);
+		$port = (int)fgets($pipes[1]);
+		$this->assertGreaterThan(0, $port);
+		return [$proc, $pipes, $port, $script];
+	}
+
+	private function stopFakeServer(array $server): void
+	{
+		[$proc, $pipes, , $script] = $server;
+		fclose($pipes[1]);
+		proc_terminate($proc);
+		proc_close($proc);
+		unlink($script);
+	}
+
+	public function testSlowLoginReplyIsAwaited()
+	{
+		// A mail server that is slow to set up a new mailbox at the first login answers later than the normal timeout
+		$server = $this->startFakeServer('
+			sleep(2);
+			fwrite($c, "A1 OK Logged in\r\n");
+			fgets($c);
+			fwrite($c, "* BYE\r\nA2 OK Logout completed\r\n");
+		');
+		try {
+			$imap = new Imap();
+			$imap->timeout = 1;
+			$imap->loginTimeout = 5;
+			$this->assertTrue($imap->connect('127.0.0.1', $server[2], 'user', 'secret'));
+			$imap->disconnect();
+		} finally {
+			$this->stopFakeServer($server);
+		}
+	}
+
+	public function testLoginWithoutReplyIsNoAuthenticationFailure()
+	{
+		$server = $this->startFakeServer('sleep(5);');
+		$log = ini_set('error_log', '/dev/null');
+		try {
+			$imap = new Imap();
+			$imap->loginTimeout = 1;
+			try {
+				$imap->connect('127.0.0.1', $server[2], 'user', 'secret');
+				$this->fail("Login without a reply should fail");
+			} catch (\GO\Base\Mail\Exception\ImapNoResponseException $e) {
+				$this->assertStringContainsString("1 seconds", $e->getMessage());
+			}
+			$this->assertFalse($imap->handle);
+		} finally {
+			ini_set('error_log', $log);
+			$this->stopFakeServer($server);
+		}
+	}
+
+	public function testConnectionClosedDuringLoginIsNoAuthenticationFailure()
+	{
+		$server = $this->startFakeServer('fclose($c);');
+		$log = ini_set('error_log', '/dev/null');
+		try {
+			$imap = new Imap();
+			try {
+				$imap->connect('127.0.0.1', $server[2], 'user', 'secret');
+				$this->fail("Login on a closed connection should fail");
+			} catch (\GO\Base\Mail\Exception\ImapNoResponseException $e) {
+				$this->assertStringContainsString("closed the connection", $e->getMessage());
+			}
+			$this->assertFalse($imap->handle);
+		} finally {
+			ini_set('error_log', $log);
+			$this->stopFakeServer($server);
+		}
+	}
+
 	public function testDisconnectClosesSocketWhenLogoutFails()
 	{
 		$imap = new Imap();
