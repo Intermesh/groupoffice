@@ -1,0 +1,294 @@
+<?php
+namespace go\modules\business\finance\model;
+
+use DOMDocument;
+use DOMXPath;
+use easybill\eInvoicingTests\Validators\SchemaValidator;
+use go\core\auth\TemporaryState;
+use go\core\exception\UserMessage;
+use go\core\model\EmailTemplate;
+use go\core\model\PdfTemplate;
+use go\core\model\User;
+use go\modules\business\business\model\Business;
+use go\modules\business\ModuleTablesTrait;
+use go\modules\community\addressbook\model\Address;
+use go\modules\community\addressbook\model\Contact;
+use go\modules\community\addressbook\model\EmailAddress;
+use go\modules\community\addressbook\model\PhoneNumber;
+use PHPUnit\Framework\TestCase;
+
+require_once __DIR__ . '/../../fixtures/ModuleTablesTrait.php';
+
+/**
+ * The ZUGFeRD XML must follow EN 16931 and have the fields that German public authorities (XRechnung) read: the
+ * address and contact of the seller, the electronic addresses, the delivery date and the payment reference.
+ */
+class ZUGFeRDInvoiceTest extends TestCase
+{
+	use ModuleTablesTrait;
+
+	private const RSM = 'urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100';
+	private const RAM = 'urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100';
+
+	private $authState;
+
+	private static ?Business $business = null;
+	private static ?FinanceBook $book = null;
+	private static ?Contact $seller = null;
+	private static ?Contact $customer = null;
+	private ?FinanceDocument $doc = null;
+	private ?Contact $otherSeller = null;
+
+	public static function setUpBeforeClass(): void
+	{
+		$authState = go()->getAuthState();
+		go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
+
+		try {
+			$path = go()->getEnvironment()->getInstallPath() . '/go/modules/business/';
+			self::installModuleTables('business', 'business', $path . 'business/install/install.sql');
+			self::installModuleTables('business', 'finance', $path . 'finance/install/install.sql');
+
+			$name = uniqid('zugferd');
+			self::$seller = self::createContact($name . 'seller', [
+				'vatNo' => 'DE123456789',
+				'IBAN' => 'DE02120300000000202051',
+				'emailAddresses' => [['type' => EmailAddress::TYPE_BILLING, 'email' => $name . '@example.com']],
+				'phoneNumbers' => [['type' => PhoneNumber::TYPE_WORK, 'number' => '+49 6722 123456']],
+			]);
+			self::$customer = self::createContact($name . 'customer', [
+				'debtorNumber' => 'D-1001',
+				'emailAddresses' => [['type' => EmailAddress::TYPE_BILLING, 'email' => $name . '.customer@example.com']],
+			]);
+
+			self::$business = new Business();
+			self::$business->name = $name;
+			self::$business->contactId = self::$seller->id;
+			self::assertTrue(self::$business->save(), self::$business->getValidationErrorsAsString());
+
+			self::$book = new FinanceBook();
+			self::$book->name = $name;
+			self::$book->businessId = self::$business->id;
+			self::$book->type = FinanceBook::TYPE_SALES_INVOICE;
+			self::assertTrue(self::$book->save(), self::$book->getValidationErrorsAsString());
+		} catch (\Throwable $e) {
+			self::tearDownAfterClass();
+			throw $e;
+		} finally {
+			go()->setAuthState($authState);
+		}
+	}
+
+	private static function createContact(string $name, array $values, ?array $addresses = null): Contact
+	{
+		$contact = new Contact();
+		$contact->isOrganization = true;
+		$contact->name = $name;
+		$contact->addressBookId = go()->getAuthState()->getUser(['addressBookSettings'])->addressBookSettings->getDefaultAddressBookId();
+		$contact->setValues($values + [
+			'addresses' => $addresses ?? [[
+				'type' => Address::TYPE_POSTAL,
+				'address' => "Hauptstraße 1",
+				'zipCode' => '65366',
+				'city' => 'Geisenheim',
+				'countryCode' => 'DE'
+			]]
+		]);
+		self::assertTrue($contact->save(), $contact->getValidationErrorsAsString());
+		return $contact;
+	}
+
+	public static function tearDownAfterClass(): void
+	{
+		$authState = go()->getAuthState();
+		go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
+		if (isset(self::$book->id)) {
+			PdfTemplate::delete(['key' => 'fb-def-' . self::$book->id]);
+			EmailTemplate::delete(['key' => 'fb-def-' . self::$book->id]);
+			FinanceBook::delete(['id' => self::$book->id]);
+		}
+		if (isset(self::$business->id)) {
+			Business::delete(['id' => self::$business->id]);
+		}
+		foreach ([self::$seller, self::$customer] as $contact) {
+			if (isset($contact->id)) {
+				Contact::delete(['id' => $contact->id]);
+			}
+		}
+
+		self::uninstallModuleTables();
+		go()->setAuthState($authState);
+	}
+
+	protected function setUp(): void
+	{
+		$this->authState = go()->getAuthState();
+		go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
+	}
+
+	protected function tearDown(): void
+	{
+		if (isset($this->doc->id)) {
+			FinanceDocument::delete(['id' => $this->doc->id]);
+		}
+		if (isset($this->otherSeller->id)) {
+			self::$business->contactId = self::$seller->id;
+			self::$business->save();
+			Contact::delete(['id' => $this->otherSeller->id]);
+		}
+		go()->setAuthState($this->authState);
+	}
+
+	private function create(array $values = []): FinanceDocument
+	{
+		$this->doc = new FinanceDocument();
+		$this->doc->bookId = self::$book->id;
+		$this->doc->setCustomerId(self::$customer->id);
+		$this->doc->setValues($values + [
+			'date' => new \DateTime('2026-11-03'),
+			'customerTo' => self::$customer->name,
+			'customerStreet' => "Amtsstraße 5\nZimmer 12",
+			'customerZipCode' => '65185',
+			'customerCity' => 'Wiesbaden',
+			'customerCountryCode' => 'DE',
+			'itemGroups' => [['items' => [['description' => 'Repair', 'quantity' => 1, 'unitPrice' => 100, 'vatRate' => 19]]]]
+		]);
+		$this->doc->number = uniqid('R');
+		$this->assertTrue($this->doc->save(), $this->doc->getValidationErrorsAsString());
+		return FinanceDocument::findById($this->doc->id);
+	}
+
+	/**
+	 * Use another seller, with the given addresses
+	 */
+	private function useSeller(array $addresses): void
+	{
+		$this->otherSeller = self::createContact(uniqid('seller'), [], $addresses);
+		self::$business->contactId = $this->otherSeller->id;
+		$this->assertTrue(self::$business->save(), self::$business->getValidationErrorsAsString());
+	}
+
+	private function xpath(FinanceDocument $doc): DOMXPath
+	{
+		$xml = (new ZUGFeRDInvoice($doc))->getXML();
+
+		require_once go()->getEnvironment()->getInstallPath() . '/go/modules/business/finance/vendor/easybill/e-invoicing/tests/Validators/SchemaValidator.php';
+		$this->assertNull((new SchemaValidator())->validateAgainstXsd($xml, SchemaValidator::SCHEMA_EN16931));
+
+		$dom = new DOMDocument();
+		$this->assertTrue($dom->loadXML($xml));
+		$xpath = new DOMXPath($dom);
+		$xpath->registerNamespace('rsm', self::RSM);
+		$xpath->registerNamespace('ram', self::RAM);
+		return $xpath;
+	}
+
+	private function value(DOMXPath $xpath, string $query): ?string
+	{
+		$nodes = $xpath->query($query);
+		return $nodes->length ? $nodes->item(0)->textContent : null;
+	}
+
+	public function testInvoice(): void
+	{
+		$doc = $this->create(['reference' => '04011000-12345-67']);
+		$doc->setContactId(self::$customer->id);
+		$x = $this->xpath($doc);
+
+		$agreement = '//ram:ApplicableHeaderTradeAgreement';
+		$this->assertSame('04011000-12345-67', $this->value($x, $agreement . '/ram:BuyerReference'));
+
+		$seller = $agreement . '/ram:SellerTradeParty';
+		$this->assertSame('Hauptstraße 1', $this->value($x, $seller . '/ram:PostalTradeAddress/ram:LineOne'));
+		$this->assertSame('65366', $this->value($x, $seller . '/ram:PostalTradeAddress/ram:PostcodeCode'));
+		$this->assertSame('Geisenheim', $this->value($x, $seller . '/ram:PostalTradeAddress/ram:CityName'));
+		$this->assertSame(self::$seller->name, $this->value($x, $seller . '/ram:DefinedTradeContact/ram:PersonName'));
+		$this->assertSame('+49 6722 123456', $this->value($x, $seller . '/ram:DefinedTradeContact/ram:TelephoneUniversalCommunication/ram:CompleteNumber'));
+		$this->assertSame(self::$seller->emailAddresses[0]->email, $this->value($x, $seller . '/ram:DefinedTradeContact/ram:EmailURIUniversalCommunication/ram:URIID'));
+		$this->assertSame(self::$seller->emailAddresses[0]->email, $this->value($x, $seller . '/ram:URIUniversalCommunication/ram:URIID'));
+		$this->assertSame('EM', $this->value($x, $seller . '/ram:URIUniversalCommunication/ram:URIID/@schemeID'));
+
+		$buyer = $agreement . '/ram:BuyerTradeParty';
+		$this->assertSame('D-1001', $this->value($x, $buyer . '/ram:ID'));
+		$this->assertSame(self::$customer->name, $this->value($x, $buyer . '/ram:DefinedTradeContact/ram:PersonName'));
+		$this->assertSame('Amtsstraße 5', $this->value($x, $buyer . '/ram:PostalTradeAddress/ram:LineOne'));
+		$this->assertSame('Zimmer 12', $this->value($x, $buyer . '/ram:PostalTradeAddress/ram:LineTwo'));
+		$this->assertSame(self::$customer->emailAddresses[0]->email, $this->value($x, $buyer . '/ram:URIUniversalCommunication/ram:URIID'));
+		$this->assertSame('EM', $this->value($x, $buyer . '/ram:URIUniversalCommunication/ram:URIID/@schemeID'));
+
+		// Without a delivery date the invoice date is the delivery date
+		$this->assertSame('20261103', $this->value($x, '//ram:ApplicableHeaderTradeDelivery/ram:ActualDeliverySupplyChainEvent/ram:OccurrenceDateTime/*'));
+
+		$settlement = '//ram:ApplicableHeaderTradeSettlement';
+		$this->assertSame($doc->number, $this->value($x, $settlement . '/ram:PaymentReference'));
+		$this->assertSame('58', $this->value($x, $settlement . '/ram:SpecifiedTradeSettlementPaymentMeans/ram:TypeCode'));
+		$this->assertSame('DE02120300000000202051', $this->value($x, $settlement . '/ram:SpecifiedTradeSettlementPaymentMeans/ram:PayeePartyCreditorFinancialAccount/ram:IBANID'));
+	}
+
+	public function testDeliveryDate(): void
+	{
+		$x = $this->xpath($this->create(['deliveredAt' => new \DateTime('2026-10-20')]));
+
+		$this->assertSame('20261020', $this->value($x, '//ram:ApplicableHeaderTradeDelivery/ram:ActualDeliverySupplyChainEvent/ram:OccurrenceDateTime/*'));
+	}
+
+	/**
+	 * "Not specified" in the dialog was stored as 0, which isn't a valid UNTDID 4461 code
+	 */
+	public function testPaymentMeansNotSpecified(): void
+	{
+		$doc = $this->create(['paymentMeansCode' => 0]);
+		$this->assertNull($doc->paymentMeansCode, 'Not specified is saved as null');
+
+		// Documents saved before the fix
+		$doc->paymentMeansCode = 0;
+		$x = $this->xpath($doc);
+		$this->assertSame('58', $this->value($x, '//ram:SpecifiedTradeSettlementPaymentMeans/ram:TypeCode'));
+
+		$doc->paymentMeansCode = 59;
+		$x = $this->xpath($doc);
+		$this->assertSame('59', $this->value($x, '//ram:SpecifiedTradeSettlementPaymentMeans/ram:TypeCode'));
+	}
+
+	/**
+	 * Empty addresses before the real one gave "-- missing --" as the street, postcode and city of the seller
+	 */
+	public function testSellerSkipsEmptyAddresses(): void
+	{
+		$this->useSeller([
+			['type' => Address::TYPE_WORK, 'address' => '', 'zipCode' => '', 'city' => ''],
+			['type' => Address::TYPE_POSTAL, 'address' => '', 'zipCode' => '', 'city' => ''],
+			['type' => Address::TYPE_VISIT, 'address' => 'Bischof-Blum-Platz 9', 'zipCode' => '65366', 'city' => 'Geisenheim', 'countryCode' => 'DE'],
+		]);
+		$x = $this->xpath($this->create());
+
+		$address = '//ram:SellerTradeParty/ram:PostalTradeAddress';
+		$this->assertSame('Bischof-Blum-Platz 9', $this->value($x, $address . '/ram:LineOne'));
+		$this->assertSame('65366', $this->value($x, $address . '/ram:PostcodeCode'));
+		$this->assertSame('Geisenheim', $this->value($x, $address . '/ram:CityName'));
+	}
+
+	public function testSellerNeedsAddress(): void
+	{
+		$this->useSeller([['type' => Address::TYPE_POSTAL, 'address' => '', 'zipCode' => '', 'city' => '']]);
+		$doc = $this->create();
+
+		$this->expectException(UserMessage::class);
+		$this->expectExceptionMessage('needs an address');
+		(new ZUGFeRDInvoice($doc))->getXML();
+	}
+
+	/**
+	 * Only the country of the buyer is required. Missing parts are left out instead of "-- missing --".
+	 */
+	public function testBuyerWithoutAddress(): void
+	{
+		$x = $this->xpath($this->create(['customerStreet' => null, 'customerZipCode' => null, 'customerCity' => null]));
+
+		$address = '//ram:BuyerTradeParty/ram:PostalTradeAddress';
+		$this->assertSame(0, $x->query($address . '/ram:LineOne')->length);
+		$this->assertSame(0, $x->query($address . '/ram:PostcodeCode')->length);
+		$this->assertSame(0, $x->query($address . '/ram:CityName')->length);
+		$this->assertSame('DE', $this->value($x, $address . '/ram:CountryID'));
+	}
+}
