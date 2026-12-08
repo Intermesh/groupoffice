@@ -300,8 +300,9 @@ GO.email.MessagePanel = Ext.extend(Ext.Panel, {
 
 	onFrameLoad : function() {
 		const frameEl = this.frameEl, doc = frameEl && frameEl.contentDocument;
-		// Skip the empty document the frame starts with, and a document that was already set up
-		if(!doc || !doc.querySelector('.message-frame-content') || doc === this.frameDoc) {
+		// Skip the empty document the frame starts with, a document that was already set up and the document of a
+		// removed frame, which has no window anymore, like when a window with this panel is closed
+		if(!doc || !doc.defaultView || !doc.querySelector('.message-frame-content') || doc === this.frameDoc) {
 			return;
 		}
 		this.frameDoc = doc;
@@ -312,6 +313,10 @@ GO.email.MessagePanel = Ext.extend(Ext.Panel, {
 
 		// The frame gets the height of the message, so the panel scrolls the header and message together
 		const updateHeight = () => {
+			// The frame was removed
+			if(!doc.defaultView) {
+				return;
+			}
 			const html = doc.documentElement;
 			// The difference is the height of a horizontal scroll bar, when the message is too wide
 			frameEl.style.height = (html.scrollHeight + Math.max(0, doc.defaultView.innerHeight - html.clientHeight)) + "px";
@@ -616,6 +621,14 @@ GO.email.MessagePanel = Ext.extend(Ext.Panel, {
 		{
 			GO.errorDialog.show(data.feedback);
 		}
+	},
+
+	onDestroy : function() {
+		if(this.frameResizeObserver) {
+			this.frameResizeObserver.disconnect();
+			this.frameResizeObserver = null;
+		}
+		GO.email.MessagePanel.superclass.onDestroy.call(this);
 	},
 
 	reset : function(){
