@@ -7,7 +7,7 @@ import {
 	DetailPanel,
 	filesbutton,
 	Image,
-	linkbrowsebutton, LinkDetail,
+	linkbrowsebutton,
 	Markdown,
 	modules
 } from "@intermesh/groupoffice-core";
@@ -43,9 +43,7 @@ export class NoteDetail extends DetailPanel<Note> {
 		}
 
 		this.addFiles();
-		// this.addLinks();
-
-		this.scroller.items.add(...LinkDetail.getAll());
+		this.addLinks();
 
 		if(modules.isAvailable("community", "history")) {
 			this.scroller.items.add(new HistoryDetailPanel(this.entityName));
