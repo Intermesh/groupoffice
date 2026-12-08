@@ -2229,7 +2229,10 @@ GO.files.showFolderPropertiesDialog = function(folder_id){
 
 GO.mainLayout.onReady(function(){
 
-	GO.checker.registerRequest("files/notification/unsent",{},function(checker, data){});
+	// Without access to the module the request is denied and logged on every check
+	if(go.Modules.isAvailable("legacy", "files")) {
+		GO.checker.registerRequest("files/notification/unsent",{},function(checker, data){});
+	}
 });
 
 
