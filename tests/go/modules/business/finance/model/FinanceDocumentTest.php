@@ -177,6 +177,29 @@ class FinanceDocumentTest extends TestCase
 	 * Like FinanceDocument/get with "properties": the getters load the items and dates they need, but those aren't
 	 * returned
 	 */
+	/**
+	 * Lines created through the API may have a rate without a vatRateId. They're grouped by rate, so each rate gets its
+	 * own VAT total.
+	 */
+	public function testVatTotalsAreGroupedByRate(): void
+	{
+		$doc = $this->create(FinanceBook::TYPE_SALES_INVOICE, [
+			'itemGroups' => [['items' => [
+				['description' => 'Work', 'quantity' => 2, 'unitPrice' => 100, 'vatRate' => 21],
+				['description' => 'Book', 'quantity' => 1, 'unitPrice' => 50, 'vatRate' => 9],
+				['description' => 'More work', 'quantity' => 1, 'unitPrice' => 100, 'vatRate' => 21],
+			]]]
+		]);
+
+		$totals = [];
+		foreach ($doc->getVatTotals() as $total) {
+			$totals[(string) $total['rate']] = [$total['subTotal'], $total['price']];
+		}
+		ksort($totals);
+
+		$this->assertEquals(['21' => [300, 63], '9' => [50, 4.5]], $totals);
+	}
+
 	public function testCalculatedPropertiesWithoutTheirSources(): void
 	{
 		$doc = $this->create(FinanceBook::TYPE_PURCHASE_INVOICE, ['date' => '2026-11-08', 'expiresAt' => '2026-11-15', 'completedAt' => '2026-11-11']);

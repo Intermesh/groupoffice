@@ -55,6 +55,7 @@ class UblInvoiceTest extends TestCase
 			]);
 			self::$customer = self::createContact($name . 'customer', [
 				'registrationNumber' => '87654321',
+				'debtorNumber' => 'D-1001',
 				'vatNo' => 'NL009876543B01',
 			]);
 
@@ -239,6 +240,7 @@ class UblInvoiceTest extends TestCase
 		$this->assertSame('87654321', $this->value($x, $buyer . '/cbc:EndpointID'));
 		$this->assertSame('0106', $this->attribute($x, $buyer . '/cbc:EndpointID/@schemeID'));
 		$this->assertSame('87654321', $this->value($x, $buyer . '/cac:PartyLegalEntity/cbc:CompanyID'));
+		$this->assertSame('D-1001', $this->value($x, $buyer . '/cac:PartyIdentification/cbc:ID'));
 
 		// The line amounts are rounded to 2 decimals and the totals are made from them: 3 * 33.333 = 100.00
 		$this->assertSame('100.00', $this->value($x, '/*/cac:InvoiceLine[1]/cbc:LineExtensionAmount'));
@@ -308,6 +310,18 @@ class UblInvoiceTest extends TestCase
 		$this->assertSame('CreditNote', $x->document->documentElement->localName);
 		$this->assertSame('1', $this->value($x, '/*/cac:CreditNoteLine/cbc:CreditedQuantity'));
 		$this->assertSame('121.00', $this->value($x, '/*/cac:LegalMonetaryTotal/cbc:PayableAmount'));
+	}
+
+	/**
+	 * The buyer identification is the debtor number. An internal ID means nothing to the receiver, so it's left out.
+	 */
+	public function testNoIdentificationWithoutDebtorNumber(): void
+	{
+		$this->consumer = self::createContact(uniqid('nodebtor'), ['registrationNumber' => '11223344']);
+		$x = $this->xpath($this->create([['description' => 'Work', 'quantity' => 1, 'unitPrice' => 100, 'vatRate' => 21]], [], null, $this->consumer));
+
+		$this->assertSame(0, $x->query('/*/cac:AccountingCustomerParty/cac:Party/cac:PartyIdentification')->length);
+		$this->assertSame('11223344', $this->value($x, '/*/cac:AccountingCustomerParty/cac:Party/cbc:EndpointID'));
 	}
 
 	public function testNeedsNumber(): void
