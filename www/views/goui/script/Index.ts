@@ -4,7 +4,13 @@ import {authManager, client, customFields, main, modules} from "@intermesh/group
 client.uri = BaseHref + "api/";
 
 // Loads all panels in the main view
-await main.boot();
+try {
+	await main.boot();
+} catch(e) {
+	// Don't keep the loading spinner of the login over the error
+	root.unmask();
+	throw e;
+}
 
 // Add the Main view component holding all the module panels
 root.items.add(main);
