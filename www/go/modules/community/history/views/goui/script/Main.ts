@@ -15,13 +15,18 @@ import {
 	tbar,
 	DateRangeField, btn
 } from "@intermesh/goui";
-import {activateCard, emptystate, principalcombo} from "@intermesh/groupoffice-core";
+import {emptystate, principalcombo, SlideOutWest} from "@intermesh/groupoffice-core";
 import {LogEntryGrid} from "./LogEntryGrid.js";
 import {TypeGrid} from "./TypeGrid.js";
 
 export class Main extends Component {
 	private west: Component;
 	private center: Component;
+
+	/**
+	 * On smaller screens the filters slide over the log, like the west panel of other modules
+	 */
+	private readonly slideOut: SlideOutWest;
 
 	private logEntryGrid!: LogEntryGrid;
 	private typeGrid!: TypeGrid;
@@ -32,8 +37,8 @@ export class Main extends Component {
 	constructor() {
 		super();
 
-		// On small devices the log shows first and a button above it opens the filters
-		this.cls = "hbox fit mobile-cards";
+		this.cls = "hbox fit";
+		this.slideOut = new SlideOutWest(this, true);
 
 		this.logEntryGrid = new LogEntryGrid();
 		this.logEntryGrid.stateId = "history-logentry-grid";
@@ -46,7 +51,7 @@ export class Main extends Component {
 		});
 
 		this.items.add(
-			this.west = this.createWest(),
+			this.slideOut.west = this.west = this.createWest(),
 			splitter({
 				resizeComponent: this.west
 			}),
@@ -69,13 +74,10 @@ export class Main extends Component {
 				cls: "scroll ",
 				width: 340
 			},
-			tbar({cls: "for-small-device border-bottom"},
-				btn({
-					icon: "arrow_back",
-					title: t("Back"),
-					handler: () => activateCard(this.center)
-				}),
-				h3(t("Filters"))
+			tbar({cls: this.slideOut.deviceCls + " border-bottom"},
+				h3(t("Filters")),
+				"->",
+				this.slideOut.closeButton()
 			),
 			fieldset({},
 
@@ -165,18 +167,13 @@ export class Main extends Component {
 	private createCenter() {
 		return comp({
 				itemId: "center",
-				cls: "vbox active",
+				cls: "vbox",
 				flex: 1
 			},
 			tbar({
 					cls: "border-bottom table-aligned"
 				},
-				btn({
-					cls: "for-small-device",
-					icon: "filter_list",
-					title: t("Filters"),
-					handler: () => activateCard(this.west)
-				}),
+				this.slideOut.openButton({icon: "filter_list", title: t("Filters")}),
 				"->",
 				searchbtn({
 					listeners: {
