@@ -15,7 +15,7 @@ import {
 	tbar,
 	DateRangeField, btn
 } from "@intermesh/goui";
-import {emptystate, principalcombo} from "@intermesh/groupoffice-core";
+import {activateCard, emptystate, principalcombo} from "@intermesh/groupoffice-core";
 import {LogEntryGrid} from "./LogEntryGrid.js";
 import {TypeGrid} from "./TypeGrid.js";
 
@@ -32,7 +32,8 @@ export class Main extends Component {
 	constructor() {
 		super();
 
-		this.cls = "hbox fit";
+		// On small devices the log shows first and a button above it opens the filters
+		this.cls = "hbox fit mobile-cards";
 
 		this.logEntryGrid = new LogEntryGrid();
 		this.logEntryGrid.stateId = "history-logentry-grid";
@@ -68,6 +69,14 @@ export class Main extends Component {
 				cls: "scroll ",
 				width: 340
 			},
+			tbar({cls: "for-small-device border-bottom"},
+				btn({
+					icon: "arrow_back",
+					title: t("Back"),
+					handler: () => activateCard(this.center)
+				}),
+				h3(t("Filters"))
+			),
 			fieldset({},
 
 				this.dateRangeField = daterangefield({
@@ -156,12 +165,18 @@ export class Main extends Component {
 	private createCenter() {
 		return comp({
 				itemId: "center",
-				cls: "vbox",
+				cls: "vbox active",
 				flex: 1
 			},
 			tbar({
 					cls: "border-bottom table-aligned"
 				},
+				btn({
+					cls: "for-small-device",
+					icon: "filter_list",
+					title: t("Filters"),
+					handler: () => activateCard(this.west)
+				}),
 				"->",
 				searchbtn({
 					listeners: {
