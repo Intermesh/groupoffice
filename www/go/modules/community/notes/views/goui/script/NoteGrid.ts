@@ -31,6 +31,7 @@ export class NoteGrid extends Table<DataSourceStore> {
 					id: "name",
 					sortable: true,
 					resizable: true,
+					minWidth: 160
 				}),
 				datetimecolumn({
 					header: t("Created at"),
