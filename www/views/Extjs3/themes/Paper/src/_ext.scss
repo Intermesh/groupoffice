@@ -1539,6 +1539,16 @@ span.x-tree-node-cb input:not(.x-tree-node-cb) { // email folder subscription
 	border-right-color:#6fa0df !important;
 }
 
+// Space between the headers and the first row, like GOUI tables. Not when the headers are hidden: hideHeaders hides
+// them with an inline style and go-grid3-hide-headers with CSS.
+.x-grid3-header:not([style*="display: none"]) + .x-grid3-scroller > .x-grid3-body {
+	padding-top: utils.dp(8);
+}
+
+.go-grid3-hide-headers .x-grid3-header + .x-grid3-scroller > .x-grid3-body {
+	padding-top: 0;
+}
+
 .x-grid3-locked td.x-grid3-row-marker div, .x-grid3-locked .x-grid3-row-selected td.x-grid3-row-marker div{
 	color:var(--fg-text) !important;
 }
