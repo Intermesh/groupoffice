@@ -567,11 +567,21 @@ class Imap extends ImapBodyStruct
 		if(strtoupper($mailboxName)=="INBOX"){
 			return true;
 		} else {
-			if(!isset($this->_subscribedFoldersCache[$this->server.$this->username])){
-				$this->_subscribedFoldersCache[$this->server.$this->username] = $this->list_folders(true, false, '', '*');
-			}
-			return isset($this->_subscribedFoldersCache[$this->server.$this->username][$mailboxName]);
+			return isset($this->get_subscribed_folders()[$mailboxName]);
 		}
+	}
+
+	/**
+	 * Get all subscribed folders indexed by name. The result is cached for this connection.
+	 *
+	 * @return array
+	 */
+	public function get_subscribed_folders() :array
+	{
+		if(!isset($this->_subscribedFoldersCache[$this->server.$this->username])){
+			$this->_subscribedFoldersCache[$this->server.$this->username] = $this->list_folders(true, false, '', '*');
+		}
+		return $this->_subscribedFoldersCache[$this->server.$this->username];
 	}
 
 	public function list_folders($listSubscribed=true, $withStatus=false, $namespace='', $pattern='*', $isRoot=false)
