@@ -1350,3 +1350,24 @@ Ext.override(Ext.form.HtmlEditor, {
 		};
 	})(Ext.form.HtmlEditor.prototype.getDocMarkup)
 });
+
+/**
+ * Drop targets of a component whose element is no longer in the page, like a split bar of an ExtJS panel in a GOUI
+ * window that was closed, made every drag in their group fail with "can't access property getStyle of null". The walk up
+ * from the element reached null instead of the body.
+ */
+Ext.dd.DragDropMgr.getZIndex = function(element) {
+	var body = document.body,
+		z,
+		zIndex = -1;
+
+	element = Ext.getDom(element);
+	while (element && element !== body) {
+		// the document has no style
+		if (element.nodeType === 1 && !isNaN(z = Number(Ext.fly(element).getStyle('zIndex')))) {
+			zIndex = z;
+		}
+		element = element.parentNode;
+	}
+	return zIndex;
+};
