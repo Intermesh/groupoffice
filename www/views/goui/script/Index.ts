@@ -11,6 +11,9 @@ root.items.add(main);
 
 // fire off the router
 void router.start().finally(() => {
+	// The loading spinner since the login. Lists that still load show placeholder rows.
+	root.unmask();
+
 	// TEMPORARY: "?f=" links of GO::createExternalUrl()
 	main.runExternalFunction();
 });
