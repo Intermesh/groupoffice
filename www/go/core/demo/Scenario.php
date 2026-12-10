@@ -492,27 +492,67 @@ class Scenario
 	}
 
 	/**
-	 * Puts the logo at the top of e-mail templates, as an inline image so it's embedded in the e-mail. Templates that
-	 * have the logo already are skipped.
+	 * Puts the logo at the bottom of e-mail templates, under the signature, as an inline image so it's embedded in the
+	 * e-mail. Running it again changes nothing. A logo that an earlier version put at the top is moved down.
 	 *
 	 * @param iterable<\go\core\model\EmailTemplate> $templates
 	 */
 	public static function logoInEmailTemplates(iterable $templates): void
 	{
 		$logo = self::logo();
+		$html = '<p><img src="' . \go\core\fs\Blob::url($logo->id) . '" alt="' . self::COMPANY . '" width="260" height="90" /></p>';
 		foreach ($templates as $template) {
+			$hasAttachment = false;
 			foreach ($template->attachments as $attachment) {
-				if ($attachment->blobId == $logo->id) {
-					continue 2;
-				}
+				$hasAttachment = $hasAttachment || $attachment->blobId == $logo->id;
 			}
-			$template->attachments[] = (new \go\core\model\EmailTemplateAttachment($template))
-				->setValues(['blobId' => $logo->id, 'name' => 'lakeside-digital-logo.png', 'inline' => true]);
-			$template->body = '<p><img src="' . \go\core\fs\Blob::url($logo->id) . '" alt="' . self::COMPANY
-				. '" width="260" height="90" /></p>' . $template->body;
+			$body = preg_replace('~<p><img [^>]*' . $logo->id . '[^>]*></p>~', '', $template->body);
+			if ($hasAttachment && str_ends_with($template->body, $html)) {
+				continue;
+			}
+			if (!$hasAttachment) {
+				$template->attachments[] = (new \go\core\model\EmailTemplateAttachment($template))
+					->setValues(['blobId' => $logo->id, 'name' => 'lakeside-digital-logo.png', 'inline' => true]);
+			}
+			$template->body = rtrim($body) . "\n" . $html;
 			if (!$template->save()) {
 				throw new \go\core\orm\exception\SaveException($template);
 			}
+		}
+	}
+
+	/**
+	 * Puts the logo under the signature of the "Default" template of the e-mail module, when it's still the template
+	 * the installer made. That template is a whole e-mail message, so the logo is embedded in it.
+	 */
+	public static function logoInDefaultEmailTemplate(): void
+	{
+		if (!\go\core\model\Module::isInstalled('legacy', 'email')) {
+			return;
+		}
+		$template = \GO\Base\Model\Template::model()->findSingleByAttributes(
+			['user_id' => 1, 'type' => \GO\Base\Model\Template::TYPE_EMAIL, 'name' => go()->t("Default")]);
+		if (!$template || !str_contains($template->content, '{user:displayName}<br />')
+			|| str_contains($template->content, 'lakeside-digital-logo.png')) {
+			return;
+		}
+
+		$message = new \GO\Base\Mail\Message();
+		$cid = $message->embed(\go\core\mail\Attachment::fromBlob(self::logo())->setFilename('lakeside-digital-logo.png'));
+		$message->setHtmlAlternateBody('Hi<gotpl if="contact:firstName"> {contact:firstName},</gotpl><br />
+<br />
+{body}<br />
+<br />
+' . go()->t("Best regards") . '<br />
+<br />
+<br />
+{user:displayName}<br />
+' . self::COMPANY . '<br />
+<br />
+<img src="' . $cid . '" alt="' . self::COMPANY . '" width="260" height="90" /><br />');
+		$template->content = $message->toString();
+		if (!$template->save(true)) {
+			throw new \Exception('Could not save the default e-mail template');
 		}
 	}
 

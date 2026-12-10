@@ -1028,6 +1028,7 @@ namespace go\core {
 			go()->getSettings()->passwordMinLength = 4;
 			go()->getSettings()->title = \go\core\demo\Scenario::COMPANY;
 			go()->getSettings()->save();
+			\go\core\demo\Scenario::logoInDefaultEmailTemplate();
 
 			// The team of the demo scenario. "demo" / "demo" is the login of the online demo.
 			foreach(\go\core\demo\Scenario::team() as [$username, $displayName]) {
