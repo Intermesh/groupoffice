@@ -456,6 +456,41 @@ class Scenario
 	/**
 	 * Supplier of the hosting and licenses we resell, used by the catalog
 	 */
+	/**
+	 * Lakeside Digital itself: the organization of the business, printed on quotes and invoices. The bank details and
+	 * numbers are made up.
+	 */
+	public static function company(): array
+	{
+		return [
+			'name' => self::COMPANY,
+			'domain' => self::DOMAIN,
+			'phone' => '+31 30 555 0100',
+			'street' => self::STREET, 'zip' => '3584 AB', 'city' => 'Utrecht', 'state' => '', 'country' => 'NL',
+			'notes' => 'Our own company. Its address and bank details are printed on quotes and invoices.',
+			'details' => [
+				'nameBank' => 'Demo Bank',
+				'IBAN' => 'NL00 DEMO 0123 4567 89',
+				'BIC' => 'DEMONL2U',
+				'vatNo' => 'NL000000000B01',
+				'registrationNumber' => '00000000',
+			],
+			'contacts' => [],
+		];
+	}
+
+	/**
+	 * The Lakeside Digital logo, for the PDF templates of quotes and invoices
+	 */
+	public static function logo(): \go\core\fs\Blob
+	{
+		$blob = \go\core\fs\Blob::fromFile(new \go\core\fs\File(__DIR__ . '/lakeside-digital-logo.png'));
+		if ($blob->isNew() && !$blob->save()) {
+			throw new \go\core\orm\exception\SaveException($blob);
+		}
+		return $blob;
+	}
+
 	public static function supplier(): array
 	{
 		return [
@@ -520,7 +555,11 @@ class Scenario
 	 */
 	public static function organization(string $key): \go\modules\community\addressbook\model\Contact
 	{
-		$name = $key == 'supplier' ? self::supplier()['name'] : self::customers()[$key]['name'];
+		$name = match ($key) {
+			'supplier' => self::supplier()['name'],
+			'company' => self::COMPANY,
+			default => self::customers()[$key]['name'],
+		};
 		return self::findContact(['name' => $name, 'isOrganization' => true]);
 	}
 
@@ -594,6 +633,13 @@ class Scenario
 		$business = \go\modules\business\business\model\Business::find()->single();
 		if ($business->name != self::COMPANY) {
 			$business->name = self::COMPANY;
+			if (!$business->save()) {
+				throw new \go\core\orm\exception\SaveException($business);
+			}
+		}
+		// Its organization has the address and bank details that are printed on quotes and invoices
+		if (empty($business->contactId)) {
+			$business->contactId = self::organization('company')->id;
 			if (!$business->save()) {
 				throw new \go\core\orm\exception\SaveException($business);
 			}

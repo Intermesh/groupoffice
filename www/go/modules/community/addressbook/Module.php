@@ -255,6 +255,7 @@ class Module extends core\Module
 	public function demo(Generator $faker) {
 		$orgs = Scenario::customers();
 		$orgs['supplier'] = Scenario::supplier();
+		$orgs['company'] = Scenario::company();
 
 		foreach($orgs as $org) {
 			if(Contact::find()->where(['name' => $org['name'], 'isOrganization' => true])->single()) {
@@ -277,6 +278,7 @@ class Module extends core\Module
 				'state' => $org['state'],
 				'countryCode' => $org['country']
 			]);
+			$company->setValues($org['details'] ?? []);
 			if (!$company->save()) {
 				throw new SaveException($company);
 			}
