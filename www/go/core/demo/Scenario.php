@@ -491,6 +491,31 @@ class Scenario
 		return $blob;
 	}
 
+	/**
+	 * Puts the logo at the top of e-mail templates, as an inline image so it's embedded in the e-mail. Templates that
+	 * have the logo already are skipped.
+	 *
+	 * @param iterable<\go\core\model\EmailTemplate> $templates
+	 */
+	public static function logoInEmailTemplates(iterable $templates): void
+	{
+		$logo = self::logo();
+		foreach ($templates as $template) {
+			foreach ($template->attachments as $attachment) {
+				if ($attachment->blobId == $logo->id) {
+					continue 2;
+				}
+			}
+			$template->attachments[] = (new \go\core\model\EmailTemplateAttachment($template))
+				->setValues(['blobId' => $logo->id, 'name' => 'lakeside-digital-logo.png', 'inline' => true]);
+			$template->body = '<p><img src="' . \go\core\fs\Blob::url($logo->id) . '" alt="' . self::COMPANY
+				. '" width="260" height="90" /></p>' . $template->body;
+			if (!$template->save()) {
+				throw new \go\core\orm\exception\SaveException($template);
+			}
+		}
+	}
+
 	public static function supplier(): array
 	{
 		return [
