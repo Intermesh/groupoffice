@@ -513,6 +513,11 @@ class Module extends core\Module
 			}
 		}
 
+		// Olivia, the demo user, keeps an eye on the calendars of her project team
+		foreach (['sofia', 'lucas', 'priya'] as $key) {
+			Scenario::setForTeam(Calendar::class, $this->demoCalendarId(Scenario::user($key)), ['isSubscribed' => true, 'isVisible' => true], ['olivia']);
+		}
+
 		foreach (Scenario::meetings() as [$title, $day, $time, $minutes, $location, $organizer, $attendees, $contacts, $projectKey]) {
 			echo ".";
 			$event = $this->demoEvent($title, Scenario::day($day, $time), $minutes, $location, $organizer, $attendees, $contacts);

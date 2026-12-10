@@ -608,13 +608,14 @@ class Scenario
 	}
 
 	/**
-	 * Gives the team (the Internal group) access to every installed module, so the demo shows everything.
-	 * Extra rights, like managing a module, stay with the administrators.
+	 * Gives the team (the Internal group) read access to the business modules the scenario uses, when they don't
+	 * have access yet. Only these: other modules, like the ones for administrators, keep their permissions.
 	 */
 	public static function grantModuleAccess(): void
 	{
-		foreach (\go\core\model\Module::find() as $module) {
-			if (!$module->isAvailable() || isset($module->permissions[\go\core\model\Group::ID_INTERNAL])
+		$names = ['business', 'catalog', 'contracts', 'finance', 'kanban', 'projects3', 'registration', 'support'];
+		foreach (\go\core\model\Module::find()->where(['package' => 'business', 'name' => $names]) as $module) {
+			if (isset($module->permissions[\go\core\model\Group::ID_INTERNAL])
 				|| isset($module->permissions[\go\core\model\Group::ID_EVERYONE])) {
 				continue;
 			}
@@ -636,6 +637,33 @@ class Scenario
 		$entity->setAcl([\go\core\model\Group::ID_INTERNAL => $level]);
 		if (!$entity->save()) {
 			throw new \go\core\orm\exception\SaveException($entity);
+		}
+	}
+
+	/**
+	 * Sets per user properties, like "isSubscribed", of a list or calendar for team members. These properties
+	 * belong to the user that is logged in, so they're set as that user.
+	 *
+	 * @param class-string<\go\core\orm\Entity> $cls
+	 * @param string[] $members team member keys, all when empty
+	 */
+	public static function setForTeam(string $cls, int $id, array $values, array $members = []): void
+	{
+		$state = go()->getAuthState();
+		try {
+			foreach ($members ?: array_keys(self::team()) as $key) {
+				go()->setAuthState(new \go\core\auth\TemporaryState(self::userId($key)));
+				$entity = $cls::findById($id);
+				if (!$entity) {
+					continue;
+				}
+				$entity->setValues($values);
+				if (!$entity->save()) {
+					throw new \go\core\orm\exception\SaveException($entity);
+				}
+			}
+		} finally {
+			go()->setAuthState($state);
 		}
 	}
 
