@@ -741,16 +741,18 @@ button {
 	font-size: utils.dp(16);	
 	text-align: center;	
 	
-	// fixed size, centered with flex, so an icon doesn't take the (smaller) font and line height of a grid cell
+	// A fixed size, so an icon doesn't take the (smaller) font size of a grid cell. Centered absolutely, because the
+	// GOUI icon style sets display and line height and is loaded after this theme.
 	.icon {
 		color: white;
 		line-height: 1;
 		font-size: utils.dp(24);
-		height: 100%;
-		width: 100%;
-		display: flex;
-		align-items: center;
-		justify-content: center;
+		width: auto;
+		height: auto;
+		position: absolute;
+		top: 50%;
+		left: 50%;
+		transform: translate(-50%, -50%);
 	}
 
 	.go-detail-view & {
