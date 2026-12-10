@@ -7,6 +7,7 @@ use Faker\Generator;
 use go\core;
 use go\core\db\Query;
 use go\core\model\Link;
+use go\core\demo\Scenario;
 use go\core\model\Permission;
 use go\core\model\User;
 use go\core\model\Acl;
@@ -133,34 +134,40 @@ class Module extends core\Module {
 	 * @throws SaveException
 	 * @throws Exception
 	 */
+	/**
+	 * Creates the shared team notebook of the demo scenario with its notes
+	 *
+	 * @throws SaveException
+	 * @throws Exception
+	 */
 	public function demo(Generator $faker)
 	{
-		$noteBooks = NoteBook::find();
-
-		foreach($noteBooks as $noteBook) {
-			$count = $faker->numberBetween(3, 6);
-			for($i = 0; $i < $count; $i++) {
-				echo ".";
-				$note = new Note();
-				$note->name = StringUtil::cutString(self::demoText($faker), 20, true, "");
-				$note->content = self::demoText($faker);
-				$note->createdBy = $noteBook->createdBy;
-				$note->noteBookId = $noteBook->id;
-				$note->createdAt = $faker->dateTimeBetween("-1 years", "now");
-				$note->modifiedAt = $faker->dateTimeBetween($note->createdAt, "now");
-
-				if(!$note->save()) {
-					throw new SaveException($note);
-				}
-
-				if(ModuleModel::isInstalled("community", "comments")) {
-					CommentsModule::demoComments($faker, $note);
-				}
-
-				Link::demo($faker, $note);
-			}
+		$name = Scenario::COMPANY . ' team';
+		if (NoteBook::find()->where('name', '=', $name)->single()) {
+			return;
 		}
 
+		$noteBook = new NoteBook();
+		$noteBook->name = $name;
+		$noteBook->createdBy = Scenario::userId('olivia');
+		$noteBook->setAcl([Group::ID_INTERNAL => Acl::LEVEL_WRITE]);
+		if (!$noteBook->save()) {
+			throw new SaveException($noteBook);
+		}
+
+		foreach (Scenario::notes() as [$title, $author, $day, $content, $projectKey]) {
+			echo ".";
+			$note = new Note();
+			$note->noteBookId = $noteBook->id;
+			$note->name = $title;
+			$note->content = $content;
+			$note->createdBy = Scenario::userId($author);
+			$note->createdAt = $note->modifiedAt = Scenario::day($day, '16:20');
+			if (!$note->save()) {
+				throw new SaveException($note);
+			}
+			Scenario::link($note, Scenario::project($projectKey));
+		}
 	}
 
 }

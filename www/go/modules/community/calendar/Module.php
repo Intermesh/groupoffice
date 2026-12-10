@@ -12,6 +12,7 @@ use go\core\jmap\Entity;
 use go\core\model\Acl;
 use go\core\model\Group;
 use go\core\model\Link;
+use go\core\demo\Scenario;
 use go\core\model\Module as GoModule;
 use go\core\model\Permission;
 use go\core\model\User;
@@ -483,82 +484,115 @@ class Module extends core\Module
 		return parent::afterInstall($model);
 	}
 
+	/**
+	 * Creates the meetings of the demo scenario around today, in the calendar of the organizer
+	 *
+	 * @throws core\orm\exception\SaveException
+	 * @throws \Exception
+	 */
 	public function demo(Generator $faker)
 	{
-		$users = User::find(['id', 'displayName', 'email', 'timezone'])->limit(10)->all();
-		$userCount = count($users) - 1;
+		$first = Scenario::recurringMeetings()[0][0];
+		if (CalendarEvent::find()->where('title', '=', $first)->single()) {
+			return;
+		}
 
-		$locations = ['Online', 'Office', 'Customer', ''];
+		// The whole team joins the recurring meetings
+		$team = array_keys(Scenario::team());
 
-		foreach($users as $user) {
+		foreach (Scenario::recurringMeetings() as [$title, $weekday, $time, $minutes, $location, $organizer, $interval]) {
+			echo ".";
+			// First occurrence on that weekday, eight weeks ago
+			$start = Scenario::day(0, $time);
+			$start->modify('-' . ((int)$start->format('N') - $weekday) . ' days')->modify('-8 weeks');
 
-			$calendar = Calendar::find()->where('name', '=', $user->displayName)->single();
-			if(!$calendar) {
-				$calendar = Calendar::createFor($user->id);
-				$calendar->name = $user->displayName;
-				$calendar->timeZone = $user->timezone;
-				$calendar->setOwnerId($user->id);
-				$calendar->createdBy = $user->id; // This will make the ACL owned by the user too
-				$calendar->setAcl([
-					core\model\Group::ID_INTERNAL => Acl::LEVEL_READ
-				]);
-				if(!$calendar->save()) {
-					throw new core\orm\exception\SaveException($calendar);
-				}
-			}
-
-			for($i = 0; $i < 5; $i++) {
-
-				$time = new core\util\DateTime("-8 days");
-				$time->setTime(6,0,0);
-				$di = new DateInterval("P" . $faker->numberBetween(1, 14) ."D");
-				$time->add($di);
-
-				$event = new CalendarEvent();
-				$event->timeZone = $calendar->timeZone;
-				$event->start = (clone $time)->add(new DateInterval("PT" . $faker->numberBetween(1, 9) ."H"));
-				$event->duration = "PT30M";
-				$event->location = $locations[$faker->numberBetween(0, 3)];
-				$event->title = $faker->company;
-				$event->calendarId = $calendar->id;
-
-
-				$participant = new Participant($event);
-				$participant->email = $user->email;
-				$participant->name = $user->displayName;
-				$participant->setRoles(["owner" => true, 'attendee'=>true]); //organizer
-				$participant->participationStatus = Participant::Accepted;
-				$event->participants[$user->id] = $participant;
-
-				$user2 = $users[$faker->numberBetween(0, $userCount)];
-				$user3 = $users[$faker->numberBetween(0, $userCount)];
-
-				if($user2->id != $user->id) {
-					$participant = new Participant($event);
-					$participant->setRoles(['attendee'=>true]); //organizer
-					$participant->email = $user2->email;
-					$participant->name = $user2->displayName;
-					$participant->expectReply = true;
-					$event->participants[$user2->id ] = $participant;
-				}
-
-				if($user3->id != $user->id) {
-					$participant = new Participant($event);
-					$participant->setRoles(['attendee'=>true]); //organizer
-					$participant->email = $user3->email;
-					$participant->name = $user3->displayName;
-					$participant->expectReply = true;
-					$event->participants[$user3->id] = $participant;
-				}
-				if(!$event->save()) {
-					throw new core\orm\exception\SaveException($event);
-				}
-
-				Link::demo($faker, $event);
-
-				echo ".";
+			$event = $this->demoEvent($title, $start, $minutes, $location, $organizer, array_diff($team, [$organizer]), []);
+			$event->setRecurrenceRule(['frequency' => 'weekly', 'interval' => $interval, 'byDay' => [['day' => strtolower(substr($start->format('D'), 0, 2))]]]);
+			if (!$event->save()) {
+				throw new core\orm\exception\SaveException($event);
 			}
 		}
 
+		foreach (Scenario::meetings() as [$title, $day, $time, $minutes, $location, $organizer, $attendees, $contacts, $projectKey]) {
+			echo ".";
+			$event = $this->demoEvent($title, Scenario::day($day, $time), $minutes, $location, $organizer, $attendees, $contacts);
+			if (!$event->save()) {
+				throw new core\orm\exception\SaveException($event);
+			}
+
+			Scenario::link($event, Scenario::project($projectKey));
+			if (!empty($contacts)) {
+				$org = explode('.', $contacts[0])[0];
+				Scenario::link($event, Scenario::organization($org));
+			}
+		}
+	}
+
+	/**
+	 * @param string[] $attendees team member keys
+	 * @param string[] $contacts customer contact keys "org.person"
+	 * @throws core\orm\exception\SaveException
+	 */
+	private function demoEvent(string $title, \DateTime $start, int $minutes, string $location, string $organizer, array $attendees, array $contacts): CalendarEvent
+	{
+		$owner = Scenario::user($organizer);
+
+		$event = new CalendarEvent();
+		$event->calendarId = $this->demoCalendarId($owner);
+		$event->timeZone = $start->getTimezone()->getName();
+		$event->start = $start;
+		$event->duration = 'PT' . $minutes . 'M';
+		$event->title = $title;
+		$event->location = $location;
+		$event->createdBy = $owner->id;
+
+		$participant = new Participant($event);
+		$participant->email = $owner->email;
+		$participant->name = $owner->displayName;
+		$participant->setRoles(['owner' => true, 'attendee' => true]);
+		$participant->participationStatus = Participant::Accepted;
+		$event->participants[$owner->id] = $participant;
+
+		foreach ($attendees as $i => $key) {
+			$user = Scenario::user($key);
+			$participant = new Participant($event);
+			$participant->email = $user->email;
+			$participant->name = $user->displayName;
+			$participant->setRoles(['attendee' => true]);
+			// Most colleagues have answered, some haven't yet
+			$participant->participationStatus = $i % 4 == 3 ? Participant::NeedsAction : Participant::Accepted;
+			$event->participants[$user->id] = $participant;
+		}
+
+		foreach ($contacts as $key) {
+			$contact = Scenario::person($key);
+			$participant = new Participant($event);
+			$participant->email = $contact->emailAddresses[0]->email;
+			$participant->name = $contact->name;
+			$participant->setRoles(['attendee' => true]);
+			$participant->participationStatus = Participant::Accepted;
+			$event->participants[Scenario::principal($key)] = $participant;
+		}
+
+		return $event;
+	}
+
+	private function demoCalendarId(User $user): int
+	{
+		$id = Calendar::fetchPersonal($user->id);
+		if ($id) {
+			return $id;
+		}
+
+		$calendar = Calendar::createFor($user->id);
+		$calendar->name = $user->displayName;
+		$calendar->timeZone = $user->timezone;
+		$calendar->setOwnerId($user->id);
+		$calendar->createdBy = $user->id;
+		$calendar->setAcl([Group::ID_INTERNAL => Acl::LEVEL_READ]);
+		if (!$calendar->save()) {
+			throw new core\orm\exception\SaveException($calendar);
+		}
+		return $calendar->id;
 	}
 }
