@@ -16,7 +16,7 @@ DIR="$(pwd)";
 echo Installing NPM packages
 cd "${1:-$DIR/www}"
 #npm up
-npm ci --prefer-offline --audit=false --progress=false --fund=false
+#npm ci --prefer-offline --audit=false --progress=false --fund=false
 
 echo "Building Extjs3 SASS"
 for line in $(find views/Extjs3 go/modules modules \( -name style.scss -o -name style-mobile.scss -o -name htmleditor.scss \) -not -path '*/goui/*' | sort -r );
