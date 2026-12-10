@@ -392,6 +392,25 @@ class Scenario
 	}
 
 	/**
+	 * E-mails saved with customers and projects: [from, to, day, time, subject, text, project or null]
+	 *
+	 * from and to: a team member key or a customer contact "org.person"
+	 */
+	public static function emails(): array
+	{
+		return [
+			['greenleaf.noah', 'olivia', -14, '17:05', 'Thanks for the kickoff', "Hi Olivia,\n\nThanks to you, Sofia and Priya for the kickoff yesterday. We left with a lot of energy.\n\nAva will be your daily contact from now on. I'd like to approve the designs myself, so please plan me in for the presentations.\n\nBest regards,\nNoah Feldman\nHead of marketing, Greenleaf Organic Market", 'greenleaf-shop'],
+			['harborview.grace', 'olivia', -9, '10:32', 'Texts for the location pages', "Hi Olivia,\n\nThe texts for the home page and the Harbor Street location are approved. Owen is still reviewing the treatments page.\n\nThe texts for Bayside and Old Port will follow by the end of next week, our managers there are on holiday.\n\nKind regards,\nGrace Whitfield\nPractice manager, Harborview Dental Clinic", 'harborview-web'],
+			['brookside.laura', 'sofia', -9, '09:14', 'Re: Accessibility report', "Dear Sofia,\n\nThank you for the clear report and for walking us through it. It's good to see all findings fixed already.\n\nWe'll share the report with the board next month. Could you send us the invoice?\n\nKind regards,\nLaura Chen\nHead librarian, Brookside Public Library", 'brookside-audit'],
+			['clearwater.isabel', 'olivia', -7, '14:48', 'Questions about the quote', "Hello Olivia,\n\nWe've read the quote for the intranet and migration. Two questions:\n\n1. Can the migration of the mailboxes be done in one weekend?\n2. Is the training also possible in two shorter sessions, for the people who work part time?\n\nWe'd like to start before the end of the month.\n\nBest regards,\nIsabel Navarro\nOffice manager, Clearwater Architects", 'clearwater-intranet'],
+			['olivia', 'clearwater.isabel', -6, '09:20', 'Re: Questions about the quote', "Hello Isabel,\n\n1. Yes, for 25 users one weekend is enough. Tom will make a plan for the migration weekend.\n2. Of course, we'll split the training in two sessions of two hours at no extra cost.\n\nShall we plan a short scope call to go through the planning?\n\nBest regards,\nOlivia Bennett\nProject manager, Lakeside Digital", 'clearwater-intranet'],
+			['meridian.victor', 'daniel', -4, '11:02', 'Support contract renewal', "Hi Daniel,\n\nOur support contract for the customer portal ends next month. We're happy with the service and want to renew it, but we'd like to add a response time for urgent issues outside office hours.\n\nCan we discuss this next week?\n\nRegards,\nVictor Hale\nIT manager, Meridian Logistics", 'meridian-portal'],
+			['greenleaf.ava', 'sofia', -1, '16:40', 'Feedback on the wireframes', "Hi Sofia,\n\nThanks for the session today. Our feedback on the wireframes:\n\n- Click and collect should also show the stock per store\n- The store selector is great, keep it\n- Can the filters on the product page be on the left on desktop?\n\nNoah agrees, so you can start on the visual design.\n\nCheers,\nAva Lim\nE-commerce coordinator, Greenleaf Organic Market", 'greenleaf-shop'],
+			['summit.jake', 'hannah', 0, '08:12', 'Booking confirmations not arriving', "Hi Hannah,\n\nSince this morning customers who book a bike online don't get a confirmation e-mail. Three customers called us already.\n\nCan you have a look as soon as possible? The summer bookings are coming in.\n\nThanks,\nJake Morrison\nSummit Bike Rentals", null],
+		];
+	}
+
+	/**
 	 * Today at the given time, moved by a number of working days.
 	 *
 	 * @param int $workdays Working days from today, negative for the past
