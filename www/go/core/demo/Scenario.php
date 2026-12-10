@@ -637,7 +637,7 @@ class Scenario
 	 */
 	public static function grantModuleAccess(): void
 	{
-		$names = ['business', 'catalog', 'contracts', 'finance', 'kanban', 'projects3', 'registration', 'support'];
+		$names = ['business', 'catalog', 'contracts', 'finance', 'kanban', 'mcp', 'projects3', 'registration', 'support'];
 		foreach (\go\core\model\Module::find()->where(['package' => 'business', 'name' => $names]) as $module) {
 			if (isset($module->permissions[\go\core\model\Group::ID_INTERNAL])
 				|| isset($module->permissions[\go\core\model\Group::ID_EVERYONE])) {
