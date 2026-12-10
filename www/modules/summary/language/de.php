@@ -26,10 +26,10 @@ return array (
   'webfeeds' => 'Web-Feeds',
   'All users' => 'Alle Benutzer',
   '\'"You don\'\'t have any items on your start page."\'' => 'Sie haben keine Einträge auf Ihrer Startübersicht',
-  'welcomeTitle' => 'Willkommen bei Group-Office!',
-  'welcomeContent' => '<p>Vielen Dank für die Installation von Group-Office!</p>
+  'welcomeTitle' => 'Willkommen bei GroupOffice!',
+  'welcomeContent' => '<p>Vielen Dank für die Installation von GroupOffice!</p>
 <p>Hier ist ein Link, der Ihnen den Einstieg erleichtert: {{link}}</p>
-<p>Wir hoffen, dass Ihnen Group-Office gefallen wird!</p>',
+<p>Wir hoffen, dass Ihnen GroupOffice gefallen wird!</p>',
   'Calendar' => 'Kalender',
   'No appointments to display' => 'Keine Termine vorhanden',
   'Timespan' => 'Zeitspanne',

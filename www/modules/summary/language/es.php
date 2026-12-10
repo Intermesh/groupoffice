@@ -25,10 +25,10 @@ return array (
   'Start page' => 'Página de inicio',
   'webfeeds' => 'fuentes web',
   'All users' => 'Todos los usuarios',
-  "welcomeTitle" => "¡Bienvenido a Group-Office!",
-  "welcomeContent" => "<p>¡Gracias por instalar Group-Office!</p>
+  "welcomeTitle" => "¡Bienvenido a GroupOffice!",
+  "welcomeContent" => "<p>¡Gracias por instalar GroupOffice!</p>
 <p>Aquí hay un enlace para ayudarte a comenzar: {{link}}</p>
-<p>¡Esperamos que disfrutes de Group-Office!</p>",
+<p>¡Esperamos que disfrutes de GroupOffice!</p>",
   'note' => 'nota',
   'Confirmed' => 'Confirmado',
   'Tentative' => 'Provisional',

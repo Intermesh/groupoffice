@@ -2183,7 +2183,7 @@ Sollten Sie kein neues Kennwort angefordert haben, können Sie diese Nachricht e
   'View columns' => 'Spalten anzeigen',
   'Web page' => 'Webseite',
   'Website Manager' => 'Website-Manager',
-  'Welcome to Group-Office' => 'Willkommen bei Group-Office',
+  'Welcome to GroupOffice' => 'Willkommen bei GroupOffice',
   'What did you do?' => 'Was haben Sie gemacht?',
   'Worked hours' => 'Gearbeitete Stunden',
   'Works' => 'Arbeiten',

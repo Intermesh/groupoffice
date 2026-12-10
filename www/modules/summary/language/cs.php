@@ -24,10 +24,10 @@ return array (
   'description' => 'Stránka na které je uveden přehled činností.',
   'Start page' => 'Přehled',
   'webfeeds' => 'Webové zdroje',
-  'welcomeTitle' => 'Vítejte v Group-Office!',
-  'welcomeContent' => '<p>Děkujeme za instalaci Group-Office!</p>
+  'welcomeTitle' => 'Vítejte v GroupOffice!',
+  'welcomeContent' => '<p>Děkujeme za instalaci GroupOffice!</p>
 <p>Zde je odkaz, který vám pomůže začít: {{link}}</p>
-<p>Doufáme, že se vám Group-Office bude líbit!</p>',
+<p>Doufáme, že se vám GroupOffice bude líbit!</p>',
   'All users' => 'Všichni uživatelé',
   'Calendar' => 'Kalendář',
   'No appointments to display' => 'Žádné schůzky k zobrazení',

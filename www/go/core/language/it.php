@@ -1992,7 +1992,7 @@ Se non hai richiesto una nuova password ti preghiamo di eliminare questo messagg
   'Mailboxes' => 'Caselle di posta',
   'Copy to clipboard' => 'Copia negli appunti',
   'Alias' => 'Alias',
-  'Welcome to Group-Office' => 'Benvenuto in Group-Office',
+  'Welcome to GroupOffice' => 'Benvenuto in GroupOffice',
   'Sorry, this instance wasn\'t found. Please double check the URL you\'ve entered.' => 'Spiacenti, questa istanza non è stata trovata. Controlla l\'URL che hai inserito.',
   'Version' => 'Versione',
   'Wrong password' => 'Password errata',

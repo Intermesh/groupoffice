@@ -296,31 +296,67 @@ class FilesModule extends \GO\Base\Module{
 	public static function afterBatchEditStore($controller, &$response, &$tmpModel, &$params) {
 	}
 
+	/**
+	 * Puts a letter template in the home folder of the demo user and spreadsheets in the folders of the demo
+	 * projects
+	 */
 	public function demo(Generator $faker)
 	{
-
 		$demo = \GO\Base\Model\User::model()->findSingleByAttribute('username', 'demo');
 
+		// The letter template with the letterhead of the demo company
 		$demoHome = \GO\Files\Model\Folder::model()->findHomeFolder($demo);
-		$file = new \GO\Base\Fs\File(\GO::modules()->files->path.'install/templates/empty.docx');
-		$copy = $file->copy($demoHome->fsFolder);
+		$name = \go\core\demo\Scenario::COMPANY . ' letter template.docx';
+		if (!$demoHome->fsFolder->child($name)) {
+			$file = new \GO\Base\Fs\File(\GO::modules()->files->path . 'demo/letter_template.docx');
+			$copy = $file->copy($demoHome->fsFolder, $name);
+			$zip = new \ZipArchive();
+			if ($zip->open($copy->path()) === true) {
+				$xml = $zip->getFromName('word/document.xml');
+				$xml = str_replace(
+					['Acme Rocket-Powered Products, Inc.', '1111 Main street', 'Fairfield, NJ'],
+					[\go\core\demo\Scenario::COMPANY, \go\core\demo\Scenario::STREET, \go\core\demo\Scenario::CITY],
+					$xml);
+				$zip->addFromString('word/document.xml', $xml);
+				$zip->close();
+			}
+			$demoHome->syncFilesystem();
+		}
 
-		$file = new \GO\Base\Fs\File(\GO::modules()->files->path.'install/templates/empty.odt');
-		$copy = $file->copy($demoHome->fsFolder);
+		foreach (\go\core\demo\Scenario::files() as [$projectKey, $name, $rows]) {
+			$project = \go\core\demo\Scenario::project($projectKey);
+			if (!$project) {
+				continue;
+			}
+			$folder = \GO\Files\Model\Folder::model()->findForEntity($project);
+			if ($folder->fsFolder->child($name)) {
+				continue;
+			}
+			$path = $folder->fsFolder->path() . '/' . $name;
 
-
-		$file = new \GO\Base\Fs\File(\GO::modules()->files->path . 'demo/Demo letter.docx');
-		$copy = $file->copy($demoHome->fsFolder);
-
-
-		$file = new \GO\Base\Fs\File(\GO::modules()->files->path . 'demo/wecoyote.png');
-		$copy = $file->copy($demoHome->fsFolder);
-
-		$file = new \GO\Base\Fs\File(\GO::modules()->files->path . 'demo/noperson.jpg');
-		$copy = $file->copy($demoHome->fsFolder);
-
-		//add files to db.
-		$demoHome->syncFilesystem();
+			if (str_ends_with($name, '.csv')) {
+				$fp = fopen($path, 'w');
+				foreach ($rows as $i => $row) {
+					// Relative days in the sample export become dates
+					if ($i > 0) {
+						$row[3] = \go\core\demo\Scenario::day((int)$row[3])->format('Y-m-d');
+						$row[4] = \go\core\demo\Scenario::day((int)$row[4])->format('Y-m-d');
+					}
+					fputcsv($fp, $row, ',', '"', '');
+				}
+				fclose($fp);
+			} else {
+				$spreadsheet = new \PhpOffice\PhpSpreadsheet\Spreadsheet();
+				$sheet = $spreadsheet->getActiveSheet();
+				$sheet->fromArray($rows);
+				$sheet->getStyle('1:1')->getFont()->setBold(true);
+				foreach (range('A', chr(ord('A') + count($rows[0]) - 1)) as $col) {
+					$sheet->getColumnDimension($col)->setAutoSize(true);
+				}
+				(new \PhpOffice\PhpSpreadsheet\Writer\Xlsx($spreadsheet))->save($path);
+			}
+			$folder->addFile($name);
+		}
 	}
 
 	public function getDocumentationURL(): ?string

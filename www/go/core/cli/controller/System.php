@@ -393,6 +393,8 @@ JSON;
 			echo "\n\nDone\n\n";
 		}
 
+		\go\core\demo\Scenario::grantModuleAccess();
+
 		go()->getSettings()->demoDataAsked = true;
 		go()->getSettings()->save();
 

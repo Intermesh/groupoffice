@@ -1039,41 +1039,29 @@ namespace go\core {
 		public function demo(Generator $faker) {
 
 			go()->getSettings()->passwordMinLength = 4;
+			go()->getSettings()->title = \go\core\demo\Scenario::COMPANY;
+			go()->getSettings()->save();
+			\go\core\demo\Scenario::logoInDefaultEmailTemplate();
 
-			$demo = User::find()->where('username', '=', 'demo')->single();
-			if(!$demo) {
+			// The team of the demo scenario. "demo" / "demo" is the login of the online demo.
+			foreach(\go\core\demo\Scenario::team() as [$username, $displayName]) {
+				if(User::find()->where('username', '=', $username)->single()) {
+					continue;
+				}
+				echo ".";
 				$user = new User();
-				$user->username = "demo";
-				$user->displayName = $faker->name;
-				$user->email = $user->recoveryEmail = 'demo@group-office.com';
+				$user->username = $username;
+				$user->displayName = $displayName;
+				$user->email = $user->recoveryEmail = \go\core\demo\Scenario::email($username);
 				$user->validatePasswordEnabled(false);
-				$user->setPassword("demo");
+				$user->setPassword($username == 'demo' ? 'demo' : bin2hex(random_bytes(16)));
 
 				if (!$user->save()) {
 					throw new SaveException($user);
 				}
 
-
 				// Generates tasklists, notebooks etc.
 				$user->toArray();
-
-
-				for ($i = 0; $i < 10; $i++) {
-					echo ".";
-					$user = new User();
-					$user->username = $faker->username;
-					$user->displayName = $faker->name;
-					$user->email = $user->recoveryEmail = $user->username . '@' . $faker->domainName;
-					$user->validatePasswordEnabled(false);
-					$user->setPassword($faker->password);
-
-					if (!$user->save()) {
-						throw new SaveException($user);
-					}
-
-					// Generates tasklists, notebooks etc.
-					$user->toArray();
-				}
 			}
 		}
 
