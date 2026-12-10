@@ -2116,7 +2116,7 @@ Si no ha solicitado una nueva contraseña por favor ignore y borre este e-mail.'
   'View columns' => 'Ver columnas',
   'Web page' => 'Página web',
   'Website Manager' => 'Gestor de sitios web',
-  'Welcome to Group-Office' => 'Bienvenido a Group-Office',
+  'Welcome to GroupOffice' => 'Bienvenido a GroupOffice',
   'What did you do?' => '¿Qué ha hecho?',
   'When enabled, you should restrict access for the \'Everyone\' group as much as possible. Use with caution.' => 'Si se activa, debe restringir al máximo el acceso del grupo \'Todos\'. Úselo con precaución.',
   'Won\'t say' => 'Prefiero no decirlo',

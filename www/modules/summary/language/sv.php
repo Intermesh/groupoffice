@@ -23,8 +23,8 @@ return array (
   'name' => 'Översikt',
   'description' => 'Visar en översikt från utvalda moduler.',
   'Start page' => 'Översikt',
-  "welcomeTitle" => "Välkommen till Group-Office!",
-  "welcomeContent" => "<p>Tack för att du installerar Group-Office!</p>
+  "welcomeTitle" => "Välkommen till GroupOffice!",
+  "welcomeContent" => "<p>Tack för att du installerar GroupOffice!</p>
 <p>Här är en länk för att hjälpa dig komma igång: {{link}}</p>
-<p>Vi hoppas att du kommer att trivas med Group-Office!</p>"
+<p>Vi hoppas att du kommer att trivas med GroupOffice!</p>"
 );

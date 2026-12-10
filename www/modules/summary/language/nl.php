@@ -25,10 +25,10 @@ return array (
   'Start page' => 'Startpagina',
   'webfeeds' => 'webfeeds',
   'All users' => 'Alle gebruikers',
-  "welcomeTitle" => "Welkom bij Group-Office!",
-  "welcomeContent" => "<p>Bedankt voor het installeren van Group-Office!</p>
+  "welcomeTitle" => "Welkom bij GroupOffice!",
+  "welcomeContent" => "<p>Bedankt voor het installeren van GroupOffice!</p>
 <p>Hier is een link om u op weg te helpen: {{link}}</p>
-<p>We hopen dat u plezier zult hebben met Group-Office!</p>",
+<p>We hopen dat u plezier zult hebben met GroupOffice!</p>",
   'note' => 'notitie',
   'Confirmed' => 'Bevestigd',
   'Tentative' => 'Voorlopig',

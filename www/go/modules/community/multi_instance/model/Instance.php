@@ -378,7 +378,7 @@ class Instance extends Entity {
 									'due_time' => 0,
 									'ctime' => time(),
 									'mtime' => time(),
-									'title' => go()->t("Welcome to Group-Office"),
+									'title' => go()->t("Welcome to GroupOffice"),
 									"content" => $this->welcomeMessage
 							])->execute();
 		}

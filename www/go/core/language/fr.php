@@ -1731,7 +1731,7 @@ return array (
   'Website Manager' => 'Gestionnaire de site web',
   'Wednesday' => 'Mercredi',
   'Weekly' => 'Hebdomadairement',
-  'Welcome to Group-Office' => 'Bienvenue dans Group-Office',
+  'Welcome to GroupOffice' => 'Bienvenue dans GroupOffice',
   'What did you do?' => 'Qu\'avez-vous fait ?',
   'When disabled the administrator has to allow each new device manually' => 'Si désactivé, l\'administrateur doit autoriser manuellement chaque nouvel appareil',
   'When enabled, you should restrict access for the \'Everyone\' group as much as possible. Use with caution.' => 'Si activé, vous devez restreindre autant que possible l\'accès du groupe « Tout le monde ». À utiliser avec prudence.',

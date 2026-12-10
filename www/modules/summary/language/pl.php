@@ -24,10 +24,10 @@ return array (
   'Start page' => 'Start',
   'webfeeds' => 'Strony sieciowe',
   'All users' => 'Wszyscy użytkownicy',
-  "welcomeTitle" => "Witamy w Group-Office!",
-  "welcomeContent" => "<p>Dziękujemy za zainstalowanie Group-Office!</p>
+  "welcomeTitle" => "Witamy w GroupOffice!",
+  "welcomeContent" => "<p>Dziękujemy za zainstalowanie GroupOffice!</p>
 <p>Oto link, który pomoże Ci zacząć: {{link}}</p>
-<p>Mamy nadzieję, że spodoba Ci się Group-Office!</p>",
+<p>Mamy nadzieję, że spodoba Ci się GroupOffice!</p>",
   'Record of latest read announcement' => 'Zapis ostatnio przeczytanego ogłoszenia',
   'note' => 'notatka',
   'Confirmed' => 'Potwierdzone',
