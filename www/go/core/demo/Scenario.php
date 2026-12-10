@@ -35,7 +35,8 @@ class Scenario
 	/**
 	 * The team. The first one uses the existing "demo" login of the online demo.
 	 *
-	 * key => [username, display name, job title, hourly costs, hourly revenue]
+	 * key => [username, display name, job title, hourly costs, hourly revenue, minutes per weekday (default 8 hours
+	 * Monday to Friday)]
 	 */
 	public static function team(): array
 	{
@@ -48,7 +49,7 @@ class Scenario
 			'mark' => ['mark', 'Mark de Vries', 'Back-end developer', 50, 90],
 			'hannah' => ['hannah', 'Hannah Okafor', 'Support engineer', 40, 75],
 			'tom' => ['tom', 'Tom Becker', 'System administrator', 50, 90],
-			'emily' => ['emily', 'Emily Carter', 'Office and finance manager', 40, 0],
+			'emily' => ['emily', 'Emily Carter', 'Office and finance manager', 40, 0, [480, 480, 480, 480, 0]],
 			'ruben' => ['ruben', 'Ruben Alvarez', 'Junior developer', 30, 65],
 		];
 	}
@@ -596,6 +597,10 @@ class Scenario
 			if (!$business->save()) {
 				throw new \go\core\orm\exception\SaveException($business);
 			}
+		}
+		// The team needs to read the business for finance, projects and booking hours
+		if (($business->getAcl()[\go\core\model\Group::ID_INTERNAL] ?? 0) < \go\core\model\Acl::LEVEL_READ) {
+			self::shareWithTeam($business, \go\core\model\Acl::LEVEL_READ);
 		}
 		return $business;
 	}
