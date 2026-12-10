@@ -26,6 +26,7 @@ panels/ScrollLoader.js
 grid/GridView.js
 grid/GroupingView.js
 grid/GridTrait.js
+grid/LoadMask.js
 grid/plugin/Sortable.js
 grid/GridPanel.js
 grid/EditorGridPanel.js

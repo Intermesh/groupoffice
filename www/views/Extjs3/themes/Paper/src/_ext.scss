@@ -54,6 +54,16 @@
 	}
 }
 
+// Rows of blank placeholders while a grid loads, see go.grid.LoadMask. The style of the rows is .goui-skeleton of GOUI.
+.x-grid3-scroller.skeleton-loading > .x-grid3-body {
+	display: none;
+}
+
+.go-grid-skeleton {
+	table-layout: fixed;
+	border-collapse: collapse;
+}
+
 @keyframes rotate {
 	0%    { transform: rotate(0deg); }
 	100%  { transform: rotate(360deg); }
