@@ -74,7 +74,8 @@ i.icon.em-low_priority {
 .x-grid3-col-icon {
 	text-overflow: initial;
 	white-space: normal;
-	i {
+	// not the icon of an avatar, like the organization icon in the address book
+	i:not(.avatar *) {
 		font-size: utils.dp(16) !important;
 		float: right;
 		width: utils.dp(16);
