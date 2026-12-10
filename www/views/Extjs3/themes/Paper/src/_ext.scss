@@ -33,9 +33,24 @@
 }
 
 .ext-el-mask {
-	background-color: var(--bg-dim);
+	&:not(.goui-mask) {
+		background-color: var(--bg-dim);
+	}
 	&-msg { // replace with loading bar
 		@extend .x-mask-loading;
+	}
+
+	// The message below the loading spinner of a mask with the GOUI style, see Ext.Element.doMask() in overrides.js
+	.go-mask-text {
+		position: absolute;
+		top: 50%;
+		left: 0;
+		right: 0;
+		margin-top: utils.dp(44);
+		padding: 0 utils.dp(16);
+		text-align: center;
+		color: white;
+		font-size: utils.dp(16);
 	}
 }
 

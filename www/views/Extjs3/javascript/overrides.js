@@ -748,7 +748,36 @@ Ext.override(Ext.Element, {
 	},
 });
 
-/* password vtype */ 
+/**
+ * A mask with a message shows the loading spinner of GroupOffice, like the mask of GOUI (Mask.spinnerHtml, set by
+ * groupoffice-core). A message other than "Loading..." shows below the spinner.
+ */
+(function() {
+	const doMask = Ext.Element.prototype.doMask;
+
+	Ext.override(Ext.Element, {
+		doMask: function(msg, msgCls) {
+			const spinnerHtml = window.GOUI && window.GOUI.Mask ? window.GOUI.Mask.spinnerHtml : null;
+			if(typeof msg != 'string' || !spinnerHtml) {
+				return doMask.call(this, msg, msgCls);
+			}
+
+			const mask = doMask.call(this, undefined, msgCls);
+			mask.addClass("goui-mask");
+			mask.dom.innerHTML = spinnerHtml;
+
+			if(msg && msg != Ext.LoadMask.prototype.msg && msg != t("Loading...")) {
+				const text = document.createElement("div");
+				text.className = "go-mask-text";
+				text.innerHTML = msg;
+				mask.dom.append(text);
+			}
+			return mask;
+		}
+	});
+})();
+
+/* password vtype */
 Ext.apply(Ext.form.VTypes, {    
 	password : function(val, field) {
 		if (field.initialPassField) {
