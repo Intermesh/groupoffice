@@ -34,7 +34,7 @@ export class HistoryDetailWindow extends Window {
 		}
 		switch (typeof v) {
 			case "string":
-				if (v.match(/[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}/)) {
+				if (v.match(/^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}/)) {
 					return Format.dateTime(v);
 				} else {
 					return v.htmlEncode();
@@ -43,7 +43,7 @@ export class HistoryDetailWindow extends Window {
 			case "object":
 				let str = "";
 				for (let key in v) {
-					str += `${key.htmlEncode()}: ${this.formatValue(v[key])} \n`;
+					str += `${key.htmlEncode()}: ${this.formatValue(v[key])}<br>`;
 				}
 				return str;
 
@@ -103,11 +103,15 @@ export class HistoryDetailWindow extends Window {
 							}),
 							column({
 								id: "old",
-								header: t("Old")
+								header: t("Old"),
+								// formatValue() returns HTML with the values encoded
+								htmlEncode: false
 							}),
 							column({
 								id: "new",
-								header: t("New")
+								header: t("New"),
+								// formatValue() returns HTML with the values encoded
+								htmlEncode: false
 							})
 						],
 						store: store({data: tableData}),

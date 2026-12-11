@@ -12,37 +12,56 @@ use go\modules\community\maildomains\model;
 
 final class Script extends Controller
 {
-	private $mailboxRoot = "/var/mail/vhosts/";
-	private $trashRoot;
+	private string $mailboxRoot = "/var/mail/vhosts";
 
 	/**
-	 * Clean up removed mail boxes
+	 * Clean up removed mailboxes
 	 *
-	 * ./cli.php community/maildomains/Script/cleanup  --dryRun=[0|1]
+	 * Moves home directories in the mailbox root that have no mailbox in the database to
+	 * <mailboxRoot>/_trash_/<domain>/<user>, and removes domain folders that are empty
+	 * afterwards. The "_trash_" and "tmp" folders (used by correctMaildirPaths) are skipped.
+	 * It must run as root because the files are owned by the vmail user. It's a dry run unless
+	 * --dryRun=0 is given.
+	 *
+	 * As root:
+	 *
+	 * ./cli.php community/maildomains/Script/cleanup [--dryRun=0|1] [--mailboxRoot=/var/mail/vhosts]
+	 *
+	 * @param array{dryRun?: string|int, mailboxRoot?: string} $params
+	 * @return void
+	 * @throws \Exception
 	 */
-	public function cleanup(array $params)
+	public function cleanup(array $params): void
 	{
-		extract($this->checkParams($params, ['dryRun' => 1, "mailboxRoot" => "/var/mail/vhosts"]));
-
-		$this->mailboxRoot = rtrim($mailboxRoot, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR;
-		$this->trashRoot = $this->mailboxRoot . '_trash_' . DIRECTORY_SEPARATOR;
-
-		// create the trash folder
-		if (!is_dir($this->trashRoot)) {
-			mkdir($this->trashRoot, 0777, true);
+		if(!Environment::get()->isCli() || (function_exists('posix_geteuid') && posix_geteuid() !== 0)) {
+			throw new \Exception("Only run this as root on CLI");
 		}
-		$trashFolder = new Folder($this->trashRoot);
 
-		$root = new Folder($this->mailboxRoot);
+		$dryRun = !empty($params['dryRun'] ?? 1);
+		$root = new Folder($params['mailboxRoot'] ?? $this->mailboxRoot);
+		if(!$root->exists()) {
+			throw new \Exception("Mailbox root " . $root . " does not exist");
+		}
+
+		// Not mailbox domains: the trash and the temporary folder of correctMaildirPaths()
+		$skip = ['_trash_', 'tmp'];
+
+		$trashFolder = $root->getFolder('_trash_');
+		if(!$dryRun) {
+			$trashFolder->create(0700);
+		}
+
+		$dryRunLabel = $dryRun ? " (Dry run)" : "";
 
 		foreach ($root->getFolders() as $domainFolder) {
 
-			if ($domainFolder->getName() == "_trash_") {
+			if (in_array($domainFolder->getName(), $skip, true)) {
 				continue;
 			}
 
+			$keepsMailboxes = false;
 			foreach ($domainFolder->getFolders() as $homeFolder) {
-				$homedir = $homeFolder->getRelativePath($root) . "/";
+				$homedir = $homeFolder->getRelativePath($root);
 				$existsInDatabase = (new Query())
 					->selectSingleValue("id")
 					->from("community_maildomains_mailbox")
@@ -51,33 +70,36 @@ final class Script extends Controller
 
 				if ($existsInDatabase) {
 					echo "EXISTS: " . $homedir . "\n";
-				} else {
+					$keepsMailboxes = true;
+					continue;
+				}
 
-					$mailboxTrashFolder = $trashFolder->getFolder($homedir);
+				$mailboxTrashFolder = $trashFolder->getFolder($homedir);
+				if ($mailboxTrashFolder->exists()) {
+					$mailboxTrashFolder = $trashFolder->getFolder($homedir . "-" . date("Y-m-d_His"));
+				}
 
-					if ($mailboxTrashFolder->exists()) {
-						$mailboxTrashFolder = $trashFolder->getFolder($homedir . "-" . date("Y-m-d h:i:sa"));
-					}
+				echo "TRASH" . $dryRunLabel . ": " . $homedir . " -> " . $mailboxTrashFolder . "\n";
+				if ($dryRun) {
+					continue;
+				}
 
-					if (!$dryRun) {
-						echo "TRASH: " . $homedir . " -> " . $mailboxTrashFolder . "\n";
-						$homeFolder->move($mailboxTrashFolder);
-					} else {
-						echo "TRASH (Dry run): " . $homedir . " -> " . $mailboxTrashFolder . "\n";
-					}
+				// Create the parent so rename() moves the mailbox at once instead of copying it file by file
+				$mailboxTrashFolder->getParent()->create(0700);
+				if (!rename($homeFolder->getPath(), $mailboxTrashFolder->getPath())) {
+					throw new \Exception("Could not move " . $homeFolder . " to " . $mailboxTrashFolder);
 				}
 			}
 
-			if ($domainFolder->isEmpty()) {
-				echo "TRASH: " . $domainFolder->getRelativePath($root) . "\n";
-				if (!$dryRun) {
-					$domainFolder->delete();
+			$isEmpty = $dryRun ? !$keepsMailboxes && empty($domainFolder->getFiles()) : $domainFolder->isEmpty();
+			if ($isEmpty) {
+				echo "REMOVE" . $dryRunLabel . ": " . $domainFolder->getRelativePath($root) . "\n";
+				// rmdir() fails when mail was delivered in the meantime, unlike a recursive delete
+				if (!$dryRun && !rmdir($domainFolder->getPath())) {
+					echo "Warning: could not remove " . $domainFolder . "\n";
 				}
 			}
-
 		}
-
-
 	}
 
 	/**

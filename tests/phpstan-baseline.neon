@@ -9065,18 +9065,6 @@ parameters:
 			path: ../www/go/modules/community/ldapauthenticator/model/Authenticator.php
 
 		-
-			message: '#^Variable \$dryRun might not be defined\.$#'
-			identifier: variable.undefined
-			count: 2
-			path: ../www/go/modules/community/maildomains/cli/controller/Script.php
-
-		-
-			message: '#^Variable \$mailboxRoot might not be defined\.$#'
-			identifier: variable.undefined
-			count: 1
-			path: ../www/go/modules/community/maildomains/cli/controller/Script.php
-
-		-
 			message: '#^PHPDoc tag @throws with type go\\modules\\community\\maildomains\\controller\\Exception is not subtype of Throwable$#'
 			identifier: throws.notThrowable
 			count: 3

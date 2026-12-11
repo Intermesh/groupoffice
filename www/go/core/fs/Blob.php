@@ -336,31 +336,151 @@ class Blob extends orm\Entity {
 
 	protected function internalSave(): bool
 	{
-		if (!is_dir(dirname($this->path()))) {
-			mkdir(dirname($this->path()), 0775, true);
+		$path = $this->path();
+		if (!is_dir(dirname($path))) {
+			mkdir(dirname($path), 0775, true);
 		}
-		if (!file_exists($this->path())) { 
+		$created = false;
+		$movedFrom = null;
+		if (!file_exists($path)) {
 			if (!empty($this->tmpFile)) {
 
 				$tempFile = new File($this->tmpFile);
 
 				if($this->removeFile) {
-					$tempFile->move(new File($this->path()));
+					$tempFile->move(new File($path));
+					$movedFrom = $this->tmpFile;
 				} else if($this->hardLink) {
 					try {
-						$tempFile->link(new File($this->path()));
+						$tempFile->link(new File($path));
 					} catch(Exception $e) {
 						//ignore
-						$tempFile->copy(new File($this->path()));
+						$tempFile->copy(new File($path));
 					}
 				} else {
-					$tempFile->copy(new File($this->path()));					
+					$tempFile->copy(new File($path));
 				}
 			} else if (!empty($this->strContent)) {
-				file_put_contents($this->path(), $this->strContent);
+				file_put_contents($path, $this->strContent);
 			}
+			$created = is_file($path);
 		}
 
+		if (!$created) {
+			if (!$this->isNew()) {
+				return $this->saveRecord();
+			}
+			// The file was already there without a committed row: another request may have created it in a transaction
+			// that is still open. When that transaction rolls back, it removes the file, also when this save commits a
+			// row for it. Once this transaction has ended, write the file again if the row is committed but the file is gone.
+			return $this->saveRecordThen(self::restoreMissingFile($this->id, $path, $this->tmpFile, $this->tmpFile ? null : $this->strContent));
+		}
+
+		// The row may still be rolled back, by this save or by an outer transaction. Once the outermost
+		// transaction has ended, remove the file again if no row was committed for it.
+		return $this->saveRecordThen(self::discardCreatedFile($this->id, $path, $movedFrom));
+	}
+
+	/**
+	 * Saves the row and runs $after once the outermost transaction has ended, or right away without a transaction.
+	 */
+	private function saveRecordThen(\Closure $after): bool
+	{
+		$conn = go()->getDbConnection();
+		if ($conn->inTransaction()) {
+			$conn->afterTransaction($after);
+			return $this->saveRecord();
+		}
+
+		try {
+			return $this->saveRecord();
+		} finally {
+			$after();
+		}
+	}
+
+	/**
+	 * Removes a file that a save created, unless a blob row references it. A file that was moved from a temporary file
+	 * is moved back, so the caller can retry. Runs after the transaction has ended, so it sees every committed row.
+	 *
+	 * Static, so that a queued callback does not keep the blob and its content in memory.
+	 */
+	private static function discardCreatedFile(string $id, string $path, ?string $movedFrom): \Closure
+	{
+		return static function() use ($id, $path, $movedFrom) {
+			self::withFileLock($id, static function() use ($id, $path, $movedFrom) {
+				if (!is_file($path)) {
+					return;
+				}
+				// Another request may have saved the same content (same sha1) and committed meanwhile.
+				if (self::hasCommittedRow($id)) {
+					return;
+				}
+				if (isset($movedFrom) && !file_exists($movedFrom) && rename($path, $movedFrom)) {
+					return;
+				}
+				unlink($path);
+			});
+		};
+	}
+
+	/**
+	 * Writes the file of a committed row again when it is missing, because the request that created the file
+	 * removed it after its own transaction rolled back. See internalSave().
+	 *
+	 * Takes the content from the temporary file, or from the string when there is no temporary file.
+	 */
+	private static function restoreMissingFile(string $id, string $path, ?string $tmpFile, ?string $strContent): \Closure
+	{
+		return static function() use ($id, $path, $tmpFile, $strContent) {
+			self::withFileLock($id, static function() use ($id, $path, $tmpFile, $strContent) {
+				if (is_file($path) || !self::hasCommittedRow($id)) {
+					return;
+				}
+				if (!is_dir(dirname($path))) {
+					mkdir(dirname($path), 0775, true);
+				}
+				if (isset($tmpFile) && is_file($tmpFile)) {
+					copy($tmpFile, $path);
+				} else if (isset($strContent)) {
+					file_put_contents($path, $strContent);
+				} else {
+					throw new Exception("The file of blob " . $id . " is missing and its content is no longer available");
+				}
+			});
+		};
+	}
+
+	private static function hasCommittedRow(string $id): bool
+	{
+		return (bool) go()->getDbConnection()->selectSingleValue('id')->from('core_blob')->where('id', '=', $id)->single();
+	}
+
+	/**
+	 * Runs $fn while holding a database lock on the blob id, so that removing a file in discardCreatedFile() and
+	 * writing it again in restoreMissingFile() don't interleave. A database lock, because the requests may run on
+	 * different web servers that share the data folder.
+	 *
+	 * @throws Exception when the lock is not acquired within 10 seconds
+	 */
+	private static function withFileLock(string $id, \Closure $fn): void
+	{
+		$pdo = go()->getDbConnection()->getPDO();
+		$name = 'go_blob_' . $id;
+		$lock = $pdo->prepare("SELECT GET_LOCK(?, 10)");
+		$lock->execute([$name]);
+		if ((int) $lock->fetchColumn() !== 1) {
+			throw new Exception("Could not lock the file of blob " . $id);
+		}
+		try {
+			$fn();
+		} finally {
+			$pdo->prepare("SELECT RELEASE_LOCK(?)")->execute([$name]);
+		}
+	}
+
+	private function saveRecord(): bool
+	{
 		if (!$this->keepStoredMetaData || $this->isNew()) {
 			return parent::internalSave();
 		}
@@ -640,33 +760,67 @@ class Blob extends orm\Entity {
 
 
 	/**
-	 * Iterates all blobs on disk and checks if they are in the database
+	 * Iterates all blobs on disk and checks if they are in the database. Meant to run by hand (core/System/checkBlobs),
+	 * not by the garbage collection: it walks every file in the data folder.
 	 *
-	 * @param bool $delete
+	 * @param bool $delete Delete the files without a row
+	 * @param int $minAgeHours Only delete files older than this, so that a file whose row is still being written is kept
 	 * @return void
 	 * @throws Exception
 	 */
-	public static function removeMissingFromFilesystem(bool $delete = false) {
+	public static function removeMissingFromFilesystem(bool $delete = false, int $minAgeHours = 24): void
+	{
 		$folder = go()->getDataFolder()->getFolder("data");
+		$cutoff = time() - $minAgeHours * 3600;
 
+		$batch = [];
 		foreach($folder->getFolders() as $level1) {
 			foreach($level1->getFolders() as $level2) {
 				foreach($level2->getFiles() as $file) {
-					$blobId = $file->getName();
-
-					echo $blobId . ": ";
-
-					$blob = static::findById($blobId);
-
-					echo $blob ? "found" : "NOT FOUND";
-
-					if(!$blob && $delete) {
-						$file->delete();
+					$batch[$file->getName()] = $file;
+					if(count($batch) == 500) {
+						self::checkFilesOnDisk($batch, $delete, $cutoff);
+						$batch = [];
 					}
-
-					echo "\n";
 				}
 			}
+		}
+		self::checkFilesOnDisk($batch, $delete, $cutoff);
+	}
+
+	/**
+	 * @param File[] $files indexed by file name
+	 */
+	private static function checkFilesOnDisk(array $files, bool $delete, int $cutoff): void
+	{
+		$ids = array_values(array_filter(array_map('strval', array_keys($files)), [self::class, 'isValidId']));
+		// One query for the batch instead of loading an entity for every file
+		$found = empty($ids) ? [] : array_flip(go()->getDbConnection()
+			->selectSingleValue('id')
+			->from('core_blob')
+			->where('id', 'IN', $ids)
+			->all());
+
+		foreach($files as $name => $file) {
+			$name = (string) $name;
+			if(!self::isValidId($name)) {
+				// Not a blob file. Leave it alone.
+				echo $name . ": not a blob\n";
+				continue;
+			}
+
+			$blobExists = isset($found[$name]);
+			echo $name . ": " . ($blobExists ? "found" : "NOT FOUND");
+
+			// Skip young files: a request may be between writing the file and committing the row.
+			// ctime, not mtime: a moved or hard-linked file keeps the mtime of its source.
+			// The file may be gone by now: a transaction that just ended can remove its own file.
+			$ctime = @filectime($file->getPath());
+			if(!$blobExists && $delete && $ctime !== false && $ctime <= $cutoff) {
+				$file->delete();
+			}
+
+			echo "\n";
 		}
 	}
 }

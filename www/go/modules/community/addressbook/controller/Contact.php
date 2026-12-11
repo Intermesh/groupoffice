@@ -247,7 +247,7 @@ EOT;
 	 *
 	 * @param array $params
 	 * @return bool
-	 * @throws Exception
+	 * @throws \go\core\exception\Forbidden
 	 */
 	private function checkPermissionsForAddressBook(array $params)
 	{
@@ -255,7 +255,7 @@ EOT;
 			$addressBookId = $params['values']['addressBookId'];
 			$addressBook = model\AddressBook::findById($addressBookId);
 			if(!$addressBook || $addressBook->getPermissionLevel() < Acl::LEVEL_CREATE) {
-				throw new Exception('You do not have create permissions for this address book');
+				throw new \go\core\exception\Forbidden(go()->t('You do not have create permissions for this address book', 'community', 'addressbook'));
 			}
 		}
 		return true;

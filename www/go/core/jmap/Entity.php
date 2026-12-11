@@ -69,7 +69,10 @@ abstract class Entity  extends OrmEntity {
 		unset($modified['modifiedAt']);
 		unset($modified['acl']);
 		unset($modified['aclId']);
-		unset($modified['createdBy']);
+		if($this->isNew()) {
+			// It's set automatically. A change of the owner later on is logged
+			unset($modified['createdBy']);
+		}
 		unset($modified['createdAt']);
 		unset($modified['modifiedBy']);
 		unset($modified['permissionLevel']);
@@ -640,15 +643,17 @@ abstract class Entity  extends OrmEntity {
 	
 	/**
 	 * The opposite of parseState()
-	 * 
+	 *
+	 * Prefixed with the cache cleared time like getState(), because parseState() requires it.
+	 *
 	 * @param array $stateArray
 	 * @return string
 	 */
 	protected static function intermediateState(array $stateArray): string
 	{
-		return implode(":", array_map(function($s) {	
-			return $s['modSeq'] . '|' . $s['offset'];			
-		},$stateArray));
+		return self::appendCacheCleared(implode(":", array_map(function($s) {
+			return $s['modSeq'] . '|' . $s['offset'];
+		},$stateArray)));
 	}
 
 

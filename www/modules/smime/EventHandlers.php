@@ -5,10 +5,17 @@ namespace GO\Smime;
 
 use GO;
 use go\core\exception\Unauthorized;
+use go\core\exception\UserMessage;
 use GO\Smime\Model\Smime;
 
 
 class EventHandlers {
+
+	/**
+	 * Code of the error when the password of the certificate isn't in the session (anymore). The e-mail composer then
+	 * asks for the password again.
+	 */
+	const PASSWORD_REQUIRED = 4011;
 
 	public static function loadAccount(\GO\Email\Controller\AccountController $controller, &$response, \GO\Email\Model\Account $account, $params) {
 		$cert = (new Model\Smime($account->id))->latestCert();
@@ -232,6 +239,10 @@ class EventHandlers {
 		$encryptSmime = $params['encrypt_smime'] ?? false;
 
 		if ($signSmime || $encryptSmime) {
+			// PHP may have cleaned up the session while the user is still logged in with the access token
+			if (!isset(GO::session()->values['smime']['passwords'][$account->id])) {
+				throw new UserMessage(GO::t("Please enter the password of your SMIME certificate.", "smime"), self::PASSWORD_REQUIRED);
+			}
 			$password = GO::session()->values['smime']['passwords'][$account->id];
 			$cert = (new GO\Smime\Model\Smime($account->id))->latestCert();
 		}

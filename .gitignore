@@ -62,3 +62,4 @@ dist
 /www/go/modules/community/activesync/Z-Push/vendor/
 tsconfig.tsbuildinfo
 /.run/
+/www/go/modules/community/*/views/goui/package-lock.json

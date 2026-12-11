@@ -587,3 +587,9 @@ $updates['202611232200'][] = function() {
 		$db->update('calendar_event_user', ['veventBlobId' => null], ['eventId' => $row['eventId']])->execute();
 	}
 };
+
+// The creator of a private event may see its details again, also in a calendar of someone else #38473, and ActiveSync
+// now leaves out the details and participants of private events of others, like JMAP and CalDAV. A new modifiedAt makes
+// ActiveSync send private events again and changes their CalDAV ETag, so a client can't save a copy with other details
+// over the event. icsBlob() makes the cached iCalendar data again, because it's older than the event.
+$updates['202612111500'][] = "UPDATE calendar_event SET modifiedAt = UTC_TIMESTAMP() WHERE privacy != 'public';";

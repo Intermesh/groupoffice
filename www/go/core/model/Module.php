@@ -8,6 +8,7 @@ use GO\Base\Module as LegacyModule;
 use go\core;
 use go\core\db\Criteria;
 use go\core\db\Expression;
+use go\core\fs\File;
 use go\core\fs\Folder;
 use go\core\jmap\Entity;
 use go\core\App;
@@ -307,6 +308,32 @@ class Module extends Entity {
 	}	
 	
 	/**
+	 * Get the file with the module class: Module.php, or <Name>Module.php for a legacy module
+	 *
+	 * @return File
+	 */
+	public function moduleFile(): File
+	{
+		return $this->folder()->getFile(isset($this->package) ? "Module.php" : ucfirst($this->name) . "Module.php");
+	}
+
+	/**
+	 * Check if the code of this module is on disk, without loading it and without checking the license
+	 *
+	 * Check this before loading the module class of a module that might have been removed: the class map of an optimized
+	 * autoloader still has the class, so loading it fails instead of returning false.
+	 *
+	 * @return bool
+	 */
+	public function codeExists(): bool
+	{
+		if ($this->package == "core" && $this->name == "core") {
+			return true;
+		}
+		return $this->moduleFile()->exists();
+	}
+
+	/**
 	 * Check if this module is available and licensed
 	 * 
 	 * @return bool
@@ -315,7 +342,7 @@ class Module extends Entity {
 	{
 		try {
 			if (!isset($this->package)) {
-				$moduleFile = $this->folder()->getFile(ucfirst($this->name) . "Module.php");
+				$moduleFile = $this->moduleFile();
 				if (!$moduleFile->exists() || !core\util\ClassFinder::canBeDecoded($moduleFile)) {
 					return false;
 				}
@@ -333,7 +360,7 @@ class Module extends Entity {
 					return true;
 				}
 
-				$moduleFile = $this->folder()->getFile("Module.php");
+				$moduleFile = $this->moduleFile();
 				if (!$moduleFile->exists() || !core\util\ClassFinder::canBeDecoded($moduleFile)) {
 					return false;
 				}

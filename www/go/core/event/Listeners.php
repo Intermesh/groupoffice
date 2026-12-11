@@ -95,6 +95,11 @@ class Listeners extends Singleton {
 				continue;
 			}
 
+			// The code of an enabled module can be removed. The upgrade disables it, but rebuilds the listeners first.
+			if(!$module->codeExists()) {
+				continue;
+			}
+
 			// Availability isn't checked, so the listeners stay when only the license check fails. But a module that the
 			// config doesn't allow is not used, and the other classes of an encoded module can't be loaded without a loader.
 			$moduleCls = $module->module();
