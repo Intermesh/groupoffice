@@ -174,6 +174,12 @@ class Module extends core\Module
 		if($action !== 'delete') {
 			$changes = $entity->historyLog();
 
+			// Entities fire the save event also when nothing changed. Like logActiveRecord(), don't log those, but keep
+			// a change of the sharing, which isn't part of the changes.
+			if($action == 'update' && empty($changes) && !(method_exists($entity, 'isAclModified') && $entity->isAclModified())) {
+				return;
+			}
+
 			if($action == 'create') {
 				$changes = self::mapForCreate($changes);
 			}
