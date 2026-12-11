@@ -444,6 +444,12 @@ class Installer {
 			}
 
 			if (isset($module['package']) && $module['package'] != 'legacy') {
+				// The class map of an optimized autoloader still has the class of a removed module, so class_exists() would
+				// fail on the include.
+				if (!go()->getEnvironment()->getInstallFolder()->getFile("go/modules/" . $module['package'] . "/" . $module['name'] . "/Module.php")->exists()) {
+					$unavailable[] = $module;
+					continue;
+				}
 				$moduleCls = "go\\modules\\" . $module['package'] . "\\" . $module['name'] . "\\Module";
 			} else
 			{
