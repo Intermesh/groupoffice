@@ -323,7 +323,8 @@ class FilesModule extends \GO\Base\Module{
 			$demoHome->syncFilesystem();
 		}
 
-		foreach (\go\core\demo\Scenario::files() as [$projectKey, $name, $rows]) {
+		foreach (\go\core\demo\Scenario::files() as $demoFile) {
+			[$projectKey, $name, $rows] = $demoFile;
 			$project = \go\core\demo\Scenario::project($projectKey);
 			if (!$project) {
 				continue;
@@ -345,6 +346,8 @@ class FilesModule extends \GO\Base\Module{
 					fputcsv($fp, $row, ',', '"', '');
 				}
 				fclose($fp);
+			} else if (str_ends_with($name, '.pdf')) {
+				self::demoPdf($path, pathinfo($name, PATHINFO_FILENAME), $project->name, $demoFile[3] ?? '', $rows);
 			} else {
 				$spreadsheet = new \PhpOffice\PhpSpreadsheet\Spreadsheet();
 				$sheet = $spreadsheet->getActiveSheet();
@@ -357,6 +360,49 @@ class FilesModule extends \GO\Base\Module{
 			}
 			$folder->addFile($name);
 		}
+	}
+
+	/**
+	 * Writes a PDF report with the logo of the demo company, an intro and a table
+	 *
+	 * @param string $path File to write
+	 * @param string $title Title of the report
+	 * @param string $subtitle Shown below the title, like the project
+	 * @param string $intro Paragraph above the table
+	 * @param array $rows Table rows, the first row is the header
+	 */
+	private static function demoPdf(string $path, string $title, string $subtitle, string $intro, array $rows): void
+	{
+		$pdf = new \go\core\util\PdfRenderer();
+		$pdf->setPrintFooter(false);
+		$pdf->SetMargins(20, 20, 20);
+		$pdf->setTitle($title);
+		$pdf->AddPage();
+		$pdf->Image(go()->getEnvironment()->getInstallPath() . '/go/core/demo/lakeside-digital-logo.png', 20, 16, 0, 12);
+		$pdf->SetY(40);
+
+		$h = fn($v) => htmlspecialchars((string) $v, ENT_QUOTES);
+		// Column widths in proportion to their longest text
+		$lengths = array_map(fn($col) => max(15, ...array_map(fn($r) => strlen((string) ($r[$col] ?? '')), $rows)), array_keys($rows[0]));
+		$widths = array_map(fn($l) => round(100 * $l / array_sum($lengths), 1), $lengths);
+		$table = '';
+		foreach ($rows as $i => $row) {
+			$style = $i == 0 ? ' style="background-color:#1F4E79;color:#FFFFFF;font-weight:bold;"' : ($i % 2 == 0 ? ' style="background-color:#EEF3F8;"' : '');
+			$cells = '';
+			foreach (array_values($row) as $col => $c) {
+				$cells .= '<td width="' . $widths[$col] . '%">' . $h($c) . '</td>';
+			}
+			$table .= '<tr' . $style . '>' . $cells . '</tr>';
+		}
+
+		$pdf->writeHTML('<h1 style="color:#1F4E79;font-size:20pt;">' . $h($title) . '</h1>'
+			. '<p style="color:#555555;font-size:12pt;">' . $h($subtitle) . '<br/>' . $h(\go\core\demo\Scenario::COMPANY) . ', '
+			. \go\core\demo\Scenario::day(-10)->format('F j, Y') . '</p>');
+		$pdf->Ln(6);
+		$pdf->writeHTML('<p>' . $h($intro) . '</p>');
+		$pdf->Ln(6);
+		$pdf->writeHTML('<table cellpadding="5">' . $table . '</table>');
+		$pdf->Output($path, 'F');
 	}
 
 	public function getDocumentationURL(): ?string

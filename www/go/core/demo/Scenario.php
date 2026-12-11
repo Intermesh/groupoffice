@@ -352,10 +352,22 @@ class Scenario
 	}
 
 	/**
-	 * Spreadsheets in the project folders: [project, file name, rows]. The first row is the header.
+	 * Files in the project folders: [project, file name, rows, intro]. The first row is the header.
+	 *
+	 * The extension sets the type: a spreadsheet (.xlsx), CSV (.csv) or a PDF report (.pdf) with the intro above a table
+	 * of the rows.
 	 */
 	public static function files(): array
 	{
+		$findings = [
+			['Page', 'WCAG criterion', 'Finding', 'Severity', 'Status'],
+			['Home', '1.4.3 Contrast', 'Grey footer text has too little contrast', 'Medium', 'Fixed'],
+			['Catalog search', '2.1.1 Keyboard', 'Filters can\'t be opened with the keyboard', 'High', 'Fixed'],
+			['Events', '1.1.1 Non-text content', 'Event images have no alternative text', 'Medium', 'Fixed'],
+			['Room booking', '3.3.1 Error identification', 'Form errors only shown in red', 'High', 'Fixed'],
+			['All pages', '2.4.11 Focus not obscured', 'Sticky header hides the focused link', 'Low', 'Fixed'],
+		];
+
 		return [
 			['harborview-web', 'Sitemap and page texts.xlsx', [
 				['Page', 'Owner', 'Text status', 'Photos'],
@@ -381,14 +393,9 @@ class Scenario
 				['MRDU 402011 4', 'Rotterdam', 'New York', '-3', '9', 'At sea'],
 				['MRDU 402390 8', 'Rotterdam', 'Hamburg', '1', '2', 'Booked'],
 			]],
-			['brookside-audit', 'Accessibility findings.xlsx', [
-				['Page', 'WCAG criterion', 'Finding', 'Severity', 'Status'],
-				['Home', '1.4.3 Contrast', 'Grey footer text has too little contrast', 'Medium', 'Fixed'],
-				['Catalog search', '2.1.1 Keyboard', 'Filters can\'t be opened with the keyboard', 'High', 'Fixed'],
-				['Events', '1.1.1 Non-text content', 'Event images have no alternative text', 'Medium', 'Fixed'],
-				['Room booking', '3.3.1 Error identification', 'Form errors only shown in red', 'High', 'Fixed'],
-				['All pages', '2.4.11 Focus not obscured', 'Sticky header hides the focused link', 'Low', 'Fixed'],
-			]],
+			['brookside-audit', 'Accessibility findings.xlsx', $findings],
+			['brookside-audit', 'Accessibility report.pdf', $findings,
+				'We tested the website of Brookside Public Library against the Web Content Accessibility Guidelines (WCAG) 2.2, level AA. We checked every page template with a screen reader, with the keyboard only and with automated tests. The table lists what we found. All findings are fixed and tested again, so the website now meets level AA.'],
 		];
 	}
 
