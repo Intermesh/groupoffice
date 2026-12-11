@@ -759,38 +759,67 @@ class Blob extends orm\Entity {
 
 
 	/**
-	 * Iterates all blobs on disk and checks if they are in the database
+	 * Iterates all blobs on disk and checks if they are in the database. Meant to run by hand (core/System/checkBlobs),
+	 * not by the garbage collection: it walks every file in the data folder.
 	 *
-	 * @param bool $delete
+	 * @param bool $delete Delete the files without a row
+	 * @param int $minAgeHours Only delete files older than this, so that a file whose row is still being written is kept
 	 * @return void
 	 * @throws Exception
 	 */
-	public static function removeMissingFromFilesystem(bool $delete = false, int $minAgeHours = 24) {
+	public static function removeMissingFromFilesystem(bool $delete = false, int $minAgeHours = 24): void
+	{
 		$folder = go()->getDataFolder()->getFolder("data");
 		$cutoff = time() - $minAgeHours * 3600;
 
+		$batch = [];
 		foreach($folder->getFolders() as $level1) {
 			foreach($level1->getFolders() as $level2) {
 				foreach($level2->getFiles() as $file) {
-					$blobId = $file->getName();
-
-					echo $blobId . ": ";
-
-					$blob = static::findById($blobId);
-
-					echo $blob ? "found" : "NOT FOUND";
-
-					// Skip young files: a request may be between writing the file and committing the row.
-					// ctime, not mtime: a moved or hard-linked file keeps the mtime of its source.
-					// The file may be gone by now: a transaction that just ended can remove its own file.
-					$ctime = @filectime($file->getPath());
-					if(!$blob && $delete && $ctime !== false && $ctime < $cutoff) {
-						$file->delete();
+					$batch[$file->getName()] = $file;
+					if(count($batch) == 500) {
+						self::checkFilesOnDisk($batch, $delete, $cutoff);
+						$batch = [];
 					}
-
-					echo "\n";
 				}
 			}
+		}
+		self::checkFilesOnDisk($batch, $delete, $cutoff);
+	}
+
+	/**
+	 * @param File[] $files indexed by file name
+	 */
+	private static function checkFilesOnDisk(array $files, bool $delete, int $cutoff): void
+	{
+		$ids = array_values(array_filter(array_map('strval', array_keys($files)), [self::class, 'isValidId']));
+		// One query for the batch instead of loading an entity for every file
+		$found = empty($ids) ? [] : array_flip(go()->getDbConnection()
+			->selectSingleValue('id')
+			->from('core_blob')
+			->where('id', 'IN', $ids)
+			->all());
+
+		foreach($files as $name => $file) {
+			$name = (string) $name;
+			if(!self::isValidId($name)) {
+				// Not a blob file. Leave it alone.
+				echo $name . ": not a blob\n";
+				continue;
+			}
+
+			$blobExists = isset($found[$name]);
+			echo $name . ": " . ($blobExists ? "found" : "NOT FOUND");
+
+			// Skip young files: a request may be between writing the file and committing the row.
+			// ctime, not mtime: a moved or hard-linked file keeps the mtime of its source.
+			// The file may be gone by now: a transaction that just ended can remove its own file.
+			$ctime = @filectime($file->getPath());
+			if(!$blobExists && $delete && $ctime !== false && $ctime <= $cutoff) {
+				$file->delete();
+			}
+
+			echo "\n";
 		}
 	}
 }

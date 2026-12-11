@@ -444,6 +444,8 @@ class BlobTest extends TestCase
 			mkdir(dirname($orphan), 0775, true);
 		}
 		file_put_contents($orphan, $orphanContent);
+		$notABlob = dirname($orphan) . '/notablob.txt';
+		file_put_contents($notABlob, 'x');
 
 		$blob = $this->newBlob("referenced " . uniqid());
 		$this->assertTrue($blob->save());
@@ -457,9 +459,11 @@ class BlobTest extends TestCase
 			}
 			$this->assertStringContainsString(basename($orphan) . ": NOT FOUND\n", $output);
 			$this->assertStringContainsString($blob->id . ": found\n", $output);
+			$this->assertStringContainsString("notablob.txt: not a blob\n", $output);
 			$this->assertFileExists($orphan);
 		} finally {
 			unlink($orphan);
+			unlink($notABlob);
 			Blob::delete(['id' => $blob->id]);
 		}
 	}
