@@ -79,7 +79,9 @@ class CalendarConvertor
 
 		$message->uid = $event->uid;
 
-		if(!$event->isPrivate() || $event->currentUserIsOwner()) {
+		// Private events of others show the time only, like in JMAP and CalDAV. See CalendarEvent::showAsPrivate()
+		$hideDetails = $event->showAsPrivate();
+		if(!$hideDetails) {
 			$message->subject = $event->title;
 			if(isset($event->location)) {
 				$message->location = $event->location;//str_replace("\n", ", ", $event->location);
@@ -97,7 +99,8 @@ class CalendarConvertor
 		if(!empty($event->freeBusyStatus))
 		$message->busystatus = $event->freeBusyStatus == 'busy' ? "2" : "0";
 		$message->meetingstatus = 0;
-		if (!empty($event->participants)) {
+		// Who takes part tells what a private event is about
+		if (!empty($event->participants) && !$hideDetails) {
 			$calPart = $event->calendarParticipant();
 			$message->meetingstatus = $event->status == CalendarEvent::Cancelled ? 5 : 1;
 			self::toSyncAttendee($event, $message, $calPart);

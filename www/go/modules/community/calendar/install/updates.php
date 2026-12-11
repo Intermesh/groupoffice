@@ -588,16 +588,8 @@ $updates['202611232200'][] = function() {
 	}
 };
 
-// The creator of a private event may see its details again, also in a calendar of someone else #38473. Their cached
-// iCalendar data was made without them. icsBlob() makes it again with a new modifiedAt, so the ETag changes and a
-// CalDAV client can't save its copy without the details over the event.
-$updates['202612111500'][] = "UPDATE calendar_event_user eu
-	JOIN calendar_event e ON e.eventId = eu.eventId
-	SET eu.veventBlobId = NULL
-	WHERE e.privacy != 'public'
-	AND eu.userId = e.createdBy
-	AND NOT EXISTS (
-		SELECT 1 FROM calendar_calendar_event cce
-		JOIN calendar_calendar cal ON cal.id = cce.calendarId
-		WHERE cce.eventId = e.eventId AND cal.ownerId = eu.userId
-	);";
+// The creator of a private event may see its details again, also in a calendar of someone else #38473, and ActiveSync
+// now leaves out the details and participants of private events of others, like JMAP and CalDAV. A new modifiedAt makes
+// ActiveSync send private events again and changes their CalDAV ETag, so a client can't save a copy with other details
+// over the event. icsBlob() makes the cached iCalendar data again, because it's older than the event.
+$updates['202612111500'][] = "UPDATE calendar_event SET modifiedAt = UTC_TIMESTAMP() WHERE privacy != 'public';";
