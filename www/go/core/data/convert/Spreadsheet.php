@@ -623,10 +623,19 @@ th {
     }
     $fk = current($relation->keys);
 
+    // Only readable entities count, so an unreadable id doesn't change the headers.
+    // shortcut: uses the query ACL, not hasPermissionLevel(); upgrade if an entity denies read beyond its query ACL
+    $table = $this->entityClass::getMapping()->getPrimaryTable();
+    $readableKeys = $this->entityClass::applyAclToQuery(
+      $this->entityClass::find()
+        ->selectSingleValue($table->getAlias() . '.' . key($relation->keys))
+        ->where($table->getAlias() . '.' . $table->getPrimaryKey()[0], 'IN', $this->exportEntityIds)
+    );
+
     return (int) go()->getDbConnection()
       ->selectSingleValue('coalesce(count(*), 0) AS count')
       ->from($relation->propertyName::getMapping()->getPrimaryTable()->getName(), 't')
-      ->where($fk, 'IN', $this->exportEntityIds)
+      ->where($fk, 'IN', $readableKeys)
       ->groupBy(['t.' . $fk])
       ->orderBy(['count' => 'DESC'])
       ->single();
