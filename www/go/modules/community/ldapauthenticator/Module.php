@@ -10,6 +10,7 @@ use go\core;
 use go\core\model\Module as CoreModelModule;
 use go\modules\community\addressbook\model\Address;
 use go\modules\community\addressbook\model\Contact;
+use go\modules\community\addressbook\model\Date;
 use go\modules\community\addressbook\model\EmailAddress;
 use go\modules\community\addressbook\model\PhoneNumber;
 use go\modules\community\ldapauthenticator\model\Authenticator;
@@ -17,6 +18,7 @@ use go\core\model\Module as CoreModule;
 use go\core\ldap\Record;
 use go\core\model\User;
 use go\core\fs\Blob;
+use go\core\util\DateTime;
 
 class Module extends core\Module implements DomainProvider
 {
@@ -111,6 +113,10 @@ class Module extends core\Module implements DomainProvider
 
 				'organization' => 'organizationname',
 
+//				// birthday of the contact: a date like "1980-01-31", an LDAP GeneralizedTime like "19800131000000Z", or a
+//				// function that returns a DateTime
+//				'birthday' => 'extensionAttribute1',
+
 //				// example for contact custom fields
 //				'contactCustomFields' => [
 //					'field' => 'employeeType'
@@ -155,6 +161,101 @@ class Module extends core\Module implements DomainProvider
 
 
 	/**
+	 * Set the birthday of the contact to the mapped LDAP value. A value that isn't a date is logged and skipped.
+	 *
+	 * @param Contact $contact
+	 * @param mixed $value A date string, an LDAP GeneralizedTime string or a DateTimeInterface
+	 */
+	private static function syncBirthday(Contact $contact, mixed $value): void
+	{
+		$birthday = self::parseDate($value);
+		if ($birthday === null) {
+			go()->warn("Ignoring invalid LDAP birthday " . var_export($value, true) . " of contact " . $contact->name);
+			return;
+		}
+
+		$date = $contact->findDateByType(Date::TYPE_BIRTHDAY, false);
+		if ($date) {
+			// The same date doesn't modify the contact
+			$date->date = $birthday;
+		} else {
+			$contact->dates[] = (new Date($contact))->setValues(['type' => Date::TYPE_BIRTHDAY, 'date' => $birthday]);
+		}
+	}
+
+	/**
+	 * Parse a date from LDAP. GeneralizedTime ("19800131000000Z") only uses the date part.
+	 */
+	private static function parseDate(mixed $value): ?DateTime
+	{
+		if ($value instanceof \DateTimeInterface) {
+			return new DateTime($value->format('Y-m-d'));
+		}
+		if (!is_string($value) || trim($value) === '') {
+			return null;
+		}
+		$value = trim($value);
+		if (preg_match('/^(\d{4})(\d{2})(\d{2})(\d{6}(\.\d+)?)?(Z|[+-]\d{4})?$/', $value, $matches)) {
+			$value = $matches[1] . '-' . $matches[2] . '-' . $matches[3];
+		}
+		try {
+			$date = new DateTime($value);
+		} catch (\Exception $e) {
+			return null;
+		}
+		return new DateTime($date->format('Y-m-d'));
+	}
+
+	/**
+	 * Disable the user and archive it when it isn't archived yet.
+	 *
+	 * Archiving removes the user from all groups and shares, so it only runs once. It needs the right to change users,
+	 * so it runs in the sync but not at login, where the user is only disabled.
+	 *
+	 * @throws Exception
+	 */
+	private static function archiveUser(User $user): void
+	{
+		$user->enabled = false;
+
+		if (self::isArchived($user)) {
+			return;
+		}
+
+		if (!go()->getModel()->getUserRights()->mayChangeUsers) {
+			go()->debug("Not archiving user '" . $user->username . "' because the current user may not change users");
+			return;
+		}
+
+		$user->setArchive(true);
+	}
+
+	/**
+	 * A user is archived when its profile is in the address book for archived users. Without the address book module
+	 * a user counts as archived when it was disabled already.
+	 */
+	private static function isArchived(User $user): bool
+	{
+		if ($user->isNew()) {
+			return false;
+		}
+
+		if (!CoreModelModule::isInstalled('community', 'addressbook')) {
+			return !$user->getOldValue('enabled');
+		}
+
+		$archivedAddressBookId = go()->getSettings()->archivedUsersAddressBook;
+		if (empty($archivedAddressBookId)) {
+			return false;
+		}
+
+		return Contact::find(['id'])
+			->where('goUserId', '=', $user->id)
+			->andWhere('addressBookId', '=', $archivedAddressBookId)
+			->single() !== null;
+	}
+
+	/**
 	 * @throws Exception
 	 */
 	public static function ldapRecordToUser(string $username, Record $record, User $user): User
@@ -187,6 +288,10 @@ class Module extends core\Module implements DomainProvider
 		if (isset($values['displayName'])) $user->displayName = $values['name'] = $values['displayName'];
 		if (isset($values['homeDir'])) $user->homeDir = $values['homeDir'];
 
+		if (!empty($values['archived'])) {
+			self::archiveUser($user);
+		}
+
 		if (!isset($user->recoveryEmail)) {
 			$user->recoveryEmail = $user->email;
 		}
@@ -195,8 +300,14 @@ class Module extends core\Module implements DomainProvider
 
 			if(!$user->isNew())
 				$contact = Contact::findForUser($user->id);
-			if(empty($contact))
+			if(empty($contact)) {
 				$contact = $user->getProfile();
+				// The contact is saved below, before the user. Link it now, or every sync adds a new contact without a user.
+				// For a new user, User::saveContact() links it when the user is saved.
+				if(!$user->isNew()) {
+					$contact->goUserId = $user->id;
+				}
+			}
 
 			$phoneNbs = [];
 			if (isset($values['homePhone'])) {
@@ -233,7 +344,7 @@ class Module extends core\Module implements DomainProvider
 			if (!empty($values['state'])) $addrAttrs['state'] = $values['state'];
 			if (!empty($values['country'])) $addrAttrs['country'] = $values['country'];
 			if (!empty($values['countryCode'])) $addrAttrs['countryCode'] = $values['countryCode'];
-			if (!empty($values['type'])) $addrAttrs['type'] = $values['addressType'];
+			if (!empty($values['addressType'])) $addrAttrs['type'] = $values['addressType'];
 			if (!empty($addrAttrs) && isset($addrAttrs['address'])) {
 				//$values['addresses'] = [$addrAttrs];
 				if(!$contact->hasAddress($addrAttrs['address'])) {
@@ -274,6 +385,10 @@ class Module extends core\Module implements DomainProvider
 
 			if (isset($values['contactCustomFields'])) {
 				$contact->getCustomFields()->setValues($values['contactCustomFields']);
+			}
+
+			if (isset($values['birthday'])) {
+				self::syncBirthday($contact, $values['birthday']);
 			}
 
 			if (!isset($contact->photoBlobId) && isset($blob)) {

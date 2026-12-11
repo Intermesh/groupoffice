@@ -50,18 +50,18 @@ class ConnectionTest extends TestCase {
 		$a->zipCode = "5222 AE";
 		$a->countryCode = "NL";
 
-	  $contact1->save();
+	    $contact1->save();
 
-		$props = $user1->toArray();
-
-		// allow one second for mysql 5.7 to close the connection
-		sleep(1);
+//		sleep(1); // Meant for MySQL5.7 to allow the connection to close. This was probably the wrong spot.
 
 		$exists = Connection::exists($id);
 
 		$this->assertEquals(true, $exists);
 
 		go()->getDbConnection()->disconnect();
+
+		// allow one second for mysql 5.7 to close the connection
+		sleep(1);
 		$exists = Connection::exists($id);
 		$this->assertEquals(false, $exists);
 	}

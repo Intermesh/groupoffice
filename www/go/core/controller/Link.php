@@ -102,8 +102,14 @@ class Link extends EntityController {
 		if(!is_numeric($id)) {
 			//Support "Task-1-Contact-2" for identifying a task link
 			$idParts = explode("-", $id);
+			if(count($idParts) != 4 || !is_numeric($idParts[1]) || !is_numeric($idParts[3])) {
+				return false;
+			}
 			list($fromEntity, $fromId, $toEntity, $toId) = $idParts;
 
+			if(!EntityType::existsByName($fromEntity) || !EntityType::existsByName($toEntity)) {
+				return false;
+			}
 			$fromEntityTypeId = EntityType::findByName($fromEntity)->getId();
 			$toEntityTypeId = EntityType::findByName($toEntity)->getId();
 

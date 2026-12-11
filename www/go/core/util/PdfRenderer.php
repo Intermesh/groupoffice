@@ -15,9 +15,12 @@ class PdfRenderer extends Fpdi {
 
 	/**
 	 * The default font to use in the PDF
-	 * @var string
+	 *
+	 * Null uses the system setting, see {@see \go\core\model\Settings::resolvePdfFont()}
+	 *
+	 * @var string|null
 	 */
-	public $defaultFont = 'dejavusans';
+	public $defaultFont = null;
 
 	/**
 	 * Default font size in pt
@@ -43,7 +46,19 @@ class PdfRenderer extends Fpdi {
 
 		parent::__construct($orientation, $unit, $size);
 
+		$this->defaultFont ??= go()->getSettings()->resolvePdfFont();
+
 		$this->SetFont($this->defaultFont, "", $this->defaultFontSize);
+
+		// TCPDF set the header and footer font to PDF_FONT_NAME_MAIN in its constructor. Header() and Footer() would
+		// render Japanese text with that font, so use the default font there too.
+		$headerFont = $this->getHeaderFont();
+		$headerFont[0] = $this->defaultFont;
+		$this->setHeaderFont($headerFont);
+
+		$footerFont = $this->getFooterFont();
+		$footerFont[0] = $this->defaultFont;
+		$this->setFooterFont($footerFont);
 
 		$this->setAuthor(go()->getSettings()->title);
 
@@ -124,7 +139,7 @@ class PdfRenderer extends Fpdi {
 	 * @throws Exception
 	 */
 	public static function getFonts() : array {
-		$folder = new Folder(K_PATH_FONTS);
+		$folder = new Folder(self::fontsPath());
 		$files = $folder->find([
 			'regex' => '/.*\.php/'
 		]);
@@ -137,6 +152,29 @@ class PdfRenderer extends Fpdi {
 		}
 
 		return $fonts;
+	}
+
+	/**
+	 * Check if a font is installed in the TCPDF fonts folder
+	 *
+	 * @param string $font Font name like "dejavusans"
+	 * @return bool
+	 */
+	public static function fontExists(string $font): bool
+	{
+		// The name becomes part of a file path
+		if(!preg_match('/^[a-z0-9_]+$/', $font)) {
+			return false;
+		}
+		return is_file(self::fontsPath() . $font . '.php');
+	}
+
+	/**
+	 * The TCPDF fonts folder, with a trailing slash. TCPDF defines it when this class loads.
+	 */
+	private static function fontsPath(): string
+	{
+		return constant('K_PATH_FONTS');
 	}
 
 	public static function addTTFFont(string $ttfPath) {

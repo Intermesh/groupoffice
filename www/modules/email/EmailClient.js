@@ -39,6 +39,11 @@ GO.email.EmailClient = Ext.extend(Ext.Panel, {
 			groupField: 'internal_udate'
 		});
 
+		// Without a selected account the server can't list messages
+		this.messagesStore.on('beforeload', function(store){
+			return !!store.baseParams.account_id;
+		}, this);
+
 		this.messagesStore.on('load', function(){
 
 			this.isManager = this.messagesGrid.store.reader.jsonData.permission_level == GO.permissionLevels.manage;
@@ -240,14 +245,8 @@ GO.email.EmailClient = Ext.extend(Ext.Panel, {
 				accountNode = this.treePanel.getNodeById(accountNodeId);
 			}
 			if(!accountNode) {
-				// fallback on first
-				for(var i=0;i<rootNode.childNodes.length;i++){
-					let child = rootNode.childNodes[i];
-					if(child.expanded) {
-						accountNode = child;
-						break;
-					}
-				}
+				// fallback on first expanded account, or the first account when all are collapsed
+				accountNode = rootNode.childNodes.find(child => child.expanded) || rootNode.childNodes[0];
 			}
 
 			if(!accountNode) {
@@ -282,6 +281,11 @@ GO.email.EmailClient = Ext.extend(Ext.Panel, {
 				}
 
 			}, this, {single: true});
+
+			// A collapsed account doesn't load its folders, so expand it to select the inbox
+			if(!accountNode.expanded) {
+				accountNode.expand();
+			}
 
 		}, this);
 
@@ -518,7 +522,8 @@ GO.email.EmailClient = Ext.extend(Ext.Panel, {
 
 				var record = this.messagesGrid.store.getById(this.messagePanel.uid);
 
-				if(record && !record.data.seen && data.notification) {
+				// sending the notification requires "Use account"
+				if(record && !record.data.seen && data.notification && this.permissionLevel >= GO.permissionLevels.create) {
 					if(GO.email.alwaysRespondToNotifications || confirm(t("The sender of this messages likes a read notification by you at: %s. Do you want to send a read notification now?", "email").replace('%s', data.notification))) {
 						GO.request({
 							url: "email/message/notification",
@@ -633,6 +638,8 @@ GO.email.EmailClient = Ext.extend(Ext.Panel, {
 			{
 				this.messagePanel.loadMessage(r.data.uid, r.data['mailbox'], this.account_id);
 				this.messagePanel.show();
+				// For AI assistants that need to know which message "this e-mail" is
+				window.groupofficeCore?.activeItem?.set("Email", {accountId: String(this.account_id), mailbox: r.data['mailbox'], uid: parseInt(r.data.uid)}, r.data.subject || "");
 				if(!r.data.seen && this.messagesGrid.store.reader.jsonData.permission_level > GO.permissionLevels.read){
 					//set read with 2 sec delay.
 					this.markAsRead.defer(2000, this, [r.data.uid, r.data['mailbox'], this.account_id]);
@@ -690,6 +697,9 @@ GO.email.EmailClient = Ext.extend(Ext.Panel, {
 	setAccount : function(account_id,mailbox, usage)
 	{
 		const reload = account_id==this.account_id && this.mailbox==mailbox;
+		if(account_id != this.account_id) {
+			this.messagesGrid.resetLabelFilter();
+		}
 		if(!reload)
 		{
 			this.messagePanel.reset();
@@ -1038,6 +1048,11 @@ GO.mainLayout.onReady(function(){
 	//contextmenu when an e-mail address is clicked
 	GO.email.addressContextMenu=new GO.email.AddressContextMenu();
 	GO.email.search_type_default = localStorage && localStorage.email_search_type  ? localStorage.email_search_type : 'any';
+
+	// Without access to the module the request is denied and logged on every check
+	if(!go.Modules.isAvailable("legacy", "email")) {
+		return;
+	}
 
 	//register a new request to the checker. It will poll unseen tickets every two minutes
 	go.Notifier.addStatusIcon('email', 'ic-email');
@@ -1417,6 +1432,12 @@ go.Modules.register("legacy", 'email', {
 			queryString = href.substr(indexOf+1);
 		} else {
 			email = href.substr(7);
+		}
+
+		try {
+			email = decodeURIComponent(email);
+		} catch (err) {
+			// not URL encoded
 		}
 
 		e.preventDefault();

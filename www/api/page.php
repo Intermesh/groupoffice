@@ -47,7 +47,8 @@ try {
 			exit();
 		}
 
-		$blob->output();
+		// the logo is only used as an image
+		$blob->output(false, 'image');
 	}
 
 	$parts = explode("/", $_SERVER['PATH_INFO']);
@@ -64,13 +65,13 @@ try {
 		$method = "page" . array_shift($parts);
 
 		//left over are params
-		$ctrlCls = "go\\modules\\" . $package . "\\" . $module . "\\Module";
+		checkPathInput($package . '/' . $module);
 
-		checkPathInput($ctrlCls);
-
-		if (!class_exists($ctrlCls)) {
+		// only installed and enabled modules
+		$ctrlCls = \go\core\Module::findClassForRequest((string) $package, (string) $module);
+		if (!isset($ctrlCls)) {
 			http_response_code(404);
-			exit("Class '$ctrlCls' not found");
+			exit("Not found");
 		}
 
 		$c = $ctrlCls::get();

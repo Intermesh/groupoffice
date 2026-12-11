@@ -66,6 +66,7 @@ class PushDispatcher
 
 		// spread the checks of all connections
 		$this->recheckDelay = self::MIN_RECHECK_INTERVAL + mt_rand(0, 1000) / 1000;
+		$this->pushSpread = max(0, (float) go()->getConfig()['ssePushSpread']);
 
 		// disable default disconnect checks
 		ignore_user_abort(true);
@@ -148,6 +149,20 @@ class PushDispatcher
 	 */
 	private float $recheckDelay;
 
+	/**
+	 * Maximum random delay in seconds before a connection handles a change. All connections see a change in the same
+	 * second. Without a delay they all push it at once, and every client then sends its JMAP /changes request at the
+	 * same moment. On large installations that overloads the database.
+	 */
+	private float $pushSpread;
+
+	/**
+	 * Time per entity name at which a postponed change will be checked
+	 *
+	 * @var float[]
+	 */
+	private array $dueAt = [];
+
 	private function shouldCheckDB(string $name): bool
 	{
 		if(!$this->apcuEnabled) {
@@ -160,13 +175,25 @@ class PushDispatcher
 			return false;
 		}
 
-		// Leading edge: the first change is handled immediately. Changes following too soon are postponed. The counter
-		// is not stored when postponing so the check is done on a later tick, which also covers the trailing edge.
 		$now = microtime(true);
-		if($now - ($this->lastCheck[$name] ?? 0) < $this->recheckDelay) {
-			return false;
+
+		// The first check of a connection sends the initial state, so it is never postponed.
+		if(isset($this->lastCheck[$name])) {
+			// A change is checked after a random delay, and not sooner than the debounce time after the previous check.
+			// The counter is not stored while postponing, so changes that come in meanwhile are handled by the same check.
+			if(!isset($this->dueAt[$name])) {
+				$this->dueAt[$name] = max(
+					$now + mt_rand(0, (int) ($this->pushSpread * 1000)) / 1000,
+					$this->lastCheck[$name] + $this->recheckDelay
+				);
+			}
+
+			if($now < $this->dueAt[$name]) {
+				return false;
+			}
 		}
 
+		unset($this->dueAt[$name]);
 		$this->counters[$name] = $current;
 		$this->lastCheck[$name] = $now;
 

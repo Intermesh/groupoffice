@@ -131,7 +131,6 @@ GO.files.FilePanel = Ext.extend(GO.DisplayPanel,{
 	},
 
 	renderPdfPreview: async function (url) {
-		let webRoot = GO.settings.config.full_url;
 		let canvas = document.getElementById('pdf-preview-canvas');
 		if (!canvas) return;
 
@@ -161,8 +160,8 @@ GO.files.FilePanel = Ext.extend(GO.DisplayPanel,{
 		if (typeof window.pdfjsLib !== 'undefined') {
 			renderPdf();
 		} else {
-			import(webRoot + 'node_modules/pdfjs-dist/build/pdf.mjs').then((pdfjsLib) => {
-				pdfjsLib.GlobalWorkerOptions.workerSrc = webRoot + 'node_modules/pdfjs-dist/build/pdf.worker.mjs';
+			import(document.location.origin + BaseHref + '/node_modules/pdfjs-dist/build/pdf.mjs').then((pdfjsLib) => {
+				pdfjsLib.GlobalWorkerOptions.workerSrc = document.location.origin + BaseHref + 'node_modules/pdfjs-dist/build/pdf.worker.mjs';
 				window.pdfjsLib = pdfjsLib;
 
 				renderPdf();
@@ -249,7 +248,7 @@ GO.files.FilePanel = Ext.extend(GO.DisplayPanel,{
 
 				'<table class="display-panel" cellpadding="0" cellspacing="0" border="0">'+
 					'<tr>'+
-						'<td colspan="2" class="display-panel-heading">{path}</td>'+
+						'<td colspan="2" class="display-panel-heading">{path:htmlEncode}</td>'+
 					'</tr>'+
 					'<tr>'+
 						'<td>'+t("Size")+':</td>'+
@@ -280,11 +279,13 @@ GO.files.FilePanel = Ext.extend(GO.DisplayPanel,{
 					'<tpl if="!GO.util.empty(locked_user_name)">'+
 						'<tr>'+
             '<td>'+t("Locked by", "files")+':</td>'+
-            '<td><div class="go-grid-icon btn-lock">{locked_user_name}'+
+            // '<td><div class="go-grid-icon btn-lock">{locked_user_name}'+
+            '<td>{locked_user_name}'+
 						'<tpl if="unlock_allowed">'+
 							' <span class="fs-unlock" style="cursor:pointer;text-decoration:underline;">['+t("Unlock", "files")+']</span>'+
 						'</tpl>'+
-						'</div></td>'+
+						// '</div></td>'+
+						'</td>'+
 						'</tr>'+
           '</tpl>'+
 

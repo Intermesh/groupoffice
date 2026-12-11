@@ -923,3 +923,8 @@ $timeMargin: dp(72);
 		vertical-align: middle;
 	}
 }
+
+.calendar-description-tooltip {
+	max-width: dp(480);
+	word-break: break-word;
+}

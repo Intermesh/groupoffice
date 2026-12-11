@@ -46,6 +46,7 @@ CREATE TABLE `addressbook_contact` (
   `vatNo` varchar(50) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `vatReverseCharge` tinyint(1) NOT NULL DEFAULT 0,
   `debtorNumber` varchar(50) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `buyerReference` varchar(100) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `photoBlobId` binary(40) DEFAULT NULL,
   `language` varchar(20) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `jobTitle` varchar(190) COLLATE utf8mb4_unicode_ci DEFAULT NULL,

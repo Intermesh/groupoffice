@@ -12,6 +12,7 @@ use go\core\jmap\Entity;
 use go\core\model\Acl;
 use go\core\model\Group;
 use go\core\model\Link;
+use go\core\demo\Scenario;
 use go\core\model\Module as GoModule;
 use go\core\model\Permission;
 use go\core\model\User;
@@ -27,6 +28,7 @@ use go\modules\community\calendar\model\BusyPeriod;
 use go\modules\community\calendar\model\CalendarEvent;
 use go\modules\community\calendar\model\ICalendarHelper;
 use go\modules\community\calendar\model\Scheduler;
+use go\modules\community\calendar\model\Settings;
 
 class Module extends core\Module
 {
@@ -38,6 +40,16 @@ class Module extends core\Module
 
 	public function getStatus() : string {
 		return self::STATUS_STABLE;
+	}
+
+	/**
+	 * The system settings of the calendar module
+	 *
+	 * @return Settings
+	 */
+	public function getSettings()
+	{
+		return Settings::get();
 	}
 
 	/**
@@ -161,39 +173,83 @@ class Module extends core\Module
 	private function outputIcs(Calendar $calendar, $after = null) {
 		set_time_limit(0);
 
+		header('Content-Type: text/calendar; charset=UTF-8; component=vcalendar');
+		header('Content-Disposition: ' . \go\core\http\Response::contentDisposition('attachment', $calendar->name.' ('.$calendar->id.') '.date('Y-m-d').'.ics'));
+
+		$ics = self::ics($calendar, $after);
+		// the header throws an exception for an invalid time zone, before the output buffers are closed
+		echo $ics->current();
+		while(ob_get_level() > 0) {
+			ob_end_flush();
+		}
+
+		for($ics->next(); $ics->valid(); $ics->next()) {
+			echo $ics->current();
+			flush();
+		}
+	}
+
+	/**
+	 * The iCalendar export of a calendar in parts: the header, each event and the end
+	 *
+	 * The events are read one by one, so a large calendar can be streamed.
+	 *
+	 * @param Calendar $calendar
+	 * @param string|null $after Only events after this date (Y-m-d)
+	 * @return \Generator<string>
+	 */
+	private static function ics(Calendar $calendar, ?string $after = null): \Generator
+	{
+		yield self::icsHeader($calendar);
+
 		$events = CalendarEvent::find()->filter(['inCalendars' => $calendar->id]);
 		if($after !== null) {
 			$events->filter(['after' => $after]);
 		}
-		header('Content-Type: text/calendar; charset=UTF-8; component=vcalendar');
-		header('Content-Disposition: ' . \go\core\http\Response::contentDisposition('attachment', $calendar->name.' ('.$calendar->id.') '.date('Y-m-d').'.ics'));
-
-		echo "BEGIN:VCALENDAR\r\n";
-		echo "VERSION:2.0\r\n";
-		echo "PRODID:".str_replace('{VERSION}', go()->getVersion(),CalendarEvent::PROD)."\r\n";
-		echo "METHOD:PUBLISH\r\n";
-
-		if ($calendar->timeZone) {
-			echo "X-WR-TIMEZONE:" . $calendar->timeZone . "\r\n";
-			$tz = new model\VTimezone($calendar->timeZone);
-			echo $tz->serialize();
-		}
-
-		if($calendar->description) echo "X-WR-CALDESC:". $calendar->description. "\r\n";
-		ob_end_flush();
-
 		foreach($events as $ev) {
 			$vcal = ICalendarHelper::toVObject($ev);
+			$part = '';
 			foreach($vcal->VEVENT as $vevent) {
-				echo $vevent->serialize();
+				$part .= $vevent->serialize();
 			}
-			flush();
+			yield $part;
 		}
-		echo "END:VCALENDAR\r\n";
+		yield "END:VCALENDAR\r\n";
+	}
+
+	/**
+	 * The start of an iCalendar export of a calendar, up to the events
+	 *
+	 * The properties are escaped by VObject, so a description with a line break or ";" can't add properties or events.
+	 *
+	 * @param Calendar $calendar
+	 * @return string
+	 */
+	private static function icsHeader(Calendar $calendar): string
+	{
+		$vcalendar = new \Sabre\VObject\Component\VCalendar();
+
+		$ics = "BEGIN:VCALENDAR\r\n";
+		$ics .= "VERSION:2.0\r\n";
+		$ics .= "PRODID:".str_replace('{VERSION}', go()->getVersion(),CalendarEvent::PROD)."\r\n";
+		$ics .= "METHOD:PUBLISH\r\n";
+
+		if ($calendar->timeZone) {
+			// throws an exception for an invalid time zone
+			$tz = new model\VTimezone($calendar->timeZone);
+			$ics .= $vcalendar->createProperty("X-WR-TIMEZONE", $calendar->timeZone)->serialize();
+			$ics .= $tz->serialize();
+		}
+
+		if($calendar->description) {
+			$ics .= $vcalendar->createProperty("X-WR-CALDESC", $calendar->description)->serialize();
+		}
+
+		return $ics;
 	}
 
 	// https://uri/path/api/page.php/community/calendar/ics/key
-	public function pageIcs($key) {
+	public function pageIcs(string $key) {
 		// No auth needed but publishKey most be known to read
 		$calendar = Calendar::find()->where(['publishKey' => $key])->single();
 		if($calendar) {
@@ -205,7 +261,7 @@ class Module extends core\Module
 
 	public function downloadIcs($key) {
 		$ev = CalendarEvent::findById($key);
-		if (!$ev || !$ev->getPermissionLevel()) {
+		if (!$ev || !$ev->hasPermissionLevel(Acl::LEVEL_READ)) {
 			throw new Forbidden();
 		}
 
@@ -227,9 +283,13 @@ class Module extends core\Module
 			throw new Forbidden();
 		}
 
-		return Calendar::find()->selectSingleValue('calendar_calendar.id')
+		$calendars = Calendar::find()->selectSingleValue('calendar_calendar.id')
 			//->join('calendar_calendar_user', 'cu','cu.userId = '.go()->getUserId().' AND cu.calendarId = t.id')
-			->where('caluser.isVisible', '=',1)->andWhere('caluser.isSubscribed','=', true)->all();
+			->where('caluser.isVisible', '=',1)->andWhere('caluser.isSubscribed','=', true);
+		// Users may subscribe to calendars with free / busy permission only. Those aren't printed, because the reports
+		// print the details of the events.
+		Calendar::applyAclToQuery($calendars, Acl::LEVEL_READ);
+		return $calendars->all();
 	}
 
 	public function pagePrint($type,$date) {
@@ -246,6 +306,11 @@ class Module extends core\Module
 
 	public function pagePrintRange($type,$days, $date) {
 		$calendarIds = $this->visibleCalendarIds();
+
+		$days = (int) $days;
+		if($days < 1 || $days > 366) {
+			throw new core\http\Exception(400, "Invalid number of days");
+		}
 
 		$this->printWeeks(new \DateTime($date),$days, $calendarIds);
 	}
@@ -311,7 +376,7 @@ class Module extends core\Module
 			$report->render();
 			$report->calendarName = Calendar::find(['name'])->selectSingleValue('name')->where(['id'=>$id])->single();
 		}
-		$report->Output($report->Output('calendar_week_'.$start->format('Y-m-d').'_'.$end->format('Y-m-d').'.pdf'));
+		$report->Output('calendar_week_'.$start->format('Y-m-d').'_'.$end->format('Y-m-d').'.pdf');
 	}
 
 	private function printWeeks($date, $amount, $calendarIds) {
@@ -336,12 +401,12 @@ class Module extends core\Module
 		$report->printMonth = false;
 
 
-		$rows = Calendar::find()->select(['calendar_calendar.id AS id', 'name', 'color'])->where(['id' => $calendarIds])->fetchMode(\PDO::FETCH_ASSOC | \PDO::FETCH_UNIQUE)->all();
+		$rows = Calendar::find()->select(['calendar_calendar.id AS id', 'name', 'COALESCE(caluser.color, calendar_calendar.defaultColor) AS color'])->where(['id' => $calendarIds])->fetchMode(\PDO::FETCH_ASSOC | \PDO::FETCH_UNIQUE)->all();
 		$report->calendars = array_column($rows, null, 'id');
 		$report->setEvents($events);
 		$report->render();
 
-		$report->Output($report->Output('calendar_weeks_'.$start->format('Y-m-d').'_'.$end->format('Y-m-d').'.pdf'));
+		$report->Output('calendar_weeks_'.$start->format('Y-m-d').'_'.$end->format('Y-m-d').'.pdf');
 	}
 
 	private function printMonth($date, $calendarIds) {
@@ -350,7 +415,7 @@ class Module extends core\Module
 		$dates = $report->getStartEndOfMonth($date->format("n"), $date->format("Y"));
 		$report->day = $dates[0];
 		$report->end = $dates[1];
-		$rows = Calendar::find()->select(['calendar_calendar.id AS id', 'name', 'color'])->where(['id' => $calendarIds])->fetchMode(\PDO::FETCH_ASSOC | \PDO::FETCH_UNIQUE)->all();
+		$rows = Calendar::find()->select(['calendar_calendar.id AS id', 'name', 'COALESCE(caluser.color, calendar_calendar.defaultColor) AS color'])->where(['id' => $calendarIds])->fetchMode(\PDO::FETCH_ASSOC | \PDO::FETCH_UNIQUE)->all();
 		$report->calendars = array_column($rows, null, 'id');
 		foreach($report->calendars as $id => $attr) {
 
@@ -363,7 +428,7 @@ class Module extends core\Module
 			$report->render();
 			$report->calendarName = $attr['name'];
 		}
-		$report->Output($report->Output('calendar_month_'.$date->format('Y-m').'.pdf'));
+		$report->Output('calendar_month_'.$date->format('Y-m').'.pdf');
 	}
 
 
@@ -419,91 +484,120 @@ class Module extends core\Module
 		return parent::afterInstall($model);
 	}
 
-//	protected function rights(): array
-//	{
-//		return [
-//			'mayChangeCalendars', // allows AddressBook/set (hide ui elements that use this)
-//			'mayExportItems', // Allows users to export contacts
-//		];
-//	}
-
-
+	/**
+	 * Creates the meetings of the demo scenario around today, in the calendar of the organizer
+	 *
+	 * @throws core\orm\exception\SaveException
+	 * @throws \Exception
+	 */
 	public function demo(Generator $faker)
 	{
-		$users = User::find(['id', 'displayName', 'email', 'timezone'])->limit(10)->all();
-		$userCount = count($users) - 1;
+		$first = Scenario::recurringMeetings()[0][0];
+		if (CalendarEvent::find()->where('title', '=', $first)->single()) {
+			return;
+		}
 
-		$locations = ['Online', 'Office', 'Customer', ''];
+		// The whole team joins the recurring meetings
+		$team = array_keys(Scenario::team());
 
-		foreach($users as $user) {
+		foreach (Scenario::recurringMeetings() as [$title, $weekday, $time, $minutes, $location, $organizer, $interval]) {
+			echo ".";
+			// First occurrence on that weekday, eight weeks ago
+			$start = Scenario::day(0, $time);
+			$start->modify('-' . ((int)$start->format('N') - $weekday) . ' days')->modify('-8 weeks');
 
-			$calendar = Calendar::find()->where('name', '=', $user->displayName)->single();
-			if(!$calendar) {
-				$calendar = Calendar::createFor($user->id);
-				$calendar->name = $user->displayName;
-				$calendar->timeZone = $user->timezone;
-				$calendar->setOwnerId($user->id);
-				$calendar->createdBy = $user->id; // This will make the ACL owned by the user too
-				$calendar->setAcl([
-					core\model\Group::ID_INTERNAL => Acl::LEVEL_READ
-				]);
-				if(!$calendar->save()) {
-					throw new core\orm\exception\SaveException($calendar);
-				}
-			}
-
-			for($i = 0; $i < 5; $i++) {
-
-				$time = new core\util\DateTime("-8 days");
-				$time->setTime(6,0,0);
-				$di = new DateInterval("P" . $faker->numberBetween(1, 14) ."D");
-				$time->add($di);
-
-				$event = new CalendarEvent();
-				$event->timeZone = $calendar->timeZone;
-				$event->start = (clone $time)->add(new DateInterval("PT" . $faker->numberBetween(1, 9) ."H"));
-				$event->duration = "PT30M";
-				$event->location = $locations[$faker->numberBetween(0, 3)];
-				$event->title = $faker->company;
-				$event->calendarId = $calendar->id;
-
-
-				$participant = new Participant($event);
-				$participant->email = $user->email;
-				$participant->name = $user->displayName;
-				$participant->setRoles(["owner" => true, 'attendee'=>true]); //organizer
-				$participant->participationStatus = Participant::Accepted;
-				$event->participants[$user->id] = $participant;
-
-				$user2 = $users[$faker->numberBetween(0, $userCount)];
-				$user3 = $users[$faker->numberBetween(0, $userCount)];
-
-				if($user2->id != $user->id) {
-					$participant = new Participant($event);
-					$participant->setRoles(['attendee'=>true]); //organizer
-					$participant->email = $user2->email;
-					$participant->name = $user2->displayName;
-					$participant->expectReply = true;
-					$event->participants[$user2->id ] = $participant;
-				}
-
-				if($user3->id != $user->id) {
-					$participant = new Participant($event);
-					$participant->setRoles(['attendee'=>true]); //organizer
-					$participant->email = $user3->email;
-					$participant->name = $user3->displayName;
-					$participant->expectReply = true;
-					$event->participants[$user3->id] = $participant;
-				}
-				if(!$event->save()) {
-					throw new core\orm\exception\SaveException($event);
-				}
-
-				Link::demo($faker, $event);
-
-				echo ".";
+			$event = $this->demoEvent($title, $start, $minutes, $location, $organizer, array_diff($team, [$organizer]), []);
+			$event->setRecurrenceRule(['frequency' => 'weekly', 'interval' => $interval, 'byDay' => [['day' => strtolower(substr($start->format('D'), 0, 2))]]]);
+			if (!$event->save()) {
+				throw new core\orm\exception\SaveException($event);
 			}
 		}
 
+		// Olivia, the demo user, keeps an eye on the calendars of her project team
+		foreach (['sofia', 'lucas', 'priya'] as $key) {
+			Scenario::setForTeam(Calendar::class, $this->demoCalendarId(Scenario::user($key)), ['isSubscribed' => true, 'isVisible' => true], ['olivia']);
+		}
+
+		foreach (Scenario::meetings() as [$title, $day, $time, $minutes, $location, $organizer, $attendees, $contacts, $projectKey]) {
+			echo ".";
+			$event = $this->demoEvent($title, Scenario::day($day, $time), $minutes, $location, $organizer, $attendees, $contacts);
+			if (!$event->save()) {
+				throw new core\orm\exception\SaveException($event);
+			}
+
+			Scenario::link($event, Scenario::project($projectKey));
+			if (!empty($contacts)) {
+				$org = explode('.', $contacts[0])[0];
+				Scenario::link($event, Scenario::organization($org));
+			}
+		}
+	}
+
+	/**
+	 * @param string[] $attendees team member keys
+	 * @param string[] $contacts customer contact keys "org.person"
+	 * @throws core\orm\exception\SaveException
+	 */
+	private function demoEvent(string $title, \DateTime $start, int $minutes, string $location, string $organizer, array $attendees, array $contacts): CalendarEvent
+	{
+		$owner = Scenario::user($organizer);
+
+		$event = new CalendarEvent();
+		$event->calendarId = $this->demoCalendarId($owner);
+		$event->timeZone = $start->getTimezone()->getName();
+		$event->start = $start;
+		$event->duration = 'PT' . $minutes . 'M';
+		$event->title = $title;
+		$event->location = $location;
+		$event->createdBy = $owner->id;
+
+		$participant = new Participant($event);
+		$participant->email = $owner->email;
+		$participant->name = $owner->displayName;
+		$participant->setRoles(['owner' => true, 'attendee' => true]);
+		$participant->participationStatus = Participant::Accepted;
+		$event->participants[$owner->id] = $participant;
+
+		foreach ($attendees as $i => $key) {
+			$user = Scenario::user($key);
+			$participant = new Participant($event);
+			$participant->email = $user->email;
+			$participant->name = $user->displayName;
+			$participant->setRoles(['attendee' => true]);
+			// Most colleagues have answered, some haven't yet
+			$participant->participationStatus = $i % 4 == 3 ? Participant::NeedsAction : Participant::Accepted;
+			$event->participants[$user->id] = $participant;
+		}
+
+		foreach ($contacts as $key) {
+			$contact = Scenario::person($key);
+			$participant = new Participant($event);
+			$participant->email = $contact->emailAddresses[0]->email;
+			$participant->name = $contact->name;
+			$participant->setRoles(['attendee' => true]);
+			$participant->participationStatus = Participant::Accepted;
+			$event->participants[Scenario::principal($key)] = $participant;
+		}
+
+		return $event;
+	}
+
+	private function demoCalendarId(User $user): int
+	{
+		$id = Calendar::fetchPersonal($user->id);
+		if ($id) {
+			return $id;
+		}
+
+		$calendar = Calendar::createFor($user->id);
+		$calendar->name = $user->displayName;
+		$calendar->timeZone = $user->timezone;
+		$calendar->setOwnerId($user->id);
+		$calendar->createdBy = $user->id;
+		$calendar->setAcl([Group::ID_INTERNAL => Acl::LEVEL_READ]);
+		if (!$calendar->save()) {
+			throw new core\orm\exception\SaveException($calendar);
+		}
+		return $calendar->id;
 	}
 }

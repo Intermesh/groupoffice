@@ -19,6 +19,7 @@ import {
 	Table,
 	tbar,
 	win,
+	tooltip,
 	Window
 } from "@intermesh/goui";
 import {calendarStore, Main, t} from "./Index.js";
@@ -56,6 +57,7 @@ export class CalendarList extends Component<CalendarListEventMap> {
 			store,
 			groupBy: "group",
 			groupByCollapsible: false,
+			overflowTooltip: false,
 			groupByRenderer: (groupBy) => groupBy ? `<h4>${groupBy.name.htmlEncode()}</h4>` : '',
 			rowSelectionConfig: {
 				multiSelect: true,
@@ -81,11 +83,20 @@ export class CalendarList extends Component<CalendarListEventMap> {
 
 
 						const icon = record.webcalUri ? ' <i class="icon">web</i>' : '';
-						return comp({
+						const name = comp({
 							tagName: 'span',
-							title: record.description,
 							html: String(record.name ?? '').htmlEncode() + icon
 						});
+
+						// A GOUI tooltip instead of a title attribute so links in the description can be clicked
+						if(record.description) {
+							tooltip({
+								cls: 'calendar-description-tooltip',
+								listeners: {'render': ({target}) => {target.html = Format.textToHtml(record.description)}},
+								target: td
+							});
+						}
+						return name;
 					}
 				}),
 				menucolumn({
@@ -239,9 +250,12 @@ export class CalendarList extends Component<CalendarListEventMap> {
 						target.findChild("sep-subscription")!.hidden = !rights.mayChangeCalendars;
 						target.findChild("unsubscribe")!.hidden = data.id === client.user.calendarPreferences?.personalCalendarId;
 
-						target.findChild("sep-file")!.hidden = !!data.groupId;
-						target.findChild("export")!.hidden = !!data.groupId;
-						target.findChild("import")!.hidden = !!data.groupId;
+						// Resources can be exported but not imported, because resource bookings need GroupOffice's handling
+						const exp = target.findChild("export")!,
+							imp = target.findChild("import")!;
+						exp.hidden = !data.myRights.mayAdmin;
+						imp.hidden = !!data.groupId;
+						target.findChild("sep-file")!.hidden = exp.hidden && imp.hidden;
 					}
 				}
 			},
@@ -344,7 +358,7 @@ export class CalendarList extends Component<CalendarListEventMap> {
 						w.close();
 					});
 				}}));
-		const w = win({title:'Import ICS file', width: 500},
+		const w = win({title: t('Import ICS file'), width: 500},
 			fieldset({cls:'pad flow'},
 				comp({cls:'pad',html:t('Import')+ ' '+blob.name + ' ('+Format.fileSize(blob.size)+')'}),
 				calendarSelect, uidCheckbox,statusReport

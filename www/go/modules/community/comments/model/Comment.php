@@ -40,7 +40,6 @@ class Comment extends AclItemEntity {
 	public ?string $createdBy = null;
 	public ?string $modifiedBy = null;
 	public ?\DateTimeInterface $date;
-	public bool $validateXSS = true;
 
 	/**
 	 * Label ID's
@@ -52,8 +51,18 @@ class Comment extends AclItemEntity {
 	/**
 	 * By default the section is NULL. This property can be used to create multiple comment blocks per entity. 
 	 * This works with a 'section' filter that defaults to NULL.
+	 *
+	 * {@see self::SECTION_DRAFT} is for comments that are written but not posted yet.
 	 */
 	public ?string $section = null;
+
+	/**
+	 * Section of a draft, like a reply to a support ticket that an AI assistant wrote for the user to check
+	 *
+	 * A draft is posted by changing its section to NULL. Only then the entity is told that a comment was added, so a
+	 * draft doesn't change the status of a ticket or send it to the customer.
+	 */
+	const SECTION_DRAFT = 'draft';
 
 	/**
 	 *
@@ -159,13 +168,18 @@ class Comment extends AclItemEntity {
 	/**
 	 * Find the entity this comment belongs to.
 	 *
-	 * @return Entity|ActiveRecord
+	 * @return Entity|ActiveRecord|null Null when the item or its module is not available
 	 * @noinspection PhpDocMissingThrowsInspection
 	 */
 	public function findEntity() {
 
 		if(!isset($this->relatedEntity)) {
-			$e = EntityType::findById($this->entityTypeId);
+			try {
+				$e = EntityType::findById($this->entityTypeId);
+			} catch (Exception) {
+				// The module of the item is not available, for example a module that was removed after an upgrade
+				return null;
+			}
 			$cls = $e->getClassName();
 			if (is_a($cls, ActiveRecord::class, true)) {
 				$this->relatedEntity = $cls::model()->findByPk($this->entityId, false, true);
@@ -208,6 +222,13 @@ class Comment extends AclItemEntity {
 	/**
 	 * Get the permission level of the current user
 	 *
+	 * Comments in a {@see $section}, like the private notes and drafts of a support ticket, are only for users who may
+	 * change the entity. Users who may only read it, like the customer of a ticket, only see the comments without a
+	 * section.
+	 *
+	 * A draft belongs to everyone who may change the entity: they may edit, delete and send it, not only the user who
+	 * wrote it.
+	 *
 	 * @return int
 	 */
 	protected function internalGetPermissionLevel(): int
@@ -217,7 +238,17 @@ class Comment extends AclItemEntity {
 			return Acl::LEVEL_MANAGE;
 		}
 
+		// Without the item there is nothing to check the permission on
+		if(!$this->findEntity()) {
+			return 0;
+		}
+
+		$requiredLevel = isset($this->section) ? Acl::LEVEL_WRITE : Acl::LEVEL_READ;
+
 		if($this->isNew()) {
+			if(isset($this->section)) {
+				return $this->findEntity()->hasPermissionLevel($requiredLevel) ? Acl::LEVEL_WRITE : 0;
+			}
 			return $this->findEntity()->getPermissionLevel() ? Acl::LEVEL_WRITE : false;
 		}
 
@@ -225,7 +256,13 @@ class Comment extends AclItemEntity {
 			return Acl::LEVEL_MANAGE;
 		}
 
-		return $this->findEntity()->hasPermissionLevel(Acl::LEVEL_READ) ? Acl::LEVEL_CREATE : false;
+		// The stored section, because sending a draft changes it before the permission is checked
+		$section = array_key_exists('section', $this->getOldValues()) ? $this->getOldValue('section') : ($this->section ?? null);
+		if($section === self::SECTION_DRAFT) {
+			return $this->findEntity()->hasPermissionLevel(Acl::LEVEL_WRITE) ? Acl::LEVEL_DELETE : 0;
+		}
+
+		return $this->findEntity()->hasPermissionLevel($requiredLevel) ? Acl::LEVEL_CREATE : false;
 
 	}
 
@@ -247,11 +284,9 @@ class Comment extends AclItemEntity {
 	protected function internalValidate()
 	{
 		if($this->isModified(['text']) && !empty($this->text)) {
+			// sanitizeHtml() removes scripts and event handlers. detectXSS() isn't used after it, because it refuses text
+			// that only mentions a script, like "&lt;script&gt;" in pasted code.
 			$this->text = StringUtil::sanitizeHtml($this->text, false);
-
-			if ($this->validateXSS && StringUtil::detectXSS($this->text, false)) {
-				$this->setValidationError('text', ErrorCode::INVALID_INPUT, "You're not allowed to use scripts in the content");
-			}
 		}
 
 		if(!isset($this->date)) {
@@ -260,27 +295,51 @@ class Comment extends AclItemEntity {
 		parent::internalValidate();
 	}
 
+	/**
+	 * Whether a draft is being posted: its section changes from {@see self::SECTION_DRAFT} to another one
+	 */
+	public function isPosted(): bool
+	{
+		return !$this->isNew() && $this->isModified('section') && $this->getOldValue('section') === self::SECTION_DRAFT
+			&& $this->section !== self::SECTION_DRAFT;
+	}
+
 	protected function internalSave(): bool
 	{
 		if($this->isModified('text')) {
-			$this->images = Blob::parseFromHtml($this->text, true);
+			$this->images = Blob::parse($this->text, true);
 			$this->findMentions();
 		}
+
+		if($this->isPosted()) {
+			// A draft gets the date it was posted, so it's in the right place in the thread
+			$this->date = new DateTime();
+
+			// and is posted on behalf of the user who sends it, who may not be the one who wrote it
+			$userId = go()->getAuthState()?->getUserId();
+			if($userId) {
+				$this->createdBy = $userId;
+			}
+		}
+		$added = $this->isNew() ? $this->section !== self::SECTION_DRAFT : $this->isPosted();
 
 		if(!parent::internalSave()) {
 			return false;
 		}
 
-		if($this->isNew()) {
-			$entity = $this->findEntity();
+		$entity = $this->findEntity();
+		if(!$entity) {
+			// Only an admin can get here, because the permission level is 0 without the item
+			return true;
+		}
+
+		if($added) {
 			if(method_exists($entity, 'onCommentAdded')) {
 				$entity->onCommentAdded($this);
 			}elseif(property_exists($entity, 'lastContactAt')) {
 				$entity->lastContactAt = new DateTime();
 				$entity->save();
 			}
-		} else {
-			$entity = $this->findEntity();
 		}
 
 		if(property_exists($entity, 'modifiedAt')) {
@@ -401,6 +460,9 @@ class Comment extends AclItemEntity {
 		}
 
 		$entity = $this->findEntity();
+		if(!$entity) {
+			return;
+		}
 
 		foreach($new as $username) {
 			$userId = User::find(['id'])->selectSingleValue('id')->where('username', '=', $username)->single();

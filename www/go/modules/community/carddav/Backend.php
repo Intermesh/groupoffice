@@ -8,6 +8,7 @@ use Exception;
 use go\core\fs\Blob;
 use go\core\http\Request;
 use go\core\model\Acl;
+use go\core\model\Module;
 use go\core\ErrorHandler;
 use go\core\orm\exception\SaveException;
 use go\core\orm\Query;
@@ -164,7 +165,7 @@ class Backend extends AbstractBackend {
 
 	private function isMacOs() {
 		//// [user-agent] => macOS/12.1 (21C52) AddressBookCore/2498.2.1
-		$ua =  Request::get()->getHeader('user-agent');
+		$ua = Request::get()->getHeader('user-agent') ?? '';
 		return stripos($ua, 'macos') !== false && stripos($ua, "AddressBookCore") !== false;
 	}
 
@@ -172,6 +173,11 @@ class Backend extends AbstractBackend {
 	 * @throws Exception
 	 */
 	public function getAddressBooksForUser($principalUri): array {
+
+		// The address books are also served by the general /dav/ entry point, which only checks access to the DAV module
+		if(!Module::isAvailableFor('community', 'carddav', go()->getAuthState()->getUserId())) {
+			return [];
+		}
 
 		if($this->isMacOs()) {
 			return [

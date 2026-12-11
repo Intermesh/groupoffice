@@ -20,16 +20,41 @@ class RouterTest extends TestCase
 
 	private function callRouter(string $method, array $params = []): array
 	{
+		[$output, $responses] = $this->callRouterMulti([[$method, $params, 'c1']]);
+		return [$output, end($responses)];
+	}
+
+	/**
+	 * Run several method calls in one request
+	 *
+	 * @return array [output, responses of these calls]
+	 */
+	private function callRouterMulti(array $calls): array
+	{
 		// not logged in, like an anonymous web request
 		unset($_COOKIE['accessToken']);
 		go()->setAuthState(new State());
 
 		ob_start();
-		(new Router())->run([[$method, $params, 'c1']], false);
+		(new Router())->run($calls, false);
 		$output = ob_get_clean();
 
-		$data = Response::get()->getData();
-		return [$output, end($data)];
+		return [$output, array_slice(Response::get()->getData(), -count($calls))];
+	}
+
+	/**
+	 * The history stores the request ID with a change, so a caller like an AI assistant can be recognized
+	 */
+	public function testRequestIdPrefix(): void
+	{
+		$router = new Router();
+		$router->requestIdPrefix = 'MCP: Test assistant';
+		$router->run([['Core/echo', ['a' => 1], 'c1']], false);
+
+		$this->assertSame('MCP: Test assistant JMAP Core/echo', go()->getDebugger()->getRequestId());
+
+		(new Router())->run([['Core/echo', [], 'c2']], false);
+		$this->assertSame('JMAP Core/echo', go()->getDebugger()->getRequestId());
 	}
 
 	public static function cliMethods(): array
@@ -58,5 +83,182 @@ class RouterTest extends TestCase
 		[, $response] = $this->callRouter('Core/echo', ['foo' => 'bar']);
 
 		$this->assertSame(['foo' => 'bar'], $response[1]);
+	}
+
+	public static function invalidMethods(): array
+	{
+		return [
+			// magic methods
+			['User/__construct'],
+			['community/notes/Note/__construct'],
+			// a "\" in the route could reach classes outside the controller namespace
+			['community/notes/controller\\Note/query'],
+		];
+	}
+
+	#[DataProvider('invalidMethods')]
+	public function testOnlyPublicControllerMethodsAreRouted(string $method)
+	{
+		[$output, $response] = $this->callRouter($method);
+
+		$this->assertSame('', $output, 'The controller method must not have run');
+		$this->assertSame('error', $response[0]);
+		$this->assertStringContainsString('Bad request', $response[1]['message']);
+	}
+
+	public function testControllerAuthenticates()
+	{
+		[, $response] = $this->callRouter('User/get');
+
+		$this->assertSame('error', $response[0]);
+		$this->assertStringContainsString('Unauthorized', $response[1]['message']);
+	}
+
+	public static function switchUserMethods(): array
+	{
+		return [
+			['community/test/SwitchUser/whoAmI'],
+			['community/test/SwitchUser/fail'],
+		];
+	}
+
+	/**
+	 * A controller that authenticates with its own token, like WOPI, must not authenticate the next methods
+	 */
+	#[DataProvider('switchUserMethods')]
+	public function testMethodCannotChangeUserForNextMethods(string $method)
+	{
+		[, $responses] = $this->callRouterMulti([
+			[$method, [], 'c1'],
+			['User/get', ['ids' => [1]], 'c2']
+		]);
+
+		$this->assertSame('error', $responses[1][0]);
+		$this->assertStringContainsString('Unauthorized', $responses[1][1]['message']);
+		$this->assertFalse(go()->getAuthState()->isAuthenticated());
+	}
+
+	public function testMethodCannotChangeLegacySessionUser()
+	{
+		$hadSession = isset($_SESSION['GO_SESSION']);
+		$hadUserId = $hadSession && array_key_exists('user_id', $_SESSION['GO_SESSION']);
+		$userId = $_SESSION['GO_SESSION']['user_id'] ?? null;
+		unset($_SESSION['GO_SESSION']['user_id']);
+
+		try {
+			[, $responses] = $this->callRouterMulti([['community/test/SwitchUser/whoAmI', [], 'c1']]);
+
+			// The method itself ran as the switched user
+			$this->assertEquals(1, $responses[0][1]['legacyUserId']);
+			$this->assertArrayNotHasKey('user_id', $_SESSION['GO_SESSION']);
+		} finally {
+			if ($hadUserId) {
+				$_SESSION['GO_SESSION']['user_id'] = $userId;
+			} else if(!$hadSession) {
+				unset($_SESSION['GO_SESSION']);
+			}
+		}
+	}
+
+	/**
+	 * A set call can refer to an entity created by an earlier call in the same request with "#<creation id>"
+	 */
+	public function testCreationIdReferences(): void
+	{
+		$router = new Router();
+		$router->run([
+			['NoteBook/set', ['create' => ['nb' => ['name' => 'Creation id test']]], 'c1'],
+			// "#nb" is the notebook above, "#ff0000" isn't a creation ID and stays
+			['Note/set', ['create' => ['n' => ['noteBookId' => '#nb', 'name' => '#ff0000', 'content' => 'Created']]], 'c2'],
+			['Note/set', ['update' => ['#n' => ['content' => 'Updated']]], 'c3'],
+			['Note/get', ['ids' => ['#n'], 'properties' => ['noteBookId', 'name', 'content']], 'c4'],
+		], false);
+		[$book, $note, $update, $get] = array_slice(Response::get()->getData(), -4);
+
+		$bookId = $book[1]['created']['nb']['id'] ?? null;
+		try {
+			$this->assertNotNull($bookId, json_encode($book));
+			$noteId = $note[1]['created']['n']['id'] ?? null;
+			$this->assertNotNull($noteId, json_encode($note));
+			$this->assertSame(['nb' => $bookId, 'n' => $noteId], $router->getCreatedIds());
+
+			$this->assertSame("Note/set", $update[0], json_encode($update));
+			$this->assertArrayHasKey($noteId, $update[1]["updated"], json_encode($update));
+
+			$this->assertCount(1, $get[1]['list'], json_encode($get));
+			$this->assertEquals($bookId, $get[1]['list'][0]['noteBookId']);
+			$this->assertSame('#ff0000', $get[1]['list'][0]['name']);
+			$this->assertSame('Updated', $get[1]['list'][0]['content']);
+
+			// Creation IDs are only known in the request that created them
+			$next = new Router();
+			$next->run([['Note/get', ['ids' => ['#n']], 'c5']], false);
+			$data = Response::get()->getData();
+			$response = end($data);
+			$this->assertSame(['#n'], $response[1]['notFound']);
+			$this->assertSame([], $next->getCreatedIds());
+		} finally {
+			if ($bookId) {
+				\go\modules\community\notes\model\NoteBook::delete(['id' => $bookId]);
+			}
+		}
+	}
+
+	/**
+	 * Only params that hold IDs are resolved, so a reference can't replace a limit
+	 */
+	public function testCreationIdsOnlyReplaceIds(): void
+	{
+		$router = new Router();
+		$router->run([
+			['NoteBook/set', ['create' => ['nb' => ['name' => 'Creation id test']]], 'c1'],
+			['Note/query', ['filter' => ['noteBookId' => '#nb']], 'c2'],
+		], false);
+		[$book, $query] = array_slice(Response::get()->getData(), -2);
+
+		$bookId = $book[1]['created']['nb']['id'] ?? null;
+		try {
+			$this->assertNotNull($bookId, json_encode($book));
+			$this->assertSame('Note/query', $query[0], json_encode($query));
+			$this->assertSame([], $query[1]['ids'], 'The filter must not be resolved');
+		} finally {
+			if ($bookId) {
+				\go\modules\community\notes\model\NoteBook::delete(['id' => $bookId]);
+			}
+		}
+	}
+
+	public function testEntityControllerClass(): void
+	{
+		$this->assertEquals(
+			\go\modules\community\notes\controller\Note::class,
+			Router::entityControllerClass(\go\modules\community\notes\model\Note::entityType())
+		);
+	}
+
+	public function testGetEntityMethods(): void
+	{
+		$methods = Router::getEntityMethods(\go\modules\community\notes\model\Note::entityType());
+
+		foreach (['get', 'query', 'set', 'changes'] as $method) {
+			$this->assertArrayHasKey($method, $methods);
+		}
+		$this->assertEquals(Router::STANDARD_METHODS['get'], $methods['get']);
+
+		// Constructors, static and non public methods can't be called through JMAP
+		$this->assertArrayNotHasKey('__construct', $methods);
+		$this->assertArrayNotHasKey('onEntitySave', $methods);
+		$this->assertArrayNotHasKey('canDestroy', $methods);
+	}
+
+	public function testListedMethodsAreRoutable(): void
+	{
+		$type = \go\modules\community\notes\model\Note::entityType();
+		$controller = Router::entityControllerClass($type);
+
+		$this->assertTrue(Router::isRoutableController($controller));
+		foreach (array_keys(Router::getEntityMethods($type)) as $method) {
+			$this->assertTrue((new \ReflectionMethod($controller, $method))->isPublic(), $method);
+		}
 	}
 }

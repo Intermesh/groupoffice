@@ -1,7 +1,322 @@
+- Start page: The welcome message links to the getting started guide at www.group-office.com/docs/latest instead of readthedocs.io, and says GroupOffice instead of Group-Office. The upgrade also fixes the welcome message that existing installations stored when they were installed, unless it was changed
+- Finance: "Company no.:" wrapped to two lines in the company details of the default PDF templates. The label column is wider in the templates of new books
+- MCP: The module is installed by default on new installations with a GroupOffice Pro license, and every user may connect an AI assistant. The assistant only reaches what the user can see and the entities picked for its key
+- Core: The demo data tells one story: a fictional web agency, "Lakeside Digital", with its team, customers, projects, meetings, tasks, booked hours, invoices, a support contract and support tickets that belong together. All dates are relative to the moment the demo is generated, and the team gets access to the business modules it uses. Generate it with `cli.php core/System/demo`
+- Contracts: The contract book that is created on install made its invoices in the quotes book instead of the sales invoices book
+- MCP: AI assistants that can run commands, like Codex and Claude Code, can save the original file of an e-mail attachment or other file with the new create_download_url tool. It gives a curl command and the SHA-256 checksum to check the download against. The URL works once, for 5 minutes, at most 50 MB, and read access to the item is enough. email_attachment returns the SHA-256 checksum too
+- LDAP Authenticator: The "birthday" key of the ldapMapping config sets the birthday of the user's contact, for example `'birthday' => 'extensionAttribute1'`. It accepts a date like "1980-01-31", an LDAP GeneralizedTime like "19800131000000Z", or a function that returns a DateTime #1650
+- LDAP Authenticator: The "addressType" key of the ldapMapping config was ignored, so addresses from LDAP got no type
+- Calendar: A resource that was added to an existing event wasn't accepted automatically when its resource group has "Auto-accept available resources" on. This only worked when the event was new or its time changed #1646
+- Calendar: When invitations were sent, the e-mail about an automatically accepted resource booking looked like a request that still had to be answered: a new booking had "(updated)" in the subject, and the e-mail didn't show that it was accepted. Accept is marked now, like on the invitation page #1646
+- E-mail: A mail server that took longer than 10 seconds to answer the login, like Dovecot setting up a new mailbox at its first login, gave the error "Authentication failed" while the password was right. This happened when creating a user with a mailbox (Server client module): the mailbox was created, but its e-mail account wasn't. GroupOffice now waits up to 60 seconds for the reply to the login, and reports a server that doesn't answer or closes the connection as such instead of as a wrong password
+- Projects: An invoice made from a project keeps the buyer reference of the customer as reference, like the Leitweg-ID. Customers without buyer reference still get the project number and name
+- Finance: Converting a quote, or invoicing a percentage of it, keeps the reference instead of replacing it with the quote or order number. The reference is the buyer reference of e-invoices, like the Leitweg-ID. The new document is still linked to the quote
+- Finance: ZUGFeRD e-invoices with reverse charge VAT had the VAT rates of the lines while the total had no VAT, so the VAT breakdown didn't add up. They have VAT category "reverse charge" (AE) with 0% now, like UBL e-invoices
+- Finance: A ZUGFeRD credit note refers to the invoice it was made from, like the UBL credit note
+- Finance: ZUGFeRD e-invoices were always in euro. They have the currency of the book now
+- Finance: ZUGFeRD credit notes had type code 84, which XRechnung doesn't accept. They're credit notes (381) with positive amounts now. A discount line has a negative quantity instead of a negative price
+- Finance: New field "Purchase order number" on documents. ZUGFeRD and UBL e-invoices include it as order reference, so the customer can match the invoice with its order
+- Finance: ZUGFeRD and UBL e-invoices include the greeting of the document as note
+- Address book: New field "Buyer reference" on contacts, for the reference the customer wants on its invoices, like the Leitweg-ID of German public authorities. Finance fills it in as reference of a new document, and ZUGFeRD and UBL e-invoices use it as buyer reference when the document has no reference
+- Finance: ZUGFeRD e-invoices: the seller address was "-- missing --" when the contact of the business had an empty address before the real one. The first filled-in address is used now, and the e-invoice asks for an address of the contact of the business when it has none
+- Finance: Payment means "Not specified" gave the invalid code 0 in ZUGFeRD and UBL e-invoices. It's SEPA credit transfer (58) now
+- Finance: ZUGFeRD e-invoices include the reference of the document as buyer reference (BT-10), like UBL e-invoices, the name, phone and e-mail of the seller, the e-mail addresses of seller and customer, the contact person of the customer, the payment reference and the delivery date (the invoice date when no delivery date is set)
+- Calendar: New system setting "Enable birthday calendar" (on by default). When it is off, the birthday calendar is no longer shown in the calendar
+- Reminders: Security: A user with access to the Reminders module could still delete or change the reminders of events and tasks of other users, and then read them, through the grid delete and the save of several reminders at once. Only reminders made in the Reminders module can be deleted there now, and saving several at once was removed because it was not used
+- Core: users without access to the E-mail or Files module no longer fill the error log with denied core/multiRequest entries #38459
+- Finance: UBL e-invoices follow Peppol BIS Billing 3.0, so they can be sent through a Peppol access point like eConnect. The seller and customer are identified by their Chamber of Commerce (KvK) number, or else their VAT number, so fill these in on the contact of the business and of the customers. The debtor number of the customer is included as its identification. A credit note refers to the invoice it was made from. Credit notes, reverse charge VAT and 0% VAT now give a valid file, and the totals add up
+- Finance: Download a sales invoice or credit note as UBL e-invoice from the menu of the document
+- Finance: Invoice lines with a VAT rate but without a selected VAT rate, like lines created through the API, were all added to one VAT total on the PDF, with the amount of the first rate. Each rate now gets its own VAT total
+- Finance: With "Attach UBL" on a book, the UBL e-invoice is only attached to the e-mail of B2B documents, not of consumers. When it can't be made, for example because the customer has no Chamber of Commerce number, VAT number or e-mail address, the e-mail is created without it and a warning says why
+- Finance: Security: A user who may change payments in one business could link a payment to an invoice of another business and so mark it as paid. The invoice of a payment must now belong to the business of the payment. A payment also takes its business and customer from its invoice when they aren't given
+- Finance: Requesting only the total, status or address of documents through the API, like an AI assistant does, returned a total of 0 and the status "draft". They are now calculated correctly
+- Finance: A purchase invoice got the due date of the payment term in the debtor profile, also when a due date was given, like through the API. The given due date is now kept. Without one, and when only the date of the invoice is changed, the payment term is still used
+- MCP: Security: AI assistants with write access can upload a local file, like a PDF, through a new upload URL (/api/page.php/business/mcp/upload/...) instead of sending it through the model. The create_upload_url tool makes the URL; it works once, for 5 minutes, only for MCP keys that may change something, and checks the key and its user again when the file is sent. At most 5 MB
+- Core: An API request can refer to an item created by an earlier call in the same request with "#<client ID>", like creating a supplier and an invoice for it at once (JMAP creation ID references)
+- Core: Saving an item through the API with a value of the wrong type, like a text for an ID, failed the whole call with a server error. Only that item now fails with an "Invalid value" error for that property, and the other items of the call are saved
+- MCP: AI assistants use fewer tokens: describe_entity returns about half as much, changes only return the new IDs and the values that the server saved differently, and a change can be read back in the same call
+- MCP: AI assistants have instructions for booking a purchase invoice and registering its payment
+- Finance: The migration from the billing module also migrates the PDF templates of each book, with their logo, stationery paper, address columns, item columns, closing text and payment conditions. For each language, the template that was used for the most orders becomes the default of the finance book. The others can be chosen when creating a PDF. A default template that was already changed in the finance module is kept, unless you run the migration with --replaceDefault=1. An alert lists what couldn't be converted, like the "Extra" address field, so check the migrated templates in the preview. For a book that was migrated before, migrate its templates with: php cli.php business/finance/Migrate/templates --sourceBookId=<billing book ID> --financeBookId=<finance book ID>
+
+07-12-2026: 26.0.67
+- Calendar: Invitations with several events, like the reminders of Zoom Events with an event per conference day, added another copy to the calendar each time the e-mail was opened, and only the last day was added. Each day is now added once as its own event. Existing copies are not removed #38417
+- Calendar: The "Scan e-mail for invites" task could process unread invitation mails again, because a user without new mail got the position of the previous user in the run. Updates and cancellations could then be applied again
+- Core: Items deleted in another browser, on another device or by a background job stayed visible in open views until the page was reloaded. They now disappear right away
+- Calendar: Invitations from outside GroupOffice were saved again as a copy each time the invitation e-mail was processed or the organizer sent an update, and cancellations were ignored. This happened when the "Personal calendar" in the calendar settings is a calendar owned by someone else, like a shared or team calendar. Existing copies are not removed #38417
+- Calendar: Adding an invitation from an e-mail to the calendar failed with "This event already exists" when the event was in a calendar of a colleague that is shared with you, but not in a calendar you own. The window now opens the event in that calendar, so you can respond to it there #38431
+- Calendar: A recurring event could be missing in CalDAV apps when the calendar also had a copy of one of its occurrences with the same ID, made by an older version. The app got the copy instead of the series #38417
+- Comments, Notes, Reminders: Text that only mentions a script, like pasted code with "<script>" or the words "javascript:", was refused with "You're not allowed to use scripts". It is now saved. Scripts and event handlers in the HTML are still removed/resu
+- Support: An API user that creates a ticket for a customer, like a support form on a website, can add the customer's message as the first comment with mailStatus "received". The customer is then the author and the message isn't mailed to them, like a ticket that was sent by e-mail #38425
+- Core: Creating an item through the API that you may create but not read gave the error "Item was created but not found?", although it was saved. Clients then created it again. The API now returns only its ID
+- Calendar: The window with the exceptions of a recurring event didn't scroll, so only the first exceptions could be seen. "Excluded" and "Override" in that list are now translated #38417
+- Tasks: A user without access to the tasks module got a server error instead of the message that they don't have access to the module
+- Support: Security: a customer could create a ticket in the name of another customer or contact through the API, so the replies of the agents were mailed to that person. Customers can now only submit tickets for themselves; agents and users with create permission on the support list can still create tickets for others #38425
+- Finance: added an optional Payment means column to the document grid #36553
+- Calendar: fix 'access denied' error in case a user does not have access to the comments module
+- Calendar: CalDAV apps showed only one of the occurrences of a series that you were invited to without the series, for example when an organizer in Outlook moved occurrences one by one. All of them are now sent to the app together. DAVx5 on Android may still show only one of them #38417
+- Tasks, Support: The "Assign me" button also shows when someone else is responsible, as "Take over", so you can take over a task or ticket
+- Files: A file opened in Office through WebDAV, WOPI or OnlyOffice still showed as locked after its lock had expired, for example when Office didn't unlock the file when it was closed #38430
+- Files: AI assistants can get the folder of a project of the projects module (projects2) and of items of other older modules with the MCP tool files_entity_folder. It only accepted items of newer modules, like Project3 and Contact #38420
+- Files: New MCP tool files_search: AI assistants can find folders and files by words in their name or path, like the name of a project, instead of only by folder ID. Matches in the name come first #38420
+- Supportclient: 'Show completed' filter will filter out canceled and failed tickets as well.
+- Projects2: Replace GOFS with extensions via a module
+- E-mail: sending with a read notification failed with "Invalid header name or value" when the sender had a long name with non-ASCII characters, like Cyrillic #38444 
+- Core: sorting the links of an item on "Name" failed with "Unknown column 'to'" #38444
+- Core: Sending with an SMTP login to a server that doesn't offer authentication gave "Could not authenticate". The error now says to turn off authentication, or to set the encryption to TLS when the server only offers authentication on an encrypted connection. GroupOffice 6.1 skipped the login in this case: after upgrading, turn off authentication for accounts that send through a relay that accepts mail without a login #38444
+- Tasks: Deleting a task list left the search results, links and files of its tasks behind. Deleted tasks could still be found and selected as a link target until the nightly cleanup, and their files were never removed. This also applies to support lists #38444
+- Business: Deleting a contract book, project book or form book left the search results, links and files of its contracts, projects or forms behind. Address lists and boards now also remove their newsletters and cards in a way that synchronizing clients notice #38444
+- Calendar: Deleting a calendar left the search results and links of its events until the nightly cleanup #38444
+- Finance: Deleting a book left the search results, links and files of its documents behind #38444
+- Finance: Debtor profiles and their actions stayed behind when their business was deleted. The upgrade removes those that are left #38444
+- Business: Deleting a business with payments that don't belong to one of its documents gave a database error. It's now refused with a message to delete those payments first #38444
+- Business: Deleting a business failed when the finance module wasn't installed. Its catalog articles are now deleted completely, with their search results, links and files #38444
+- Kanban: Deleting a task list with several tasks only removed the card of the first task from boards #38444
+- Files: Office files with macros, like .xlsm, .docm and .pptm, were downloaded with the content type of the same format without macros #38444
+- E-mail: Rebuilding the search cache gave an error for every saved e-mail whose linked item had been deleted. These are now skipped. Run "Check database" to give saved e-mails that are still linked to other items the permissions of one of them, so they can be found again #38444
+- Core: Rebuilding the search cache stopped with "Entity type with id ... not found" when there were comments on items of a module that no longer exists, for example after an upgrade from 6.x #38444
+- Core: Deleting items with files is faster, because their folders are removed after the response #38444
+- Core: Scheduled jobs of a disabled module no longer run, like the DNS check of the mail domains module. They run again when the module is enabled #38444
+- Maildomains: Upgrading from 6.x no longer enables the mail domains module when the old postfixadmin module was disabled #38444
+- Files: GOTA (edit files locally with Java Web Start) has been removed. It stopped working in 26.0 because of a security fix that binds the session to the access token of its user. Use the assistant to edit files locally #38444
+- Core: Use configured PDF font in header and footer too
+- Core: The uptime check api/up.php now checks that the data folder can be written to. It wrote to the temporary folder twice. A failure to read the free disk space is logged as such, and the log says which folder is full
+- Core: Radio buttons shown as a row of buttons, like Busy/Free in the calendar event dialog, didn't fill their field and had a thicker border on iPhone
+- Core: Date fields were taller than the other fields on iPhone
+
+03-12-2026: 26.0.66
+- Core: The PDF font can be picked in System settings > General, below the language. "Automatic" uses a font for the system language #38438
+- Files: The path above the file list showed HTML entities, like "users/admin/bitte l&ouml;schen". Attaching files to an e-mail and compressing, extracting or pasting files in folders with characters like "&" or "ö" works again. Paths are now encoded where they're shown, also in the recent files list
+- Core: The language code of Simplified Chinese is now "zh_cn" instead of "cn", the code of the country China. The upgrade changes users, the system language, contacts and templates. The old code still works, also in a cookie or as $config['core']['language'] in config.php, and modules that still have a cn.php language file keep working. Browsers that send zh-CN or zh now get Chinese
+- Core: A new installation takes the system language from the browser again. It always became English
+- Core: PDF files (calendar prints, reports) use a font with Chinese, Japanese or Korean characters when that is the system language. These characters showed as "???". Another font can be set with the new core setting "pdfFont", for example $config['core']['pdfFont'] = 'kozgopromedium'; in config.php #38438
+- E-mail: AI assistants can write e-mail drafts in HTML, from any alias of the account. The default e-mail template of the account or another template, and the signature of the alias are added, like in the composer
+- E-mail: AI assistants can flag, label and move messages in e-mail accounts that they may change, and search for flagged and labelled messages
+- Files: AI assistants can use files when "All files" is picked for their MCP key: list folders, get the folder of an item like a project or contact, and download files. With write access they can also create folders, upload files and move files and folders, but not delete. The permissions of the folders apply
+- Core: AI assistants can find out which item the user has open in the web client, like an e-mail, contact or note, when the user says "this e-mail". The new MCP tool get_active_item only returns items of entities picked for the MCP key that the user may read. Installations with more than one web server need a shared cache like Redis or Memcached for this
+- E-mail: AI assistants can link e-mail messages to an item, like a contact or project, when "Link" is picked for their MCP key with write access and the savemailas module is available. The item must be of an entity picked for the key and readable by the user
+- Calendar: an attendee in an invitation or CalDAV event with an address other than "mailto:" and an EMAIL parameter, like some CalDAV servers send, wasn't recognised as a GroupOffice user
+- E-mail: links of a message are kept when it is saved as a draft and opened again, and removing a link before sending no longer links the sent message to it. A draft shows these links when you view it, as "Linked when the message is sent"
+- E-mail: AI assistants can give the items to link a draft to, like a contact or project. The user sees the links in the composer and the message is linked when it is sent. This needs "Link" with write access for the MCP key and the savemailas module, and only items of entities picked for the key that the user may read can be linked
+
+01-12-2026: 26.0.65
+- Core: since 26.0.64, every open browser of a user with access to many calendars or address books caused a heavy database query after each change, which could overload the database on systems with many users online. The sync state of a user is now calculated from the changed items only and shared between the user's browser tabs
+- Core: since 26.0.64, the browser emptied and reloaded its data of a module, like notes or address books, when the user hadn't seen a change in it for longer than changes are kept (30 days by default) and something else changed, like a permission
+- Security: since 26.0.58, an HTML e-mail with a textarea or title element could run a script in the session of the person who previewed the message, which an attacker could use to read their mail or, with an administrator, to create an administrator account. This also applied to other HTML that is cleaned, like HTML custom fields. Reported by Ozgun Kultekin (wakefield.co)
+- Calendar: calendars that you may only see the free/busy information of didn't update when an event in them changed
+- Calendar: links in the description of a calendar can be clicked in the tooltip of the calendar list
+
+30-11-2026: 26.0.64
+- Core: a change to an item, like a calendar event, made every open browser fetch changes, also of users who couldn't see the item. On systems with many users online this overloaded the database. Now only users who can see the change get it, so the sync state of a user only changes when something changed for that user
+- Core: browsers that get a change no longer all fetch it in the same second, but spread over 5 seconds. Raise $config['ssePushSpread'] when many users are online
+- Support: everyone with write access to a ticket may edit, delete and send its drafts, not only the user who wrote it. A sent draft is posted and e-mailed on behalf of the user who sends it
+- Support: a private note on a ticket no longer sets it to "In progress". Only a reply that is sent to the customer does, so also not a draft until it is sent
+- Calendar: events can be filtered on their description and location. They only match events of which you may see the details, so not the private events of others
+- Core: System settings > System tasks showed the next run, last run and completed times of most tasks too early by the time zone offset, for example an hour in Central Europe, since 26.0.62 #38392
+- Core: a system task scheduled on the hour ran a minute late, for example at 04:01 instead of 04:00 #38392
+- Files: the file system sync stopped a folder with "Incorrect integer value: '' for column fs_files.size" when a file was removed or couldn't be read during the sync, like a temporary file #38368
+- Email: downloading a winmail.dat attachment failed because the zip file with its contents wasn't created
+- Security: a plain-text e-mail could contain text that turned into active HTML when the message was shown, so a script could run in the session of the person reading it. This also applied to other plain text shown as HTML. Reported by Dickson Wu (SEAL & CertiK) #38406
+- Core: Updated Japanese holiday data. 
+- Core: fix rendering of custom select field with a background color
+- Email: the more menu of the message list shows the labels of the account under "Show flagged", so you can quickly show only the messages with a label
+- Core: WAV files and some other file types got a wrong content type, so WAV e-mail attachments didn't play in the browser
+- Core: an SVG logo didn't show in the preview of System settings > Appearance. SVG images are now shown when they are loaded as an image, also elsewhere, while opening an SVG, HTML or XML file still downloads it as text so scripts in it can't run. On a server without HTTPS the preview still doesn't show SVG, because browsers only tell the server how a file is loaded over HTTPS. The logo itself shows on every server.
+- Core: the Reset button of the light logo in System settings > Appearance cleared the dark logo instead
+- Core: audio and video from Files, e-mail attachments, comments and attachment fields play in a window of GroupOffice instead of a new tab. Safari didn't play them in a new tab, because its media player doesn't send the login.
+
+26-11-2026: 26.0.63
+- Files: show visual hint in file browser and thumbnails grid when a file is locked
+- Assistant: saving a file with the GroupOffice Assistant locked it again for 30 minutes, also after the Assistant had unlocked it. Saving now only renews a lock that you already hold, and a lock that you set yourself with "Lock" in the menu keeps no expiry time.
+- Core: Security: the packages no longer contain the tests, examples and docs of the bundled libraries, such as vendor/sabre/http/tests or the factur-x test page with PDF upload. The web server served these files without login. Some examples could be called without login, for example one that let anyone make the server send many requests to itself. Composer files, version control folders and backup files (.bak, .orig, ~) are also left out. The Debian package and the Docker image remove them on upgrade. When you upgrade with the tar.gz, unpack it into an empty folder instead of over the old version, or the old files stay.
+- Core: Security: HTML custom fields could store a script that ran in the browser of everyone who opened the item, for example an administrator who opened a contact in a shared address book. A ">" in a quoted attribute value hid the script from the check. Scripts are now removed when an HTML custom field is saved, instead of refusing values that look like a script, and the detail view removes them from values that were stored before. The same check also protects notes and comments.
+- Core: Security: lists that show an HTML custom field as a column could run a script stored in that field, also from values stored before this update.
+
+23-11-2026: 26.0.62
+- Core: more helpful error message when a JMAP object is not created or updated in ExtJS3
+- Calendar: users with "Read free/busy" permission on a calendar can now subscribe to it and see its events as "Busy", without the title, description, location or participants. This works for every calendar, like a meeting room or a colleague's calendar: they see when it's booked but not why. Secret, cancelled and "free" events stay hidden, like in the availability window. These users can also find a resource in the participant field and book it. Calendars that are already shared with "Read free/busy" now show up in "Subscribe to calendar" for those users. #38255
+- Calendar: a private event in a calendar of someone else no longer shows who takes part, also not on phones and other CalDAV apps. Phones that already synced the event keep the participants until the event changes. Private events of others are now read-only: users with write permission on the calendar, like a secretary, can no longer change, move or delete them, only set their own color and notifications. Changes made on a phone are not saved. The admins of a resource still see who takes part in a private booking of the resource and can accept or decline it, but not its title, description or location.
+- Calendar: invitations and replies for a private event showed "(Private)" instead of the title, and had no description or location, when they were sent by someone else than the owner of the calendar, like the admin of a resource who accepts a booking.
+- Calendar: Security: users with "Read free/busy" permission on a calendar could download the ICS file of its events, with all details, when they knew the ID of an event.
+- Finance: two new module permissions, "Change payments" and "Send reminders", for read-only users like an accountant. Without "Change payments" payments can be viewed and exported but not added, changed, verified, imported or deleted, also with write permission on the business. Without "Send reminders" the debtor actions can't be processed. Groups that already have access to the Finance module get both permissions on upgrade; turn them off in the module permissions for read-only groups. #38354
+- Finance: Security: importing a bank statement (MT940 or CAMT.053) didn't check the permission on the business, so users with only read permission could add payments to it. #38354
+- Files: a file that you locked with "Lock" in the menu was unlocked again right away for other users, WebDAV, Collabora Online and Office Online, since locks expire in 30 minutes. A lock that you set yourself now stays until you unlock it. You can still edit the file yourself in Collabora Online or Office Online, and it stays locked after editing. Locks of WOPI, WebDAV and OnlyOffice still expire after 30 minutes without a refresh.
+- WOPI: a document could only be opened read-only in Collabora Online or Office Online after an earlier editing session ended without unlocking it, for example because the editor crashed. The log showed "Un-successful WOPI::Lock with HTTP status 409 Conflict" and "Already locked". A lock now expires after 30 minutes without a refresh, also for WOPI.
+- Calendar: subscribers of a shared calendar can get the notifications that the creator set on an event, instead of their own default notifications, with "Use the notifications of the creator" in the calendar settings. It's on by default for calendars without an owner, like a team calendar, and off for personal calendars and resources. In a calendar with an owner these are the notifications of the owner. A notification that you set on an event yourself still goes first. Phones with CalDAV and ActiveSync get them too; for events that already exist when you change the setting, a phone gets them when the event changes next. #37829
+- Calendar: when another subscriber of a shared calendar changed an event, for example moved it, the notifications that you had set on that event were replaced by your default notifications. #37829
+- Calendar: changing the default notifications of a calendar didn't change the notifications of the events that were already in it. #37829
+- Calendar: a notification that was removed from an event, or that was replaced by a default notification, still went off. #37829
+- Core: a date and time was saved in the time zone of the code that set it instead of in UTC. Code that ran in the time zone of a user or of the system, like the temporary OTP secret of the LDAP authenticator, saved times that were off by the time zone offset. For example, that OTP secret stayed valid for 70 minutes instead of 10 in Amsterdam.
+- Document templates: tags in the file name of a template, like {contact:first_name}, {contact:last_name} and {date}, are now filled in when creating a document. Before, the file name stayed empty. #38372
+- Document templates: Security: the file name of a document template was run as JavaScript in the browser of every user who created a document from it. Users who may change a template could use this to act as other users. The file name is now filled in on the server. #38372
+- WOPI: GroupOffice now tells Collabora Online and Office Online when the access token of a document expires (access_token_ttl). Before, it said the token never expires. A token lasts at least 12 hours.
+- Document templates: a condition like <gotpl if="contact:mentor"> in a Word template always removed its content when Word had split the tag into parts, for example after editing it. It now works however Word saves it. #38372
+- WOPI: the last modified time of a document is now sent in UTC with a "Z", such as 2009-06-15T13:45:30.0000000Z. Collabora Online 26.04 logged a warning on every save because the time had an offset like +00:00.
+- E-mail: when all accounts were collapsed in the folder tree, no folder was opened and an error "The following required controller action params are missing: account_id" could appear. The first account now opens with its inbox. #38381
+- Core: Security: secret module settings were sent to the browser of every user with access to the module: the API keys and secrets of Mollie, MultiSafepay, PayPal, Fileconverter (Convertio) and the JWT secret of the OnlyOffice document server. They are now write only: leave the field empty in the settings to keep the stored value. Consider replacing these keys and secrets.
+- IMAP authenticator: Security: the decrypted SMTP password of an IMAP server profile was sent to the browser of users who manage the IMAP authenticator module. It is now write only. If users who aren't administrators manage this module, consider changing that SMTP password.
+- LDAP authenticator: Security: the decrypted bind password of an LDAP server profile, and its SMTP password, were sent to the browser of users who manage the LDAP authenticator module. They are now write only. If users who aren't administrators manage this module, consider changing the LDAP bind password.
+- Support: new support list option "Customer reply notification". When the customer replies to a ticket, by e-mail or in the portal, the responsible agent gets an e-mail, or all agents of the list when nobody is assigned. Private notes and replies of agents don't notify. It's off by default; turn it on in the settings of the support list. #38317
+- E-mail: a message that is only a calendar invitation now shows the paperclip in the message list, as its invitation is listed as an attachment.
+- E-mail: a reply that was saved as a draft, also by an AI assistant, didn't mark the original message as answered when it was sent, and lost the In-Reply-To and References headers that keep it in the same thread. Both now work like a reply that is sent right away, when the original message is in the inbox.
+- E-mail: AI assistants connected with the MCP server can read attachments of e-mails with the new "email_attachment" tool. Reading an attachment only needs read access to the e-mail account. The message stays unread.
+- Support: replies can be saved as drafts. Drafts are shown in a "Drafts" panel on the ticket and are sent to the customer with the Send button. AI assistants connected with the MCP server write their replies as drafts, so you can check and edit them before you send them.
+- Comments: Security: customers could read the private notes of their support tickets through the API, and find out their text with the "comment" filter of a ticket search. Comments in a section, like private notes, are now only for users who may change the item they belong to. Support agents with write permission on the ticket list still see them.
+- Files: since the security update of 11 November, when moving a file or folder to the trash failed, it was still moved on disk. It then couldn't be opened and moving it to the trash again failed with "exists in move". It now stays in place, and the cause is written to the error log. Files that are affected already are in the trash folder of the file storage path, like /home/groupoffice/trash, and must be moved back to their folder by hand. #38368
+- MCP: new "get_blob" tool so AI assistants can read files by their blobId, like attachments of comments and support tickets. Text and log files are read in parts or searched, gzip files are decompressed and screenshots are returned as images. Of Word, Excel, PowerPoint, OpenDocument and PDF files the text is returned, and a file inside a document can be read as it is stored, for example to check the tags of a document template. PDF files need pdftotext from the package poppler-utils on the server.
+- Core: holidays didn't work for users whose holiday set is a language with a different country code, and for some it used the wrong country, for example El Salvador for Swedish in the calendar. The holiday set is now converted to the right country everywhere: calendar, ticket due dates, billing, leave days and reports. For English and Arabic, which have no country, no holidays are used and the "Could not find holidays" error is no longer logged. Choose a country specific holiday set, like "English / United Kingdom", in your account settings to see holidays. #38368
+- Email: Fixed attaching file and folder from search
+- Core: Added new "isolateFormFields" property to GOUI commponents for excluding nested form fields in a component from a form
+- Maildomains: Fixed invalid domain error when adding aliases
+- Filesearch: since the security update of 6 November, deleting a file that was in the search index failed with "Access denied", because the index checked the permissions of the file after it was already deleted. This also broke opening e-mail attachments, which removes a temporary file. The index of a deleted file is now removed without this check.
+- LDAP authenticator: when the profile contact of a user was deleted, every LDAP sync added a new contact without a link to the user to the "Users" address book. The sync now creates the profile once and links it to the user. Contacts without a user that were added like this aren't removed.
+- LDAP authenticator: the new "archived" key of the ldapMapping config archives users in the LDAP sync, for example when an attribute is missing. Archived users are disabled, removed from groups and shares, and their profile moves to the "Archived users" address book. See the module README.
+- Calendar: Security: when you changed the description, title or location of one occurrence of a private recurring event, other users with access to the calendar could see these details in the event window and through CalDAV and ActiveSync. They now only see the time, like for the other occurrences.
+- Core: images that were resized in the editor, like a logo in a signature, showed at full size when Outlook for Windows quoted the mail in a reply. Outlook ignores the CSS size of images. The editor now also sets the size in the width and height attributes of the image when you insert or resize it. Resize or insert the image again in existing signatures and templates.
+- Calendar: printing the week, workweek and list views failed. The week print gave "headers already sent", the workweek print gave "Failed to parse time string (+undefined days)" when the calendar wasn't in a days view, and the list print gave a TypeError. Printing a calendar without a color of your own no longer fails either.
+- Core: checking module permissions without a logged in user, like the DokuWiki authgroupoffice plugin does, failed with "Permission::findUserRights(): Argument #2 ($userId) must be of type int, null given" since 26.0.58. Without a user it now returns no permissions again.
+- Calendar: deleting an event via CalDAV failed with "The supplied iCalendar datetime value is incorrect: master" when you were only invited to single occurrences of a series. The organizer now gets a decline for each of those occurrences.
+- Core: users were sometimes asked to authenticate again, while they were still logged in, after the browser had been idle or asleep for a while. The server had cleaned up the session and restored it with a new security token. A restored session now gets the same security token.
+- Core: options of cli.php can now also be given with a space instead of "=", like `--language nl` or `-c /etc/groupoffice/config.php`. A negative number still needs "=": `--offset=-1`.
+- Calendar: importing an ICS file with an invitation that is already in GroupOffice created a second copy of the event. Such events are now skipped, like events that are already in the selected calendar.
+- Calendar: Security: the "Change Organizer" permission was only checked in the web client. Users without it could still change or remove the organizer of an event they may edit through the API. The server now refuses this. Give the permission in the calendar module settings to the groups that need it.
+- Calendar: after "Change organizer", the replies of attendees still went to the e-mail address of the previous organizer, with the name of the new organizer. Events that were changed before this update keep the old address until the organizer is changed again.
+- Calendar: opening the .ics attachment of an invitation and clicking "Add" created a second copy of the event in the calendars of all participants. Their replies to the copy went to the user who added it, with the organizer's name. Opening the attachment now shows the event in your calendar, and a copy of an existing invitation can't be created anymore.
+- Calendar: the role of attendees (required, optional, for information, chair) was lost in invitations and imported events
+- Core: new System settings page "Search" to leave items like files, comments and saved e-mails out of the global search. Their keywords are removed from the search index, which saves space and makes searching faster. Existing links keep working. After checking an item again, run "Update search index" in Tools.
+- Calendar: new preference "Print week and workweek in a grid with hours" prints the week and workweek as a grid with hours instead of a list per day.
+- Tasks: fix icon in main panel
+- Core: turning on maintenance mode could fail with "Record has changed since last read" when another request was using a login token at the same moment. Logging out the other users is now retried after a short wait.
+- Core: the global search and the links panel could hang for many minutes on large installations, filling up the database server with slow queries.
+- Core: the global search, the link search and the search fields of the modules start searching automatically from 3 characters. Press enter to search for shorter text.
+- Core: the database stops a search or links query that takes longer than 10 seconds, so slow searches can no longer pile up on the database server. The user is asked to search with a longer text. Change the limit with $config['searchMaxExecutionTime'] in config.php (in seconds, 0 for no limit).
+- Calendar: resource calendars can be exported to an .ics file. Like other calendars, this needs manage permission on the resource. #38305
+- Calendar: the contact and user lists of the Newsletters module can be selected when adding participants to an event, like in the e-mail composer. #38301
+
+16-11-2026: 26.0.61
+- Email: the upgrade failed while rebuilding the cache on servers without the SourceGuardian loader, because the e-mail module loaded the encoded MCP server class.
+
+16-11-2026: 26.0.60
+- Calendar: the printed month view shows the start and end time of an event in front of its title, with leading zeros (09:00-10:30).
+- Core: with a 12-hour clock, time fields saved "12:30 am" as 12:30 in the afternoon and didn't correct hours above 12. They now save 0:30, and an hour above 12 becomes 12.
+- Core: time fields move on from the hours to the minutes while typing, like date fields do, as soon as the hour can't get another digit (for example "14", or "8" which becomes 08). With a 12-hour clock the minutes move on to am/pm.
+- Finance: fixed the error "Cannot assign null to property FinanceDocumentItem::$priceEntryMode" when adding articles with "Add from catalog".
+- Finance: a book has options to show or hide "Reverse charge VAT", the delivery date and the execution date in its documents. New books hide the dates; existing books keep showing them. A hidden field still shows when a document has a value for it.
+- Finance: sales invoices can be put "On hold" in the invoice dialog or, for invoices that are already sent, in the menu of the invoice. No reminders are sent for an invoice on hold and it is left out of the customer's statement.
+- Tasks: the permission "Change lists" is now only needed to create and delete task lists. Users with manage permission on a list can change its name and permissions; write permission is no longer enough for that.
+- Maildomains: a domain has mailbox defaults for auto expunge and full text search, grouped with the default quota. New mailboxes get these settings.
+- Calendar: a new event now selects the calendar's default reminder, also after switching "All day" on or off, instead of "Default".
+- Addressbook: the organizations field of a contact and of the profile in your account settings shows the address book of each organization, so organizations with the same name in different (personal) address books can be told apart.
+- MCP: AI assistants can't send e-mail, also not calendar invitations or replies to support tickets. Text written by others, like an e-mail the assistant reads, could otherwise make it send your data to someone. Colleagues still see meetings in their calendar; you send invitations to others and support replies yourself.
+- Email: security: the API returned the passwords (encrypted) and the OAuth tokens of an e-mail account to every user who may read the account, for example a colleague a mailbox is shared with. With the OAuth tokens they could open the mailbox at the mail provider (Google, Microsoft). They are no longer returned. Mailboxes that use OAuth and were shared with others: disconnect and connect the account again, so new tokens are issued.
+- MCP: AI assistants can search and read e-mail and write drafts in the e-mail accounts you pick per connection. They never send: you check and send the draft yourself. Shared mailboxes are only included when you pick them.
+- MCP: New beta MCP module. AI assistants can communicate via MCP with GroupOffice
+- Core: files added to an item through the API ("attachments") now show up in its files folder right away, count towards the disk quota and require write permission on the folder. An invalid file name, a full quota or a missing permission now returns an error on "attachments". Creating an item with attachments no longer fails. #1367
+- Core: uploading or storing a file with the same content as an existing file, for example someone else's attachment, renamed that existing file, for example when files of an item were used in a template. The existing file now keeps its name.
+- Calendar: the API failed with "Cannot use object of type stdClass as array" when one CalendarEvent/get asked for a recurring event's occurrence and other events, and the leave days module was installed.
+- Files: when a file or folder can't be moved into a folder, an error is now returned instead of adding an entry for something that isn't there.
+- Core: the API now returns an "invalidArguments" error when a filter gets a value of the wrong type, for example true for a user ID, instead of returning wrong results.
+- Projects: the project filter "isResource" is renamed to "forUser". It takes a user ID or a list of user IDs. API clients that use "isResource" must change it.
+- Core: relative times like "5 minutes ago" read naturally in other languages, like "vor 5 Minuten" and "il y a 5 minutes".
+- Core: Several translation errors fixed
+- Core: imported CSV files with only a few accented characters could get garbled characters, like "ﾃ､" instead of "ä".
+- Core: the API documentation at /api/doc.php now shows the parameters and response of all methods, the standard ones like Foo/get, Foo/query and Foo/set and the custom ones of each entity.
+- Calendar: events you participate in another calendar now count as busy in your availability.
+- Core: the API documentation at /api/doc.php now lists the methods of every entity, the type of each property including nested types like addresses, which properties are read only, and the filters with their value type, description and default. The entities are in a searchable menu on the left.
+- Core: the "Created by" and "Modified by" filters now work with a mix of user IDs and names. Filtering on links to two different items at the same time now returns the right results.
+- Calendar: new preference "Show event in category color". When enabled, an event is shown in the color of its category if one calendar is selected and the event has exactly one category.
+- Newsletters: users with only read permission on a list can no longer use the add and delete recipient buttons. A failed change now shows an error instead of doing nothing.
+- Security: this release fixes a large number of security issues that were found in an extensive security review. Some were critical. We advise everyone to update. Please check the points below after updating.
+- Core: If debugging was enabled, remove old debug logs (data/log/debug.log), because they could contain IMAP passwords.
+- OpenID Connect, OAuth2 client: logins are now linked to the user ID at the identity provider. Users who logged in this way before keep working. Other existing users are only linked automatically when the provider says their e-mail address is verified and they are not an administrator and have no GroupOffice password. An administrator can link other users by adding a row with the user ID and client ID to the table "oidc_user" or "oauth2client_openid_user", or by removing the user's password. Microsoft Entra doesn't say whether an address is verified, so this applies to all its users who didn't log in before.
+- OpenID Connect server: the issuer is now the host of the URL in the system settings. Make sure that URL uses the host name that the connected applications use.
+- DAV client: servers in your own network or on localhost are refused. If users sync with such a server, add "$config['davclientAllowInternal'] = true;" to config.php.
+- DAV: syncing calendars, task lists and address books through /dav/ now requires access to the calendar, tasks and CardDAV module.
+- Email: in a shared e-mail account, sending, moving and deleting mail and changing folders require the "Use account" permission, and filters, the out of office reply and sharing folders require "Manage".
+- Multi instance: update the server manager together with its instances.
+- Site, Tickets: "Remember me" on websites made with the site module is removed. Users who used it on a shared computer should change their password.
+- Other changes users may notice: changing your own e-mail or recovery e-mail address asks for the current password, API key tokens are only shown when the key is created, text in CSV exports that starts like a formula gets a ' in front, HTML, SVG and XML files are downloaded instead of shown in the browser, project reports require the finance permission, payment pages only return to pages of the GroupOffice server, OnlyOffice "Save as" no longer overwrites an existing file, and the unused request "files/folder/getURL" is removed (link to "#folder/<id>" instead).
+- Maildomains: Fixed alias and mailbox table scrolling and configuring columns
+
+09-11-2026: 26.0.59
+- Calendar: remove scheduling objects as it was causing loops in caldav with thunderbird
+- Email: Logging in via IMAP/ActiveSync no longer records unchanged passwords in the account history, and the SMTP password is now masked in the history instead of storing its encrypted value
+- Calendar: an invitation from an organizer outside Group-Office that was accepted in a CalDAV client (for example Thunderbird) was treated as the attendee's own event: a cancellation from the organizer was ignored and the attendee could change it for the other local attendees. Updates from the organizer are still applied.
+- Calendar: CalDAV clients could not create a new calendar without a component set or a task list; the server reported success but nothing was created
+- Calendar: when an event was in more than one calendar, a CalDAV client of one user could change the file name of the event for the others, so their clients could no longer find it. Every calendar now keeps its own name for the event.
+- Core: Block user agent AppleExchangeWebServices with 404 as macos users who attempted to setup GroupOffice as an Exchange server hammered on the server with lots of requests
+- Calendar: Security: CalDAV free/busy requests could include busy times of calendars that the requesting user may not see, and other users' calendar lists were filtered with the wrong user's permissions. Free/busy now uses the same rules as the availability in the web interface. No configuration changes are needed.
+- Calendar: CalDAV clients now get an error instead of a success response when saving an event, task or calendar fails
+- Calendar: Security: over CalDAV a user with read-only access to a shared calendar or task list could add, change and delete its events and tasks and rename the calendar. Read-only calendars are now read-only in CalDAV clients. No configuration changes are needed.
+- Calendar: Security: over CalDAV a user who knew the UID of an event (it's in every invitation e-mail) could add that event to their own calendar and change it for everyone, also without access to it. Attendees could change the title, time and participants of an invitation from their CalDAV client. Now only the organizer or users with write access can change an event; attendees can only change their own participation status, reminders and free/busy setting. No configuration changes are needed.
+- Calendar: CalDAV no longer delivers invitations to the schedule inbox of local users. Invitations still appear in the attendee's calendar and are sent by e-mail.
+- Email: Security: a logged-in user with read-only access to a shared email account could run any IMAP command on that account, for example to delete messages or folders, by putting a line break in the message search query. No configuration changes are needed.
+- Files: Security: any logged in user could upload a file to any path the web server can write to, outside their own folder and outside file_storage_path, by putting "../" in the file name or sub folder name of an upload. If a directory served by the web server was writable, this could be used to run arbitrary PHP code on the server.
+- Core: Security: language overrides are no longer loaded. These were PHP files in the admin's home folder (<file_storage_path>/users/admin/language/<package>/<module>/<lang>.php) that the server executed, so anyone who could write to that folder, for example through a share or WebDAV, could run code on the server. If you used them to change texts, those changes are no longer applied and the files can be deleted.
+- Calendar: sort same-time events more consistently when start time is the same
+- Calendar: the invitations panel now shows the date in the user's date and time format, including the year, end time and recurrence of a series
+- Calendar: Security: the title of an invitation was shown as HTML in the invitations panel, so the sender of an invitation could inject HTML or script into the recipient's Group-Office. No configuration changes are needed.
+- Calendar: invitations from an organizer who can't see the invited user (who added them as a contact) did not show in the invitations panel
+- projects2: Fixed permissions error on adding expenses, budgets and income
+- Core: in case of AclOwnerEntity, only allow destroying entities if user has manage permissions
+- Tasks / Support: disable delete button if user has no manage permissions for task / support list.
+
+06-11-2026: 26.0.58
+- Core: On installations created since March 2024 the admin user had no principal, so actions of the admin that create an alert, such as an import or export, failed with a database error. The installer now creates it and the upgrade adds it where it's missing.
+- Core: JSON export created an invalid file because the closing bracket was missing, and a JSON or CSV import could stop at an invalid item while reporting success. Invalid items are now reported as errors and the rest is imported. Imported items no longer get the permissions stored in the JSON file, because those group IDs can point to other groups on the importing system; they get the default permissions with the importing user as owner.
+- Email: Security: a logged in user with access to the e-mail module could write an e-mail message to any path in the data directory (file_storage_path, usually /var/lib/groupoffice), overwriting files of other users. This came from an old, unused "save to file" function in the e-mail composer, which has been removed. No configuration changes are needed.
+- Core: The install/clearcache.php and install/clearapcu.php scripts can no longer be called anonymously. Only the CLI can    
+  trigger them.
+- Core: Security: anyone who could reach /install/ could run the database upgrade again, for example to disable modules that are not covered by the license, or change the license setting. When the database is already up to date, install/upgrade.php and install/license.php now require you to be logged in as an administrator. When an upgrade is pending it can still be started without logging in. The installer now logs in the new administrator before showing the license page.
+- Maildomains: Added script to correct Maildir path if they are still in the old way where home and maildir is the same.
+- Calendar: add '30 minutes before' as a reminder option
+- Email: Security: Check write permission when saving file to folder. Only read permission was checked.
+- Files: Security: Check read permission when reading file meta data
+- Calendar: Security: Check write permissions before reloading an external calendar
+- File: Security: Check write permission in replace() method before overwriting data on disk
+- Forms: Security: Missing ACL check on download spreadsheet.
+- Email: Security: Stored XSS fixed
+
+02-11-2026: 26.0.57
+- Calendar: Deleting an invitation from your calendar now declines it instead of removing it, so opening the invitation again does not add it back in. Declined invitations can still be deleted when "Show events that you have declined" is on.
+- Calendar: When a participant deleted an invitation, for example from a phone via CalDAV or with "Save only", the organizer still saw "needs action" for that participant. Deleting it now sets the participant to declined in the organizer's event.
+- Core: Security: files and folders created by GroupOffice in the data directory (/var/lib/groupoffice), such as ActiveSync state, cached scripts and user files, could be world-writable (0666/0777) because Group-Office set the umask to 0. Other local accounts on the server could modify them. Group-Office now uses the umask of the web server or PHP-FPM (usually 0022). file_create_mode and folder_create_mode in config.php still apply to the files module. Existing files keep their permissions; fix them with: find /var/lib/groupoffice -xdev -perm -o+w ! -type l -exec chmod o-w {} +
+- Core: west panel flyout had incorrect background color in dark mode
+- Finance: require document to be "Sent" (sentAt != null) to be included in statements
+- Finance: Add customer filter to payments
+- Notes: Write notes in Markdown. New notes can switch between the HTML and Markdown editor and the default editor can be set in the notes settings. Existing notes keep their type.
+- Notes: Zoom images when clicked
+- API keys: mask access token in the history log
+- Projects3: Only show projects2 migrate button to admin users
+- Calendar: Fixed EXCEPTION: ErrorException: Uninitialized string offset 0 in vendor/sabre/vobject/lib/DateTimeParser.php
+- Core: Fixed security issue where static methods could be called from the web
+- Core: fix Entity/export with ids exports records the user may not read
+- Core: Security: on installations that log in users with LDAP, anyone who knew a username could log in as that user over CalDAV, CardDAV and WebDAV with an empty password if the LDAP server allows "unauthenticated binds". This gave access to the user's calendars, address books and files, also when the user has two-factor authentication. Active Directory may allow these binds by default; OpenLDAP doesn't unless configured to. The web login and ActiveSync were not affected. Empty passwords are now always rejected. We also recommend disabling unauthenticated binds on your LDAP server. If you can't update right away, enable "Force app passwords" in System settings > Authentication to block this.
+- Core: Don't use eval() in export columns
+- Core: Security: a logged-in user could use batch edit, merge and link requests, to change records that have no permissions of their own. Batch edit is now limited to records that are protected by permissions, except for admins.
+- Site: Security: a user with access to the site module could run PHP code on the server by giving site content a crafted title.
+- Pr2analyzer: Security: a user with access to the project time report could run PHP code on the server.
+- Billing: Security: a user with access to billing could run PHP code on the server when adding products as items.
+- Legacy calendar time tracking: Security: a user who can name projects or tasks could run PHP code on the server when time tracking of an event was opened.
+- Savemailas: Security: a logged-in user could download any folder on the server as a zip file, including other users' files, through the "zip of attachments" link of a saved e-mail. Attachment names starting with "-" could also be passed to the zip command as options.
+- Core: Security: file names starting with "-", like e-mail attachment names, could be passed to the zip command as options when PHP's ZipArchive is not installed.
+- Core: Security: templates (labels, e-mail, PDF and newsletter templates) could read any database table, including password hashes, and could show items the user has no permission to see. The "selectTable", "select" and "where" template filters have been removed, so templates that use them must be changed. "find", "entity" and "findEntity" now only return items the user may read.
+- Core: Security: exports and saved exports accepted any PHP class name from the client, so a logged-in user could make the server create objects of any class.
+- Core: Security: legacy forms accepted an unused "importController" option that a logged-in user could use to run other controllers, for example to start a projects migration.
+- Site: Security: removed file uploads on the website ticket pages. The upload address was open to anyone without logging in.
+- Core: Security: legacy imports could read and change any file on the server that the web server may write, for example other users' files. Over the web only uploaded files can be imported now.
+- Core: Security: the JMAP API could call constructors and classes that are not API controllers, in some cases without logging in.
+- Documenttemplates: Security: file names inside an uploaded template could be passed to the zip command as options.
+- Core: zipping a folder left out hidden files in subfolders when PHP's ZipArchive was used.
+- Calendar: Improved month print view
+
+26-10-2026: 26.0.56
+- Core: Security: CardDAV/CalDAV clients that search the user directory (like eM Client) were shown names and e-mail addresses of all users that are visible to them for any search text, and also of matching users they have no permission to see. eM Client showed these as recipient suggestions.
 - Files: Fixed security issue where logged in user could read any contact name
 - Core: permissionLevel filter: the admin-only guard on permissionLevelUserId / permissionLevelGroups never fires #1593
 - Mollie: Fixed deadlock and possible duplicate payment when the webhook and return page run simultaneously
 - Core: SSE connections of closed or hidden browser tabs are released within a few seconds instead of lingering and holding a PHP worker
+- Calendar: Caldav didn't import free or busy status. Causing it always to become busy after a change.
+- Calendar: prevent load error when opening link details from Ext modules
 
 20-10-2026: 26.0.55
 - Calendar: Fixed "Column entityId cannot be null" error and a "forbidden" error on the accept link in the invitation e-mail when moving a single occurrence of a recurring event with participants.
@@ -36,6 +351,7 @@
 - Core: The whole username must consist of the allowed characters (a-z, 0-9, -, _, ., @). Before, one allowed character was enough. This also applies to accounts that are created by OpenID Connect, LDAP or IMAP logins. Existing users are not affected until their username is changed.
 - Core: clear token cache when user deletes clients
 - Core: Fixed duplicate update requests when switching back to a tab that had been open for a while
+- Calendar: fixed TypeError when replying via the invite link
 
 15-10-2026: 26.0.54
 - Core: update cleanup script

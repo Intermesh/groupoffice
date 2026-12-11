@@ -13,6 +13,29 @@ use PHPMailer\PHPMailer\Exception;
  * @copyright Intermesh BV
  */
 class PHPMailerSMTP extends \PHPMailer\PHPMailer\SMTP {
+
+	/**
+	 * Throw a clear error when a login is set but the server doesn't offer authentication
+	 *
+	 * PHPMailer only reports "Could not authenticate". This is a misconfiguration: the login must be removed when
+	 * the server accepts mail without one, or the encryption must be set when the server only offers authentication
+	 * after STARTTLS.
+	 *
+	 * @inheritDoc
+	 * @throws Exception When the server doesn't offer authentication
+	 */
+	public function authenticate($username, $password, $authtype = null, $OAuth = null)
+	{
+		if (is_array($this->server_caps) && array_key_exists('EHLO', $this->server_caps) && !array_key_exists('AUTH', $this->server_caps)) {
+			// A server doesn't offer STARTTLS on a connection that is encrypted already
+			if ($this->getServerExt('STARTTLS')) {
+				throw new Exception(go()->t("The SMTP server doesn't offer authentication on an unencrypted connection. Set the encryption to TLS."));
+			}
+			throw new Exception(go()->t("The SMTP server doesn't offer authentication. Turn off authentication in the SMTP settings if the server accepts mail without a login."));
+		}
+
+		return parent::authenticate($username, $password, $authtype, $OAuth);
+	}
 	public function data($msg_data)
 	{
 		//This will use the standard timelimit

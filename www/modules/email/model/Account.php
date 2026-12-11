@@ -175,7 +175,12 @@ class Account extends \GO\Base\Db\ActiveRecord
 	 * @throws GO\Base\Mail\Exception\MailboxNotFound
 	 */
 	protected function beforeSave() {
-		if($this->isModified('password')){	
+		// Setting the same plain text password again (e.g. on every IMAP / ActiveSync login) should not
+		// re-encrypt it. That would register a modification and log ciphertext in the history.
+		$this->resetUnchangedPassword('password');
+		$this->resetUnchangedPassword('smtp_password');
+
+		if($this->isModified('password')){
 			$encrypted = \GO\Base\Util\Crypt::encrypt($this->password);
 			if($encrypted){
 				$this->password = $encrypted;
@@ -221,11 +226,35 @@ class Account extends \GO\Base\Db\ActiveRecord
 			$mod['password'] = ['***', '***'];
 		}
 
-		if(isset($mod['smtpPassword'])) {
-			$mod['smtpPassword'] = ['***', '***'];
+		if(isset($mod['smtp_password'])) {
+			$mod['smtp_password'] = ['***', '***'];
 		}
 
 		return $mod;
+	}
+
+	/**
+	 * Clear the modification of an encrypted password attribute when the new plain text value equals the
+	 * stored one.
+	 *
+	 * @param string $attributeName "password" or "smtp_password"
+	 */
+	private function resetUnchangedPassword(string $attributeName): void
+	{
+		if($this->getIsNew() || !$this->isModified($attributeName)) {
+			return;
+		}
+
+		$old = $this->getOldAttributeValue($attributeName);
+		$new = $this->$attributeName;
+		// Only for encrypted old values, so legacy plain text passwords still get encrypted on save.
+		if(empty($old) || !is_string($old) || !str_starts_with($old, '{GOCRYPT') || !is_string($new) || $new === '') {
+			return;
+		}
+
+		if(hash_equals(\go\core\util\Crypt::decrypt($old), $new)) {
+			$this->resetAttribute($attributeName);
+		}
 	}
 
 
@@ -378,6 +407,22 @@ class Account extends \GO\Base\Db\ActiveRecord
 	}
 
 	/**
+	 * Throw an AccessDenied exception when the current user doesn't have the given permission level on this account.
+	 *
+	 * Use Acl::CREATE_PERMISSION ("Use account") for sending and changing mail, ACL_DELEGATED_PERMISSION for marking
+	 * mail as read or flagged and Acl::MANAGE_PERMISSION for managing the account, for example filters or folder sharing.
+	 *
+	 * @param int $level \GO\Base\Model\Acl::*_PERMISSION or self::ACL_DELEGATED_PERMISSION
+	 * @throws \GO\Base\Exception\AccessDenied
+	 */
+	public function requirePermissionLevel(int $level): void
+	{
+		if(!$this->checkPermissionLevel($level)) {
+			throw new \GO\Base\Exception\AccessDenied();
+		}
+	}
+
+	/**
 	 * Open a connection to the imap server.
 	 *
 	 * @param string $mailbox
@@ -466,7 +511,13 @@ class Account extends \GO\Base\Db\ActiveRecord
 			$useTLS = $this->imap_encryption == 'tls' ? true : false;
 			$useSSL = $this->imap_encryption == 'ssl' ? true : false;
 
-			$this->_imap->connect($this->host, $this->port, $this->username, $this->decryptPassword(), $useSSL, $useTLS, $auth, $token);
+			try {
+				$this->_imap->connect($this->host, $this->port, $this->username, $this->decryptPassword(), $useSSL, $useTLS, $auth, $token);
+			} catch (\Throwable $e) {
+				// don't keep the failed connection for the next call
+				$this->_imap = null;
+				throw $e;
+			}
 		} else {
 			$this->_imap->checkConnection();
 		}
@@ -534,6 +585,29 @@ class Account extends \GO\Base\Db\ActiveRecord
 				'default'=>1,
 				'account_id'=>$this->id
 		));
+	}
+
+	/**
+	 * The ID of the default e-mail template for new messages from this account
+	 *
+	 * The template set for the account, or else the default template of the current user. 0 means no template.
+	 *
+	 * @param bool $createUserDefault Save a default for the user when they have none yet. It gets the first template.
+	 */
+	public function getDefaultTemplateId(bool $createUserDefault = false): int
+	{
+		$forAccount = DefaultTemplateForAccount::model()->findByPk($this->id);
+		if ($forAccount && $forAccount->template_id) {
+			return (int) $forAccount->template_id;
+		}
+
+		$forUser = DefaultTemplate::model()->findByPk(GO::user()->id);
+		if (!$forUser && $createUserDefault) {
+			$forUser = new DefaultTemplate();
+			$forUser->user_id = GO::user()->id;
+			$forUser->save();
+		}
+		return $forUser ? (int) $forUser->template_id : 0;
 	}
 
 	public function saveToSentItems(\GO\Base\Mail\Message $message, $params = []) {

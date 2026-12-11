@@ -7,6 +7,7 @@ use Exception;
 use GO\Base\Exception\AccessDenied;
 use go\core\App;
 use go\core\ErrorHandler;
+use go\core\http\PostResponseProcessor;
 use go\core\model\Alert;
 use go\core\model\Module;
 use go\core\orm\Property;
@@ -97,17 +98,39 @@ abstract class Entity  extends OrmEntity {
 	 *
 	 * eg."1:2"
 	 *
-	 * @todo ACL state should be per entity and not global. eg. Notebook should return highest mod seq of acl's used by note books.
-	 * @param null $entityState
+	 * ACL entities have a state per user, see {@see \go\core\acl\model\AclEntity::getState()}.
+	 *
+	 * @param int|null $entityState
 	 * @return string
 	 */
 	public static function getState($entityState = null): string
 	{
 		$state = ($entityState ?? static::entityType()->getHighestModSeq()) . ':';
-		
-		$state .= static::getMapping()->hasUserTable  ? static::entityType()->getHighestUserModSeq() : "0";		
+
+		$state .= static::getMapping()->hasUserTable  ? static::entityType()->getHighestUserModSeq() : "0";
 
 		return self::appendCacheCleared($state);
+	}
+
+	/**
+	 * The state of all changes, the same for every user. Use it for a value that must change on every change, for
+	 * example a CalDAV ctag that is stored for other users too. {@see getState()} of ACL entities is per user.
+	 *
+	 * @return string
+	 */
+	public static function getGlobalState(): string
+	{
+		return static::getState();
+	}
+
+	/**
+	 * The modSeq of the entity part of {@see getState()} for the current user
+	 *
+	 * @return int
+	 */
+	protected static function getStateModSeq(): int
+	{
+		return static::entityType()->getHighestModSeq();
 	}
 
   /**
@@ -461,11 +484,35 @@ abstract class Entity  extends OrmEntity {
 		 	->groupWhere()
 			->andWhere($query->getTableAlias() . '.filesFolderId', '!=', null);
 
-		 $ids = $idsQuery->all();
+		$ids = $idsQuery->all();
+		if (empty($ids)) {
+			return true;
+		}
 
+		// Deleting folders is slow, so it's done after the response. The IDs must be read now, because they're gone with
+		// the entities.
+		PostResponseProcessor::get()->addTask(function () use ($ids) {
+			static::internalDeleteFilesFolders(static::unreferencedFolderIds($ids));
+		});
 
+		return true;
+	}
 
-		return static::internalDeleteFilesFolders($ids);
+	/**
+	 * Leave out the folders that entities still use, for example when the delete was rolled back
+	 *
+	 * @param int[] $folderIds
+	 * @return int[]
+	 */
+	protected static function unreferencedFolderIds(array $folderIds): array
+	{
+		$referenced = go()->getDbConnection()
+			->selectSingleValue('filesFolderId')
+			->from(static::getMapping()->getPrimaryTable()->getName())
+			->where('filesFolderId', 'IN', $folderIds)
+			->all();
+
+		return array_values(array_diff($folderIds, $referenced));
 	}
 
 	protected static function internalDeleteFilesFolders(array $folderIds): bool
@@ -651,21 +698,27 @@ abstract class Entity  extends OrmEntity {
 		//states are the main entity state combined with user table states. {@see Mapping::addUserTable()}
 		$states = static::parseState($sinceState);
 
-		//find the old state changelog entry
-		if($states[0]['modSeq']) { //If state == 0 then we don't need to check this
-			
-			$stmt = (new Query())
-							->select("modSeq")
-							->from("core_change")
-							->where(["entityTypeId" => $entityType->getId()])
-							->andWhere('modSeq', '=', $states[0]['modSeq']);
+		// Check that the changes since this state are still there. A state can't be newer than the highest modSeq, which is
+		// reset when the entity type must be synced again. The garbage collector removes old changes up to changesGcModSeq.
+		// The state of a user is the modSeq of the last change the user can see, so it can be older than other changes
+		// that are still there. If state == 0 we don't need to check this.
+		if($states[0]['modSeq']) {
+			$modSeqs = (new Query())
+				->select("highestModSeq, changesGcModSeq")
+				->from("core_entity")
+				->where('id', '=', $entityType->getId())
+				->single();
 
-			$change = $stmt->single();
+			// A user that didn't see a change for longer than the garbage collector keeps changes has a state below
+			// changesGcModSeq. Nothing the user can see was removed while the state of the user is still at it, for example
+			// when only the ACL part of the state changed. Otherwise the client would reset its data every time.
+			$removed = $modSeqs && $states[0]['modSeq'] < (int) $modSeqs['changesGcModSeq']
+				&& $states[0]['modSeq'] < static::getStateModSeq();
 
-			if(!$change) {			
+			if(!$modSeqs || $states[0]['modSeq'] > (int) $modSeqs['highestModSeq'] || $removed) {
 				throw new CannotCalculateChanges("Can't calculate changes for '" . $entityType->getName() . "' with state: ". $sinceState .' ('.$states[0]['modSeq'].')');
 			}
-		}	
+		}
 		
 
 			

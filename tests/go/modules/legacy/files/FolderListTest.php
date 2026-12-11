@@ -1,0 +1,79 @@
+<?php
+
+namespace go\modules\legacy\files;
+
+use go\core\auth\TemporaryState;
+use go\core\model\User;
+use GO\Base\Exception\NotFound;
+use GO\Files\Controller\FolderController;
+use GO\Files\Model\Folder;
+use PHPUnit\Framework\TestCase;
+
+class FolderListTest extends TestCase
+{
+	/**
+	 * Listing a folder that doesn't exist must give a "not found" error instead of a PHP error about reading a
+	 * property of false (#38403)
+	 */
+	public function testListMissingFolderThrowsNotFound(): void
+	{
+		$authState = go()->getAuthState();
+		go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
+		\GO::session()->setCurrentUser(User::ID_SUPER_ADMIN);
+
+		try {
+			$controller = new FolderController();
+			$method = new \ReflectionMethod($controller, 'actionList');
+
+			$this->expectException(NotFound::class);
+			$method->invoke($controller, ['folder_id' => 2147483647]);
+		} finally {
+			go()->setAuthState($authState);
+		}
+	}
+
+	/**
+	 * A WebDAV lock that expired, like when Office didn't unlock the file after closing it, must not show as locked in
+	 * the file list. An active lock must (#38430)
+	 */
+	public function testExpiredLockIsNotListedAsLocked(): void
+	{
+		$authState = go()->getAuthState();
+		go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
+		\GO::session()->setCurrentUser(User::ID_SUPER_ADMIN);
+		$disableModelCache = \GO::$disableModelCache;
+		\GO::$disableModelCache = true;
+
+		$homeFolder = Folder::model()->findHomeFolder(\GO\Base\Model\User::model()->findByPk(User::ID_SUPER_ADMIN));
+		$folder = $homeFolder->addFolder(uniqid('locktest'));
+
+		try {
+			file_put_contents($folder->fsFolder->path() . '/expired.docx', 'content');
+			$expired = $folder->addFile('expired.docx');
+			$expired->lock('expired-dav-token');
+			$expired->lock_expires_at = time() - 60;
+			$this->assertTrue($expired->save(true));
+
+			file_put_contents($folder->fsFolder->path() . '/active.docx', 'content');
+			$active = $folder->addFile('active.docx');
+			$active->lock('active-dav-token');
+			$this->assertTrue($active->save(true));
+
+			$controller = new FolderController();
+			$method = new \ReflectionMethod($controller, 'actionList');
+			$response = $method->invoke($controller, ['folder_id' => $folder->id]);
+
+			$lockedUserIds = [];
+			foreach ($response['results'] as $record) {
+				$lockedUserIds[$record['name']] = $record['locked_user_id'];
+			}
+
+			$this->assertEquals(0, $lockedUserIds['expired.docx']);
+			$this->assertEquals(User::ID_SUPER_ADMIN, $lockedUserIds['active.docx']);
+		} finally {
+			$folder->delete(true);
+			\GO::$disableModelCache = $disableModelCache;
+			go()->setAuthState($authState);
+		}
+	}
+}

@@ -144,6 +144,7 @@ CREATE TABLE `core_entity` (
   `name` varchar(190) NOT NULL,
   `clientName` varchar(190) DEFAULT NULL,
   `highestModSeq` int(11) NOT NULL DEFAULT 0,
+  `changesGcModSeq` int(11) NOT NULL DEFAULT 0,
   `defaultAclId` INT NULL DEFAULT NULL
 ) ENGINE=InnoDB;
 
@@ -494,7 +495,8 @@ ALTER TABLE `core_acl_group`
 ALTER TABLE `core_acl_group_changes`
 #   ADD PRIMARY KEY (`id`),
   ADD KEY `aclId` (`aclId`,`groupId`,`modSeq`),
-  ADD KEY `group` (`groupId`);
+  ADD KEY `group` (`groupId`),
+  ADD KEY `groupId_modSeq` (`groupId`,`modSeq`);
 
 ALTER TABLE `core_auth_method`
   ADD PRIMARY KEY (`id`),
@@ -976,7 +978,9 @@ CREATE TABLE `core_oauth_client` (
   `isConfidential` tinyint(1) NOT NULL,
   `name` varchar(128) COLLATE utf8mb4_unicode_ci NOT NULL,
   `redirectUri` text COLLATE utf8mb4_unicode_ci NOT NULL,
-  `secret` varchar(128) CHARACTER SET ascii COLLATE ascii_bin DEFAULT NULL
+  `secret` varchar(128) CHARACTER SET ascii COLLATE ascii_bin DEFAULT NULL,
+  `registration` varchar(16) CHARACTER SET ascii COLLATE ascii_bin DEFAULT NULL,
+  `modifiedAt` datetime DEFAULT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 --
@@ -1181,11 +1185,18 @@ CREATE TABLE `core_permission` (
           ON UPDATE NO ACTION)
     ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-create index core_change_modSeq_entityTypeId_entityId_destroyed_index
-    on core_change (modSeq, entityTypeId, entityId, destroyed);
+-- create index core_change_modSeq_entityTypeId_entityId_destroyed_index
+--     on core_change (modSeq, entityTypeId, entityId, destroyed);
+--
+-- create index core_change_user_modSeq_userId_entityTypeId_entityId_index
+--     on core_change_user (modSeq, userId, entityTypeId);
 
-create index core_change_user_modSeq_userId_entityTypeId_entityId_index
-    on core_change_user (modSeq, userId, entityTypeId);
+
+ALTER TABLE core_change
+    ADD INDEX aclId_entityTypeId_modSeq (aclId, entityTypeId, modSeq, entityId, destroyed);
+
+ALTER TABLE core_change_user
+    ADD INDEX userId_entityTypeId_modSeq (userId, entityTypeId, modSeq, entityId);
 
 
 alter table core_customfields_field_set
@@ -1318,3 +1329,20 @@ CREATE TABLE `core_app_password_scope`
             ON DELETE CASCADE
             ON UPDATE NO ACTION
 );
+CREATE TABLE `core_acl_modseq`
+(
+    `entityTypeId` INT(11) NOT NULL,
+    `aclId`        INT(11) NOT NULL,
+    `modSeq`       INT(11) NOT NULL,
+    PRIMARY KEY (`entityTypeId`, `aclId`),
+    KEY `aclId` (`aclId`),
+    KEY `entityTypeId_modSeq` (`entityTypeId`, `modSeq`),
+    CONSTRAINT `core_acl_modseq_core_entity`
+        FOREIGN KEY (`entityTypeId`)
+            REFERENCES `core_entity` (`id`)
+            ON DELETE CASCADE,
+    CONSTRAINT `core_acl_modseq_core_acl`
+        FOREIGN KEY (`aclId`)
+            REFERENCES `core_acl` (`id`)
+            ON DELETE CASCADE
+) ENGINE = InnoDB;

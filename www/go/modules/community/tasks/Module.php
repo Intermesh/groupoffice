@@ -13,6 +13,7 @@ use go\core\orm\Relation;
 use go\core\model;
 use go\core\model\Group;
 use go\core\model\Link;
+use go\core\demo\Scenario;
 use go\core\model\Permission;
 use go\core\model\User;
 use go\core\orm\exception\SaveException;
@@ -116,12 +117,56 @@ class Module extends core\Module {
 		}
 	}
 
+	/**
+	 * Creates the tasks of the demo scenario. Project tasks go in the task list of the projects.
+	 *
+	 * @throws SaveException
+	 * @throws Exception
+	 */
 	public function demo(Generator $faker)
 	{
-		$tasklists = TaskList::find()->where(['role' => TaskList::List]);
+		$first = Scenario::tasks()[0][0];
+		if (Task::find()->where('title', '=', $first)->single()) {
+			return;
+		}
 
-		foreach($tasklists as $tasklist) {
-			$this->demoTasks($faker, $tasklist);
+		foreach (Scenario::tasks() as [$title, $responsible, $due, $percentComplete, $projectKey, $contactKey]) {
+			echo ".";
+			$user = Scenario::user($responsible);
+			$project = Scenario::project($projectKey);
+
+			$task = new Task();
+			$task->title = $title;
+			if ($project) {
+				$task->tasklistId = \go\modules\business\projects3\model\ProjectBook::findById($project->bookId)->tasklistId;
+				$task->projectId = $project->id;
+				foreach ($project->milestones as $milestone) {
+					if ($milestone->dueAt >= Scenario::day($due)) {
+						$task->mileStoneId = $milestone->id;
+						break;
+					}
+				}
+			} else {
+				$task->tasklistId = $user->tasksSettings->getDefaultTasklistId();
+			}
+			$task->createdBy = $project ? Scenario::userId('olivia') : $user->id;
+			$task->createdAt = Scenario::day(min($due, 0) - 6, '09:15');
+			$task->start = Scenario::day($due - 4);
+			$task->due = Scenario::day($due);
+			$task->responsibleUserId = $user->id;
+			$task->percentComplete = $percentComplete;
+			$task->setProgress($percentComplete == 100 ? 'completed' : ($percentComplete > 0 ? 'in-progress' : 'needs-action'));
+			if ($due < 0 && $percentComplete < 100) {
+				$task->priority = Task::PRIORITY_HIGH;
+			}
+
+			if (!$task->save()) {
+				throw new SaveException($task);
+			}
+
+			if ($contactKey) {
+				Scenario::link($task, Scenario::person($contactKey));
+			}
 		}
 	}
 

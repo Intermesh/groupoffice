@@ -5,6 +5,7 @@ namespace go\core\orm;
 use DateTime;
 use Exception;
 use GO\Base\Db\ActiveRecord;
+use go\core\acl\model\AclEntity;
 use go\core\acl\model\AclOwnerEntity;
 use go\core\App;
 use go\core\auth\Method;
@@ -168,14 +169,22 @@ class EntityType implements ArrayableInterface {
 			}
 			$record['id'] = go()->getDbConnection()->getPDO()->lastInsertId();
 
-			go()->getCache()->delete('entity-types');
-
 			$e = new static;
 			$e->className = $className;
 			$e->id = $record['id'];
 			$e->moduleId = $record['moduleId'];
 			$e->clientName = $record['clientName'];
 			$e->name = $record['name'];
+
+			// Add it to the cache instead of deleting the cache. Rebuilding it would create new objects for all entity
+			// types, while entities keep using the old ones in Entity::entityType(), so their mod sequences would differ.
+			$i = count($c['models']);
+			$c['models'][] = $e;
+			$c['id'][$e->getId()] = $i;
+			$c['name'][$e->getName()] = $i;
+			if(!go()->getInstaller()->isInProgress()) {
+				go()->getCache()->set('entity-types', $c);
+			}
 
 			return $e;
 		}
@@ -252,6 +261,274 @@ class EntityType implements ArrayableInterface {
 	}
 
 	/**
+	 * Highest modSeq per user, with the global modSeq it was calculated for
+	 *
+	 * @var array<int, array{int, int}> userId => [global modSeq, modSeq of the user]
+	 */
+	private array $highestModSeqForUser = [];
+
+	/**
+	 * The user to calculate a per user JMAP state for. Null when the state is global: without a user (CLI) and for admins,
+	 * who see all changes.
+	 *
+	 * @return int|null
+	 */
+	public static function getUserIdForUserState(): ?int
+	{
+		$authState = go()->getAuthState();
+		$userId = $authState?->getUserId();
+		if(!$userId || $authState->isAdmin()) {
+			return null;
+		}
+
+		return (int) $userId;
+	}
+
+	/**
+	 * The highest modSeq of the changes that the current user can see. It only changes when something changed in an ACL
+	 * the user has read access to, so clients don't fetch changes that aren't there for them.
+	 *
+	 * It uses the same ACL filter as {@see \go\core\acl\model\AclEntity::getEntityChangesQuery()}. Without a user and for
+	 * admins it returns {@see getHighestModSeq()}.
+	 *
+	 * Every SSE connection checks the state after a change, and so does every JMAP request, so this runs often for every
+	 * connected user. A user can read many ACLs, for example 20,000 calendars. To keep it cheap:
+	 *
+	 * - The result is kept in the process and in APCu, so all processes of the user share it.
+	 * - After a push it only looks at the ACLs that changed since the global modSeq of the previous result.
+	 * - Without a previous result it walks the changed ACLs from new to old until it finds one the user can read.
+	 *
+	 * @return int
+	 */
+	public function getHighestModSeqForUser(): int
+	{
+		$userId = self::getUserIdForUserState();
+		if($userId === null) {
+			return $this->getHighestModSeq();
+		}
+
+		// Nothing changed for anyone while the global modSeq is the same. This also clears the value after a push and
+		// after clearCache().
+		$global = $this->getHighestModSeq();
+		$previous = $this->highestModSeqForUser[$userId] ?? null;
+		if(isset($previous) && $previous[0] === $global) {
+			return $previous[1];
+		}
+
+		// Another process of the user may have a newer result
+		$cacheKey = self::userStateCacheEnabled() ? $this->userStateCacheKey($userId) : null;
+		if(isset($cacheKey)) {
+			$cached = apcu_fetch($cacheKey, $success);
+			if($success && (!isset($previous) || $cached[0] > $previous[0])) {
+				$previous = $cached;
+			}
+		}
+
+		if(isset($previous) && $previous[0] === $global) {
+			$this->highestModSeqForUser[$userId] = $previous;
+			return $previous[1];
+		}
+
+		self::$modSeqQueries++;
+
+		// A lower global modSeq means the sync state was reset, so the previous result is no longer valid
+		$modSeq = isset($previous) && $previous[0] < $global
+			? $this->getChangedModSeqForUser($userId, $previous[0], $global)
+			: null;
+
+		if(isset($modSeq)) {
+			// Losing access to an ACL doesn't lower the state. The state is a point up to which the client has all changes
+			// it can see, so a higher value up to the global modSeq is valid too.
+			$modSeq = max($previous[1], $modSeq);
+		} else {
+			$modSeq = $this->findLatestModSeqForUser($userId, $global) ?? $this->getAllAclsModSeqForUser($global);
+		}
+
+		$this->highestModSeqForUser[$userId] = [$global, $modSeq];
+		if(isset($cacheKey)) {
+			apcu_store($cacheKey, [$global, $modSeq], 3600);
+		}
+
+		return $modSeq;
+	}
+
+	/**
+	 * The per user state can be shared between processes. CLI processes have their own APCu cache, if it's enabled.
+	 */
+	private static function userStateCacheEnabled(): bool
+	{
+		return function_exists('apcu_enabled') && apcu_enabled();
+	}
+
+	/**
+	 * APCu key for the result of {@see getHighestModSeqForUser()}: [global modSeq, modSeq of the user]
+	 */
+	private function userStateCacheKey(int $userId): string
+	{
+		return go()->getConfig()['db_name'] . '_acl_user_modseq_' . $this->id . '_' . $userId;
+	}
+
+	/**
+	 * Above this number of changed ACLs {@see getChangedModSeqForUser()} gives up and the state is calculated without the
+	 * previous result.
+	 */
+	const MAX_CHANGED_ACLS = 1000;
+
+	/**
+	 * Number of ACLs per query of {@see findLatestModSeqForUser()}
+	 */
+	private static int $aclWalkBatchSize = 500;
+
+	/**
+	 * Maximum number of queries of {@see findLatestModSeqForUser()} before it gives up
+	 */
+	const MAX_ACL_WALK_BATCHES = 4;
+
+	/**
+	 * The highest modSeq of the ACLs that changed after $since that the user can read.
+	 *
+	 * @param int $userId
+	 * @param int $since The global modSeq of the previous check
+	 * @param int $global The current global modSeq
+	 * @return int|null 0 when the user can't see any of the changes, null when too many ACLs changed
+	 */
+	private function getChangedModSeqForUser(int $userId, int $since, int $global): ?int
+	{
+		// Uses the index on entityTypeId and modSeq
+		$changed = (new Query())
+			->select('aclId, modSeq')
+			->from('core_acl_modseq')
+			->where('entityTypeId', '=', $this->id)
+			->andWhere('modSeq', '>', $since)
+			->andWhere('modSeq', '<=', $global)
+			->limit(self::MAX_CHANGED_ACLS + 1)
+			->fetchMode(PDO::FETCH_KEY_PAIR)
+			->all();
+
+		if(count($changed) > self::MAX_CHANGED_ACLS) {
+			return null;
+		}
+
+		return $this->getHighestVisibleModSeq($userId, $changed);
+	}
+
+	/**
+	 * Walks the ACLs from the last change back and returns the modSeq of the first one the user can read.
+	 *
+	 * A user that can read many ACLs, like everyone's calendars, usually finds one in the first batch. A user that can
+	 * read only a few ACLs may not, then it gives up after {@see MAX_ACL_WALK_BATCHES}.
+	 *
+	 * @param int $userId
+	 * @param int $global The current global modSeq
+	 * @return int|null null when it gave up
+	 */
+	private function findLatestModSeqForUser(int $userId, int $global): ?int
+	{
+		for($batch = 0; $batch < self::MAX_ACL_WALK_BATCHES; $batch++) {
+			// Uses the index on entityTypeId and modSeq backwards. Rows newer than the global modSeq are from a push that
+			// committed after it was read. Leave them for the next check, which looks at the rows after this global modSeq.
+			$acls = (new Query())
+				->select('aclId, modSeq')
+				->from('core_acl_modseq')
+				->where('entityTypeId', '=', $this->id)
+				->andWhere('modSeq', '<=', $global)
+				// aclId makes the order the same in every batch, for ACLs with the same modSeq
+				->orderBy(['modSeq' => 'DESC', 'aclId' => 'DESC'])
+				->limit(self::$aclWalkBatchSize)
+				->offset($batch * self::$aclWalkBatchSize)
+				->fetchMode(PDO::FETCH_KEY_PAIR)
+				->all();
+
+			// The batches are in order of modSeq, so the first one the user can read has the highest
+			$modSeq = $this->getHighestVisibleModSeq($userId, $acls);
+			if($modSeq > 0 || count($acls) < self::$aclWalkBatchSize) {
+				return $modSeq;
+			}
+		}
+
+		return null;
+	}
+
+	/**
+	 * The highest modSeq of all ACLs the user can read. The cost of this query grows with the number of ACLs of the
+	 * user, so it's only used when {@see findLatestModSeqForUser()} gives up, which is for users with few ACLs.
+	 *
+	 * @param int $global The current global modSeq
+	 * @return int
+	 */
+	private function getAllAclsModSeqForUser(int $global): int
+	{
+		// Rows newer than the global modSeq are from a push that committed after it was read. Leave them for the next
+		// check, which looks at the rows after this global modSeq.
+		$query = (new Query())
+			->selectSingleValue('MAX(am.modSeq)')
+			->from('core_acl_modseq', 'am')
+			->where('am.entityTypeId', '=', $this->id)
+			->andWhere('am.modSeq', '<=', $global);
+		Acl::applyToQuery($query, 'am.aclId', $this->getStateAclLevel());
+
+		return (int) $query->single();
+	}
+
+	/**
+	 * The permission level a user needs on an ACL for its changes, see {@see AclEntity::getChangesAclLevel()}
+	 *
+	 * @return int
+	 */
+	private function getStateAclLevel(): int
+	{
+		return is_a($this->className, AclEntity::class, true)
+			? $this->className::getChangesAclLevel()
+			: Acl::LEVEL_READ;
+	}
+
+	/**
+	 * The highest modSeq of the given ACLs that the user can read.
+	 *
+	 * It doesn't join the ACLs of the user in one query. The optimizer estimates the number of ACLs of a user from index
+	 * statistics, which can be far too low, and would then look up every ACL of the user instead of the given ones. With
+	 * constant lists it counts the rows in the index.
+	 *
+	 * @param int $userId
+	 * @param array<int, int> $aclModSeqs aclId => modSeq
+	 * @return int 0 when the user can't read any of them
+	 */
+	private function getHighestVisibleModSeq(int $userId, array $aclModSeqs): int
+	{
+		if(empty($aclModSeqs)) {
+			return 0;
+		}
+
+		$groupIds = (new Query())
+			->selectSingleValue('groupId')
+			->from('core_user_group')
+			->where('userId', '=', $userId)
+			->all();
+
+		if(empty($groupIds)) {
+			return 0;
+		}
+
+		// The same rule as Acl::applyToQuery(), but on core_acl_group itself with both lists, so it looks up the primary key
+		// (aclId, groupId). In a subquery the optimizer may scan the index on level, which matches almost every row.
+		$visible = (new Query())
+			->selectSingleValue('aclId')
+			->distinct()
+			->from('core_acl_group')
+			->where('aclId', 'IN', array_keys($aclModSeqs))
+			->andWhere('groupId', 'IN', $groupIds)
+			->andWhere('level', '>=', $this->getStateAclLevel())
+			->all();
+
+		$modSeq = 0;
+		foreach($visible as $aclId) {
+			$modSeq = max($modSeq, (int) $aclModSeqs[$aclId]);
+		}
+
+		return $modSeq;
+	}
+
+	/**
 	 * Clear cached modseqs.
 	 *
 	 * Calling this function is needed when the request is running for a long time and multiple increments are possible.
@@ -285,6 +562,8 @@ class EntityType implements ArrayableInterface {
 	public function __wakeup()
 	{
 		$this->clearCache();
+		// a value from the cache is from another process and user, and would be the base of the incremental query
+		$this->highestModSeqForUser = [];
 	}
 
 	/**
@@ -742,6 +1021,10 @@ class EntityType implements ArrayableInterface {
 					$stmt = go()->getDbConnection()->insert('core_change', $chunk);
 					$stmt->execute();
 				}
+
+				// during an upgrade the table may not exist yet
+				self::ignoreMissingSchema(fn() => $type->storeAclModSeqs(array_column($typeChanges, 'aclId'), $modSeq));
+
 				$changedEntities[] = $type->getName();
 			} catch(Throwable $e) {
 				ErrorHandler::logException($e);
@@ -754,6 +1037,45 @@ class EntityType implements ArrayableInterface {
 		self::$changes = [];
 
 		return $changedEntities;
+	}
+
+	/**
+	 * Stores the modSeq of a push for every ACL that had a change. {@see getHighestModSeqForUser()} uses it to give every
+	 * user a state that only changes when something changed that the user can see.
+	 *
+	 * Only ACL entities use it. Changes without an ACL are skipped: users that aren't admins can't see them in /changes.
+	 *
+	 * @param array $aclIds The aclId of each change, may contain null and duplicates
+	 * @param int $modSeq The modSeq of the push
+	 */
+	private function storeAclModSeqs(array $aclIds, int $modSeq): void
+	{
+		if(!is_a($this->className, AclEntity::class, true)) {
+			return;
+		}
+
+		$aclIds = array_unique(array_filter($aclIds));
+		if(empty($aclIds)) {
+			return;
+		}
+		// the same order in every push, so concurrent pushes lock the rows in the same order
+		sort($aclIds);
+
+		$records = array_map(fn($aclId) => [
+			'entityTypeId' => $this->id,
+			'aclId' => (int) $aclId,
+			'modSeq' => $modSeq
+		], $aclIds);
+
+		foreach(array_chunk($records, 1000) as $chunk) {
+			go()->getDbConnection()->insert(
+				'core_acl_modseq',
+				$chunk,
+				[],
+				// a concurrent push, for example on another database node, may have written a higher modSeq already
+				['modSeq' => new Expression('GREATEST(modSeq, VALUES(modSeq))')]
+			)->execute();
+		}
 	}
 
 	private static function splitRecords(array $allChanges) : array {
@@ -793,7 +1115,44 @@ class EntityType implements ArrayableInterface {
 			)
 			->execute();
 
+		self::resetUserStateData($this->id);
+
 		go()->getCache()->delete('entity-types');
+	}
+
+	/**
+	 * Resets the data for the per user JMAP state of one or all entity types, together with their modSeq: the modSeqs per
+	 * ACL and the modSeq up to which the garbage collector removed changes. Otherwise the state of a user could be higher
+	 * than the state of the entity type, or a new state could be rejected as too old.
+	 *
+	 * @param int|null $entityTypeId Null for all entity types
+	 */
+	private static function resetUserStateData(?int $entityTypeId = null): void
+	{
+		$where = isset($entityTypeId) ? ['entityTypeId' => $entityTypeId] : null;
+		self::ignoreMissingSchema(fn() => go()->getDbConnection()->delete("core_acl_modseq", $where)->execute());
+
+		$where = isset($entityTypeId) ? ['id' => $entityTypeId] : null;
+		self::ignoreMissingSchema(fn() => go()->getDbConnection()->update("core_entity", ['changesGcModSeq' => 0], $where)->execute());
+	}
+
+	/**
+	 * Runs a query that may fail during an upgrade, because an update that runs before the table or column is created can
+	 * reset the sync state.
+	 *
+	 * @param callable $query
+	 */
+	private static function ignoreMissingSchema(callable $query): void
+	{
+		try {
+			$query();
+		} catch (DbException|PDOException $e) {
+			$pdoException = $e instanceof DbException ? $e->getPrevious() : $e;
+			// 42S02: table doesn't exist, 42S22: column doesn't exist
+			if (!$pdoException instanceof PDOException || !in_array($pdoException->getCode(), ['42S02', '42S22'], true)) {
+				throw $e;
+			}
+		}
 	}
 
 	/**
@@ -807,6 +1166,7 @@ class EntityType implements ArrayableInterface {
 		go()->getDbConnection()->exec("DELETE FROM core_change");
 		go()->getDbConnection()->exec("DELETE FROM core_change_user");
 		go()->getDbConnection()->exec("DELETE FROM core_acl_group_changes");
+		self::resetUserStateData();
 
 		go()->getCache()->delete('entity-types');
 	}

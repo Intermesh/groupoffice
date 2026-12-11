@@ -65,7 +65,8 @@ GO.files.FilePropertiesDialog = function(config){
 		,
 		this.pathField = new Ext.form.DisplayField({
 				fieldLabel: t("Location"),
-				name: 'path'
+				name: 'path',
+				htmlEncode: true
 			})
 		]},
 		{xtype:'fieldset', items:[{

@@ -52,19 +52,8 @@ class AliasController extends \GO\Base\Controller\AbstractModelController {
 		
 		unset($record['signature']);
 		
-		$defaultAccountTemplateModel = \GO\Email\Model\DefaultTemplateForAccount::model()->findByPk($model->account_id);
-			if($defaultAccountTemplateModel && $defaultAccountTemplateModel->template_id){
-				$record['template_id']=$defaultAccountTemplateModel->template_id;
-			}else{
-				$defaultUserTemplateModel = \GO\Email\Model\DefaultTemplate::model()->findByPk(\GO::user()->id);
-				if(!$defaultUserTemplateModel){
-					$defaultUserTemplateModel= new \GO\Email\Model\DefaultTemplate();
-					$defaultUserTemplateModel->user_id = \GO::user()->id;
-					$defaultUserTemplateModel->save();
-				}
-				$record['template_id']=$defaultUserTemplateModel->template_id;
-			}
-		
+		$record['template_id'] = $model->account->getDefaultTemplateId(true);
+
 
 		return parent::formatStoreRecord($record, $model, $store);
 	}

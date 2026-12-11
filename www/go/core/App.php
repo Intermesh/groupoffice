@@ -470,6 +470,9 @@ namespace go\core {
 				// IP addresses or CIDR ranges of reverse proxies / load balancers that set "X-Forwarded-For"
 				"trustedProxies" => [],
 				"wopiAllowInternal" => false, // Allow WOPI service URLs that resolve to private/loopback addresses
+				"davclientAllowInternal" => false, // Allow DAV client accounts on servers that resolve to private/loopback addresses
+				"searchMaxExecutionTime" => 10, // Seconds after which the database aborts a global search or links query. 0 for no limit.
+				"passwordHashCost" => null, // bcrypt cost of user passwords, OAuth client secrets and remember me tokens. Null uses the PHP default. Only lower it for tests.
 				"theme" => "Paper",
 				"allow_themes" => true,
 				"file_storage_path" => '/var/lib/groupoffice',
@@ -479,6 +482,7 @@ namespace go\core {
 				"mailerDebugLevel" => 0,
 				"servermanager" => false,
 				"sseEnabled" => true,
+				"ssePushSpread" => 5,
 				"max_users" => 0,
 				'quota' => 0,
 				"allowed_modules" => "",
@@ -1011,7 +1015,8 @@ namespace go\core {
 				exit();
 			}
 
-			$blob->output(true);
+			// the logo is only used as an image
+			$blob->output(true, 'image');
 		}
 
 
@@ -1021,44 +1026,29 @@ namespace go\core {
 		public function demo(Generator $faker) {
 
 			go()->getSettings()->passwordMinLength = 4;
+			go()->getSettings()->title = \go\core\demo\Scenario::COMPANY;
+			go()->getSettings()->save();
+			\go\core\demo\Scenario::logoInDefaultEmailTemplate();
 
-			$demo = User::find()->where('username', '=', 'demo')->single();
-			if(!$demo) {
+			// The team of the demo scenario. "demo" / "demo" is the login of the online demo.
+			foreach(\go\core\demo\Scenario::team() as [$username, $displayName]) {
+				if(User::find()->where('username', '=', $username)->single()) {
+					continue;
+				}
+				echo ".";
 				$user = new User();
-				$user->username = "demo";
-				$user->displayName = $faker->name;
-				$user->email = $user->recoveryEmail = 'demo@group-office.com';
+				$user->username = $username;
+				$user->displayName = $displayName;
+				$user->email = $user->recoveryEmail = \go\core\demo\Scenario::email($username);
 				$user->validatePasswordEnabled(false);
-				$user->setPassword("demo");
+				$user->setPassword($username == 'demo' ? 'demo' : bin2hex(random_bytes(16)));
 
 				if (!$user->save()) {
 					throw new SaveException($user);
 				}
 
-
 				// Generates tasklists, notebooks etc.
 				$user->toArray();
-
-
-				for ($i = 0; $i < 10; $i++) {
-					echo ".";
-					$user = new User();
-//				$blob = Blob::fromTmp(new File($faker->image(null, 640, 480, 'people')));
-//				$blob->save();
-//				$user->avatarId = $blob->id;
-					$user->username = $faker->username;
-					$user->displayName = $faker->name;
-					$user->email = $user->recoveryEmail = $user->username . '@' . $faker->domainName;
-					$user->validatePasswordEnabled(false);
-					$user->setPassword($faker->password);
-
-					if (!$user->save()) {
-						throw new SaveException($user);
-					}
-
-					// Generates tasklists, notebooks etc.
-					$user->toArray();
-				}
 			}
 		}
 
@@ -1123,6 +1113,10 @@ namespace go\core {
 
 			//Avoid session id in url's to prevent session hijacking.
 			ini_set('session.use_only_cookies',1);
+
+			// Don't accept session ID's that weren't created by the server. Otherwise somebody could choose the ID of
+			// another user's session.
+			ini_set('session.use_strict_mode', 1);
 
 			session_set_cookie_params([
 				'httponly' => true,

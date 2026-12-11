@@ -25,22 +25,53 @@ abstract class AclEntity extends Entity {
 	protected ?int $permissionLevel = null;
 
 	/**
-	 * Get the current state of this entity
+	 * Get the current state of this entity for the current user
 	 *
-	 * @todo ACL state should be per entity and not global. eg. Notebook should return highest mod seq of acl's used by note books.
-	 * @param null $entityState
+	 * The entity and ACL parts only change when something changed that the user can see, so clients don't fetch changes
+	 * that aren't there for them. See {@see EntityType::getHighestModSeqForUser()} and
+	 * {@see Acl::getHighestModSeqForUser()}.
+	 *
+	 * @param int|null $entityState
 	 * @return string
 	 */
 	public static function getState($entityState = null): string
 	{
-		return parent::getState($entityState) . ':' . Acl::entityType()->getHighestModSeq();
+		return parent::getState($entityState ?? static::getStateModSeq())
+			. ':' . Acl::getHighestModSeqForUser();
+	}
+
+	protected static function getStateModSeq(): int
+	{
+		return static::entityType()->getHighestModSeqForUser();
+	}
+
+	/**
+	 * The state of all changes, the same for every user. Use it for a value that must change on every change, for
+	 * example a CalDAV ctag that is stored for other users too.
+	 *
+	 * @return string
+	 */
+	public static function getGlobalState(): string
+	{
+		return parent::getState() . ':' . Acl::entityType()->getHighestModSeq();
+	}
+
+	/**
+	 * The permission level a user needs on the ACL to get the changes of an entity, in /changes and in the JMAP state
+	 * of the user ({@see getState()}). It must match the level at which /query and /get return the entity.
+	 *
+	 * @return int
+	 */
+	public static function getChangesAclLevel(): int
+	{
+		return Acl::LEVEL_READ;
 	}
 
 	protected static function getEntityChangesQuery($sinceModSeq): Query
 	{
 		$query = parent::getEntityChangesQuery($sinceModSeq);
 
-		Acl::applyToQuery($query, 'change.aclId');
+		Acl::applyToQuery($query, 'change.aclId', static::getChangesAclLevel());
 
 		return $query;
 	}

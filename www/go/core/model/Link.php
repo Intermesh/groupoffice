@@ -477,6 +477,8 @@ class Link extends AclItemEntity
 	{
 		$level = Acl::LEVEL_READ;
 		//return parent::applyAclToQuery($query, $level, $userId, $groups);
+		$query->disableSemiJoin()
+			->maxExecutionTime(go()->getConfig()['searchMaxExecutionTime']);
 		Acl::applyToQuery($query, 'search.aclId', $level, $userId, $groups);
 		return $query;
 	}
@@ -555,6 +557,13 @@ class Link extends AclItemEntity
 
 		if(isset($sort['toEntity'])) {
 			$sort->renameKey('toEntity','eTo.name' );
+		}
+
+		// The "Name" columns of the link grids sort on these
+		foreach(['to', 'name', 'toName'] as $key) {
+			if(isset($sort[$key])) {
+				$sort->renameKey($key, 'search.name');
+			}
 		}
 		return parent::sort($query, $sort);
 	}

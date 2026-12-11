@@ -6,6 +6,7 @@ use Exception;
 use GO;
 use GO\Base\Fs\File;
 use GO\Base\Mail\Exception\ImapAuthenticationFailedException;
+use GO\Base\Mail\Exception\ImapNoResponseException;
 use go\core\ErrorHandler;
 use go\core\util\DateTime;
 
@@ -54,6 +55,17 @@ class Imap extends ImapBodyStruct
 
 	public $ignoreInvalidCertificates = false;
 
+	/**
+	 * Seconds to wait for data from the server
+	 */
+	public int $timeout = 10;
+
+	/**
+	 * Seconds to wait for the reply to the login. Longer than $timeout, because a mail server can take a while
+	 * to set up a new mailbox at its first login.
+	 */
+	public int $loginTimeout = 60;
+
 	public static $systemFlags = array(
 		'Seen',
 		'Answered',
@@ -69,12 +81,20 @@ class Imap extends ImapBodyStruct
 
 	public function __destruct()
 	{
-		$this->disconnect();
+		// An exception thrown in a destructor at the end of a request is fatal and turns a successful
+		// response into a server error. The socket is closed by disconnect() anyway.
+		try {
+			$this->disconnect();
+		} catch (\Throwable $e) {
+			error_log("IMAP disconnect failed for " . $this->username . '@' . $this->server . ': ' . $e->getMessage());
+		}
 	}
 
 	public function checkConnection() :bool
 	{
-		if (!is_resource($this->handle)){
+		if (!is_resource($this->handle) || $this->state !== 'authed'){
+			// an open socket of a failed login is not a usable session
+			$this->closeSocket();
 			return $this->connect(
 							$this->server,
 							$this->port,
@@ -142,14 +162,38 @@ class Imap extends ImapBodyStruct
 		if (!is_resource($this->handle)) {
 			throw new \Exception('Failed to open socket #' . $errorno . '. ' . $errorstr);
 		}
-		stream_set_timeout($this->handle, 10);
+		stream_set_timeout($this->handle, $this->timeout);
 //		$this->metadata = stream_get_meta_data($this->handle); // for debugging purposes
 		$greeting = trim(fgets($this->handle, 8192));
 //		$this->handleGreeting($greeting);
 		if (self::$debug && $greeting) {
 			go()->debug('S: ' . $greeting);
 		}
-		return $this->authenticate($username, $password);
+
+		try {
+			$authed = $this->authenticate($username, $password);
+		} catch (\Throwable $e) {
+			$this->closeSocket();
+			throw $e;
+		}
+
+		if (!$authed) {
+			$this->closeSocket();
+		}
+		return $authed;
+	}
+
+	/**
+	 * Close the socket without the LOGOUT exchange and reset the connection state
+	 */
+	private function closeSocket(): void
+	{
+		if (is_resource($this->handle)) {
+			@fclose($this->handle);
+		}
+		$this->handle = false;
+		$this->state = 'disconnected';
+		$this->selected_mailbox = false;
 	}
 
 	private function reconnect() {
@@ -180,19 +224,20 @@ class Imap extends ImapBodyStruct
 	public function disconnect() :bool
 	{
 		if (is_resource($this->handle)) {
-			$command = "LOGOUT\r\n";
-			$this->send_command($command);
-			$this->state = 'disconnected';
-			$result = $this->get_response();
-			$this->check_response($result);
-			fclose($this->handle);
+			try {
+				$command = "LOGOUT\r\n";
+				$this->send_command($command);
+				$this->state = 'disconnected';
+				$result = $this->get_response();
+				$this->check_response($result);
+			} finally {
+				// always release the socket, also when the LOGOUT exchange fails
+				$this->closeSocket();
+			}
 
 			foreach($this->errors as $error){
 				error_log("IMAP error ". $this->username .'@' . $this->server .': ' . $error);
 			}
-
-			$this->handle=false;
-			$this->selected_mailbox=false;
 
 			return true;
 		}
@@ -257,17 +302,27 @@ class Imap extends ImapBodyStruct
 
 			case 'xoauth2': // TODO: ???
 				$login = 'A'.$this->command_number().' AUTHENTICATE XOAUTH2 ' . $pass . "\r\n";
+				$this->assertSingleLineCommand($login);
 				$this->commands[trim(str_replace($pass, 'xxxx', $login))] = \GO\Base\Util\Date::getmicrotime();
 				fputs($this->handle, $login);
 				break;
 
 			default:
 				$login = 'A' . $this->command_number() . ' LOGIN "' . $this->_escape($username) . '" "' . $this->_escape($pass) . "\"\r\n";
+				$this->assertSingleLineCommand($login);
 				$this->commands[trim(str_replace($pass, 'xxxx', $login))] = \GO\Base\Util\Date::getmicrotime();
 				fputs($this->handle, $login);
 				break;
 		}
+		// A mail server can take a while to set up a new mailbox at its first login. OAuth2 replies to a
+		// failed login with a continuation request and waits, so it keeps the normal timeout.
+		$timeout = in_array(strtolower($this->auth), ['googleoauth2', 'azure', 'xoauth2']) ? $this->timeout : $this->loginTimeout;
+		stream_set_timeout($this->handle, $timeout);
 		$res = $this->get_response();
+		$timedOut = stream_get_meta_data($this->handle)['timed_out'];
+		stream_set_timeout($this->handle, $this->timeout);
+
+		$this->assertLoginReply($res, $username, $timedOut, $timeout);
 
 		$authed = false;
 		if (is_array($res) && !empty($res)) {
@@ -310,6 +365,41 @@ class Imap extends ImapBodyStruct
 			}
 		}
 		return $authed;
+	}
+
+	/**
+	 * Check that the server answered the login at all
+	 *
+	 * Without a reply the server didn't answer in time or closed the connection. That isn't an authentication
+	 * failure, because the credentials may be right.
+	 *
+	 * @param mixed $res The result of get_response()
+	 * @param string $username
+	 * @param bool $timedOut The read timed out
+	 * @param int $timeout The seconds that were waited
+	 * @throws ImapNoResponseException
+	 */
+	private function assertLoginReply($res, string $username, bool $timedOut, int $timeout): void
+	{
+		foreach ((array) $res as $line) {
+			if (is_string($line) && trim($line) !== '') {
+				return;
+			}
+		}
+
+		ErrorHandler::log("IMAP NO LOGIN REPLY for " . $username . '@' . $this->server . ($timedOut ? ': timed out after ' . $timeout . ' seconds' : ': connection closed'));
+
+		if ($timedOut) {
+			throw new ImapNoResponseException(strtr(
+				go()->t("The IMAP server {server} didn't answer the login of {username} within {seconds} seconds. Please try again later."),
+				['{server}' => $this->server, '{username}' => $username, '{seconds}' => $timeout]
+			));
+		}
+
+		throw new ImapNoResponseException(strtr(
+			go()->t("The IMAP server {server} closed the connection during the login of {username}. Please try again later."),
+			['{server}' => $this->server, '{username}' => $username]
+		));
 	}
 
 	private function _escape(string $str) :string
@@ -403,6 +493,11 @@ class Imap extends ImapBodyStruct
 		$mailbox = $this->addslashes($this->utf7_encode($mailbox));
 		$this->clean($mailbox, 'mailbox');
 
+		$identifier = $this->quoteAclIdentifier($identifier);
+		if(!preg_match('/^[a-z0-9]*$/', $permissions)) {
+			throw new \Exception("INVALID IMAP INPUT DETECTED: permissions: " . $permissions);
+		}
+
 		$command = "SETACL \"$mailbox\" $identifier $permissions\r\n";
 		//throw new \Exception($command);
 		$this->send_command($command);
@@ -412,9 +507,24 @@ class Imap extends ImapBodyStruct
 		return $this->check_response($response);
 	}
 
+	/**
+	 * Quote the user or group name of an ACL command as an IMAP string
+	 *
+	 * @param string $identifier
+	 * @return string
+	 * @throws Exception when it contains a line break
+	 */
+	private function quoteAclIdentifier(string $identifier): string
+	{
+		$this->clean($identifier, 'mailbox');
+		return '"' . $this->_escape($identifier) . '"';
+	}
+
 	public function delete_acl($mailbox, $identifier){
 		$mailbox = $this->addslashes($this->utf7_encode($mailbox));
 		$this->clean($mailbox, 'mailbox');
+
+		$identifier = $this->quoteAclIdentifier($identifier);
 
 		$command = "DELETEACL \"$mailbox\" $identifier\r\n";
 		$this->send_command($command);
@@ -1123,6 +1233,7 @@ class Imap extends ImapBodyStruct
 //		\GO::debug("server_side_sort($sort, $reverse, $filter)");
 
 		$this->clean($sort, 'keyword');
+		$this->clean(trim($filter), 'search_str');
 
 		$charset = $forceAscii || !\GO\Base\Util\StringHelper::isUtf8($filter) ? 'US-ASCII' : 'UTF-8';
 
@@ -1713,7 +1824,9 @@ class Imap extends ImapBodyStruct
 
 					preg_match("'([^/]*)/([^ ;\n\t]*)'i", $message['content_type'], $ct);
 
-					if (isset($ct[2]) && $ct[1] != 'text' && $ct[2] != 'alternative' && $ct[2] != 'related') {
+					// A guess from the content type only. A message that is only a calendar invitation is shown with the
+					// invitation as an attachment. Invitations in a multipart/alternative message aren't detected.
+					if (isset($ct[2]) && (($ct[1] != 'text' && $ct[2] != 'alternative' && $ct[2] != 'related') || (strtolower($ct[1]) == 'text' && strtolower($ct[2]) == 'calendar'))) {
 						$message["has_attachments"] = 1;
 					}
 

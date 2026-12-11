@@ -1882,3 +1882,53 @@ $updates['202610191400'][] = "CREATE TABLE `core_oauth_refresh_token` (
   CONSTRAINT `core_oauth_refresh_token_core_user` FOREIGN KEY (`userIdentifier`) REFERENCES `core_user` (`id`) ON DELETE CASCADE,
   CONSTRAINT `core_oauth_refresh_token_core_oauth_client` FOREIGN KEY (`clientId`) REFERENCES `core_oauth_client` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;";
+// Installations since March 2024 have no principal for the admin user created by the installer, so alerts created by
+// the admin (e.g. import and export progress) failed. Add principals for all users that don't have one.
+$updates['202611061200'][] = "INSERT INTO core_principal (id, name, email, type, description, timeZone, entityTypeId, avatarId, entityId, aclId)
+SELECT u.id, u.displayName, u.email, 'individual', u.username, u.timezone, e.id, u.avatarId, u.id, g.aclId
+FROM core_user u
+INNER JOIN core_group g ON g.isUserGroupFor = u.id
+INNER JOIN core_entity e ON e.name = 'User' AND e.moduleId = (SELECT id FROM core_module WHERE name = 'core' AND package = 'core')
+WHERE NOT EXISTS (SELECT 1 FROM core_principal p WHERE CAST(p.id AS BINARY) = CAST(u.id AS BINARY) OR (p.entityTypeId = e.id AND p.entityId = u.id));";
+
+
+$updates['202611091340'][] = "ALTER TABLE core_change
+  ADD INDEX aclId_entityTypeId_modSeq (aclId, entityTypeId, modSeq, entityId, destroyed);";
+
+$updates['202611091340'][] = "ALTER TABLE core_change_user
+  ADD INDEX userId_entityTypeId_modSeq (userId, entityTypeId, modSeq, entityId)";
+
+// OAuth clients that registered themselves, like AI assistants, need the user's consent
+$updates['202611131400'][] = "ALTER TABLE core_oauth_client ADD registration VARCHAR(16) CHARACTER SET ascii COLLATE ascii_bin NULL DEFAULT NULL";
+
+// A client ID metadata document is fetched again a day after it was saved
+$updates['202611131500'][] = "ALTER TABLE core_oauth_client ADD modifiedAt DATETIME NULL DEFAULT NULL";
+
+// The highest modSeq per entity type and ACL. It makes the JMAP state per user, so a client only sees a new state when
+// something changed that the user can see. It starts empty: the upgrade ends with rebuildCache(), which resets all sync
+// state and empties core_change anyway.
+$updates['202611301500'][] = "CREATE TABLE IF NOT EXISTS `core_acl_modseq` (
+  `entityTypeId` INT(11) NOT NULL,
+  `aclId` INT(11) NOT NULL,
+  `modSeq` INT(11) NOT NULL,
+  PRIMARY KEY (`entityTypeId`, `aclId`),
+  KEY `aclId` (`aclId`),
+  CONSTRAINT `core_acl_modseq_core_entity` FOREIGN KEY (`entityTypeId`) REFERENCES `core_entity` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `core_acl_modseq_core_acl` FOREIGN KEY (`aclId`) REFERENCES `core_acl` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB;";
+
+// The highest modSeq per entity type that the garbage collector removed from core_change. A client state below it can't
+// be synced with changes anymore.
+$updates['202611301600'][] = "ALTER TABLE `core_entity` ADD COLUMN `changesGcModSeq` INT(11) NOT NULL DEFAULT 0 AFTER `highestModSeq`";
+
+// For the incremental per user JMAP state: SSE connections only read the ACLs that changed since their previous check
+$updates['202612011200'][] = "ALTER TABLE `core_acl_modseq` ADD INDEX `entityTypeId_modSeq` (`entityTypeId`, `modSeq`)";
+
+// The ACL part of the per user JMAP state reads the highest modSeq of each group of the user
+$updates['202612011500'][] = "ALTER TABLE `core_acl_group_changes` ADD INDEX `groupId_modSeq` (`groupId`, `modSeq`)";
+
+// Simplified Chinese was renamed from "cn" to "zh_cn"
+$updates['202612031200'][] = "update core_user set language = 'zh_cn' where language = 'cn'";
+$updates['202612031200'][] = "update core_setting set value = 'zh_cn' where name = 'language' and value = 'cn' and moduleId = (select id from core_module where name = 'core' and package = 'core')";
+$updates['202612031200'][] = "update core_email_template set language = 'zh_cn' where language = 'cn'";
+$updates['202612031200'][] = "update core_pdf_template set language = 'zh_cn' where language = 'cn'";

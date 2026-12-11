@@ -114,7 +114,7 @@ class PushDispatcherTest extends TestCase
 		$this->assertEquals($queries, EntityType::$modSeqQueries, 'Unrelated entity type was invalidated');
 	}
 
-	private function dispatcher(float $delay): array
+	private function dispatcher(float $delay, float $spread = 0): array
 	{
 		$d = new PushDispatcher([]);
 		$ref = new ReflectionClass($d);
@@ -125,6 +125,7 @@ class PushDispatcherTest extends TestCase
 		};
 		$set('apcuEnabled', true);
 		$set('recheckDelay', $delay);
+		$set('pushSpread', $spread);
 		$set('counters', ['B' => 0]);
 
 		$check = $ref->getMethod('shouldCheckDB');
@@ -156,6 +157,58 @@ class PushDispatcherTest extends TestCase
 		usleep(350000);
 		PushDispatcher::incStateCounter('B');
 		$this->assertTrue($should());
+	}
+
+	public function testInitialStateIsNotSpread()
+	{
+		[$should] = $this->dispatcher(0, 60);
+
+		// the first check of a connection sends the initial state to the client and must not wait
+		$this->assertTrue($should());
+	}
+
+	public function testChangeIsSpread()
+	{
+		[$should, , $ref, $d] = $this->dispatcher(0, 0.5);
+
+		$this->assertTrue($should());
+
+		PushDispatcher::incStateCounter('B');
+		$start = microtime(true);
+		$should();
+
+		$dueAt = $ref->getProperty('dueAt')->getValue($d)['B'] ?? $start;
+		$this->assertGreaterThanOrEqual($start, $dueAt);
+		$this->assertLessThanOrEqual($start + 0.5, $dueAt, 'Change postponed longer than the spread');
+
+		// a second change while postponed doesn't move the check further away
+		PushDispatcher::incStateCounter('B');
+		if(isset($ref->getProperty('dueAt')->getValue($d)['B'])) {
+			$should();
+			$this->assertEquals($dueAt, $ref->getProperty('dueAt')->getValue($d)['B']);
+		}
+
+		// both changes are handled by one check within the spread
+		$checks = 0;
+		while(microtime(true) < $start + 0.6) {
+			if($should()) {
+				$checks++;
+			}
+			usleep(20000);
+		}
+		$this->assertEquals(1, $checks);
+	}
+
+	public function testSpreadHonoursDebounce()
+	{
+		[$should, , $ref, $d] = $this->dispatcher(0.3, 0);
+
+		$this->assertTrue($should());
+		$checkedAt = $ref->getProperty('lastCheck')->getValue($d)['B'];
+
+		PushDispatcher::incStateCounter('B');
+		$this->assertFalse($should());
+		$this->assertGreaterThanOrEqual($checkedAt + 0.3, $ref->getProperty('dueAt')->getValue($d)['B']);
 	}
 
 	public function testNoDebounceWithoutApcu()

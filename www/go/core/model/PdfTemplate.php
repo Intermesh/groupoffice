@@ -160,14 +160,14 @@ class PdfTemplate extends Entity {
 	public static function findByModule(string $package, string $name, ?string $preferredLanguage = null, string|null $key = null) : ?PdfTemplate {
 		$moduleModel = ModuleModel::findByName($package, $name);
 
-		$template = isset($preferredLanguage) ? static::find()->where(['moduleId' => $moduleModel->id, 'key'=> $key, 'language' => $preferredLanguage])->single() : null;
+		$template = isset($preferredLanguage) ? static::find()->where(['moduleId' => $moduleModel->id, 'key'=> $key, 'language' => $preferredLanguage])->orderBy(['id' => 'ASC'])->single() : null;
 		if (!$template) {
 
 			if($preferredLanguage != go()->getSettings()->language) {
 				return self::findByModule($package, $name, go()->getSettings()->language, $key);
 			}
 
-			$template = static::find()->where(['moduleId' => $moduleModel->id, 'key'=> $key])->single();
+			$template = static::find()->where(['moduleId' => $moduleModel->id, 'key'=> $key])->orderBy(['id' => 'ASC'])->single();
 		}
 
 		return $template;

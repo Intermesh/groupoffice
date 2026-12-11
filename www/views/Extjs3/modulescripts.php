@@ -2,9 +2,15 @@
 
 use go\core\App;
 use go\core\http\Response;
+use go\core\jmap\State;
 
 require(__DIR__ . "/../../vendor/autoload.php");
-App::get();
+App::get()->setAuthState(new State());
+
+if(!go()->getAuthState()->isAuthenticated()) {
+	http_response_code(401);
+	exit();
+}
 
 $load_modules = GO::modules()->getAllModules();
 

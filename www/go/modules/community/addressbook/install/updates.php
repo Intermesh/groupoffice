@@ -264,3 +264,11 @@ $updates['202609141158'][] = "alter table addressbook_url
 
 $updates['202609141158'][] = "alter table addressbook_address
     add id int auto_increment primary key first;";
+
+// Simplified Chinese was renamed from "cn" to "zh_cn"
+$updates['202612031200'][] = "update addressbook_contact set language = 'zh_cn' where language = 'cn'";
+
+
+// Reference of the customer for its e-invoices, like the Leitweg-ID of German public authorities
+$updates['202612081300'][] = "alter table addressbook_contact
+	add buyerReference varchar(100) null after debtorNumber;";

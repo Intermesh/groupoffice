@@ -98,9 +98,10 @@ color:#000;
 		$this->setJPEGQuality(100);
 		$this->SetMargins(30,60,30);
 				
-		if (!empty(\GO::config()->tcpdf_font)) {
-			$this->font = \GO::config()->tcpdf_font;
-		}
+		// An explicit "tcpdf_font" in config.php wins, otherwise the system setting with "freesans" for western languages
+		$this->font = !empty(go()->getConfig()['tcpdf_font'])
+			? go()->getConfig()['tcpdf_font']
+			: go()->getSettings()->resolvePdfFont(\GO::config()->tcpdf_font ?: $this->font);
 		
 		if(!empty(\GO::config()->tcpdf_ttf_font)){
 			$this->font = \TCPDF_FONTS::addTTFfont(\GO::config()->tcpdf_ttf_font);
@@ -193,15 +194,7 @@ color:#000;
 			$this->MultiCell($this->getPageWidth(), 12, $_REQUEST['text']);
 		}
 		
-		if(!empty($_REQUEST['html']))
-		{
-			$this->SetFont($this->font,'',$this->font_size);
-			$this->Ln(20);
-			
-			$this->writeHTML($_REQUEST['html']);
-		}
-		
-		if(empty($_REQUEST['text']) && empty($_REQUEST['html']))
+		if(empty($_REQUEST['text']))
 		{
 			$this->Ln();
 		}

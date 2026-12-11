@@ -14,6 +14,7 @@ use go\core\orm\Mapping;
 use go\core\orm\Query;
 use go\core\util\DateTime;
 use go\core\exception\Forbidden;
+use PDO;
 
 /**
  * The Acl class
@@ -380,6 +381,81 @@ class Acl extends Entity {
 
 		go()->debug($map);
 		return $map;
+	}
+
+	/**
+	 * Highest modSeq per user, with the global modSeq it was calculated for
+	 *
+	 * @var array<int, array{int, int}> userId => [global modSeq, modSeq of the user]
+	 */
+	private static array $highestModSeqForUser = [];
+
+	/**
+	 * The highest modSeq of the permission changes for the groups of the current user. It's the ACL part of the JMAP
+	 * state of ACL entities and uses the same join as {@see changeLog()}. Without a user and for admins it returns the
+	 * global modSeq.
+	 *
+	 * Adding a user to a group or removing it isn't in the change log, so that doesn't change this modSeq.
+	 *
+	 * Every SSE connection and JMAP request of ACL entities needs it, so the result is kept in the process and in APCu,
+	 * which all processes of the user share. It isn't calculated incrementally from the previous result like
+	 * {@see EntityType::getHighestModSeqForUser()}: the modSeq of an ACL change is committed before its rows in
+	 * core_acl_group_changes, so a row could be skipped. The query reads one index entry per group of the user instead.
+	 *
+	 * @return int
+	 */
+	public static function getHighestModSeqForUser(): int
+	{
+		$global = self::entityType()->getHighestModSeq();
+
+		$userId = EntityType::getUserIdForUserState();
+		if($userId === null) {
+			return $global;
+		}
+
+		if(isset(self::$highestModSeqForUser[$userId]) && self::$highestModSeqForUser[$userId][0] === $global) {
+			return self::$highestModSeqForUser[$userId][1];
+		}
+
+		$cacheKey = function_exists('apcu_enabled') && apcu_enabled()
+			? go()->getConfig()['db_name'] . '_acl_user_state_' . $userId
+			: null;
+		if(isset($cacheKey)) {
+			$cached = apcu_fetch($cacheKey, $success);
+			if($success && $cached[0] === $global) {
+				return (self::$highestModSeqForUser[$userId] = $cached)[1];
+			}
+		}
+
+		EntityType::$modSeqQueries++;
+
+		$groupIds = (new Query())
+			->selectSingleValue('groupId')
+			->from('core_user_group')
+			->where('userId', '=', $userId)
+			->all();
+
+		$modSeq = 0;
+		if(!empty($groupIds)) {
+			// With the index on groupId and modSeq it reads only the highest modSeq of each group. MAX() over a join or an IN
+			// list reads every change of the groups, and the group of everyone has a change for every ACL it was given.
+			$perGroup = (new Query())
+				->select('MAX(modSeq)')
+				->from('core_acl_group_changes')
+				->where('groupId', 'IN', $groupIds)
+				->groupBy(['groupId'])
+				->fetchMode(PDO::FETCH_COLUMN, 0)
+				->all();
+
+			$modSeq = empty($perGroup) ? 0 : (int) max($perGroup);
+		}
+
+		self::$highestModSeqForUser[$userId] = [$global, $modSeq];
+		if(isset($cacheKey)) {
+			apcu_store($cacheKey, [$global, $modSeq], 3600);
+		}
+
+		return $modSeq;
 	}
 
 	/**

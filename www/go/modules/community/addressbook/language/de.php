@@ -167,4 +167,8 @@ return array (
   'Automatic linking' => 'Automatische Verknüpfung',
   'Addrees' => 'Adresse',
   'Please select at least two items to merge.' => 'Bitte wählen Sie mindestens zwei Einträge zum Zusammenführen aus.',
+  'Please select a company' => 'Bitte wählen Sie eine Firma',
+  'vCard importer' => 'vCard-Import',
+  'Buyer reference' => 'Käuferreferenz',
+  'The reference the customer wants on its invoices, like the Leitweg-ID of a German public authority' => 'Die Referenz, die der Kunde auf seinen Rechnungen wünscht, wie die Leitweg-ID einer deutschen Behörde',
 );

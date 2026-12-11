@@ -51,6 +51,35 @@ go.systemsettings.GeneralPanel = Ext.extend(go.systemsettings.Panel, {
 								}
 							]
 						}, {
+							xtype: 'combo',
+							fieldLabel: t('PDF font'),
+							name: 'pdfFont',
+							hiddenName: 'pdfFont',
+							store: new Ext.data.ArrayStore({
+								fields: ['value', 'display'],
+								data: [
+									['', t("Automatic")],
+									['dejavusans', 'DejaVu Sans'],
+									['freesans', 'FreeSans'],
+									['freeserif', 'FreeSerif'],
+									['helvetica', 'Helvetica'],
+									['times', 'Times'],
+									['kozgopromedium', 'Kozuka Gothic - ' + t("Japanese")],
+									['kozminproregular', 'Kozuka Mincho - ' + t("Japanese")],
+									['stsongstdlight', 'STSong - ' + t("Chinese (Simplified)")],
+									['msungstdlight', 'MSung - ' + t("Chinese (Traditional)")],
+									['hysmyeongjostdmedium', 'HYSMyeongJo - ' + t("Korean")]
+								]
+							}),
+							valueField: 'value',
+							displayField: 'display',
+							mode: 'local',
+							triggerAction: 'all',
+							editable: false,
+							forceSelection: true,
+							value: '',
+							hint: t("Font of generated PDF files. Automatic uses a font with the characters of the system language, like Japanese or Chinese.")
+						}, {
 							xtype: 'textfield',
 							name: 'URL',
 							fieldLabel: t('URL'),
