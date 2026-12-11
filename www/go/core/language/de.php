@@ -2357,4 +2357,5 @@ Sollten Sie kein neues Kennwort angefordert haben, können Sie diese Nachricht e
   'Read the documentation' => 'Dokumentation lesen',
   'What\'s new' => 'Was ist neu',
   'Full changelog' => 'Vollständiges Änderungsprotokoll',
+  'You must change your password before you can continue.' => 'Sie müssen Ihr Kennwort ändern, bevor Sie fortfahren können.',
 );

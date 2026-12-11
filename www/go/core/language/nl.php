@@ -2293,4 +2293,5 @@ Als u niet om een nieuw wachtwoord heeft gevraagd verwijder dan deze e-mail.',
   'Invalid value' => 'Ongeldige waarde',
   'The IMAP server {server} didn\'t answer the login of {username} within {seconds} seconds. Please try again later.' => 'De IMAP-server {server} heeft niet binnen {seconds} seconden geantwoord op het inloggen van {username}. Probeer het later opnieuw.',
   'The IMAP server {server} closed the connection during the login of {username}. Please try again later.' => 'De IMAP-server {server} heeft de verbinding verbroken tijdens het inloggen van {username}. Probeer het later opnieuw.',
+  'You must change your password before you can continue.' => 'U moet uw wachtwoord wijzigen voordat u verder kunt gaan.',
 );
