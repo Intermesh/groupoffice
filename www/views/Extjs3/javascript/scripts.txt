@@ -72,7 +72,6 @@ views/Extjs3/javascript/form/UploadFile.js
 views/Extjs3/javascript/form/PlainField.js
 views/Extjs3/javascript/form/SelectUser.js
 views/Extjs3/javascript/form/SelectCountry.js
-views/Extjs3/javascript/form/FileUploadField.js
 views/Extjs3/javascript/form/TriggerIdField.js
 views/Extjs3/javascript/form/SuperBoxSelect.js
 views/Extjs3/javascript/form/SelectPriority.js
