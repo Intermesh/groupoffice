@@ -4,6 +4,7 @@ namespace go\modules\community\history;
 
 use go\core\model\Acl;
 use go\core\model\Group;
+use go\core\model\User;
 use go\modules\community\addressbook\model\AddressBook;
 use go\modules\community\history\model\LogEntry;
 use PHPUnit\Framework\TestCase;
@@ -65,5 +66,23 @@ class ModuleTest extends TestCase
 		$this->assertTrue($addressBook->save());
 
 		$this->assertEquals(['create', 'update'], $this->loggedActions());
+	}
+
+	public function testOwnershipChangeIsLogged()
+	{
+		$addressBook = AddressBook::findById($this->addressBook->id);
+		$oldOwner = $addressBook->createdBy;
+		$newOwner = User::find()->where('id', '!=', $oldOwner)->selectSingleValue('id')->single();
+		$addressBook->createdBy = $newOwner;
+		$this->assertTrue($addressBook->save());
+
+		$this->assertEquals(['create', 'update'], $this->loggedActions());
+
+		$entry = LogEntry::find()
+			->where('entityTypeId', '=', AddressBook::entityType()->getId())
+			->andWhere('entityId', '=', $this->addressBook->id)
+			->orderBy(['id' => 'DESC'])
+			->single();
+		$this->assertEquals(['createdBy' => [$newOwner, $oldOwner]], json_decode($entry->changes, true));
 	}
 }

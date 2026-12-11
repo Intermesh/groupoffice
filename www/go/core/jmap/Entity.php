@@ -69,7 +69,10 @@ abstract class Entity  extends OrmEntity {
 		unset($modified['modifiedAt']);
 		unset($modified['acl']);
 		unset($modified['aclId']);
-		unset($modified['createdBy']);
+		if($this->isNew()) {
+			// It's set automatically. A change of the owner later on is logged
+			unset($modified['createdBy']);
+		}
 		unset($modified['createdAt']);
 		unset($modified['modifiedBy']);
 		unset($modified['permissionLevel']);
