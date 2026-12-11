@@ -258,6 +258,7 @@ class ContactTest extends TestCase
 			$this->assertTrue($user->save(), $user->getValidationErrorsAsString());
 
 			go()->setAuthState(new TemporaryState($this->attacker->id));
+			$this->expectException(\go\core\exception\Forbidden::class);
 			$this->expectExceptionMessage('You do not have create permissions for this address book');
 			(new Contact())->loadVCF(['fileId' => 1]);
 		} finally {
