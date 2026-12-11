@@ -19,6 +19,7 @@ import {AclLevel, client, entities, Image, img, principalDS, viewFile} from "@in
 import {CommentDialog} from "./CommentDialog.js";
 import {formatCommentDay} from "./Format.js";
 import {commentDS, commentLabelDS} from "./Index.js";
+import {fixTextContrast} from "./TextContrast.js";
 
 
 export interface CommentListEventMap extends ComponentEventMap {
@@ -69,6 +70,11 @@ class CommentList extends Component<CommentListEventMap> implements StoreCompone
 
 		this.on("render", () => {
 			this.scroller.style = {maxHeight: (document.body.offsetHeight * 0.7) + "px"};
+		});
+
+		// The comments may have loaded before the list was in the document
+		this.on("attach", () => {
+			this.fixTextContrast();
 		});
 
 		this.items.add(this.scroller);
@@ -219,6 +225,7 @@ class CommentList extends Component<CommentListEventMap> implements StoreCompone
 						handler: (btn) => {
 							commentComp.html = comment.text;
 							this.makeLinksExternal(commentComp.el);
+							fixTextContrast(commentComp.el);
 							Image.replaceImages(commentComp.el);
 							btn.remove();
 						}
@@ -368,6 +375,7 @@ class CommentList extends Component<CommentListEventMap> implements StoreCompone
 		});
 
 		this.scroller.items.replace(...cmps);
+		this.fixTextContrast();
 
 		Promise.all(imgPromises).then(() => {
 			this.scroller.el.scrollTop = this.scroller.el.scrollHeight;
@@ -375,6 +383,13 @@ class CommentList extends Component<CommentListEventMap> implements StoreCompone
 			this.fire("listready", {});
 		});
 
+	}
+
+	/**
+	 * Makes the text of mails readable that has a fixed colour, like black on the dark background of the dark theme
+	 */
+	private fixTextContrast() {
+		this.scroller.el.querySelectorAll<HTMLElement>(".comment-comment").forEach(fixTextContrast);
 	}
 
 	private makeLinksExternal(el: HTMLElement) {

@@ -230,3 +230,19 @@
     margin-right: dp(4);
   }
 }
+
+// Text of a mail with a fixed colour that is hard to read on its background, see TextContrast.ts. Important, because
+// the mail sets the colour in a style attribute.
+.goui.comment-comment {
+  .text-contrast-theme {
+    color: var(--fg-text) !important;
+  }
+
+  .text-contrast-dark {
+    color: black !important;
+  }
+
+  .text-contrast-light {
+    color: white !important;
+  }
+}
