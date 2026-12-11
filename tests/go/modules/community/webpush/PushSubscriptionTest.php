@@ -85,7 +85,9 @@ class PushSubscriptionTest extends TestCase
 	{
 		$key = openssl_pkey_new(['curve_name' => 'prime256v1', 'private_key_type' => OPENSSL_KEYTYPE_EC]);
 		$ec = openssl_pkey_get_details($key)['ec'];
-		return ['p256dh' => self::base64url("\x04" . $ec['x'] . $ec['y']), 'auth' => self::base64url(random_bytes(16))];
+		// OpenSSL leaves out leading zero bytes of the coordinates, which then don't add up to the 65 byte key
+		$point = "\x04" . str_pad($ec['x'], 32, "\0", STR_PAD_LEFT) . str_pad($ec['y'], 32, "\0", STR_PAD_LEFT);
+		return ['p256dh' => self::base64url($point), 'auth' => self::base64url(random_bytes(16))];
 	}
 
 	private function create(int $asUserId, array $extra = []): array
