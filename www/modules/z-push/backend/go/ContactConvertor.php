@@ -309,7 +309,10 @@ class ContactConvertor {
 			}
 			//Get the first value for this type and apply it.
 			$value = array_pop($values);
-			if($value) {				
+			if($value) {
+				foreach($value as $prop => $v) {
+					$value[$prop] = self::keepEmptyValue($v, $items[$i]->$prop);
+				}
 				$items[$i]->setValues($value);
 			} elseif($count < $maxValues)
 			{
@@ -331,6 +334,24 @@ class ContactConvertor {
 	}
 
 	/**
+	 * Get the value to set from the device, keeping the current value when both are empty
+	 *
+	 * The device leaves properties it doesn't send null, while GroupOffice often stores them as "". Without
+	 * this, every sync changes "" into null and the history logs it as a change.
+	 *
+	 * @param mixed $new The value from the device
+	 * @param mixed $current The current value in GroupOffice
+	 * @return mixed
+	 */
+	private static function keepEmptyValue(mixed $new, mixed $current): mixed
+	{
+		if(($new === null || $new === '') && ($current === null || $current === '')) {
+			return $current;
+		}
+		return $new;
+	}
+
+	/**
 	 * Convert AS SyncContact message to Group-Office Contact
 	 *
 	 * @param SyncContact $message
@@ -344,7 +365,7 @@ class ContactConvertor {
 			go()->getDbConnection()->beginTransaction();
 			
 			foreach($this->simpleMapping as $goProp => $asProp) {
-				$contact->$goProp = $message->$asProp;
+				$contact->$goProp = self::keepEmptyValue($message->$asProp, $contact->$goProp);
 			}
 			
 			if(!empty($message->birthday)) {
