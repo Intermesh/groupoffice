@@ -301,6 +301,39 @@ class Scenario
 	}
 
 	/**
+	 * Kanban board of the project team, with tasks and tickets from above.
+	 *
+	 * columns: [label, status of the tasks and tickets in it or null, final column, cards]
+	 * cards: [entity, title], entity is "Task" or "SupportTicket"
+	 */
+	public static function kanbanBoard(): array
+	{
+		return [
+			'name' => 'Client projects',
+			'columns' => [
+				['To do', 'needs-action', false, [
+					['Task', 'Test booking flow on iOS and Android'],
+					['Task', 'Moodboard and color palette'],
+					['Task', 'Prepare go-live checklist'],
+				]],
+				['In progress', 'in-progress', false, [
+					['Task', 'Build location pages'],
+					['Task', 'Connect booking form to the practice agenda API'],
+					['SupportTicket', 'Product photos look blurry on phones'],
+					['Task', 'Map stock system fields for product import'],
+				]],
+				['Waiting for client', null, false, [
+					['Task', 'Collect store opening hours from all twelve stores'],
+				]],
+				['Done', 'completed', true, [
+					['Task', 'Write wireframes for click and collect'],
+					['Task', 'Send accessibility report to Brookside'],
+				]],
+			],
+		];
+	}
+
+	/**
 	 * Notes in the shared team notebook: [title, author, day, content, project or null]
 	 */
 	public static function notes(): array
