@@ -113,6 +113,7 @@ class StringUtilTest extends \PHPUnit\Framework\TestCase {
 			'nested in table' => ['<table><tr><td><img src=x onerror=alert(1)></td></tr></table>'],
 			'greater than in value after other attributes' => ['<p>x</p><img src="x" title="a>b" onerror="alert(1)">'],
 			'comment ended with --!>' => ['<!-- --!><img alt=">" onerror=alert(1) src=x> -->'],
+			'tag split by conditional markers' => ['<scr<![endif]>ipt>alert(1)</scr<![if !x]>ipt><img src=x <![endif]>onerror=alert(1)>'],
 		];
 	}
 
@@ -308,6 +309,26 @@ class StringUtilTest extends \PHPUnit\Framework\TestCase {
 		$this->assertStringContainsString('content: "\\3c 3";', $result);
 		$this->assertStringContainsString('<p class="MsoNormal">Hello</p>', $result);
 		$this->assertStyleCannotBreakOut($result);
+	}
+
+	/**
+	 * Word and Outlook write "downlevel-revealed" conditional markers around list bullets. Browsers ignore them, but the
+	 * HTML parser of libxml read them as text, so they were shown in the mail. #1641
+	 */
+	public function testSanitizeHtmlRemovesOfficeConditionalMarkers()
+	{
+		$html = '<p class="MsoListParagraph" style="mso-list:l0 level1 lfo2"><![if !supportLists]><span style="mso-list:Ignore">&middot;&nbsp;</span><![endif]><span>17.15 &ndash; 18.00 Uhr</span></p>'
+			. '<p><![IF !VML]><img src="cid:image001.png" alt="logo"><![ENDIF]></p>'
+			. '<!--[if gte mso 9]><xml><o:shapedefaults/></xml><![endif]--><p>After</p>';
+
+		foreach ([StringUtil::sanitizeHtml($html), StringUtil::removeActiveContent($html)] as $result) {
+			$this->assertStringNotContainsString('[if', strtolower(html_entity_decode($result)));
+			$this->assertStringNotContainsString('endif', strtolower($result));
+			$this->assertStringContainsString('<span style="mso-list:Ignore">', $result);
+			$this->assertStringContainsString('17.15 – 18.00 Uhr', html_entity_decode($result, ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+			$this->assertStringContainsString('<img src="cid:image001.png" alt="logo">', $result);
+			$this->assertStringContainsString('<p>After</p>', $result);
+		}
 	}
 
 	public function testSanitizeHtmlKeepsNormalMail()

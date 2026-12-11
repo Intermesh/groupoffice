@@ -1193,6 +1193,11 @@ END;
 	 */
 	private static function parseHtmlFragment(string $html): ?\DOMElement
 	{
+		// Word and Outlook write "downlevel-revealed" conditional markers like <![if !supportLists]> ... <![endif]>.
+		// Browsers ignore the markers and show what's between them, but libxml reads them as text. Remove them before
+		// parsing, so what they join is checked as well. #1641
+		$html = preg_replace('/<!\[(?:if\b[^\]>]*|endif)\]>/i', '', $html) ?? $html;
+
 		$doc = new \DOMDocument();
 		$useErrors = libxml_use_internal_errors(true);
 		// The XML declaration makes libxml read the HTML as UTF-8. The wrapper element gives one root to read back.
