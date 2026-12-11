@@ -3,10 +3,14 @@
 namespace go\core\data\convert;
 
 use go\core\auth\TemporaryState;
+use go\core\exception\NotFound;
 use go\core\fs\File;
 use go\core\model\Acl;
 use go\core\model\ImportMapping;
 use go\core\model\User;
+use go\core\data\Model;
+use go\modules\community\addressbook\model\AddressBook;
+use go\modules\community\addressbook\model\Contact;
 use go\modules\community\notes\model\Note;
 use go\modules\community\notes\model\NoteBook;
 use PHPUnit\Framework\TestCase;
@@ -115,6 +119,63 @@ class SpreadsheetTest extends TestCase
 			->from('notes_note')
 			->where('noteBookId', '=', $this->noteBooks[$noteBook]->id)
 			->single();
+	}
+
+	public function testExportAnswersMissingAndUnreadableIdsTheSame(): void
+	{
+		// Contacts, because their e-mail addresses (a has-many relation) widen the headers
+		go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
+		$books = [];
+		$convertDates = Model::$convertDatesToString;
+
+		try {
+			foreach (['read' => Acl::LEVEL_READ, 'none' => null] as $name => $level) {
+				$books[$name] = new AddressBook();
+				$books[$name]->name = $this->prefix . $name;
+				if ($level) {
+					$books[$name]->setAcl([$this->user->getPersonalGroup()->id => $level]);
+				}
+				$this->assertTrue($books[$name]->save(), $books[$name]->getValidationErrorsAsString());
+			}
+
+			$readable = $this->createContact($books['read'], 'readable', 1);
+			$unreadable = $this->createContact($books['none'], 'secret', 3);
+			$missingId = (int) go()->getDbConnection()->selectSingleValue('max(id)')->from('addressbook_contact')->single() + 1000;
+
+			go()->setAuthState(new TemporaryState($this->user->id));
+			$withMissing = $this->exportCsv([$readable->id, $missingId]);
+			$withUnreadable = $this->exportCsv([$readable->id, $unreadable->id]);
+
+			$this->assertSame($withMissing, $withUnreadable, "A missing and an unreadable id must give the same file");
+			$withMissing = explode("\n", trim($withMissing));
+			$this->assertCount(3, $withMissing, "Expected a header, one contact and one error row");
+			$this->assertStringContainsString($this->prefix . 'readable1@example.com', $withMissing[1]);
+			$this->assertStringContainsString((new NotFound())->getMessage(), $withMissing[2]);
+		} finally {
+			Model::$convertDatesToString = $convertDates;
+			go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
+			AddressBook::delete(['id' => array_map(fn($b) => $b->id, $books)]);
+		}
+	}
+
+	private function createContact(AddressBook $book, string $name, int $emailCount): Contact
+	{
+		$contact = new Contact();
+		$contact->addressBookId = $book->id;
+		$contact->name = $name;
+		$contact->setValues(['emailAddresses' => array_map(
+			fn($i) => ['email' => $this->prefix . $name . $i . '@example.com'], range(1, $emailCount)
+		)]);
+		$this->assertTrue($contact->save(), $contact->getValidationErrorsAsString());
+		return $contact;
+	}
+
+	/** Exports contacts as CSV and returns the file contents */
+	private function exportCsv(array $ids): string
+	{
+		$blob = Contact::findConverter('csv')->exportToBlob($ids, [], false);
+		$this->assertNotNull($blob);
+		return $blob->getFile()->getContents();
 	}
 
 	public function testUpdateByDoesNotMoveNoteOfOtherNoteBook(): void
