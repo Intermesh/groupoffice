@@ -90,3 +90,4 @@ dist
 /scripts/ignore/
 /www/go/modules/community/activesync/Z-Push/vendor/
 tsconfig.tsbuildinfo
+/www/go/modules/community/*/views/goui/package-lock.json
