@@ -185,11 +185,77 @@ class ImapMailbox extends \GO\Base\Model {
 						$this->_children[]=$mailbox;
 					}
 				}
+
+				foreach ($this->getMissingParents($imap, $folders) as $folder) {
+					$this->_children[] = new ImapMailbox($this->account, $folder);
+				}
 			}
 
 		}
 
 		return $this->_children;
+	}
+
+	/**
+	 * Some servers, like Dovecot with ACL restricted shared folders, don't return a parent folder the user may not
+	 * look up. For example "Shared/user/INBOX" when only "Shared/user/INBOX/Spam" is shared. Return a non-selectable
+	 * placeholder for such a parent when a subscribed folder below it exists, so that folder can be reached in the tree.
+	 *
+	 * @param GO\Base\Mail\Imap $imap
+	 * @param array $folders The children the server returned, indexed by name
+	 * @return array
+	 */
+	private function getMissingParents(GO\Base\Mail\Imap $imap, array $folders) :array
+	{
+		$delimiter = $this->delimiter;
+		if(empty($delimiter)) {
+			return [];
+		}
+
+		$prefix = $this->name . $delimiter;
+		$missing = [];
+		foreach ($imap->get_subscribed_folders() as $name => $folder) {
+			if (strpos($name, $prefix) !== 0) {
+				continue;
+			}
+			$parts = explode($delimiter, substr($name, strlen($prefix)), 2);
+			if (!isset($parts[1]) || $parts[0] === '') {
+				// a direct child is returned by the server if it exists.
+				continue;
+			}
+			$childName = $prefix . $parts[0];
+			if (isset($folders[$childName]) || isset($missing[$childName])) {
+				continue;
+			}
+
+			// Only when a folder below it really exists. Not for a stale subscription of a deleted folder.
+			$exists = false;
+			foreach ($imap->list_folders(false, false, '', $childName . $delimiter . '*') as $descendant) {
+				if (empty($descendant['nonexistent'])) {
+					$exists = true;
+					break;
+				}
+			}
+
+			if ($exists) {
+				$missing[$childName] = [
+					'delimiter' => $delimiter,
+					'name' => $childName,
+					'marked' => false,
+					'noselect' => true,
+					'nonexistent' => true,
+					'noinferiors' => false,
+					'haschildren' => true,
+					'hasnochildren' => false,
+					'subscribed' => false,
+					'virtual' => true,
+					'messages' => 0,
+					'unseen' => 0
+				];
+			}
+		}
+
+		return array_values($missing);
 	}
 
 	/**
@@ -456,6 +522,6 @@ class ImapMailbox extends \GO\Base\Model {
 	 * @return boolean
 	 */
 	public function isVisible(){
-			return $this->subscribed ||  $this->getHasChildren(true);
+			return $this->subscribed || !empty($this->_attributes['virtual']) || $this->getHasChildren(true);
 	}
 }
