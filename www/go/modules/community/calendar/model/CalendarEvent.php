@@ -1107,8 +1107,19 @@ class CalendarEvent extends AclItemEntity {
 	}
 
 	/**
+	 * The current user created the event. The creator wrote the details of a private event, so may see them, like in a
+	 * group calendar that is owned by an administrator.
+	 *
+	 * @return bool
+	 */
+	public function currentUserIsCreator(): bool
+	{
+		return isset($this->createdBy) && $this->createdBy == go()->getUserId();
+	}
+
+	/**
 	 * Private events of others only show the time. So do all events in a calendar on which the user may only read the
-	 * free / busy information.
+	 * free / busy information, also the events the user created.
 	 *
 	 * @return bool
 	 */
@@ -1117,7 +1128,7 @@ class CalendarEvent extends AclItemEntity {
 		if($this->currentUserIsOwner()) {
 			return false;
 		}
-		return $this->isPrivate() || $this->mayOnlyReadFreeBusy();
+		return ($this->isPrivate() && !$this->currentUserIsCreator()) || $this->mayOnlyReadFreeBusy();
 	}
 
 	/**
@@ -1223,8 +1234,9 @@ class CalendarEvent extends AclItemEntity {
 
 	/**
 	 * The events of which the current user may see the details ({@see PrivateDetails}), like the title, description
-	 * and location, the same as {@see showAsPrivate()}: the user owns the calendar, or the event is public and the user
-	 * may read the calendar. Use it in filters on these details, so they can't be used to guess the hidden text.
+	 * and location, the same as {@see showAsPrivate()}: the user owns the calendar, or the event is public or created by
+	 * the user and the user may read the calendar. Use it in filters on these details, so they can't be used to guess the
+	 * hidden text.
 	 *
 	 * For a query of {@see find()}.
 	 *
@@ -1234,15 +1246,18 @@ class CalendarEvent extends AclItemEntity {
 	private static function detailsVisibleCriteria(): Criteria
 	{
 		$userId = go()->getUserId();
-		$public = (new Criteria())->where('eventdata.privacy', '=', self::Public);
+		$readable = (new Criteria())->where('eventdata.privacy', '=', self::Public)
+			->orWhere('eventdata.createdBy', '=', $userId);
 		if(!User::isAdminById($userId)) {
-			$public->andWhere('cce.calendarId', 'IN', self::calendarIdsWithLevel(Acl::LEVEL_READ));
+			$readable = (new Criteria())
+				->where($readable)
+				->andWhere('cce.calendarId', 'IN', self::calendarIdsWithLevel(Acl::LEVEL_READ));
 		}
 
 		return (new Criteria())
 			->where('cal.ownerId', '=', $userId)
 			->orWhere((new Criteria())->where('cal.ownerId', 'IS', null)->andWhere('eventdata.createdBy', '=', $userId))
-			->orWhere($public);
+			->orWhere($readable);
 	}
 
 	/**

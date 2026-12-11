@@ -553,10 +553,10 @@ export class CalendarItem {
 
 	/**
 	 * A private event of someone else. The server leaves out its details. Like CalendarEvent::showAsPrivate() on the
-	 * server: the owner of the calendar, or the creator when the calendar has no owner, sees everything.
+	 * server: the owner of the calendar and the creator of the event see everything.
 	 */
 	get showsAsPrivate() {
-		if(!this.data.id || !this.data.privacy || this.data.privacy === 'public') {
+		if(!this.data.id || !this.data.privacy || this.data.privacy === 'public' || this.data.createdBy == client.user.id) {
 			return false;
 		}
 		const ownerId = this.cal.ownerId;

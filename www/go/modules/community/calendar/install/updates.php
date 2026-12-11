@@ -587,3 +587,17 @@ $updates['202611232200'][] = function() {
 		$db->update('calendar_event_user', ['veventBlobId' => null], ['eventId' => $row['eventId']])->execute();
 	}
 };
+
+// The creator of a private event may see its details again, also in a calendar of someone else #38473. Their cached
+// iCalendar data was made without them. icsBlob() makes it again with a new modifiedAt, so the ETag changes and a
+// CalDAV client can't save its copy without the details over the event.
+$updates['202612111500'][] = "UPDATE calendar_event_user eu
+	JOIN calendar_event e ON e.eventId = eu.eventId
+	SET eu.veventBlobId = NULL
+	WHERE e.privacy != 'public'
+	AND eu.userId = e.createdBy
+	AND NOT EXISTS (
+		SELECT 1 FROM calendar_calendar_event cce
+		JOIN calendar_calendar cal ON cal.id = cce.calendarId
+		WHERE cce.eventId = e.eventId AND cal.ownerId = eu.userId
+	);";

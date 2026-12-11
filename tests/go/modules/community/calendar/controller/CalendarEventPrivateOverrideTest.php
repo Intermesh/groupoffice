@@ -284,6 +284,162 @@ class CalendarEventPrivateOverrideTest extends TestCase
 	}
 
 	/**
+	 * A private event that the viewer created in the calendar of the admin, like in a group calendar
+	 */
+	private function createPrivateEventAsViewer(): EventModel
+	{
+		go()->setAuthState(new TemporaryState(self::$viewer->id));
+		$event = new EventModel();
+		$event->calendarId = self::$calendar->id;
+		$event->title = 'Own private plan';
+		$event->description = 'Own secret';
+		$event->timeZone = 'Europe/Amsterdam';
+		$event->start = new DateTime('2030-03-10 10:00:00');
+		$event->duration = 'PT1H';
+		$event->privacy = EventModel::Private;
+		$this->assertTrue($event->save(), $event->getValidationErrorsAsString());
+		return $event;
+	}
+
+	private function findIdsByTitle(int $userId, string $title): array
+	{
+		go()->setAuthState(new TemporaryState($userId));
+		return EventModel::find()
+			->filter(['inCalendars' => self::$calendar->id, 'title' => $title])
+			->selectSingleValue('cce.id')
+			->all();
+	}
+
+	/**
+	 * The creator wrote the details, so may see, change and delete the event, also in a calendar of someone else #38473
+	 */
+	public function testCreatorMayChangeAndDeleteOwnPrivateEvent(): void
+	{
+		$id = $this->createPrivateEventAsViewer()->id;
+		try {
+			$event = $this->controller(self::$viewer->id)->get(['ids' => [$id]])['list'][0];
+			$this->assertEquals('Own private plan', $event['title']);
+			$this->assertEquals('Own secret', $event['description']);
+			$this->assertEquals([$id], $this->findIdsByTitle(self::$viewer->id, 'Own private plan'));
+
+			$result = $this->controller(self::$viewer->id)->set(['update' => [$id => ['start' => '2030-03-10T11:00:00']]]);
+			$this->assertArrayHasKey($id, (array) $result['updated']);
+
+			$result = $this->controller(self::$viewer->id)->set(['destroy' => [$id]]);
+			$this->assertContains($id, $result['destroyed']);
+		} finally {
+			go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
+			EventModel::delete(['id' => $id]);
+		}
+	}
+
+	public function testCreatorGetsDetailsInCalDAV(): void
+	{
+		$id = $this->createPrivateEventAsViewer()->id;
+		try {
+			go()->setAuthState(new TemporaryState(self::$viewer->id));
+			$uri = go()->getDbConnection()->selectSingleValue('uri')->from('calendar_calendar_event')
+				->where(['id' => $id])->single();
+			$object = (new CalDAVBackend())->getCalendarObject('c-' . self::$calendar->id, $uri);
+
+			$this->assertStringContainsString('SUMMARY:Own private plan', $object['calendardata']);
+			$this->assertStringContainsString('DESCRIPTION:Own secret', $object['calendardata']);
+		} finally {
+			go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
+			EventModel::delete(['id' => $id]);
+		}
+	}
+
+	public function testCreatorMayDeleteOwnPrivateEventInCalDAV(): void
+	{
+		$id = $this->createPrivateEventAsViewer()->id;
+		try {
+			go()->setAuthState(new TemporaryState(self::$viewer->id));
+			$this->assertTrue(EventModel::findById($id)->mayChangeEventData());
+
+			$uri = go()->getDbConnection()->selectSingleValue('uri')->from('calendar_calendar_event')
+				->where(['id' => $id])->single();
+			(new CalDAVBackend())->deleteCalendarObject('c-' . self::$calendar->id, $uri);
+
+			go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
+			$this->assertNull(EventModel::findById($id));
+		} finally {
+			go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
+			EventModel::delete(['id' => $id]);
+		}
+	}
+
+	/**
+	 * The creator exception is only for the privacy. With only free / busy permission left, the creator sees the time
+	 * only, like any other event in the calendar.
+	 */
+	public function testCreatorWithFreeBusyPermissionSeesNoDetails(): void
+	{
+		$id = $this->createPrivateEventAsViewer()->id;
+		go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
+		$calendar = Calendar::findById(self::$calendar->id);
+		$calendar->setAcl([self::$viewer->getPersonalGroup()->id => Calendar::LEVEL_FREEBUSY]);
+		$this->assertTrue($calendar->save(), $calendar->getValidationErrorsAsString());
+		$this->clearPermissionCache();
+		try {
+			go()->setAuthState(new TemporaryState(self::$viewer->id));
+			$event = EventModel::findById($id);
+			$this->assertTrue($event->showAsPrivate());
+			$this->assertSame('', $event->toArray()['title'] ?? '');
+			$this->assertEquals([], $this->findIdsByTitle(self::$viewer->id, 'Own private plan'));
+		} finally {
+			go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
+			EventModel::delete(['id' => $id]);
+			$calendar = Calendar::findById(self::$calendar->id);
+			$calendar->setAcl([self::$viewer->getPersonalGroup()->id => Acl::LEVEL_DELETE]);
+			$calendar->save();
+			$this->clearPermissionCache();
+		}
+	}
+
+	/**
+	 * The permission levels and the calendar of an event are cached per request
+	 */
+	private function clearPermissionCache(): void
+	{
+		(new \ReflectionProperty(Acl::class, 'permissionLevelCache'))->setValue(null, []);
+		(new \ReflectionProperty(\go\core\acl\model\AclItemEntity::class, 'aclEntityCache'))->setValue(null, []);
+	}
+
+	/**
+	 * The owner of the calendar still sees a private event that someone else created in it. Others than the creator and
+	 * the owner don't, see testOverrideDetailsAreHiddenFromOthers().
+	 */
+	public function testOwnerSeesPrivateEventOfCreator(): void
+	{
+		$id = $this->createPrivateEventAsViewer()->id;
+		try {
+			go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
+			$this->assertEquals('Own private plan', EventModel::findById($id)->toArray()['title']);
+		} finally {
+			go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
+			EventModel::delete(['id' => $id]);
+		}
+	}
+
+	/**
+	 * The creator may see the details of a private event, so a client may not make itself the creator. createdBy is one
+	 * of the Property::readOnlyProps() that the API ignores.
+	 */
+	public function testClientCantChangeCreator(): void
+	{
+		$id = $this->event->id;
+		$result = $this->controller(User::ID_SUPER_ADMIN)->set(['update' => [$id => ['privacy' => 'public']]]);
+		$this->assertArrayHasKey($id, (array) $result['updated']);
+
+		$this->controller(self::$viewer->id)->set(['update' => [$id => ['createdBy' => self::$viewer->id, 'privacy' => 'private']]]);
+
+		go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
+		$this->assertEquals(User::ID_SUPER_ADMIN, EventModel::findById($id)->createdBy);
+		$this->assertSame('', $this->get(self::$viewer->id)['title']);
+	}
+
+	/**
 	 * The invitation goes to the participants, who may see the details, also when someone else sends it
 	 */
 	public function testInvitationHasDetailsWhenSentByOthers(): void
