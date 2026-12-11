@@ -529,6 +529,96 @@ class UserStateTest extends TestCase
 		$this->assertFalse($changes['hasMoreChanges']);
 	}
 
+	public function testNextPageOfChangesUsesTheIntermediateState(): void
+	{
+		$book = $this->noteBookFor(self::$user1);
+		$state = $this->stateOf(self::$user1);
+
+		$ids = [$this->addNote($book), $this->addNote($book), $this->addNote($book)];
+
+		$this->stateOf(self::$user1);
+		$page1 = Note::getChanges($state, 2);
+		$this->assertCount(2, $page1['changed']);
+		$this->assertTrue($page1['hasMoreChanges']);
+
+		// the intermediate state needs the cache cleared prefix, or parseState() throws CannotCalculateChanges
+		$page2 = Note::getChanges($page1['newState'], 2);
+		$this->assertCount(1, $page2['changed']);
+		$this->assertFalse($page2['hasMoreChanges']);
+		$this->assertEqualsCanonicalizing($ids, array_merge($page1['changed'], $page2['changed']));
+	}
+
+	public function testNextPageOfPermissionChangesContinuesAfterAFullPageOfChanges(): void
+	{
+		$book = $this->noteBookFor(self::$user1);
+		$otherBook = $this->noteBookFor(self::$user2);
+		$sharedId = $this->addNote($otherBook);
+		// the state of user 1 is newer than the change of the shared note, so only the permission change brings it
+		$this->addNote($book);
+		$state = $this->stateOf(self::$user1);
+
+		$ids = [$this->addNote($book), $this->addNote($book)];
+
+		// user 1 gets access to the note that already was in the other book
+		$this->actAs(User::ID_SUPER_ADMIN);
+		$otherBook = NoteBook::findById($otherBook->id);
+		$otherBook->setAcl([
+			self::$user1->getPersonalGroup()->id => Acl::LEVEL_READ,
+			self::$user2->getPersonalGroup()->id => Acl::LEVEL_WRITE
+		]);
+		$this->assertTrue($otherBook->save());
+		EntityType::push();
+
+		$this->stateOf(self::$user1);
+		// the two notes fill the page, the permission change comes on the next page
+		$page1 = Note::getChanges($state, 2);
+		$this->assertEqualsCanonicalizing($ids, $page1['changed']);
+		$this->assertTrue($page1['hasMoreChanges']);
+
+		$page2 = Note::getChanges($page1['newState'], 2);
+		$this->assertEquals([$sharedId], $page2['changed']);
+		$this->assertFalse($page2['hasMoreChanges']);
+	}
+
+	public function testPagesOfEntityAndPermissionChangesEndWithEveryItem(): void
+	{
+		$book = $this->noteBookFor(self::$user1);
+		$otherBook = $this->noteBookFor(self::$user2);
+		$ids = [$this->addNote($otherBook), $this->addNote($otherBook)];
+		$this->addNote($book);
+		$state = $this->stateOf(self::$user1);
+
+		// user 1 gets access to both notes, and one of them changes too, so it is in the entity and the permission changes
+		$this->actAs(User::ID_SUPER_ADMIN);
+		$otherBook = NoteBook::findById($otherBook->id);
+		$otherBook->setAcl([
+			self::$user1->getPersonalGroup()->id => Acl::LEVEL_READ,
+			self::$user2->getPersonalGroup()->id => Acl::LEVEL_WRITE
+		]);
+		$this->assertTrue($otherBook->save());
+		$note = Note::findById($ids[0]);
+		$note->name = 'changed';
+		$this->assertTrue($note->save());
+		EntityType::push();
+
+		$this->stateOf(self::$user1);
+		$changed = [];
+		$newState = $state;
+		for ($page = 0; $page < 5; $page++) {
+			$changes = Note::getChanges($newState, 2);
+			$changed = array_merge($changed, $changes['changed']);
+			$newState = $changes['newState'];
+			if (!$changes['hasMoreChanges']) {
+				break;
+			}
+		}
+
+		$this->assertFalse($changes['hasMoreChanges']);
+		// The permission changes have no fixed order, so a note may come twice: check that the pages end with every note
+		$this->assertEqualsCanonicalizing($ids, array_values(array_unique($changed)));
+		$this->assertLessThanOrEqual(3, count($changed));
+	}
+
 	public function testStateNewerThanEntityTypeIsRejected(): void
 	{
 		$book = $this->noteBookFor(self::$user1);
