@@ -10,6 +10,7 @@ use GO\Email\Controller\MessageController;
 use GO\Email\Model\Account;
 use GO\Email\Model\Alias;
 use GO\Smime\EventHandlers;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -53,9 +54,7 @@ class SendWithoutPasswordTest extends TestCase
 		];
 	}
 
-	/**
-	 * @dataProvider smimeParams
-	 */
+	#[DataProvider('smimeParams')]
 	public function testAsksForPasswordWhenSessionLostIt(array $params): void
 	{
 		try {
