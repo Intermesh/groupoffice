@@ -614,9 +614,10 @@ class UserStateTest extends TestCase
 		}
 
 		$this->assertFalse($changes['hasMoreChanges']);
-		// The permission changes have no fixed order, so a note may come twice: check that the pages end with every note.
-		// Entity changes come from core_change as strings and permission changes as integers, so compare them as strings.
-		$this->assertEqualsCanonicalizing(array_map('strval', $ids), array_values(array_unique(array_map('strval', $changed))));
+		// Entity and permission changes both return the ids as strings
+		$this->assertContainsOnlyString($changed);
+		// The permission changes have no fixed order, so a note may come twice: check that the pages end with every note
+		$this->assertEqualsCanonicalizing(array_map('strval', $ids), array_values(array_unique($changed)));
 		$this->assertLessThanOrEqual(3, count($changed));
 	}
 

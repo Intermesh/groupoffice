@@ -155,7 +155,8 @@ abstract class AclEntity extends Entity {
 			$read++;
 			$aclId = $entity['aclId'];
 			unset($entity['aclId']);
-			$id = count($entity) > 1 ? implode("-", $entity) : array_shift($entity);
+			// JMAP ids are strings, like the ids of the entity changes from core_change
+			$id = count($entity) > 1 ? implode("-", $entity) : (string) array_shift($entity);
 						
 			//check if already changed
 			if(in_array($id, $result['changed']) || in_array($id, $result['removed'])) {
