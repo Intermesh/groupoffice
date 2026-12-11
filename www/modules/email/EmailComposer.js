@@ -636,7 +636,8 @@ GO.email.EmailComposer = function(config) {
 		'send' : true,
 		'reset' : true,
 		afterShowAndLoad:true,
-		beforesendmail:true
+		beforesendmail:true,
+		sendfailure:true
 
 	});
 };
@@ -1355,14 +1356,20 @@ Ext.extend(GO.email.EmailComposer, GO.Window, {
 				},
 
 				failure : function(form, action) {
+					this.saveButton.setDisabled(false);
+					this.sendButton.setDisabled(false);
+
+					// a listener returns false when it handled the error
+					if(!this.fireEvent('sendfailure', this, action, draft, autoSave)) {
+						return;
+					}
+
 					if(!autoSave)
 					{
 						var fb = action.result && action.result.feedback ? action.result.feedback : t("Could not connect to the server. Please check your internet connection.");
 						
 						GO.errorDialog.show(fb);
 					}
-					this.saveButton.setDisabled(false);
-					this.sendButton.setDisabled(false);
 				},
 				scope : this
 
