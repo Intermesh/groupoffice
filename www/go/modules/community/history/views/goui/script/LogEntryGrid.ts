@@ -43,7 +43,7 @@ export class LogEntryGrid extends Table<DataSourceStore> {
 					id: "description",
 					header: t("Description"),
 					resizable: true,
-					minWidth: 60
+					minWidth: 160
 				}),
 				column({
 					id: "entity",
