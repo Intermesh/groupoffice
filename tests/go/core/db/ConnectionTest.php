@@ -198,4 +198,42 @@ class ConnectionTest extends TestCase {
 		}
 	}
 
+	public function testAfterTransactionRunsOnceAtOutermostCommit() {
+		$conn = go()->getDbConnection();
+		$runs = 0;
+		$conn->beginTransaction();
+		$conn->beginTransaction();
+		$conn->afterTransaction(function() use (&$runs) { $runs++; });
+		$conn->commit();
+		$this->assertSame(0, $runs, "An inner commit must not run the callbacks");
+		$conn->commit();
+		$this->assertSame(1, $runs);
+
+		$conn->beginTransaction();
+		$conn->commit();
+		$this->assertSame(1, $runs, "A callback runs only once");
+	}
+
+	public function testAfterTransactionRunsOnRollbackOnlyAtOutermostLevel() {
+		$conn = go()->getDbConnection();
+		$runs = 0;
+		$conn->beginTransaction();
+		$conn->beginTransaction();
+		$conn->afterTransaction(function() use (&$runs) { $runs++; });
+		$conn->rollBack();
+		$this->assertSame(0, $runs, "An inner rollback must not run the callbacks: the outer commit may still commit");
+		$conn->rollBack();
+		$this->assertSame(1, $runs);
+	}
+
+	public function testThrowingAfterTransactionCallbackDoesNotStopOthers() {
+		$conn = go()->getDbConnection();
+		$ran = false;
+		$conn->beginTransaction();
+		$conn->afterTransaction(function() { throw new Exception("Simulated failure in an afterTransaction callback"); });
+		$conn->afterTransaction(function() use (&$ran) { $ran = true; });
+		$this->assertTrue($conn->commit());
+		$this->assertTrue($ran);
+	}
+
 }

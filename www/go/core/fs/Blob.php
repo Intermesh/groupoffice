@@ -366,22 +366,35 @@ class Blob extends orm\Entity {
 		}
 
 		if (!$created) {
-			return $this->saveRecord();
+			if (!$this->isNew()) {
+				return $this->saveRecord();
+			}
+			// The file was already there without a committed row: another request may have created it in a transaction
+			// that is still open. When that transaction rolls back, it removes the file, also when this save commits a
+			// row for it. Once this transaction has ended, write the file again if the row is committed but the file is gone.
+			return $this->saveRecordThen(self::restoreMissingFile($this->id, $path, $this->tmpFile, $this->tmpFile ? null : $this->strContent));
 		}
 
 		// The row may still be rolled back, by this save or by an outer transaction. Once the outermost
 		// transaction has ended, remove the file again if no row was committed for it.
-		$discard = self::discardCreatedFile($this->id, $path, $movedFrom);
+		return $this->saveRecordThen(self::discardCreatedFile($this->id, $path, $movedFrom));
+	}
+
+	/**
+	 * Saves the row and runs $after once the outermost transaction has ended, or right away without a transaction.
+	 */
+	private function saveRecordThen(\Closure $after): bool
+	{
 		$conn = go()->getDbConnection();
 		if ($conn->inTransaction()) {
-			$conn->afterTransaction($discard);
+			$conn->afterTransaction($after);
 			return $this->saveRecord();
 		}
 
 		try {
 			return $this->saveRecord();
 		} finally {
-			$discard();
+			$after();
 		}
 	}
 
@@ -394,20 +407,75 @@ class Blob extends orm\Entity {
 	private static function discardCreatedFile(string $id, string $path, ?string $movedFrom): \Closure
 	{
 		return static function() use ($id, $path, $movedFrom) {
-			if (!is_file($path)) {
-				return;
-			}
-			// Another request may have saved the same content (same sha1) and committed meanwhile.
-			$hasRow = go()->getDbConnection()->selectSingleValue('id')->from('core_blob')->where('id', '=', $id)->single();
-			if ($hasRow) {
-				return;
-			}
-			if (isset($movedFrom) && !file_exists($movedFrom)) {
-				rename($path, $movedFrom);
-			} else {
+			self::withFileLock($id, static function() use ($id, $path, $movedFrom) {
+				if (!is_file($path)) {
+					return;
+				}
+				// Another request may have saved the same content (same sha1) and committed meanwhile.
+				if (self::hasCommittedRow($id)) {
+					return;
+				}
+				if (isset($movedFrom) && !file_exists($movedFrom) && rename($path, $movedFrom)) {
+					return;
+				}
 				unlink($path);
-			}
+			});
 		};
+	}
+
+	/**
+	 * Writes the file of a committed row again when it is missing, because the request that created the file
+	 * removed it after its own transaction rolled back. See internalSave().
+	 *
+	 * Takes the content from the temporary file, or from the string when there is no temporary file.
+	 */
+	private static function restoreMissingFile(string $id, string $path, ?string $tmpFile, ?string $strContent): \Closure
+	{
+		return static function() use ($id, $path, $tmpFile, $strContent) {
+			self::withFileLock($id, static function() use ($id, $path, $tmpFile, $strContent) {
+				if (is_file($path) || !self::hasCommittedRow($id)) {
+					return;
+				}
+				if (!is_dir(dirname($path))) {
+					mkdir(dirname($path), 0775, true);
+				}
+				if (isset($tmpFile) && is_file($tmpFile)) {
+					copy($tmpFile, $path);
+				} else if (isset($strContent)) {
+					file_put_contents($path, $strContent);
+				} else {
+					throw new Exception("The file of blob " . $id . " is missing and its content is no longer available");
+				}
+			});
+		};
+	}
+
+	private static function hasCommittedRow(string $id): bool
+	{
+		return (bool) go()->getDbConnection()->selectSingleValue('id')->from('core_blob')->where('id', '=', $id)->single();
+	}
+
+	/**
+	 * Runs $fn while holding a database lock on the blob id, so that removing a file in discardCreatedFile() and
+	 * writing it again in restoreMissingFile() don't interleave. A database lock, because the requests may run on
+	 * different web servers that share the data folder.
+	 *
+	 * @throws Exception when the lock is not acquired within 10 seconds
+	 */
+	private static function withFileLock(string $id, \Closure $fn): void
+	{
+		$pdo = go()->getDbConnection()->getPDO();
+		$name = 'go_blob_' . $id;
+		$lock = $pdo->prepare("SELECT GET_LOCK(?, 10)");
+		$lock->execute([$name]);
+		if ((int) $lock->fetchColumn() !== 1) {
+			throw new Exception("Could not lock the file of blob " . $id);
+		}
+		try {
+			$fn();
+		} finally {
+			$pdo->prepare("SELECT RELEASE_LOCK(?)")->execute([$name]);
+		}
 	}
 
 	private function saveRecord(): bool

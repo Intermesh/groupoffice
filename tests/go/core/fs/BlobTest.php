@@ -265,6 +265,205 @@ class BlobTest extends TestCase
 		}
 	}
 
+	private function newBlob(string $content): Blob
+	{
+		$blob = Blob::fromString($content);
+		$blob->type = 'text/plain';
+		$blob->name = 'test.txt';
+		return $blob;
+	}
+
+	private function hasRow(string $id): bool
+	{
+		return (bool) go()->getDbConnection()->selectSingleValue('id')->from('core_blob')->where('id', '=', $id)->single();
+	}
+
+	public function testRollbackRemovesCreatedFile()
+	{
+		$blob = $this->newBlob("rollback " . uniqid());
+		go()->getDbConnection()->beginTransaction();
+		try {
+			$this->assertTrue($blob->save());
+			$this->assertFileExists($blob->path());
+		} finally {
+			go()->getDbConnection()->rollBack();
+		}
+
+		$this->assertFalse($this->hasRow($blob->id));
+		$this->assertFileDoesNotExist($blob->path());
+	}
+
+	/**
+	 * There are no savepoints: after an inner rollback the outer commit still commits the row, so the file must stay
+	 */
+	public function testInnerRollbackThenCommitKeepsFile()
+	{
+		$blob = $this->newBlob("inner rollback " . uniqid());
+		$conn = go()->getDbConnection();
+		$conn->beginTransaction();
+		$conn->beginTransaction();
+		$this->assertTrue($blob->save());
+		$conn->rollBack();
+		$this->assertFileExists($blob->path());
+		$conn->commit();
+
+		try {
+			$this->assertTrue($this->hasRow($blob->id));
+			$this->assertFileExists($blob->path());
+		} finally {
+			Blob::delete(['id' => $blob->id]);
+		}
+	}
+
+	public function testRollbackKeepsFileThatExistedBefore()
+	{
+		$content = "existing file " . uniqid();
+		$path = Blob::buildPath(bin2hex(sha1($content, true)));
+		if (!is_dir(dirname($path))) {
+			mkdir(dirname($path), 0775, true);
+		}
+		file_put_contents($path, $content);
+
+		try {
+			go()->getDbConnection()->beginTransaction();
+			try {
+				$this->assertTrue($this->newBlob($content)->save());
+			} finally {
+				go()->getDbConnection()->rollBack();
+			}
+			$this->assertFileExists($path);
+		} finally {
+			unlink($path);
+		}
+	}
+
+	public function testFailedValidationRemovesFileInCommittedTransaction()
+	{
+		$blob = $this->newBlob("invalid " . uniqid());
+		$blob->type = str_repeat('a', 200);
+
+		$conn = go()->getDbConnection();
+		$conn->beginTransaction();
+		try {
+			$this->assertFalse($blob->save());
+		} finally {
+			$conn->commit();
+		}
+
+		$this->assertFalse($this->hasRow($blob->id));
+		$this->assertFileDoesNotExist($blob->path());
+	}
+
+	public function testRollbackMovesTempFileBack()
+	{
+		$tmpFile = File::tempFile('txt');
+		$tmpFile->putContents("from tmp " . uniqid());
+		$blob = Blob::fromTmp($tmpFile);
+
+		try {
+			go()->getDbConnection()->beginTransaction();
+			try {
+				$this->assertTrue($blob->save());
+				$this->assertFalse($tmpFile->exists());
+			} finally {
+				go()->getDbConnection()->rollBack();
+			}
+
+			$this->assertTrue($tmpFile->exists());
+			$this->assertFileDoesNotExist($blob->path());
+
+			// the caller can retry
+			$this->assertTrue(Blob::fromTmp($tmpFile)->save());
+			$this->assertFileExists($blob->path());
+		} finally {
+			Blob::delete(['id' => $blob->id]);
+			if ($tmpFile->exists()) {
+				$tmpFile->delete();
+			}
+		}
+	}
+
+	public static function raceProvider(): array
+	{
+		return ['string' => [false], 'temp file' => [true]];
+	}
+
+	/**
+	 * Request A writes a new file, request B saves the same content and finds the file, A rolls back and removes it,
+	 * B commits. B's row must not end up without a file.
+	 */
+	#[DataProvider('raceProvider')]
+	public function testFileRemovedByOtherRollbackIsRestoredOnCommit(bool $fromTmp)
+	{
+		$content = "race " . uniqid();
+		$path = Blob::buildPath(bin2hex(sha1($content, true)));
+		// the file of request A, whose row is not committed
+		if (!is_dir(dirname($path))) {
+			mkdir(dirname($path), 0775, true);
+		}
+		file_put_contents($path, $content);
+
+		$tmpFile = null;
+		if ($fromTmp) {
+			$tmpFile = File::tempFile('txt');
+			$tmpFile->putContents($content);
+			$blob = Blob::fromTmp($tmpFile);
+		} else {
+			$blob = $this->newBlob($content);
+		}
+
+		try {
+			go()->getDbConnection()->beginTransaction();
+			try {
+				$this->assertTrue($blob->save());
+				// request A rolls back and removes its file, because it sees no committed row
+				unlink($path);
+			} finally {
+				go()->getDbConnection()->commit();
+			}
+
+			$this->assertTrue($this->hasRow($blob->id));
+			$this->assertFileExists($path);
+			$this->assertSame($content, file_get_contents($path));
+		} finally {
+			Blob::delete(['id' => $blob->id]);
+			if ($tmpFile && $tmpFile->exists()) {
+				$tmpFile->delete();
+			}
+		}
+	}
+
+	/**
+	 * A dry run, so that the test doesn't delete orphan files of the installation it runs on
+	 */
+	public function testRemoveMissingFromFilesystemReportsOrphans()
+	{
+		$orphanContent = "orphan " . uniqid();
+		$orphan = Blob::buildPath(bin2hex(sha1($orphanContent, true)));
+		if (!is_dir(dirname($orphan))) {
+			mkdir(dirname($orphan), 0775, true);
+		}
+		file_put_contents($orphan, $orphanContent);
+
+		$blob = $this->newBlob("referenced " . uniqid());
+		$this->assertTrue($blob->save());
+
+		try {
+			ob_start();
+			try {
+				Blob::removeMissingFromFilesystem(false);
+			} finally {
+				$output = ob_get_clean();
+			}
+			$this->assertStringContainsString(basename($orphan) . ": NOT FOUND\n", $output);
+			$this->assertStringContainsString($blob->id . ": found\n", $output);
+			$this->assertFileExists($orphan);
+		} finally {
+			unlink($orphan);
+			Blob::delete(['id' => $blob->id]);
+		}
+	}
+
 	private function storedName(string $id): string
 	{
 		return go()->getDbConnection()->selectSingleValue('name')->from('core_blob')->where('id', '=', $id)->single();
