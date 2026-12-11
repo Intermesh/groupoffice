@@ -22,8 +22,19 @@ go.form.PasswordGeneratorField = Ext.extend(Ext.form.TriggerField, {
 			}, 500);							
 		});
 	},
+	/**
+	 * Length of a generated password: at least 12 characters, or longer when the field or the
+	 * "Minimum password length" system setting requires it
+	 *
+	 * @returns {number}
+	 */
+	getGeneratedPasswordLength: function() {
+		const settings = go.Modules.get("core", "core").settings;
+		return Math.max(12, this.minLength || 0, parseInt(settings.passwordMinLength) || 0);
+	},
+
 	onTriggerClick: function () {
-		const pass = this.generatePassword(12);
+		const pass = this.generatePassword(this.getGeneratedPasswordLength());
 		this.setValue(pass);
 		this.fireEvent('generated', this, pass);
 		
