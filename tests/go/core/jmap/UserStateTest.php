@@ -529,6 +529,25 @@ class UserStateTest extends TestCase
 		$this->assertFalse($changes['hasMoreChanges']);
 	}
 
+	public function testNextPageOfChangesUsesTheIntermediateState(): void
+	{
+		$book = $this->noteBookFor(self::$user1);
+		$state = $this->stateOf(self::$user1);
+
+		$ids = [$this->addNote($book), $this->addNote($book), $this->addNote($book)];
+
+		$this->stateOf(self::$user1);
+		$page1 = Note::getChanges($state, 2);
+		$this->assertCount(2, $page1['changed']);
+		$this->assertTrue($page1['hasMoreChanges']);
+
+		// the intermediate state needs the cache cleared prefix, or parseState() throws CannotCalculateChanges
+		$page2 = Note::getChanges($page1['newState'], 2);
+		$this->assertCount(1, $page2['changed']);
+		$this->assertFalse($page2['hasMoreChanges']);
+		$this->assertEqualsCanonicalizing($ids, array_merge($page1['changed'], $page2['changed']));
+	}
+
 	public function testStateNewerThanEntityTypeIsRejected(): void
 	{
 		$book = $this->noteBookFor(self::$user1);
