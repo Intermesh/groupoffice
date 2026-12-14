@@ -1,4 +1,7 @@
+- LDAP Authenticator: When two LDAP accounts had the same e-mail address, the sync and the login of the second account took over and renamed the user of the first one. The account is now skipped with a message that names both accounts. Give each LDAP account its own e-mail address #1664
 - Files: Fix legacy model support in folder check.
+- E-mail: AI assistants connected through the MCP server can read e-mails that are linked to items, like tasks and contacts, with the new tools email_linked_get and email_linked_attachment. They don't need access to the mailbox the message came from: who may read the item may read its linked e-mails. The key must be allowed to read links and the entity of the item
+- Files: AI assistants connected through the MCP server can read the text of the content index ("Content preview" of the filesearch module) with the new tool files_content, also of scanned PDFs that were OCR'd #38420
 - Privacy: the contact detail view stayed empty when the privacy settings were never configured #38474
 - E-mail: Lists in mails from Word and Outlook showed "<![if !supportLists]>" and "<![endif]>" as text before every item #1641
 - Core: When the folder of an enabled module was removed, every page and also the upgrade failed with "Failed to open stream", so the installation couldn't repair itself. The module is now skipped, and the upgrade disables it #1658
