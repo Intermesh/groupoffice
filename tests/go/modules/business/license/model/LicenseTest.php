@@ -3,6 +3,7 @@ namespace go\modules\business\license\model;
 
 use Firebase\JWT\JWT;
 use Firebase\JWT\Key;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -47,5 +48,30 @@ class LicenseTest extends TestCase
 
 		$this->expectException(\Exception::class);
 		JWT::decode($header . '.' . $payload . '.' . $signature, self::key());
+	}
+
+	public static function hostnameProvider(): array
+	{
+		$licensed = '127.0.0.1,localhost,*.localhost,host.docker.internal,office.example.com,192.168.*';
+
+		return [
+			'exact' => ['office.example.com', $licensed, true],
+			'exact ip' => ['127.0.0.1', $licensed, true],
+			'leading wildcard' => ['go.localhost', $licensed, true],
+			'leading wildcard needs the dot' => ['localhost.evil', $licensed, false],
+			'trailing wildcard ip' => ['192.168.178.20', $licensed, true],
+			'trailing wildcard is anchored' => ['10.192.168.1', $licensed, false],
+			'dot is not a wildcard' => ['192x168.1.1', $licensed, false],
+			'case insensitive' => ['Office.Example.com', $licensed, true],
+			'other host' => ['other.example.com', $licensed, false],
+			'suffix of allowed host' => ['evil-office.example.com', $licensed, false],
+			'empty entries' => ['', ',,', false],
+		];
+	}
+
+	#[DataProvider('hostnameProvider')]
+	public function testHostnameMatches(string $host, string $licensed, bool $expected): void
+	{
+		$this->assertSame($expected, License::hostnameMatches($host, $licensed));
 	}
 }
