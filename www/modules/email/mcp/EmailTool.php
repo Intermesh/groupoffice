@@ -5,6 +5,7 @@ namespace GO\Email\Mcp;
 use GO\Base\Model\Acl;
 use GO\Email\Model\Account;
 use GO\Email\Model\Label;
+use GO\Email\Model\Message;
 use GO\Savemailas\SavemailasModule;
 use go\modules\business\mcp\tool\Tool;
 use go\modules\business\mcp\tool\ToolError;
@@ -18,6 +19,11 @@ abstract class EmailTool extends Tool
 	 * Messages that one call may change
 	 */
 	const MAX_UIDS = 50;
+
+	/**
+	 * Characters of the text of a message that are returned
+	 */
+	const MAX_TEXT_LENGTH = 50000;
 
 	/**
 	 * Find an account the tool may use
@@ -157,6 +163,37 @@ abstract class EmailTool extends Tool
 			}
 		}
 		return $names;
+	}
+
+	/**
+	 * The text of a message for the model, cut at {@see MAX_TEXT_LENGTH} so one message can't fill the model's context
+	 *
+	 * @return array{text: string, textTruncated: bool}
+	 */
+	protected static function messageText(string $text): array
+	{
+		$truncated = mb_strlen($text) > self::MAX_TEXT_LENGTH;
+		return [
+			'text' => $truncated ? mb_substr($text, 0, self::MAX_TEXT_LENGTH) : $text,
+			'textTruncated' => $truncated
+		];
+	}
+
+	/**
+	 * The attachments of a message without the inline images
+	 *
+	 * @return array{number: string, name: string, type: string, size: int}[]
+	 */
+	protected static function attachmentList(Message $message): array
+	{
+		$attachments = [];
+		foreach ($message->getAttachments() as $attachment) {
+			if ($attachment->disposition === 'inline' && !empty($attachment->content_id)) {
+				continue;
+			}
+			$attachments[] = ['number' => (string) $attachment->number, 'name' => $attachment->name, 'type' => $attachment->mime, 'size' => (int) $attachment->size];
+		}
+		return $attachments;
 	}
 
 	/**
