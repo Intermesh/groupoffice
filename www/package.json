@@ -12,8 +12,8 @@
     "test": "npm run test --workspaces"
   },
   "dependencies": {
-    "@intermesh/goui": "latest",
-    "@intermesh/groupoffice-core": "^2.0.12",
+    "@intermesh/goui": "^2.1.0",
+    "@intermesh/groupoffice-core": "^2.0.13",
     "pdfjs-dist": "latest"
   },
   "allowScripts": {
