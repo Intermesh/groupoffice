@@ -14,7 +14,6 @@ import {
 import {NoteDialog} from "./NoteDialog";
 import {CommentsPanel} from "@intermesh/community-comments";
 import {Note, noteDS} from "./Index";
-import {HistoryDetailPanel} from "@intermesh/community-history";
 import {Encrypt} from "./Encrypt";
 
 export class NoteDetail extends DetailPanel<Note> {
@@ -45,9 +44,7 @@ export class NoteDetail extends DetailPanel<Note> {
 		this.addFiles();
 		this.addLinks();
 
-		if(modules.isAvailable("community", "history")) {
-			this.scroller.items.add(new HistoryDetailPanel(this.entityName));
-		}
+		this.addHistory();
 
 		this.toolbar.items.add(
 			this.editBtn = btn({
