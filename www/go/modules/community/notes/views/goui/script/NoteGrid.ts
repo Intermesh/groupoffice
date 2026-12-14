@@ -10,7 +10,8 @@ export class NoteGrid extends Table<DataSourceStore> {
 				queryParams: {limit: 20},
 				dataSource: noteDS,
 				sort: [{
-					property: "name"
+					property: "modifiedAt",
+					isAscending: false
 				}],
 				relations: {
 					modifier: {dataSource: principalDS, path: "modifiedBy"},
