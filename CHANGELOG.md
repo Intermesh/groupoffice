@@ -1,3 +1,4 @@
+- Files: Fix legacy model support in folder check.
 - Privacy: the contact detail view stayed empty when the privacy settings were never configured #38474
 - E-mail: Lists in mails from Word and Outlook showed "<![if !supportLists]>" and "<![endif]>" as text before every item #1641
 - Core: When the folder of an enabled module was removed, every page and also the upgrade failed with "Failed to open stream", so the installation couldn't repair itself. The module is now skipped, and the upgrade disables it #1658
