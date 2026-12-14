@@ -28,7 +28,7 @@ Run phpunit as `www-data`, never as root. Use `tools/phpunit <path>` from the do
 
 #### Typescript (GOUI)
 
-Run mocha on the host from `www/views/goui/goui` with `npm test`, or `../../../node_modules/.bin/mocha` (mocha, tsx, chai and jsdom are installed in `www/node_modules`). `.mocharc.json` there sets up jsdom and always loads every file in `tests/`, so a path argument doesn't limit the run. Pick tests with `--grep <describe or it text>`. Running one file first fails with `Collection is not a constructor` because of the import order, also for existing tests.
+See `www/views/goui/CLAUDE.md` for running and writing mocha tests.
 
 ## Environment
 
@@ -51,18 +51,7 @@ Schema changes go in the module's `install/updates.php` as a new entry keyed by 
 Never hardcode UI text. Use `go()->t("Text")` in PHP. Strings live in the module's `language/<lang>.php` (English is the source, `en.php`). Add new strings to `en.php`. Core translations are in `www/go/core/language/`.
 
 - The English text is the key, so it must be correct English: no typos, no Dutch or German. Fixing a key means changing the source and every language file; if the corrected text already exists (often in core), remove the old entries instead of renaming them.
-- Argument order differs: `go()->t($text, $package, $module)`, legacy `GO::t($text, $module, $package)`, ExtJS (`.js`) `t($text, $module, $package)` and GOUI (`.ts`) `t($text, $package, $module)`. Both default to the current module. Swapped arguments fall back to core without an error, so the module's translations are silently unused; the language export lists them as "Unknown package/module".
-- Lookup falls back from the module to core. A string that two or more modules use, or that core already translates (check the Dutch core file `www/go/core/language/nl.php`), belongs in the core language file instead of each module.
-- When adding translations, append entries before the closing `);` or `];` in the file's own style and indentation. Don't rewrite a file with `var_export()`; that reformats every line.
-- Keep placeholders exactly as in the source (`{count}`, `{{contact.name}}`, `%s`, HTML tags, `\n`). Reuse the existing terms of the language file and its register: Dutch "u", German "Sie", French "vous", Spanish "usted".
-- Short strings are ambiguous ("Read", "Bill", "Archive", "Split", "Quit", "To"). Check where they're used before translating: a permission level, a button (verb), a column header (noun) and a view name each need a different translation.
-- To add missing translations, use the dev module: export the missing strings of a language to CSV, fill in the last column, and import it. Export finds `t()` in JS/TS and `go()->t()` / `GO::t()` in PHP and puts strings that core or several modules use in core. Import changes existing entries in place, appends new ones in the file's style, and skips translations whose placeholders differ from the English:
-  ```
-  docker compose exec -u www-data groupoffice php www/cli.php community/dev/Language/export --language=it --missingOnly=1 --skipPackages=agya,customs,dakram,humblebuildings,udo,intermesh,goneo,duurzaamgebouw > it.csv
-  docker compose exec -u www-data groupoffice php www/cli.php community/dev/Language/import --path=it.csv
-  ```
-  `--skipPackages` leaves out customer modules; for legacy modules that link to another repository, give that folder name. Then check with `php -l` and the git diff.
-- Language files are cached. Check new translations with a `go\core\Language` object after `initExport()`, or rebuild the cache.
+- Argument order differs per stack (`go()->t`, `GO::t`, ExtJS and GOUI `t()`), and swapped arguments silently fall back to core. Use the `translations` skill for the argument order, core vs module files, adding entries and the dev module export/import.
 
 ## Permissions and security
 
@@ -94,30 +83,12 @@ Never hardcode UI text. Use `go()->t("Text")` in PHP. Strings live in the module
 - Run a single test: `tools/phpunit <path>` (see "Running tests").
 
 ### Typescript (GOUI)
-- Tests are mocha with chai's `expect`, in `www/views/goui/goui/tests/lib/`, mirroring `script/`: `script/util/Format.ts` is tested in `tests/lib/util/Format.ts`. Group tests with `describe()` per class and method and write `it()` texts as behaviour ("Decodes entities").
-- Import the source with a `.js` extension (`../../../script/util/Format.js`), like the existing tests.
-- Tests run in jsdom, not a browser. jsdom-global doesn't expose every browser global (`DOMParser` is missing), and jsdom doesn't load images or run `onerror`, so a test can't prove that an XSS payload doesn't run. Check that in a real browser, e.g. headless Chrome with `--dump-dom`, and test the output (text, elements, attributes) in mocha.
-- Run `npx tsc --noEmit` in the `goui` folder as well; mocha (through tsx) doesn't check types.
+- See `www/views/goui/CLAUDE.md`.
 - `goui` and `groupoffice-core` are git submodules: commit the change and its test in the submodule, then the submodule pointer in this repository.
 
-## Converting ExtJS 3.4 to GOUI
+## GOUI frontend
 
-- The legacy UI is ExtJS 3.4 (API docs: https://docs.sencha.com/extjs/3.4.0/). Use them to understand what an old component does, then rebuild it with GOUI components instead of porting it line by line.
-- GOUI docs: https://goui.io (source of the docs site: https://github.com/Intermesh/goui-docs). Source and issues: https://github.com/Intermesh/goui. A local copy with type definitions is in `www/node_modules/@intermesh/goui`. The Group-Office wrappers are in `www/views/goui/groupoffice-core`. Read these for the available components before inventing your own.
-- The notes module (`www/go/modules/community/notes`) is the reference module: implement other modules the way it does. For example, its `views/goui/script/Main.ts` extends `MainThreeColumnPanel` and uses the base class buttons (`showWestButton`, `openWestButton`, `hideWestButton`, `closeWestButton`, `hideEastButton`, `closeEastButton`) to open and close the west and east panels, and `menucolumn` for row menus.
-- Modules already converted are the best examples: `www/go/modules/community/calendar/views/goui`, `comments`, `apikeys` and `oidc`. Copy their structure (`package.json`, build setup) for a new module UI.
-- Legacy ExtJS code lives in `views/extjs3` folders. The backend behind it should move to JMAP at the same time.
-
-## Building the GOUI frontend
-
-Every module with a GOUI UI has its own `package.json` in its `views/goui` folder (e.g. `www/go/modules/community/calendar/views/goui`), and so does core (`www/views/goui`). Build from that folder with `npm run build`, or `npm run watch` while developing.
-
-### Styling
-
-- Don't use inline styles (`el.style.…`, `style: {…}` in a component config). Use GOUI's classes where they fit (`pad`, `flow`, `fit`, …), otherwise a class in the module stylesheet.
-- The module stylesheet is `views/goui/style/style.scss`. `npm run build` compiles it to `dist/style.css`, which the web client loads for every module. The `build:sass` and `start:sass` scripts in `package.json` do this (see the apikeys or approval module).
-- Use GOUI's sass helpers for sizes, like `util.dp()`, instead of pixels: `@use '../../../../../../../views/goui/goui/style/util';` and then `padding: util.dp(12) util.dp(16);`.
-- GOUI's utility classes like `pad` are styled as `.goui.pad`, so they only work on GOUI components, not on an element made with `E()`. Give such an element its own class in the module stylesheet.
+Use the `goui-frontend` skill when converting ExtJS 3.4 views to GOUI, building a module's `views/goui` folder or styling it. Don't use inline styles; use GOUI's classes or a class in the module stylesheet.
 
 ## Encoded business modules
 
@@ -128,8 +99,8 @@ The release build (`build/build.sh`) encodes every PHP file of `go/modules/busin
 
 ## Static analysis
 
-- PHPStan (level 3, config `tests/phpstan.neon`, covers `www/api` and `www/go`): from `www/` run `composer go:analyse` (inside the container). New code should not add errors. It runs in GitHub Actions (`.github/workflows/phpstan.yml`); existing errors are in `tests/phpstan-baseline.neon`, so only new errors fail. Fix an error instead of adding it to the baseline. After fixing an old error, lower its count or remove its entry in the baseline by hand. Regenerate the baseline only with `scripts/phpstan-baseline.sh` (on the host), which analyses a copy without the modules of other repositories, like CI does; locally the business and customer modules add their own errors (see `tests/phpstan-baselines.php`). A module folder in its own repository has its own `phpstan-baseline.neon`; regenerate it in the container from `www/` with `php ../scripts/phpstan-module-baseline.php business`.
-- Semgrep (`scripts/semgrep.sh`, security rule sets for PHP, JS/TS and secrets) and Qodana (`qodana.yaml`) run on the codebase as well. Don't introduce findings such as SQL built from user input, and don't commit secrets.
+- PHPStan (level 3) runs in CI against a baseline: new code should not add errors. Fix an error instead of adding it to the baseline, and never regenerate the baseline with plain `phpstan` locally. Use the `static-analysis` skill for running it and updating the baseline.
+- Semgrep and Qodana run on the codebase as well. Don't introduce findings such as SQL built from user input, and don't commit secrets.
 - Don't analyse or edit vendored code, `activesync` or Z-Push (excluded in the configs).
 
 ## PHP style
