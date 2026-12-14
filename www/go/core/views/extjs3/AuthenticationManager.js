@@ -136,6 +136,8 @@ go.AuthenticationManager = (function () {
 						url: go.AuthenticationManager.getAuthUrl(),
 						method: "DELETE",
 						callback: function() {
+							// Drop the route of the last opened module, so the next login opens the default module
+							window.history.replaceState(null, "", window.location.pathname + window.location.search);
 							go.reload();
 						}
 					});
