@@ -238,8 +238,8 @@ class Installer {
 	}
 
 	/**
-	 * Completes a new installation after install(): installs the legacy modules that install automatically, adds the
-	 * default cron jobs and caches the legacy event listeners.
+	 * Completes a new installation after install(): installs the legacy modules that install automatically, schedules
+	 * the disk usage job and caches the legacy event listeners.
 	 *
 	 * Used by the web installer and the core/System/install command.
 	 *
@@ -258,7 +258,7 @@ class Installer {
 				}
 				if ($moduleController->autoInstall() && $moduleController->isInstallable()) {
 					try {
-						\GO\Base\Model\Module::install($moduleController->name(), false, $moduleController::getDefaultSortOrder());
+						\GO\Base\Model\Module::install($moduleController->name());
 					} catch (Exception $e) {
 						//could be a license error due to an unlicensed module depending
 						//on a licensed module
@@ -270,35 +270,11 @@ class Installer {
 			GO::$ignoreAclPermissions = false;
 		}
 
-		$this->installLegacyCronJob('Email Reminders', '*/5', '*', 'GO\Base\Cron\EmailReminders');
-		$this->installLegacyCronJob('Calculate disk usage', '1', '1', 'GO\Base\Cron\CalculateDiskUsage');
+		$this->enableDiskUsage();
 
 		\GO\Base\Observable::cacheListeners();
 
 		User::findById(1)->legacyOnSave();
-	}
-
-	/**
-	 * @throws Exception
-	 */
-	private function installLegacyCronJob(string $name, string $minutes, string $hours, string $job): void
-	{
-		$cron = new \GO\Base\Cron\CronJob();
-		$cron->setAttributes([
-			'name' => $name,
-			'active' => true,
-			'runonce' => false,
-			'minutes' => $minutes,
-			'hours' => $hours,
-			'monthdays' => '*',
-			'months' => '*',
-			'weekdays' => '*',
-			'job' => $job,
-		], false);
-
-		if (!$cron->save()) {
-			throw new Exception("Could not save cron job '" . $name . "': " . var_export($cron->getValidationErrors(), true));
-		}
 	}
 
 	/**

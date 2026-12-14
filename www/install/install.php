@@ -1,12 +1,8 @@
 <?php
-use GO\Base\Model\Module;
-use GO\Base\Observable;
-use go\core\ErrorHandler;
 use go\core\event\EventEmitterTrait;
 use go\core\mail\Util;
 use go\core\App;
 use go\core;
-use go\core\model\CronJobSchedule;
 use go\core\model\User;
 
 require('../vendor/autoload.php');
