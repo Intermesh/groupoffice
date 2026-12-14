@@ -53,12 +53,23 @@ export class LogEntryGrid extends Table<DataSourceStore> {
 				})
 				]),
 				column({
+					compactPosition: "start",
+					// room for the avatar beside the lines on a small screen
+					compactWidth: 64,
 					width: forDetail ? undefined : 200,
 					id: "creator",
 					header: t("User"),
 					resizable: true,
 					minWidth: 60,
-					renderer: (v) => {
+					renderer: (v, record, td, table) => {
+						if (table.isCompact()) {
+							// only the avatar in the cell at the start of a compact row
+							return avatar({
+								cls: "history-creator-avatar",
+								displayName: v ? v.name : t("Unknown user"),
+								backgroundImage: v?.avatarId ? client.downloadUrl(v.avatarId) : undefined
+							});
+						}
 						return comp({
 								cls: "hbox"
 							},
@@ -75,6 +86,7 @@ export class LogEntryGrid extends Table<DataSourceStore> {
 				}),
 				column({
 					id: "changes",
+					compactPosition: "end",
 					header: t("Changes"),
 					resizable: true,
 					width: 80,
@@ -125,6 +137,14 @@ export class LogEntryGrid extends Table<DataSourceStore> {
 				})
 			]
 		);
+
+		this.compact = {
+			lines: [
+				'description',
+				'entity',
+				'createdAt'
+			]
+		}
 
 
 
