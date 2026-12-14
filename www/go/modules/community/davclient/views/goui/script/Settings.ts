@@ -4,7 +4,7 @@ import {
 	comp,
 	datasourcestore, EntityID,
 	Fieldset, Format,
-	h3, hr, menu,
+	h3, hr, menu, menucolumn,
 	t,
 	table,
 	tbar, win, Window
@@ -51,54 +51,47 @@ export class Settings extends Fieldset {
 						header: t('Collections'),
 						renderer: v => v ? Object.keys(v).length + '' : '0'
 					}),
-					column({
-						sticky: true,
-						width: 32,
+					menucolumn({
 						id: "btn",
-						renderer: (columnValue: any, record, td, table, rowIndex) => {
+						menu: menu({},
+							btn({
+								icon: 'sync', text: 'Sync', handler: (me) => {
+									const acc = me.parent!.dataSet.table.store.get(me.parent!.dataSet.rowIndex)!;
 
-							return btn({
-								icon: "more_vert",
-								menu: menu({},
-									btn({
-										icon: 'sync', text: 'Sync', handler: (me) => {
-											const acc = table.store.get(rowIndex)!;
-
-											me.disabled = true;
-											this.mask();
-											client.jmap('DavAccount/sync', {accountId: acc.id}).then((response) => {
-												store.reload();
-											}).catch((err) => {
-												me.disabled = false;
-												Window.error(err);
-											}).finally(() => {
-												this.unmask();
-											})
-										}
-									}),
-
-									btn({
-										icon: "edit",
-										text: t("Edit"),
-										handler: async (btn) => {
-											const acc = table.store.get(rowIndex)!;
-											const d = new AccountWindow();
-											await d.load(acc.id);
-											d.show();
-										}
-									}),
-									hr(),
-									btn({
-										icon: "delete",
-										text: t("Delete"),
-										handler: async (btn) => {
-											const acc = table.store.get(rowIndex)!;
-											this.deleteAccounts([acc.id]);
-										}
+									me.disabled = true;
+									this.mask();
+									client.jmap('DavAccount/sync', {accountId: acc.id}).then((response) => {
+										store.reload();
+									}).catch((err) => {
+										Window.error(err);
+									}).finally(() => {
+										// the menu is shared by all rows, so enable it again after a successful sync too
+										me.disabled = false;
+										this.unmask();
 									})
-								)
+								}
+							}),
+
+							btn({
+								icon: "edit",
+								text: t("Edit"),
+								handler: async (btn) => {
+									const acc = btn.parent!.dataSet.table.store.get(btn.parent!.dataSet.rowIndex)!;
+									const d = new AccountWindow();
+									await d.load(acc.id);
+									d.show();
+								}
+							}),
+							hr(),
+							btn({
+								icon: "delete",
+								text: t("Delete"),
+								handler: async (btn) => {
+									const acc = btn.parent!.dataSet.table.store.get(btn.parent!.dataSet.rowIndex)!;
+									this.deleteAccounts([acc.id]);
+								}
 							})
-						}
+						)
 					}),
 				],
 				rowSelectionConfig: {
