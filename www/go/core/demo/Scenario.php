@@ -412,6 +412,47 @@ class Scenario
 	}
 
 	/**
+	 * The MIME message of an e-mail of emails(), with its date moved along with the calendar
+	 *
+	 * The Message-ID is fixed per e-mail, so a copy in a mailbox and the copy saved with a customer are the same
+	 * message.
+	 *
+	 * @param int $index Index in emails()
+	 */
+	public static function emailMime(int $index): string
+	{
+		[$from, $to, $day, $time, $subject, $text] = self::emails()[$index];
+
+		return "From: " . self::emailAddress($from) . "\r\n"
+			. "To: " . self::emailAddress($to) . "\r\n"
+			. "Subject: " . $subject . "\r\n"
+			. "Date: " . self::day($day, $time)->format(DATE_RFC2822) . "\r\n"
+			. "Message-ID: <demo-" . ($index + 1) . "@" . self::DOMAIN . ">\r\n"
+			. "MIME-Version: 1.0\r\n"
+			. "Content-Type: text/plain; charset=UTF-8\r\n"
+			. "Content-Transfer-Encoding: 8bit\r\n\r\n"
+			. str_replace("\n", "\r\n", $text) . "\r\n";
+	}
+
+	/**
+	 * Name and address for a message header, e.g. "Olivia Bennett" <olivia@lakeside.example>
+	 *
+	 * @param string $key team member key or customer contact "org.person"
+	 */
+	private static function emailAddress(string $key): string
+	{
+		if (str_contains($key, '.')) {
+			[$org, $person] = explode('.', $key);
+			$o = $org == 'supplier' ? self::supplier() : self::customers()[$org];
+			[$firstName, $lastName] = $o['contacts'][$person];
+			// Like the contacts of the addressbook demo
+			return '"' . $firstName . ' ' . $lastName . '" <' . strtolower($firstName) . '@' . $o['domain'] . '>';
+		}
+		[$username, $displayName] = self::team()[$key];
+		return '"' . $displayName . '" <' . self::email($username) . '>';
+	}
+
+	/**
 	 * Today at the given time, moved by a number of working days.
 	 *
 	 * @param int $workdays Working days from today, negative for the past
