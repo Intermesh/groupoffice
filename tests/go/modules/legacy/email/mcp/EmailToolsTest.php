@@ -956,6 +956,9 @@ class EmailToolsTest extends TestCase
 
 	/**
 	 * Users without access to the mailbox the message came from read it through the item, so no account is needed
+	 *
+	 * The tools are only listed when the savemailas module is available, which needs a license that the tests don't
+	 * have. ServerTest::testKeyToolsNeedNoPickedItems() checks that tools are listed without picked items.
 	 */
 	public function testLinkedEmailToolsNeedReadAccessToLinks(): void
 	{
