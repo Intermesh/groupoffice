@@ -14,6 +14,7 @@ import {
 	mstbar,
 	Notifier,
 	searchbtn,
+	selectmodebtn,
 	t,
 	tbar,
 	Window
@@ -243,6 +244,7 @@ export class DomainDetail extends DetailPanel<MailDomain> {
 						await this.openMailboxDlg();
 					}
 				}),
+				selectmodebtn({table: mailboxTable, icon: "checklist", text: "", title: t("Select")}),
 				mailboxTable.getVisibleColumnButton({
 					text: "",
 					title: t("View columns")
@@ -335,6 +337,7 @@ export class DomainDetail extends DetailPanel<MailDomain> {
 					}
 				}),
 
+				selectmodebtn({table: aliasTable, icon: "checklist", text: "", title: t("Select")}),
 				aliasTable.getVisibleColumnButton({
 					text: "",
 					title: t("View columns")
