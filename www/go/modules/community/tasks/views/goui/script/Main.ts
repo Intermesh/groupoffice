@@ -11,6 +11,7 @@ import {
 	h3,
 	hr,
 	menu,
+	menucolumn,
 	mstbar,
 	router,
 	searchbtn,
@@ -208,41 +209,37 @@ export class Main extends MainThreeColumnPanel {
 							sortable: true,
 							resizable: false
 						}),
-						column({
+						menucolumn({
 							id: "btn",
-							sticky: true,
-							width: 32,
-							renderer: (columnValue, record, td, table, storeIndex, column) => {
-								return btn({
-									icon: "more_vert",
-									menu: menu({},
-										btn({
-											icon: "edit",
-											text: t("Edit..."),
-											handler: async () => {
-												const dlg = new TasklistDialog();
-												await dlg.load(record.id);
-												dlg.show();
-											}
-										}),
-										btn({
-											icon: "delete",
-											text: t("Delete..."),
-											handler: () => {
-												void jmapds("TaskList").confirmDestroy([record.id]);
-											}
-										}),
-										hr(),
-										btn({
-											icon: "remove_circle",
-											text: t("Unsubscribe"),
-											handler: async () => {
-												await jmapds("TaskList").update(record.id, {isSubscribed: false});
-											}
-										})
-									)
+							menu: menu({},
+								btn({
+									icon: "edit",
+									text: t("Edit..."),
+									handler: async (btn) => {
+										const record = btn.parent!.dataSet.table.store.get(btn.parent!.dataSet.rowIndex)!;
+										const dlg = new TasklistDialog();
+										await dlg.load(record.id);
+										dlg.show();
+									}
+								}),
+								btn({
+									icon: "delete",
+									text: t("Delete..."),
+									handler: (btn) => {
+										const record = btn.parent!.dataSet.table.store.get(btn.parent!.dataSet.rowIndex)!;
+										void jmapds("TaskList").confirmDestroy([record.id]);
+									}
+								}),
+								hr(),
+								btn({
+									icon: "remove_circle",
+									text: t("Unsubscribe"),
+									handler: async (btn) => {
+										const record = btn.parent!.dataSet.table.store.get(btn.parent!.dataSet.rowIndex)!;
+										await jmapds("TaskList").update(record.id, {isSubscribed: false});
+									}
 								})
-							}
+							)
 						})
 					]
 				})
@@ -289,33 +286,28 @@ export class Main extends MainThreeColumnPanel {
 							header: t("Name"),
 							resizable: false
 						}),
-						column({
+						menucolumn({
 							id: "btn",
-							sticky: true,
-							width: 32,
-							renderer: (columnValue, record, td, table1, storeIndex) => {
-								return btn({
-									icon: "more_vert",
-									menu: menu({},
-										btn({
-											icon: "edit",
-											text: t("Edit"),
-											handler: async () => {
-												const dlg = new TaskCategoryDialog();
-												await dlg.load(record.id);
-												dlg.show();
-											}
-										}),
-										btn({
-											icon: "delete",
-											text: t("Delete"),
-											handler: async () => {
-												await jmapds("TaskCategory").confirmDestroy([record.id]);
-											}
-										})
-									)
+							menu: menu({},
+								btn({
+									icon: "edit",
+									text: t("Edit"),
+									handler: async (btn) => {
+										const record = btn.parent!.dataSet.table.store.get(btn.parent!.dataSet.rowIndex)!;
+										const dlg = new TaskCategoryDialog();
+										await dlg.load(record.id);
+										dlg.show();
+									}
+								}),
+								btn({
+									icon: "delete",
+									text: t("Delete"),
+									handler: async (btn) => {
+										const record = btn.parent!.dataSet.table.store.get(btn.parent!.dataSet.rowIndex)!;
+										await jmapds("TaskCategory").confirmDestroy([record.id]);
+									}
 								})
-							}
+							)
 						})
 					]
 				})
