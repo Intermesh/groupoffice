@@ -189,4 +189,92 @@ class ServerTest extends TestCase
 		$this->assertEquals(400, $response['status']);
 		$this->assertEquals(Server::INVALID_PARAMS, $response['body']['error']['code']);
 	}
+
+	/**
+	 * Adds the provider of {@see testKeyToolsNeedNoPickedItems()}
+	 */
+	public static function onToolProviders(\go\core\util\ArrayObject $providers): void
+	{
+		$providers[] = new class implements ToolProvider, KeyToolProvider {
+			public function getEntityType(): \go\core\orm\EntityType
+			{
+				return \go\core\model\User::entityType();
+			}
+
+			public function getPickableItems(): array
+			{
+				return [];
+			}
+
+			public function mayPick(string $entityId, bool $mayWrite): bool
+			{
+				return false;
+			}
+
+			public function getTools(McpKey $key, array $items): array
+			{
+				return [ServerTest::dummyTool($key, 'test_item_tool')];
+			}
+
+			public function getKeyTools(McpKey $key): array
+			{
+				return [ServerTest::dummyTool($key, 'test_key_tool')];
+			}
+		};
+	}
+
+	public static function dummyTool(McpKey $key, string $name): tool\Tool
+	{
+		return new class($key, $name) extends tool\Tool {
+			public function __construct(McpKey $key, private string $name)
+			{
+				parent::__construct($key);
+			}
+
+			public function getName(): string
+			{
+				return $this->name;
+			}
+
+			public function getTitle(): string
+			{
+				return $this->name;
+			}
+
+			public function getDescription(): string
+			{
+				return $this->name;
+			}
+
+			public function getInputSchema(): array
+			{
+				return self::noArguments();
+			}
+
+			public function call(array $arguments): array
+			{
+				return ['tool' => $this->name];
+			}
+		};
+	}
+
+	/**
+	 * Tools of a KeyToolProvider are added without picked items, like reading e-mail linked to an item without a picked
+	 * e-mail account
+	 */
+	public function testKeyToolsNeedNoPickedItems(): void
+	{
+		Server::on(Server::EVENT_TOOL_PROVIDERS, self::class, 'onToolProviders');
+		try {
+			$names = array_column($this->modern('tools/list')['body']['result']['tools'], 'name');
+			$this->assertContains('test_key_tool', $names);
+			$this->assertNotContains('test_item_tool', $names, 'no items are picked');
+
+			$result = $this->modern('tools/call', ['name' => 'test_key_tool', 'arguments' => []])['body']['result'];
+			$this->assertFalse($result['isError']);
+			$this->assertSame('test_key_tool', $result['structuredContent']['tool']);
+		} finally {
+			\go\core\event\Listeners::get()->clear();
+		}
+	}
 }

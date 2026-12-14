@@ -51,6 +51,9 @@ class FilesToolProvider implements ToolProvider
 			new SearchFiles($key),
 			new Download($key)
 		];
+		if (self::hasContentIndex()) {
+			$tools[] = new FileContent($key);
+		}
 		foreach ($items as $item) {
 			if ($item->mayWrite) {
 				$tools[] = new CreateFolder($key);
@@ -60,5 +63,17 @@ class FilesToolProvider implements ToolProvider
 			}
 		}
 		return $tools;
+	}
+
+	/**
+	 * Whether the user may use the content index of the filesearch module, for {@see FileContent}
+	 *
+	 * Module::isAvailable() checks the license with FilesearchModule.php, the only file of the module that isn't
+	 * encoded in releases.
+	 */
+	public static function hasContentIndex(): bool
+	{
+		$module = Module::findByName('legacy', 'filesearch');
+		return $module !== null && $module->isAvailable() && Module::isAvailableFor('legacy', 'filesearch');
 	}
 }

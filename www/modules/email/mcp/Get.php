@@ -12,11 +12,6 @@ use go\modules\business\mcp\tool\ToolError;
  */
 class Get extends EmailTool
 {
-	/**
-	 * Characters of the text that are returned, so one message can't fill the model's context
-	 */
-	const MAX_TEXT_LENGTH = 50000;
-
 	public function getName(): string
 	{
 		return 'email_get';
@@ -66,20 +61,12 @@ class Get extends EmailTool
 				$text = $message->getHtmlBody(true);
 			}
 
-			$attachments = [];
-			foreach ($message->getAttachments() as $attachment) {
-				if ($attachment->disposition === 'inline' && !empty($attachment->content_id)) {
-					continue;
-				}
-				$attachments[] = ['number' => (string) $attachment->number, 'name' => $attachment->name, 'type' => $attachment->mime, 'size' => (int) $attachment->size];
-			}
+			$attachments = self::attachmentList($message);
 		} catch (ToolError $e) {
 			throw $e;
 		} catch (\Exception $e) {
 			throw new ToolError('Could not read message ' . $uid . ': ' . $e->getMessage());
 		}
-
-		$truncated = mb_strlen($text) > self::MAX_TEXT_LENGTH;
 
 		return [
 			'accountId' => (string) $account->id,
@@ -94,8 +81,7 @@ class Get extends EmailTool
 			'flagged' => (bool) $message->flagged,
 			'labels' => self::labelNames((array) $message->labels, self::labels($account)),
 			'messageId' => (string) $message->message_id,
-			'text' => $truncated ? mb_substr($text, 0, self::MAX_TEXT_LENGTH) : $text,
-			'textTruncated' => $truncated,
+		] + self::messageText($text) + [
 			'attachments' => $attachments
 		];
 	}

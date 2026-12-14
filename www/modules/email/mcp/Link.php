@@ -49,7 +49,7 @@ class Link extends EmailTool
 		return 'Link e-mail messages to an item, like a contact, project or ticket, as "Link" in the web client does. '
 			. 'A copy of the message is stored with the item, so everyone who may read the item can read the message. '
 			. 'Find the item first with jmap_read. Linking the same message to the same item again does nothing. '
-			. 'Read the links of the item with Link/get, where the message is a "LinkedEmail".';
+			. 'Read the links of the item with Link/get, where the message is a "LinkedEmail", and read it with email_linked_get.';
 	}
 
 	public function getInputSchema(): array

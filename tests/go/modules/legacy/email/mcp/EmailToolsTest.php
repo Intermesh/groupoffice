@@ -11,6 +11,8 @@ use go\modules\community\addressbook\model\AddressBook;
 use go\modules\community\addressbook\model\Contact;
 use GO\Email\EmailModule;
 use GO\Email\Mcp\Draft;
+use GO\Email\Mcp\LinkedAttachment;
+use GO\Email\Mcp\LinkedGet;
 use GO\Email\Mcp\Link;
 use GO\Email\Mcp\Query;
 use GO\Email\Model\Account;
@@ -23,6 +25,7 @@ use PHPUnit\Framework\TestCase;
 
 require_once __DIR__ . '/../fixtures/SharedAccountTrait.php';
 require_once __DIR__ . '/../../../business/mcp/McpFixtureTrait.php';
+require_once __DIR__ . '/../../../business/fixtures/ModuleTablesTrait.php';
 
 /**
  * The e-mail tools of the MCP server only use e-mail accounts that are picked for the key and that the user may use
@@ -33,6 +36,7 @@ class EmailToolsTest extends TestCase
 {
 	use SharedAccountTrait;
 	use \go\modules\business\mcp\McpFixtureTrait;
+	use \go\modules\business\ModuleTablesTrait;
 
 	public static function setUpBeforeClass(): void
 	{
@@ -40,6 +44,17 @@ class EmailToolsTest extends TestCase
 			self::markTestSkipped('The MCP module is required');
 		}
 		self::setUpMcp();
+
+		// The savemailas module needs a license, so only its tables are created, for the linked e-mails. It clears the
+		// listeners, so it goes before the listener below.
+		if (class_exists(\GO\Savemailas\SavemailasModule::class)) {
+			try {
+				self::installModuleTables(null, 'savemailas', \GO::config()->root_path . 'promodules/savemailas/install/install.sql');
+			} catch (\Throwable $e) {
+				self::tearDownMcp();
+				throw $e;
+			}
+		}
 
 		// EmailModule only adds the e-mail tools with a license, which the tests don't have. Listeners added at runtime
 		// last until the listeners are loaded again.
@@ -49,6 +64,7 @@ class EmailToolsTest extends TestCase
 	public static function tearDownAfterClass(): void
 	{
 		Listeners::get()->clear();
+		self::uninstallModuleTables();
 		if (class_exists(Server::class)) {
 			self::tearDownMcp();
 		}
@@ -862,5 +878,167 @@ class EmailToolsTest extends TestCase
 		Draft::setBody($message, 'Hello', null, '');
 		Draft::addLinkTags($message, (int) $this->account->id, $links);
 		$this->assertSame("Hello\n\n" . $tag . "\n", $message->getBody());
+	}
+
+	/**
+	 * A linked e-mail with an attachment, linked to a contact. Needs the savemailas module.
+	 *
+	 * @return array{AddressBook, \GO\Savemailas\Model\LinkedEmail}
+	 */
+	private function createLinkedEmail(bool $readable): array
+	{
+		if (!class_exists(\GO\Savemailas\SavemailasModule::class) || !\GO::modules()->isInstalled('savemailas')) {
+			$this->markTestSkipped('The savemailas module is required');
+		}
+		[$book, $contact] = $this->createContact($readable);
+
+		$this->actAs(User::ID_SUPER_ADMIN);
+		$mime = "From: Sender <sender@example.com>\r\n"
+			. "To: Receiver <receiver@example.com>\r\n"
+			. "Subject: Linked test\r\n"
+			. "Date: Mon, 14 Dec 2026 10:00:00 +0100\r\n"
+			. "Message-ID: <" . uniqid('linked') . "@example.com>\r\n"
+			. "MIME-Version: 1.0\r\n"
+			. "Content-Type: multipart/mixed; boundary=\"b1\"\r\n\r\n"
+			. "--b1\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\nHello from a linked e-mail\r\n"
+			. "--b1\r\nContent-Type: text/plain; name=\"notes.txt\"\r\nContent-Disposition: attachment; filename=\"notes.txt\"\r\n\r\nAttached notes\r\n"
+			. "--b1--\r\n";
+		$file = new \GO\Base\Fs\File(\GO::config()->tmpdir . uniqid('linked') . '.eml');
+		$file->parent()->create();
+		$file->putContents($mime);
+		try {
+			$linkedEmail = \GO\Savemailas\Model\LinkedEmail::model()->createFromMimeFile($file, $contact);
+			$this->assertNotFalse($linkedEmail);
+		} catch (\Throwable $e) {
+			$this->actAs($this->other->id);
+			$this->deleteAddressBook($book);
+			throw $e;
+		} finally {
+			$file->delete();
+		}
+		$this->actAs($this->other->id);
+		return [$book, $linkedEmail];
+	}
+
+	private function deleteLinkedEmail(AddressBook $book, \GO\Savemailas\Model\LinkedEmail $linkedEmail): void
+	{
+		$this->actAs(User::ID_SUPER_ADMIN);
+		$path = \GO::config()->file_storage_path . $linkedEmail->path;
+		$linkedEmail = \GO\Savemailas\Model\LinkedEmail::model()->findByPk($linkedEmail->id, false, true);
+		if ($linkedEmail) {
+			$linkedEmail->delete(true);
+		}
+		if (is_file($path)) {
+			unlink($path);
+		}
+		$this->deleteAddressBook($book);
+	}
+
+	/**
+	 * Call a linked e-mail tool directly, because the tool list only has it with the savemailas module, which needs a
+	 * license. Returns the error, or the result when $success.
+	 */
+	private function callLinked(McpKey $key, string $class, array $arguments, bool $success = false): array|string
+	{
+		try {
+			$result = (new $class($key))->call($arguments);
+		} catch (ToolError $e) {
+			if ($success) {
+				$this->fail($e->getMessage());
+			}
+			return $e->getMessage();
+		}
+		if (!$success) {
+			$this->fail($class . ' succeeded');
+		}
+		return $result;
+	}
+
+	/**
+	 * Users without access to the mailbox the message came from read it through the item, so no account is needed
+	 *
+	 * The tools are only listed when the savemailas module is available, which needs a license that the tests don't
+	 * have. ServerTest::testKeyToolsNeedNoPickedItems() checks that tools are listed without picked items.
+	 */
+	public function testLinkedEmailToolsNeedReadAccessToLinks(): void
+	{
+		$this->assertNotContains('email_linked_get', $this->toolNames($this->key([], ['Contact' => false])));
+
+		$names = $this->toolNames($this->key([], ['Link' => false]));
+		if (class_exists(\GO\Savemailas\SavemailasModule::class) && \GO::modules()->savemailas) {
+			$this->assertContains('email_linked_get', $names, 'no e-mail account is needed');
+			$this->assertContains('email_linked_attachment', $names);
+		} else {
+			$this->assertNotContains('email_linked_get', $names);
+		}
+	}
+
+	public function testLinkedEmailIsRead(): void
+	{
+		[$book, $linkedEmail] = $this->createLinkedEmail(true);
+		try {
+			$key = $this->key([], ['Link' => false, 'Contact' => false]);
+			$result = $this->callLinked($key, LinkedGet::class, ['linkedEmailId' => (string) $linkedEmail->id], true);
+			$this->assertSame('Linked test', $result['subject']);
+			$this->assertStringContainsString('sender@example.com', $result['from']);
+			$this->assertStringContainsString('Hello from a linked e-mail', $result['text']);
+			$this->assertFalse($result['textTruncated']);
+			$this->assertSame('notes.txt', $result['attachments'][0]['name']);
+			$this->assertSame('Contact', $result['linkedTo'][0]['entity']);
+
+			$attachment = $this->callLinked($key, LinkedAttachment::class, ['linkedEmailId' => (string) $linkedEmail->id, 'number' => $result['attachments'][0]['number']], true);
+			$this->assertSame('notes.txt', $attachment['name']);
+			$blob = \go\core\fs\Blob::findById($attachment['blobId']);
+			$this->assertSame('Attached notes', trim(file_get_contents($blob->path())));
+			$this->assertSame(hash_file('sha256', $blob->path()), $attachment['sha256']);
+		} finally {
+			$this->deleteLinkedEmail($book, $linkedEmail);
+		}
+	}
+
+	public function testLinkedEmailTheUserMayNotReadIsRefused(): void
+	{
+		[$book, $linkedEmail] = $this->createLinkedEmail(false);
+		try {
+			$key = $this->key([], ['Link' => false, 'Contact' => false]);
+			$this->assertStringContainsString('you may not read it', $this->callLinked($key, LinkedGet::class, ['linkedEmailId' => (string) $linkedEmail->id]));
+			$this->assertStringContainsString('you may not read it', $this->callLinked($key, LinkedAttachment::class, ['linkedEmailId' => (string) $linkedEmail->id, 'number' => '1']));
+		} finally {
+			$this->deleteLinkedEmail($book, $linkedEmail);
+		}
+	}
+
+	/**
+	 * The user may read it, but the key may only read e-mail of items of its entity types
+	 */
+	public function testLinkedEmailOfEntityNotPickedForTheKeyIsRefused(): void
+	{
+		[$book, $linkedEmail] = $this->createLinkedEmail(true);
+		try {
+			$key = $this->key([[$this->account->id, true]], ['Link' => false]);
+			$this->assertStringContainsString('isn\'t linked to an item', $this->callLinked($key, LinkedGet::class, ['linkedEmailId' => (string) $linkedEmail->id]));
+			$this->assertStringContainsString('isn\'t linked to an item', $this->callLinked($key, LinkedAttachment::class, ['linkedEmailId' => (string) $linkedEmail->id, 'number' => '1']));
+		} finally {
+			$this->deleteLinkedEmail($book, $linkedEmail);
+		}
+	}
+
+	public function testLinkedEmailArgumentsAreValidated(): void
+	{
+		[$book, $linkedEmail] = $this->createLinkedEmail(true);
+		try {
+			$key = $this->key([], ['Link' => false, 'Contact' => false]);
+			$id = (string) $linkedEmail->id;
+			$this->assertStringContainsString('"linkedEmailId" must be', $this->callLinked($key, LinkedGet::class, ['linkedEmailId' => '1 OR 1=1']));
+			$this->assertStringContainsString('"linkedEmailId" must be', $this->callLinked($key, LinkedGet::class, []));
+			$this->assertStringContainsString('wasn\'t found', $this->callLinked($key, LinkedGet::class, ['linkedEmailId' => (string) ($linkedEmail->id + 1000000)]));
+			$this->assertStringContainsString('"number" must be', $this->callLinked($key, LinkedAttachment::class, ['linkedEmailId' => $id, 'number' => '../1']));
+			$this->assertStringContainsString('has no attachment 7', $this->callLinked($key, LinkedAttachment::class, ['linkedEmailId' => $id, 'number' => '7']));
+
+			unlink(\GO::config()->file_storage_path . $linkedEmail->path);
+			$this->assertStringContainsString('is missing', $this->callLinked($key, LinkedGet::class, ['linkedEmailId' => $id]));
+		} finally {
+			$this->deleteLinkedEmail($book, $linkedEmail);
+		}
 	}
 }

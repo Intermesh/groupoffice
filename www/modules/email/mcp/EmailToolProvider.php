@@ -7,6 +7,7 @@ use GO\Base\Model\Acl;
 use GO\Email\Model\Account;
 use go\core\orm\EntityType;
 use go\modules\business\mcp\ActiveItemProvider;
+use go\modules\business\mcp\KeyToolProvider;
 use go\modules\business\mcp\model\McpKey;
 use go\modules\business\mcp\ToolProvider;
 
@@ -14,11 +15,12 @@ use go\modules\business\mcp\ToolProvider;
  * E-mail tools for AI assistants, until e-mail has a JMAP API
  *
  * The user picks single e-mail accounts for a key. Assistants can search and read mail, and write drafts, flag and
- * label messages in accounts picked with write access. They can't send: a person always sends the draft.
+ * label messages in accounts picked with write access. They can't send: a person always sends the draft. E-mail that
+ * is linked to items can be read without a picked account, see {@see LinkedEmailTool}.
  *
  * Only used when the MCP module is installed, see {@see \GO\Email\EmailModule::onMcpToolProviders()}.
  */
-class EmailToolProvider implements ToolProvider, ActiveItemProvider
+class EmailToolProvider implements ToolProvider, KeyToolProvider, ActiveItemProvider
 {
 	/**
 	 * Entity name of an e-mail message in the active item of the web client, see {@see \go\core\util\ActiveItem}
@@ -72,6 +74,20 @@ class EmailToolProvider implements ToolProvider, ActiveItemProvider
 			$tools[] = new Link($key);
 		}
 		return $tools;
+	}
+
+	/**
+	 * Reading linked e-mail doesn't need a picked account: who may read the item may read its e-mails
+	 */
+	public function getKeyTools(McpKey $key): array
+	{
+		if (!LinkedEmailTool::isAvailable($key)) {
+			return [];
+		}
+		return [
+			new LinkedGet($key),
+			new LinkedAttachment($key)
+		];
 	}
 
 	/**

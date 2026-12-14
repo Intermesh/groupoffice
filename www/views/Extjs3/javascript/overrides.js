@@ -969,7 +969,7 @@ Ext.override(Ext.grid.GridView,{
             if (i === lastVisible) {
                 cssCls += 'x-grid3-cell-last-visible ';
             }
-            
+
             properties = {
                 id     : colModel.getColumnId(i),
                 value  : colModel.getColumnHeader(i) || '',
@@ -1379,6 +1379,7 @@ Ext.override(Ext.form.HtmlEditor, {
 		};
 	})(Ext.form.HtmlEditor.prototype.getDocMarkup)
 });
+
 
 /**
  * Drop targets of a component whose element is no longer in the page, like a split bar of an ExtJS panel in a GOUI
