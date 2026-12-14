@@ -126,6 +126,8 @@ export class Main extends Component {
 			this.adapter.byType('event').store.setFilter('inCategories', ids.length ? {inCategories: ids} : undefined);
 			this.updateView();
 		});
+		// remembers if the user collapsed the categories
+		this.categoryList.stateId = "calendar-categories";
 
 		this.items.add(
 			this.west = comp({tagName: 'aside', width: 274, cls:'scroll', style: {paddingTop:'1.2rem', minWidth: '27.4rem'}},
@@ -185,6 +187,9 @@ export class Main extends Component {
 								dlg.show();
 								dlg.form.create({});
 							}
+						}),
+						collapsebtn({
+							target: this.categoryList
 						})
 
 					),
