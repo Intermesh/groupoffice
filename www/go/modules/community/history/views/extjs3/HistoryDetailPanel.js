@@ -7,6 +7,9 @@ Ext.define('go.modules.community.history.HistoryDetailPanel',{
 	entityId: null,
 	entity: null,
 
+	// the history tool left of the collapse tool, like in GOUI
+	collapseFirst: false,
+
 	initComponent: function () {
 		this.tools = [{
 			id: "history",
