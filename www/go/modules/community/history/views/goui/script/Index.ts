@@ -2,6 +2,7 @@ import {JmapDataSource, modules} from "@intermesh/groupoffice-core";
 import {Main} from "./Main.js";
 import {t} from "@intermesh/goui";
 import {Settings} from "./Settings.js";
+import "./HistoryButton.js";
 
 export * from "./HistoryDetailPanel.js";
 

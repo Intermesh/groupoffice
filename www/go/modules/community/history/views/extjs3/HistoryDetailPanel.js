@@ -1,34 +1,49 @@
+/**
+ * Who created and who last modified the item, with a tool that opens its history in a window
+ */
 Ext.define('go.modules.community.history.HistoryDetailPanel',{
-	extend: go.modules.community.history.LogEntryGrid,
+	extend: go.detail.CreateModifyPanel,
 
-	entityId:null,
-	entity:null,
+	entityId: null,
+	entity: null,
 
-	autoHeight: true,
-	maxHeight: dp(300),//gridtrait implements this.
+	initComponent: function () {
+		this.tools = [{
+			id: "history",
+			qtip: t("History"),
+			handler: this.showHistory,
+			scope: this
+		}];
 
-	title: t("History"),
-	collapsible: true,
+		this.callParent();
 
-	stateId: "history-detail",
-
+		this.on("afterrender", function () {
+			// the theme has no x-tool-history, the ic- classes give the icon
+			this.tools.history.addClass("ic-history");
+		}, this);
+	},
 
 	onLoad: function (dv) {
-		var id = dv.model_id ? dv.model_id : dv.currentId; //model_id is from old display panel
-		var type = dv.entity || dv.model_name || dv.entityStore.entity.name;
+		this.entityId = dv.model_id ? dv.model_id : dv.currentId; //model_id is from old display panel
+		this.entity = dv.entity || dv.model_name || dv.entityStore.entity.name;
+	},
 
-		if(this.entityId === id) {
-			return;
-		}
+	showHistory: function () {
+		const grid = new go.modules.community.history.LogEntryGrid();
 
-		this.entityId = id;
-		this.entity = type;
-
-		this.store.setFilter('entity', {
+		grid.store.setFilter('entity', {
 			entity: this.entity,
 			entityId: this.entityId
 		});
 
-		this.store.load();
+		new go.Window({
+			title: t("History"),
+			width: dp(800),
+			height: dp(600),
+			layout: "fit",
+			items: [grid]
+		}).show();
+
+		grid.store.load();
 	}
 });
