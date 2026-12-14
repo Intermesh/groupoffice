@@ -1,8 +1,4 @@
 <?php
-use GO\Base\Cron\CronJob;
-use GO\Base\Model\Module;
-use GO\Base\Observable;
-use go\core\ErrorHandler;
 use go\core\event\EventEmitterTrait;
 use go\core\mail\Util;
 use go\core\App;
@@ -83,70 +79,7 @@ if (!empty($_POST)) {
 
 		App::get()->getInstaller()->install($admin);
 
-		//install not yet refactored modules
-		// Fresh install: the modules are installed for the whole system. The request ends after the install.
-		// nosemgrep: go-acl-bypass-not-restored
-		GO::$ignoreAclPermissions = true;
-		$modules = GO::modules()->getAvailableModules();
-
-		foreach ($modules as $moduleClass) {
-
-			$moduleController = $moduleClass::get();
-			if ($moduleController instanceof core\Module) {
-				continue;
-			}
-			if ($moduleController->autoInstall() && $moduleController->isInstallable()) {
-			    try {
-                    Module::install($moduleController->name(), false, $moduleController::getDefaultSortOrder());
-                }
-                catch(Exception $e) {
-			        //could be a license error due to an unlicensed module depending
-                  //on a licensed module
-			        ErrorHandler::logException($e);
-                }
-			}
-		}
-
-
-		//Insert default cronjob record for email reminders
-		$cron = new CronJob();
-
-		$cron->name = 'Email Reminders';
-		$cron->active = true;
-		$cron->runonce = false;
-		$cron->minutes = '*/5'; // Every 5 minutes
-		$cron->hours = '*';
-		$cron->monthdays = '*';
-		$cron->months = '*';
-		$cron->weekdays = '*';
-		$cron->job = 'GO\Base\Cron\EmailReminders';
-
-		if(!$cron->save()) {
-			var_dump($cron->getValidationErrors());
-			throw new Exception("Could not save email reminders cron");
-		}
-
-		$cron = new CronJob();
-
-		$cron->name = 'Calculate disk usage';
-		$cron->active = true;
-		$cron->runonce = false;
-		$cron->minutes = '1';
-		$cron->hours = '1';
-		$cron->monthdays = '*';
-		$cron->months = '*';
-		$cron->weekdays = '*';
-		$cron->job = 'GO\Base\Cron\CalculateDiskUsage';
-
-		if(!$cron->save()) {
-			var_dump($cron->getValidationErrors());
-			throw new Exception("Could not save calculate disk usage cron");
-		}
-
-		Observable::cacheListeners();
-
-
-		User::findById(1)->legacyOnSave();
+		App::get()->getInstaller()->installLegacy();
 
 		// Log in the new administrator. The license page that follows requires an administrator.
 		(new core\auth\Authenticate())->setAuthenticated(User::findById(1));

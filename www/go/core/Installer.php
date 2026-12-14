@@ -236,6 +236,70 @@ class Installer {
 	}
 
 	/**
+	 * Completes a new installation after install(): installs the legacy modules that install automatically, adds the
+	 * default cron jobs and caches the legacy event listeners.
+	 *
+	 * Used by the web installer and the core/System/install command.
+	 *
+	 * @throws Exception
+	 */
+	public function installLegacy(): void
+	{
+		// Fresh install: the modules are installed for the whole system. The ACL bypass is restored below.
+		// nosemgrep: go-acl-bypass-not-restored
+		GO::$ignoreAclPermissions = true;
+		try {
+			foreach (GO::modules()->getAvailableModules() as $moduleClass) {
+				$moduleController = $moduleClass::get();
+				if ($moduleController instanceof Module) {
+					continue;
+				}
+				if ($moduleController->autoInstall() && $moduleController->isInstallable()) {
+					try {
+						\GO\Base\Model\Module::install($moduleController->name(), false, $moduleController::getDefaultSortOrder());
+					} catch (Exception $e) {
+						//could be a license error due to an unlicensed module depending
+						//on a licensed module
+						ErrorHandler::logException($e);
+					}
+				}
+			}
+		} finally {
+			GO::$ignoreAclPermissions = false;
+		}
+
+		$this->installLegacyCronJob('Email Reminders', '*/5', '*', 'GO\Base\Cron\EmailReminders');
+		$this->installLegacyCronJob('Calculate disk usage', '1', '1', 'GO\Base\Cron\CalculateDiskUsage');
+
+		\GO\Base\Observable::cacheListeners();
+
+		User::findById(1)->legacyOnSave();
+	}
+
+	/**
+	 * @throws Exception
+	 */
+	private function installLegacyCronJob(string $name, string $minutes, string $hours, string $job): void
+	{
+		$cron = new \GO\Base\Cron\CronJob();
+		$cron->setAttributes([
+			'name' => $name,
+			'active' => true,
+			'runonce' => false,
+			'minutes' => $minutes,
+			'hours' => $hours,
+			'monthdays' => '*',
+			'months' => '*',
+			'weekdays' => '*',
+			'job' => $job,
+		], false);
+
+		if (!$cron->save()) {
+			throw new Exception("Could not save cron job '" . $name . "': " . var_export($cron->getValidationErrors(), true));
+		}
+	}
+
+	/**
 	 * @return Module[]
 	 */
 	private function getAutoInstallModules(): array
