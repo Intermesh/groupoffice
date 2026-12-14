@@ -1,4 +1,4 @@
-import {btn, column, datasourcestore, DataSourceStore, datecolumn, Format, hr, menu, t, Table} from "@intermesh/goui";
+import {btn, column, datasourcestore, DataSourceStore, datecolumn, Format, hr, menu, menucolumn, t, Table} from "@intermesh/goui";
 import {jmapds, principalDS} from "@intermesh/groupoffice-core";
 import {MailboxDialog} from "./MailboxDialog.js";
 
@@ -91,37 +91,30 @@ export class MailboxTable extends Table<DataSourceStore> {
 				resizable: true
 			}),
 
-			column({
-				width: 48,
+			menucolumn({
 				id: "btn",
-				sticky: true,
-				renderer: (columnValue: any, record, td, table, rowIndex) => {
-					return btn({
-						icon: "more_vert",
-						menu: menu({},
-							btn({
-								icon: "edit",
-								text: t("Edit"),
-								handler: async (btn) => {
-									const book = table.store.get(rowIndex)!;
-									const d = new MailboxDialog();
-									await d.load(book.id);
-									d.show();
-								}
-							}),
-							hr(),
-							btn({
-								icon: "delete",
-								text: t("Delete"),
-								handler: async (btn) => {
-									const book = table.store.get(rowIndex)!;
-									jmapds("MailBox").confirmDestroy([book.id]);
-								}
-							})
-
-						)
+				menu: menu({},
+					btn({
+						icon: "edit",
+						text: t("Edit"),
+						handler: async (btn) => {
+							const book = btn.parent!.dataSet.table.store.get(btn.parent!.dataSet.rowIndex)!;
+							const d = new MailboxDialog();
+							await d.load(book.id);
+							d.show();
+						}
+					}),
+					hr(),
+					btn({
+						icon: "delete",
+						text: t("Delete"),
+						handler: async (btn) => {
+							const book = btn.parent!.dataSet.table.store.get(btn.parent!.dataSet.rowIndex)!;
+							jmapds("MailBox").confirmDestroy([book.id]);
+						}
 					})
-				}
+
+				)
 			}),
 
 		];
