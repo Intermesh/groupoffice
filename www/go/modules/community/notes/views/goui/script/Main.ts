@@ -14,6 +14,7 @@ import {
 	router,
 	searchbtn,
 	selectallcheckboxfield,
+	selectmodebtn,
 	t,
 	tbar,
 	Toolbar
@@ -200,7 +201,12 @@ export class Main extends MainThreeColumnPanel<Component, Component, NoteDetail>
 		this.noteGrid.rowSelectionConfig = {
 			multiSelect: true,
 			listeners: {
-				selectionchange: ({selected}) => {
+				selectionchange: ({target, selected}) => {
+					// in select mode a tap selects the note instead of opening it
+					if (target.selectMode) {
+						return;
+					}
+
 					const noteIds = selected.map((row) => row.record.id);
 
 					if (noteIds[0]) {
@@ -255,6 +261,7 @@ export class Main extends MainThreeColumnPanel<Component, Component, NoteDetail>
 				btn({
 					icon: "more_vert",
 					menu: menu({},
+						selectmodebtn({table: this.noteGrid, icon: "checklist"}),
 						this.noteGrid.getVisibleColumnButton(),
 						'-',
 						btn({
