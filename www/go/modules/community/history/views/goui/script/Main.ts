@@ -183,10 +183,10 @@ export class Main extends Component {
 						}
 					}
 				}),
-				btn({
-					menu: this.logEntryGrid.getVisibleColumnMenu(),
+				// a sort button in compact rows
+				this.logEntryGrid.initVisibleColumnButton(btn({
 					icon: "view_column",
-				})
+				}))
 			),
 			comp({
 					cls: "scroll bg-lowest",
