@@ -56,11 +56,6 @@ class Imap extends ImapBodyStruct
 	public $ignoreInvalidCertificates = false;
 
 	/**
-	 * Seconds to wait for data from the server
-	 */
-	public int $timeout = 10;
-
-	/**
 	 * Seconds to wait for the reply to the login. Longer than $timeout, because a mail server can take a while
 	 * to set up a new mailbox at its first login.
 	 */
@@ -186,7 +181,7 @@ class Imap extends ImapBodyStruct
 	/**
 	 * Close the socket without the LOGOUT exchange and reset the connection state
 	 */
-	private function closeSocket(): void
+	protected function closeSocket(): void
 	{
 		if (is_resource($this->handle)) {
 			@fclose($this->handle);

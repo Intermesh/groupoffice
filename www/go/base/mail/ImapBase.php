@@ -2,6 +2,7 @@
 
 namespace GO\Base\Mail;
 
+use GO\Base\Mail\Exception\ImapTimeLimitException;
 
 abstract class ImapBase {
 
@@ -34,6 +35,21 @@ abstract class ImapBase {
 	var $command_count=0;
 
 	public static $debug = false;
+
+	/**
+	 * Seconds to wait for data from the server
+	 */
+	public int $timeout = 10;
+
+	/**
+	 * Seconds that the response to one command may take in total, or null for no limit
+	 *
+	 * Without a limit the read only stops when the server sends nothing for {@see $timeout} seconds. A server can keep
+	 * a slow command going for minutes by sending progress lines, like Dovecot's "* OK Searched 20% of the mailbox"
+	 * during a search in the text of all messages. When the limit passes, the connection is closed, because the server
+	 * would send the rest of the reply as the answer to the next command.
+	 */
+	public ?int $responseTimeLimit = null;
 	
 	
 	public function last_error($clear=true)
@@ -225,12 +241,13 @@ abstract class ImapBase {
 		$line_cont = false;
 		$c = -1;
 		$n = -1;
+		$deadline = isset($this->responseTimeLimit) ? microtime(true) + $this->responseTimeLimit : null;
 		do {
 			$n++;
 			if (!is_resource($this->handle) || feof($this->handle)) {
 				break;
 			}
-			$result[$n] = fgets($this->handle, $line_length);
+			$result[$n] = $this->readLine($line_length, $deadline);
 
 			if( !$result[$n] ) {
 				if( $error = error_get_last()) {
@@ -248,7 +265,7 @@ abstract class ImapBase {
 				if (!is_resource($this->handle)) {
 					break;
 				}
-				$chunk = fgets($this->handle, $line_length);
+				$chunk = $this->readLine($line_length, $deadline);
 				if($chunk === false) {
 					break 2;
 				}
@@ -293,6 +310,10 @@ abstract class ImapBase {
 			}
         } while (!feof($this->handle) && substr($result[$n], 0, strlen('A'.$this->command_count.' ')) != 'A'.$this->command_count.' ');
 
+		if (isset($deadline) && is_resource($this->handle)) {
+			stream_set_timeout($this->handle, $this->timeout);
+		}
+
 		$this->responses[] = $result;
 		if ($chunked) {
 			if(!empty(\GO::session()->values['debugSql']) || self::$debug){
@@ -312,6 +333,57 @@ abstract class ImapBase {
 		// \GO::debug($result); // TODO: Recomment this out!
 		return $result;
 	}
+	/**
+	 * Read a line of the response
+	 *
+	 * @param int $length See {@see fgets()}
+	 * @param float|null $deadline The microtime() at which the response must be complete, see {@see $responseTimeLimit}
+	 * @return string|false False when nothing could be read
+	 * @throws ImapTimeLimitException
+	 */
+	private function readLine(int $length, ?float $deadline): string|false
+	{
+		if (!isset($deadline)) {
+			return fgets($this->handle, $length);
+		}
+
+		$this->assertDeadline($deadline);
+		// don't wait longer for the next line than the time that is left
+		$wait = min($this->timeout, $deadline - microtime(true));
+		stream_set_timeout($this->handle, (int) $wait, (int) (fmod($wait, 1) * 1000000));
+
+		$line = fgets($this->handle, $length);
+		if ($line === false) {
+			$this->assertDeadline($deadline);
+		}
+		return $line;
+	}
+
+	/**
+	 * Close the connection when the response took too long
+	 *
+	 * @throws ImapTimeLimitException
+	 */
+	private function assertDeadline(float $deadline): void
+	{
+		if (microtime(true) < $deadline) {
+			return;
+		}
+		$this->closeSocket();
+		throw new ImapTimeLimitException("The IMAP server didn't complete its response within " . $this->responseTimeLimit . " seconds");
+	}
+
+	/**
+	 * Close the socket without the LOGOUT exchange
+	 */
+	protected function closeSocket(): void
+	{
+		if (is_resource($this->handle)) {
+			@fclose($this->handle);
+		}
+		$this->handle = false;
+	}
+
 	/* increment the imap command prefix such that it counts
        up on each command sent. ('A1', 'A2', ...) */
 	function command_number() :int

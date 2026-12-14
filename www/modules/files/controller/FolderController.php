@@ -943,6 +943,12 @@ class FolderController extends \GO\Base\Controller\AbstractModelController {
 
 		$store->getColumnModel()->setFormatRecordFunction(array($this, 'formatListRecord'));
 
+		// The grid saves its sort per user. Columns like path, username and musername have no database column and
+		// would break the query, so fall back to sorting on name.
+		if(isset($params['sort']) && !in_array($params['sort'], ['name', 'type', 'size', 'mtime', 'ctime', 'id']) && substr($params['sort'],0,13) != 'customFields.') {
+			unset($params['sort']);
+		}
+
 		$findParams = $store->getDefaultParams($params);
 
 		//sorting on custom fields doesn't work for folders

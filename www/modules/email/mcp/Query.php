@@ -2,6 +2,7 @@
 
 namespace GO\Email\Mcp;
 
+use GO\Base\Mail\Exception\ImapTimeLimitException;
 use GO\Base\Mail\Imap;
 use GO\Email\Model\ImapMessage;
 use go\modules\business\mcp\tool\ToolError;
@@ -14,6 +15,13 @@ use go\modules\business\mcp\tool\ToolError;
 class Query extends EmailTool
 {
 	const MAX_LIMIT = 25;
+
+	/**
+	 * Seconds that the search may take. Without FTS index, a mail server reads every message for a search in the text,
+	 * which can take minutes in a large folder. The MCP client gives up long before that, so the tool fails first and
+	 * says how to search faster.
+	 */
+	const SEARCH_TIME_LIMIT = 20;
 
 	public function getName(): string
 	{
@@ -43,7 +51,7 @@ class Query extends EmailTool
 				'from' => ['type' => 'string', 'description' => 'Text in the sender'],
 				'to' => ['type' => 'string', 'description' => 'Text in the recipients'],
 				'subject' => ['type' => 'string', 'description' => 'Text in the subject'],
-				'text' => ['type' => 'string', 'description' => 'Text anywhere in the message'],
+				'text' => ['type' => 'string', 'description' => 'Text anywhere in the message, including the body. Slow in a large folder: use from, to or subject when you can, or a date range with after and before.'],
 				'after' => ['type' => 'string', 'description' => 'Received on or after this date, "YYYY-MM-DD"'],
 				'before' => ['type' => 'string', 'description' => 'Received before this date, "YYYY-MM-DD"'],
 				'unreadOnly' => ['type' => 'boolean', 'description' => 'Only unread messages'],
@@ -68,11 +76,23 @@ class Query extends EmailTool
 		$position = max(0, (int) ($arguments['position'] ?? 0));
 		$limit = min(self::MAX_LIMIT, max(1, (int) ($arguments['limit'] ?? 10)));
 
+		$imap = null;
 		try {
+			$imap = $account->openImapConnection($mailbox);
+			$imap->responseTimeLimit = self::SEARCH_TIME_LIMIT;
 			$messages = ImapMessage::model()->find($account, $mailbox, $position, $limit, Imap::SORT_DATE, true, $search);
-			$total = $account->getImapConnection()->sort_count;
+			$total = $imap->sort_count;
+		} catch (ImapTimeLimitException $e) {
+			throw new ToolError('The search in folder "' . $mailbox . '" took longer than ' . self::SEARCH_TIME_LIMIT
+				. ' seconds. ' . (isset($arguments['text']) && $arguments['text'] !== ''
+					? 'A search in the text reads every message: search with from, to or subject instead, or add a date range with after and before.'
+					: 'Narrow the search, for example with a date range.'));
 		} catch (\Exception $e) {
 			throw new ToolError('Could not search folder "' . $mailbox . '": ' . $e->getMessage());
+		} finally {
+			if ($imap) {
+				$imap->responseTimeLimit = null;
+			}
 		}
 
 		$list = [];

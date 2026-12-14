@@ -218,17 +218,22 @@ class ServerTest extends TestCase
 
 			public function getKeyTools(McpKey $key): array
 			{
-				return [ServerTest::dummyTool($key, 'test_key_tool')];
+				return [ServerTest::dummyTool($key, 'test_key_tool', 'TestKeyEntity')];
 			}
 		};
 	}
 
-	public static function dummyTool(McpKey $key, string $name): tool\Tool
+	public static function dummyTool(McpKey $key, string $name, ?string $entityName = null): tool\Tool
 	{
-		return new class($key, $name) extends tool\Tool {
-			public function __construct(McpKey $key, private string $name)
+		return new class($key, $name, $entityName) extends tool\Tool {
+			public function __construct(McpKey $key, private string $name, private ?string $entityName)
 			{
 				parent::__construct($key);
+			}
+
+			public function getEntityName(): ?string
+			{
+				return $this->entityName;
 			}
 
 			public function getName(): string
@@ -273,6 +278,28 @@ class ServerTest extends TestCase
 			$result = $this->modern('tools/call', ['name' => 'test_key_tool', 'arguments' => []])['body']['result'];
 			$this->assertFalse($result['isError']);
 			$this->assertSame('test_key_tool', $result['structuredContent']['tool']);
+		} finally {
+			\go\core\event\Listeners::get()->clear();
+		}
+	}
+
+	/**
+	 * A JMAP call on an entity that a tool reads in place of JMAP, like LinkedEmail, refers the model to that tool
+	 * instead of only refusing the entity
+	 */
+	public function testJmapCallOnToolEntityRefersToTheTool(): void
+	{
+		$calls = ['calls' => [['TestKeyEntity/get', ['ids' => ['1']], 'g']]];
+
+		$result = $this->modern('tools/call', ['name' => 'jmap_read', 'arguments' => $calls])['body']['result'];
+		$this->assertTrue($result['isError']);
+		$this->assertStringContainsString('unknown entity', $result['structuredContent']['error'], 'without the tool');
+
+		Server::on(Server::EVENT_TOOL_PROVIDERS, self::class, 'onToolProviders');
+		try {
+			$result = $this->modern('tools/call', ['name' => 'jmap_read', 'arguments' => $calls])['body']['result'];
+			$this->assertTrue($result['isError']);
+			$this->assertSame('Call 0: TestKeyEntity has no JMAP methods. Use the tool test_key_tool instead.', $result['structuredContent']['error']);
 		} finally {
 			\go\core\event\Listeners::get()->clear();
 		}

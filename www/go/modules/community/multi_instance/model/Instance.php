@@ -841,7 +841,122 @@ class Instance extends Entity {
 
 		return true;
 	}
-	
+
+	/**
+	 * Replaces the instance with a new installation, for example to reset a public demo every night.
+	 *
+	 * Everything in the database, the data folder and the temporary files folder of the instance is removed. The
+	 * configuration file and the database user stay. The license key, URL, language and e-mail address of the
+	 * administrator are taken over. The administrator gets a random password: log in from the server manager.
+	 *
+	 * @param bool $demo Generate the demo data after the installation
+	 * @throws Exception
+	 */
+	public function reset(bool $demo = false): void
+	{
+		$config = $this->getInstanceConfig();
+		if (empty($config['db_name']) || $config['db_name'] !== $this->getDbName()) {
+			throw new Exception("The database in the config file of " . $this->hostname . " doesn't belong to this instance");
+		}
+		if ($config['db_name'] === go()->getDatabase()->getName()) {
+			throw new Exception("Refusing to reset the database of the server manager");
+		}
+
+		$keep = $this->getResetValues();
+
+		go()->getDbConnection()->pauseTransactions();
+		try {
+			$this->dropDatabase($config['db_name']);
+			$this->createDatabase($config['db_name']);
+		} finally {
+			go()->getDbConnection()->resumeTransactions();
+		}
+
+		foreach ([$this->getDataFolder(), $this->getTempFolder()] as $folder) {
+			if (!$folder->delete() || !$folder->create()) {
+				throw new Exception("Could not empty " . $folder->getPath());
+			}
+		}
+
+		$args = [
+			'adminEmail' => $keep['adminEmail'] ?? 'admin@' . $this->hostname,
+			'language' => $keep['language'] ?? 'en',
+			'url' => $keep['URL'] ?? 'https://' . $this->hostname,
+		];
+		if (!empty($keep['license'])) {
+			$args['license'] = $keep['license'];
+		}
+		$this->runInstanceCli('core/System/install', $args);
+
+		// Like the web installer, see install/finished.php
+		$this->onInstall();
+
+		if ($demo) {
+			$this->runInstanceCli('core/System/demo');
+		}
+	}
+
+	/**
+	 * Settings of the instance that a reset keeps
+	 *
+	 * @return array{adminEmail?: string, license?: string, URL?: string, language?: string}
+	 */
+	private function getResetValues(): array
+	{
+		$values = [];
+		try {
+			$conn = $this->getInstanceDbConnection();
+			if (!$conn->getDatabase()->hasTable('core_user')) {
+				return $values;
+			}
+
+			$email = (new \go\core\db\Query())
+				->setDbConnection($conn)
+				->selectSingleValue('email')
+				->from('core_user')
+				->where('id', '=', 1)
+				->single();
+			if ($email) {
+				$values['adminEmail'] = $email;
+			}
+
+			$settings = (new \go\core\db\Query())
+				->setDbConnection($conn)
+				->select('s.name, s.value')
+				->from('core_setting', 's')
+				->join('core_module', 'm', 'm.id = s.moduleId')
+				->where(['m.package' => 'core', 'm.name' => 'core', 's.name' => ['license', 'URL', 'language']])
+				->fetchMode(\PDO::FETCH_KEY_PAIR)
+				->all();
+
+			return array_merge($values, array_filter($settings));
+		} finally {
+			$this->getInstanceDbConnection()->disconnect();
+		}
+	}
+
+	/**
+	 * Runs a cli.php command with the config file of this instance
+	 *
+	 * @throws Exception
+	 */
+	private function runInstanceCli(string $route, array $args = []): void
+	{
+		$cmd = escapeshellarg(PHP_BINARY) . ' ' .
+			escapeshellarg(go()->getEnvironment()->getInstallFolder()->getFile('cli.php')->getPath()) . ' ' .
+			escapeshellarg($route) . ' -c=' . escapeshellarg($this->getConfigFile()->getPath());
+
+		foreach ($args as $name => $value) {
+			$cmd .= ' --' . $name . '=' . escapeshellarg($value);
+		}
+
+		passthru($cmd, $retVar);
+
+		if ($retVar != 0) {
+			throw new Exception("'" . $route . "' failed for " . $this->hostname . " with exit code " . $retVar);
+		}
+	}
+
 	protected static function internalDelete(Query $query): bool
 	{
 

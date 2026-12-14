@@ -240,6 +240,85 @@ class ImapTest extends TestCase {
 		}
 	}
 
+	public function testResponseTimeLimitStopsSlowCommand()
+	{
+		// Dovecot keeps a slow search going with progress lines, so the stream timeout never passes
+		$server = $this->startFakeServer('
+			fwrite($c, "A1 OK Logged in\r\n");
+			fgets($c);
+			while (@fwrite($c, "* OK Searched 10% of the mailbox\r\n")) {
+				usleep(200000);
+			}
+		');
+		try {
+			$imap = new Imap();
+			$imap->timeout = 5;
+			$this->assertTrue($imap->connect('127.0.0.1', $server[2], 'user', 'secret'));
+			$imap->responseTimeLimit = 1;
+			$imap->send_command("UID SORT (DATE) UTF-8 TEXT \"x\"\r\n");
+			$start = microtime(true);
+			try {
+				$imap->get_response(false, true, 8192, true);
+				$this->fail("The response should exceed the time limit");
+			} catch (\GO\Base\Mail\Exception\ImapTimeLimitException $e) {
+			}
+			$this->assertLessThan(3, microtime(true) - $start);
+			$this->assertFalse($imap->handle, "The connection must be closed, because the server is still sending the reply");
+		} finally {
+			$this->stopFakeServer($server);
+		}
+	}
+
+	public function testResponseTimeLimitDoesNotWaitForStreamTimeout()
+	{
+		// A silent server: the limit must end the wait, not the longer stream timeout
+		$server = $this->startFakeServer('
+			fwrite($c, "A1 OK Logged in\r\n");
+			fgets($c);
+			sleep(10);
+		');
+		try {
+			$imap = new Imap();
+			$imap->timeout = 5;
+			$this->assertTrue($imap->connect('127.0.0.1', $server[2], 'user', 'secret'));
+			$imap->responseTimeLimit = 1;
+			$imap->send_command("UID SORT (DATE) UTF-8 TEXT \"x\"\r\n");
+			$start = microtime(true);
+			try {
+				$imap->get_response(false, true, 8192, true);
+				$this->fail("The response should exceed the time limit");
+			} catch (\GO\Base\Mail\Exception\ImapTimeLimitException $e) {
+			}
+			$this->assertLessThan(3, microtime(true) - $start);
+			$this->assertFalse($imap->handle);
+		} finally {
+			$this->stopFakeServer($server);
+		}
+	}
+
+	public function testResponseWithinTimeLimit()
+	{
+		$server = $this->startFakeServer('
+			fwrite($c, "A1 OK Logged in\r\n");
+			fgets($c);
+			fwrite($c, "* SORT 3 2 1\r\nA2 OK Sort completed\r\n");
+			fgets($c);
+			fwrite($c, "* BYE\r\nA3 OK Logout completed\r\n");
+		');
+		try {
+			$imap = new Imap();
+			$this->assertTrue($imap->connect('127.0.0.1', $server[2], 'user', 'secret'));
+			$imap->responseTimeLimit = 5;
+			$imap->send_command("UID SORT (DATE) UTF-8 ALL\r\n");
+			$res = $imap->get_response(false, true, 8192, true);
+			$this->assertTrue($imap->check_response($res, true));
+			$this->assertEquals(['*', 'SORT', '3', '2', '1'], $res[0]);
+			$imap->disconnect();
+		} finally {
+			$this->stopFakeServer($server);
+		}
+	}
+
 	public function testDisconnectClosesSocketWhenLogoutFails()
 	{
 		$imap = new Imap();

@@ -973,6 +973,24 @@ class EmailToolsTest extends TestCase
 		}
 	}
 
+	/**
+	 * Models call LinkedEmail/get after Link/get, because toEntity is "LinkedEmail". The error refers them to the tools.
+	 */
+	public function testJmapCallOnLinkedEmailRefersToTheTools(): void
+	{
+		$key = $this->key([], ['Link' => false]);
+		$this->assertSame('LinkedEmail', (new LinkedGet($key))->getEntityName());
+		$this->assertSame('LinkedEmail', (new LinkedAttachment($key))->getEntityName());
+
+		$result = $this->call($key, 'jmap_read', ['calls' => [['LinkedEmail/get', ['ids' => ['1']], 'g']]]);
+		$this->assertTrue($result['isError']);
+		if (class_exists(\GO\Savemailas\SavemailasModule::class) && \GO::modules()->savemailas) {
+			$this->assertSame('Call 0: LinkedEmail has no JMAP methods. Use the tool email_linked_get or email_linked_attachment instead.', $result['structuredContent']['error']);
+		} else {
+			$this->assertStringContainsString('unknown entity', $result['structuredContent']['error'], 'the tools are only listed with the savemailas module');
+		}
+	}
+
 	public function testLinkedEmailIsRead(): void
 	{
 		[$book, $linkedEmail] = $this->createLinkedEmail(true);

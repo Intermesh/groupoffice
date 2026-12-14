@@ -349,6 +349,77 @@ JSON;
 
 
 	/**
+	 * Installs GroupOffice in the empty database of the config file, like the web installer does.
+	 *
+	 * Without --adminPassword the administrator gets a random password that isn't shown. Set one later with
+	 * core/System/setPassword. With --license the licensed modules are installed too.
+	 *
+	 * @param array $params adminEmail, adminUsername (admin), adminPassword, language (en), license, url
+	 * @return void
+	 * @throws Exception
+	 * @example
+	 * ```
+	 * docker compose exec --user www-data groupoffice ./www/cli.php core/System/install --adminEmail=admin@example.com --url=https://groupoffice.example.com
+	 *
+	 * php cli.php core/System/install -c=/etc/groupoffice/multi_instance/demo.example.com/config.php --adminEmail=admin@example.com --license=<key>
+	 * ```
+	 */
+	public function install(array $params): void
+	{
+		$params = $this->checkParams($params, ['adminEmail', 'adminUsername' => 'admin', 'adminPassword' => null, 'language' => 'en', 'license' => null, 'url' => null]);
+
+		if (go()->isInstalled()) {
+			throw new Exception("GroupOffice is already installed in database '" . go()->getDatabase()->getName() . "'");
+		}
+
+		if (!preg_match(User::USERNAME_REGEX, $params['adminUsername'])) {
+			throw new \InvalidArgumentException("Invalid characters in --adminUsername");
+		}
+
+		if (!\go\core\mail\Util::validateEmail($params['adminEmail'])) {
+			throw new \InvalidArgumentException("Invalid e-mail address in --adminEmail");
+		}
+
+		// The license classes are encoded and can't be loaded without the loader. See Module::isLicensed().
+		if (isset($params['license']) && !go()->getEnvironment()->hasIoncube()) {
+			throw new Exception("--license needs the SourceGuardian loader");
+		}
+
+		// The CLI acts as the administrator, who doesn't exist yet. Like install/install.php.
+		go()->setAuthState(new \go\core\auth\TemporaryState());
+
+		$installer = go()->getInstaller();
+		$installer->install([
+			'displayName' => "System Administrator",
+			'username' => $params['adminUsername'],
+			'password' => $params['adminPassword'] ?? bin2hex(random_bytes(16)),
+			'email' => $params['adminEmail'],
+			'language' => $params['language']
+		]);
+		$installer->installLegacy();
+
+		if (isset($params['url'])) {
+			go()->getSettings()->URL = rtrim($params['url'], '/');
+		}
+
+		if (isset($params['license'])) {
+			go()->getSettings()->license = $params['license'];
+		}
+		go()->getSettings()->save();
+
+		if (isset($params['license'])) {
+			if (!License::validate(License::getLicenseData(), true)) {
+				throw new Exception("Invalid license: " . License::$validationError);
+			}
+			License::installModules();
+		}
+
+		go()->rebuildCache();
+
+		echo "GroupOffice is installed in database '" . go()->getDatabase()->getName() . "'\n";
+	}
+
+	/**
 	 * Generates demo data
 	 *
 	 * @return void
