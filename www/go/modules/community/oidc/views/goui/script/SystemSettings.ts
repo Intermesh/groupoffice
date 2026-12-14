@@ -9,6 +9,7 @@ import {
 	menu,
 	menucolumn,
 	mstbar,
+	selectmodebtn,
 	t,
 	table,
 	tbar
@@ -94,6 +95,8 @@ export class SystemSettings extends Fieldset {
 				tbar({cls: "bg-low border-bottom"},
 
 					'->',
+
+					selectmodebtn({table: tbl, icon: "checklist", text: "", title: t("Select")}),
 
 					btn({
 						cls: "primary filled",
