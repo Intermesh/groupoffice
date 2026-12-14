@@ -5,7 +5,7 @@ GO.email.LinkedMessagePanel = Ext.extend(GO.email.MessagePanel,{
 					text: t("Print"),
 					cls: 'x-btn-text-icon',
 					handler: function(){
-						this.body.print();
+						this.print();
 					},
 					scope: this
 				},
