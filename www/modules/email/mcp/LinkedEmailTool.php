@@ -35,6 +35,14 @@ abstract class LinkedEmailTool extends EmailTool
 	}
 
 	/**
+	 * LinkedEmail has no JMAP API, so a JMAP call on it refers the model to these tools
+	 */
+	public function getEntityName(): ?string
+	{
+		return 'LinkedEmail';
+	}
+
+	/**
 	 * Schema of the ID of a linked e-mail
 	 */
 	protected static function linkedEmailIdSchema(): array
