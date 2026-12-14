@@ -1432,9 +1432,10 @@ class FolderController extends \GO\Base\Controller\AbstractModelController {
 	{
 
 		$cls = $params['model'];
-		$entityType = \go\core\orm\EntityType::findByName($params['model']);
-		if(!empty($entityType)) {
-			$cls = $entityType->getClassName();
+		try {
+			$cls = EntityType::findByName($params['model'])->getClassName();
+		} catch(Exception $e) {
+			// Notihing to see here. Probably a legagy model. Move along.
 		}
 
 		if(strpos($params['model'], '\\') === false && is_a($cls, '\\go\\core\\orm\\Entity', true)) {

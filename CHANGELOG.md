@@ -1,3 +1,4 @@
+- Files: Fix legacy model support in folder check.
 - Start page: The welcome message links to the getting started guide at www.group-office.com/docs/latest instead of readthedocs.io, and says GroupOffice instead of Group-Office. The upgrade also fixes the welcome message that existing installations stored when they were installed, unless it was changed
 - Finance: "Company no.:" wrapped to two lines in the company details of the default PDF templates. The label column is wider in the templates of new books
 - MCP: The module is installed by default on new installations with a GroupOffice Pro license, and every user may connect an AI assistant. The assistant only reaches what the user can see and the entities picked for its key
