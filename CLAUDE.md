@@ -84,11 +84,19 @@ Never hardcode UI text. Use `go()->t("Text")` in PHP. Strings live in the module
 
 ### Typescript (GOUI)
 - See `www/views/goui/CLAUDE.md`.
-- `goui` and `groupoffice-core` are git submodules: commit the change and its test in the submodule, then the submodule pointer in this repository.
+- `goui` and `groupoffice-core` are git submodules (see "GOUI and groupoffice-core submodules"): commit the change and its test in the submodule, then the submodule pointer in this repository.
 
 ## GOUI frontend
 
 Use the `goui-frontend` skill when converting ExtJS 3.4 views to GOUI, building a module's `views/goui` folder or styling it. Don't use inline styles; use GOUI's classes or a class in the module stylesheet.
+
+### GOUI and groupoffice-core submodules
+
+- `@intermesh/goui` and `@intermesh/groupoffice-core` are git submodules in `www/views/goui/goui` and `www/views/goui/groupoffice-core` (see `.gitmodules`), and npm workspaces in `www/package.json`, listed first so they build before the modules. `www/node_modules/@intermesh/goui` links to the submodule, not to a package from the npm registry or a `links` checkout. Don't add them back as registry dependencies or with `npm link`.
+- The submodules track `develop` of both repositories. `git submodule update --init` checks out the commits this repository pins; `git submodule update --remote <path>` moves to the newest commit of the branch. Work on a branch in the submodule, not in a detached HEAD.
+- Changing GOUI: commit (and test) in the submodule first, then commit the new submodule pointer in this repository in a separate commit. The build checks out the pinned commit, so an unpinned change doesn't end up in a release.
+- `npm install` in `www` (or `npm ci`, as `scripts/install-npm.sh` does in the build) builds every workspace through its `prepare` script. Run `npm run build` in a submodule after changing it, or `npm start` there for watch mode. `dist` is ignored by git.
+- Publishing to npm is only needed for stable releases or other users of the packages, not for develop builds. Bump the version in the submodule's `package.json` when you publish.
 
 ## Encoded business modules
 
