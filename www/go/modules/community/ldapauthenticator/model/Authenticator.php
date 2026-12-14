@@ -118,7 +118,12 @@ class Authenticator extends PrimaryAuthenticator
 			throw new Exception("User '$username' has no 'e-mail' attribute set. Can't create a user");
 		}
 
-		$user = User::find()->where(['username' => $username])->orWhere('email', '=', $mappedValues['email'])->single();
+		$user = Module::findUserForRecord(
+			$username,
+			$mappedValues['email'],
+			$dn,
+			fn(string $goUsername) => $server->findDn($connection, $goUsername)
+		);
 		if (!$user) {
 			$user = new User();
 		} else if ($user->hasPassword()) {

@@ -258,6 +258,26 @@ class Server extends Entity
 	}
 
 	/**
+	 * Find the DN of the LDAP account that belongs to a GroupOffice username
+	 *
+	 * The domain part is removed from the username unless the server logs in with the e-mail address.
+	 *
+	 * @param Connection $connection
+	 * @param string $username GroupOffice username, for example "john@example.com"
+	 * @return string|null null when the LDAP account doesn't exist
+	 */
+	public function findDn(Connection $connection, string $username): ?string
+	{
+		if (!$this->loginWithEmail) {
+			$username = explode('@', $username)[0];
+		}
+
+		$record = Record::find($connection, $this->peopleDN, $this->usernameAttribute . "=" . ldap_escape($username, "", LDAP_ESCAPE_FILTER), 1)->fetch();
+
+		return $record ? $record->getDn() : null;
+	}
+
+	/**
 	 * @param string $value Escaped filter value
 	 * @return string
 	 */

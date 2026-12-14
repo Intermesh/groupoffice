@@ -54,6 +54,7 @@ class Sync extends Controller
 		$this->serverId = $id;
 
 		$connection = $server->connect();
+		$this->connection = $connection;
 
 		echo "Connected\n";
 
@@ -69,7 +70,9 @@ class Sync extends Controller
 
 			$user = $this->ldapRecordToUser($record, $server, false);
 
-			echo "User: " . $user->username . "\n";
+			if ($user) {
+				echo "User: " . $user->username . "\n";
+			}
 		}
 	}
 
@@ -88,6 +91,7 @@ class Sync extends Controller
 		go()->getDbConnection()->debug = true;
 
 		$connection = $server->connect();
+		$this->connection = $connection;
 
 		if (!empty($xserver->username)) {
 			if (!$connection->bind($server->username, $server->decryptPassword())) {
@@ -154,6 +158,7 @@ class Sync extends Controller
 		$this->serverId = $id;
 
 		$connection = $server->connect();
+		$this->connection = $connection;
 
 		if (!empty($xserver->username)) {
 			if (!$connection->bind($server->username, $server->decryptPassword())) {
@@ -207,12 +212,17 @@ class Sync extends Controller
 			return false;
 		}
 
-		$user = User::find()->where(['username' => $username]);
-
-		if (!empty($record->mail[0])) {
-			$user->orWhere(['email' => $record->mail[0]]);
+		try {
+			$user = Module::findUserForRecord(
+				$username,
+				Module::mappedValues($record)['email'] ?? null,
+				$record->getDn(),
+				fn(string $goUsername) => $server->findDn($this->connection, $goUsername)
+			);
+		} catch (Exception $e) {
+			$this->output("Skipping '" . $username . "': " . $e->getMessage());
+			return false;
 		}
-		$user = $user->single();
 
 		if (!$user) {
 			$this->output("Creating user '" . $username . "'");
@@ -393,6 +403,8 @@ class Sync extends Controller
 
 	private $serverId;
 
+	private Connection $connection;
+
 	private function output(string $str): void
 	{
 		go()->debug($str);
@@ -419,6 +431,7 @@ class Sync extends Controller
 		$this->serverId = $id;
 
 		$connection = $server->connect();
+		$this->connection = $connection;
 
 		$this->domains = array_map(function ($d) {
 			return $d->name;

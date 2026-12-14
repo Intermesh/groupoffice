@@ -256,6 +256,40 @@ class Module extends core\Module implements DomainProvider
 	}
 
 	/**
+	 * Find the GroupOffice user of an LDAP account by username, or else by e-mail address
+	 *
+	 * The match on e-mail address takes over an existing user, for example when switching to LDAP authentication.
+	 * A user found by e-mail address isn't taken over when its username still belongs to another LDAP account,
+	 * because then two LDAP accounts share one e-mail address. Taking it over would rename the user of the other account.
+	 *
+	 * @param string $username GroupOffice username of the LDAP account
+	 * @param string|null $email E-mail address of the LDAP account
+	 * @param string $dn DN of the LDAP account
+	 * @param callable(string): ?string $findDn Returns the DN of the LDAP account of a GroupOffice username, or null when it doesn't exist
+	 * @return User|null null when the user doesn't exist yet
+	 * @throws Exception When the user with the e-mail address belongs to another LDAP account
+	 */
+	public static function findUserForRecord(string $username, ?string $email, string $dn, callable $findDn): ?User
+	{
+		$user = User::find()->where(['username' => $username])->single();
+		if ($user || empty($email)) {
+			return $user;
+		}
+
+		$user = User::find()->where(['email' => $email])->single();
+		if (!$user) {
+			return null;
+		}
+
+		$otherDn = $findDn($user->username);
+		if ($otherDn !== null && strcasecmp($otherDn, $dn) !== 0) {
+			throw new Exception("The e-mail address '" . $email . "' of LDAP account '" . $dn . "' is already used by user '" . $user->username . "' of LDAP account '" . $otherDn . "'. Give each LDAP account its own e-mail address.");
+		}
+
+		return $user;
+	}
+
+	/**
 	 * @throws Exception
 	 */
 	public static function ldapRecordToUser(string $username, Record $record, User $user): User
