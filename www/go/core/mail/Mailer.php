@@ -547,7 +547,7 @@ class Mailer {
 		$log->setAction('email');
 		$log->changes = null;
 		if(!$log->save()){
-			ErrorHandler::log("Failed to write e-mail log");
+			ErrorHandler::log("Failed to write e-mail log: ". var_export($log->getValidationErrors(), true));
 		}
 	}
 
