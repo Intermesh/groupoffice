@@ -8,12 +8,14 @@ use go\core\fs\Blob;
 use go\core\model\Acl;
 use go\core\model\User;
 use GO\Files\FilesModule;
+use GO\Files\Mcp\FileContent;
 use GO\Files\Mcp\FilesToolProvider;
 use GO\Files\Model\File;
 use GO\Files\Model\Folder;
 use go\modules\business\mcp\model\McpKey;
 use go\modules\business\mcp\model\McpKeyEntity;
 use go\modules\business\mcp\Server;
+use go\modules\business\mcp\tool\ToolError;
 use go\modules\community\addressbook\model\AddressBook;
 use go\modules\community\addressbook\model\Contact;
 use PHPUnit\Framework\TestCase;
@@ -244,6 +246,102 @@ class FilesToolsTest extends TestCase
 		$this->assertContains('files_move', $names);
 		$this->assertContains('create_blob', $names, 'for the content of uploads');
 		$this->assertNotContains('jmap_write', $names, 'files give no write access to JMAP entities');
+		$this->assertSame(FilesToolProvider::hasContentIndex(), in_array('files_content', $names), 'the content index only with the filesearch module');
+	}
+
+	/**
+	 * Call files_content directly: it's only listed with the filesearch module, which needs a license the tests don't have
+	 *
+	 * @return array The result, or ['error' => message]
+	 */
+	private function content(McpKey $key, array $arguments): array
+	{
+		try {
+			return (new FileContent($key))->call($arguments);
+		} catch (ToolError $e) {
+			return ['error' => $e->getMessage()];
+		}
+	}
+
+	/**
+	 * The indexed text is read with the permissions of the user on the file
+	 */
+	public function testFileContent(): void
+	{
+		$db = go()->getDbConnection();
+		$createdTable = !\go\core\db\Utils::tableExists('fs_filesearch');
+		if ($createdTable) {
+			// Like the install.sql of the filesearch module, with only the columns the tool uses
+			$db->exec("CREATE TABLE `fs_filesearch` (`id` int(11) NOT NULL, `text` longtext NOT NULL, `mtime` int(11) NOT NULL, PRIMARY KEY (`id`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+		}
+		$indexed = [];
+		try {
+			$key = $this->key(false);
+			$folder = $this->createFolder('mcp');
+			$file = $this->upload($this->key(true), $folder, 'scan.pdf', 'not really a pdf');
+			$model = File::model()->findByPk($file['fileId']);
+			$db->insert('fs_filesearch', ['id' => $model->id, 'text' => 'Indexed:<br /><br /><p>Mieter &amp; Vermieter</p>', 'mtime' => $model->mtime])->execute();
+			$indexed[] = $model->id;
+
+			$result = $this->content($key, ['fileId' => $file['fileId']]);
+			$this->assertTrue($result['indexed'], json_encode($result));
+			$this->assertFalse($result['outdated']);
+			$this->assertStringContainsString('Mieter & Vermieter', $result['text'], 'HTML is returned as text');
+			$this->assertStringNotContainsString('<', $result['text']);
+			$this->assertFalse($result['hasMore']);
+
+			$part = $this->content($key, ['fileId' => $file['fileId'], 'offset' => 1, 'length' => 3]);
+			$this->assertSame(mb_substr($result['text'], 1, 3), $part['text']);
+			$this->assertTrue($part['hasMore']);
+			$this->assertSame($result['total'], $part['total']);
+
+			$db->update('fs_filesearch', ['mtime' => $model->mtime - 1], ['id' => $model->id])->execute();
+			$this->assertTrue($this->content($key, ['fileId' => $file['fileId']])['outdated'], 'the file changed after it was indexed');
+
+			$notIndexed = $this->upload($this->key(true), $folder, 'new.pdf', 'new');
+			$this->assertFalse($this->content($key, ['fileId' => $notIndexed['fileId']])['indexed']);
+
+			// A file of the owner that the MCP user may not read, and one in a folder shared with the MCP user
+			self::actAs(User::ID_SUPER_ADMIN);
+			$private = self::$private->addFilesystemFile(self::fsFile('private.txt', 'secret'));
+			$shared = self::$readOnlyShare->addFilesystemFile(self::fsFile('shared.txt', 'shared'));
+			foreach ([$private, $shared] as $f) {
+				$db->insert('fs_filesearch', ['id' => $f->id, 'text' => 'Text of ' . $f->name, 'mtime' => $f->mtime])->execute();
+				$indexed[] = $f->id;
+			}
+			self::actAs(self::$mcpUser->id);
+
+			$this->assertStringContainsString('wasn\'t found', $this->content($key, ['fileId' => (string) $private->id])['error'] ?? 'no error');
+			$this->assertStringContainsString('Text of shared.txt', $this->content($key, ['fileId' => (string) $shared->id])['text'] ?? 'no text');
+			$this->assertStringContainsString('aren\'t allowed for this key', $this->content($this->key(null), ['fileId' => $file['fileId']])['error'] ?? 'no error');
+			$this->assertStringContainsString('"fileId" must be', $this->content($key, ['fileId' => '1 OR 1'])['error'] ?? 'no error');
+			$this->assertStringContainsString('"length" must be', $this->content($key, ['fileId' => $file['fileId'], 'length' => 0])['error'] ?? 'no error');
+		} finally {
+			self::actAs(User::ID_SUPER_ADMIN);
+			foreach (['private.txt' => self::$private, 'shared.txt' => self::$readOnlyShare] as $name => $parent) {
+				$f = $parent->hasFile($name);
+				if ($f) {
+					$f->delete(true);
+				}
+			}
+			if ($createdTable) {
+				$db->exec("DROP TABLE `fs_filesearch`");
+			} else if ($indexed) {
+				$db->delete('fs_filesearch', ['id' => $indexed])->execute();
+			}
+			self::actAs(self::$mcpUser->id);
+		}
+	}
+
+	/**
+	 * A file on disk in the temporary folder, to add to a folder
+	 */
+	private static function fsFile(string $name, string $content): \GO\Base\Fs\File
+	{
+		$file = new \GO\Base\Fs\File(\GO::config()->tmpdir . uniqid('mcp') . '/' . $name);
+		$file->parent()->create();
+		$file->putContents($content);
+		return $file;
 	}
 
 	/**
