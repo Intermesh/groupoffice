@@ -2,6 +2,8 @@
   "name": "groupoffice",
   "private": true,
   "workspaces": [
+    "views/goui/goui",
+    "views/goui/groupoffice-core",
     "views/goui",
     "modules/*/views/goui",
     "go/modules/community/*/views/goui",
@@ -12,16 +14,11 @@
     "test": "npm run test --workspaces"
   },
   "dependencies": {
-    "@intermesh/goui": "^2.1.0",
-    "@intermesh/groupoffice-core": "^2.0.13",
     "pdfjs-dist": "latest"
   },
   "allowScripts": {
     "esbuild@*": true,
     "@parcel/watcher@*": true,
-    "fsevents@*": true,
-    "file:../../../links/goui": true,
-    "file:../../../goui": true,
-    "file:../../../links/groupoffice-core": true
+    "fsevents@*": true
   }
 }
