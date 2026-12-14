@@ -1,3 +1,4 @@
+14-12-2026: 26.0.68
 - Email: Viewer and composer use a sandboxed iframe so future XSS vulnerabilities can't use any scripts.
 - Announcements: Users without access to the Announcements module no longer fill the error log with denied core/multiRequest entries #38483
 - Calendar: Collapse the categories in the side bar with the arrow button next to them. The calendar remembers it the next time #38482
