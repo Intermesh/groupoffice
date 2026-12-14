@@ -76,4 +76,40 @@ class FolderListTest extends TestCase
 			go()->setAuthState($authState);
 		}
 	}
+
+	/**
+	 * The grid saves its sort per user. Sorting on a column without a database column, like Path, Creator or Modifier,
+	 * must not break the listing (#38477)
+	 */
+	public function testSortOnColumnWithoutDatabaseColumnListsFiles(): void
+	{
+		$authState = go()->getAuthState();
+		go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
+		\GO::session()->setCurrentUser(User::ID_SUPER_ADMIN);
+		$disableModelCache = \GO::$disableModelCache;
+		\GO::$disableModelCache = true;
+
+		$homeFolder = Folder::model()->findHomeFolder(\GO\Base\Model\User::model()->findByPk(User::ID_SUPER_ADMIN));
+		$folder = $homeFolder->addFolder(uniqid('sorttest'));
+
+		try {
+			$folder->addFolder('sub');
+			file_put_contents($folder->fsFolder->path() . '/file.txt', 'content');
+			$folder->addFile('file.txt');
+
+			$controller = new FolderController();
+			$method = new \ReflectionMethod($controller, 'actionList');
+
+			foreach (['path', 'username', 'musername'] as $sort) {
+				$response = $method->invoke($controller, ['folder_id' => $folder->id, 'sort' => $sort, 'dir' => 'ASC', 'limit' => 50]);
+				$names = array_column($response['results'], 'name');
+				sort($names);
+				$this->assertEquals(['file.txt', 'sub'], $names, 'Sort on ' . $sort);
+			}
+		} finally {
+			$folder->delete(true);
+			\GO::$disableModelCache = $disableModelCache;
+			go()->setAuthState($authState);
+		}
+	}
 }
