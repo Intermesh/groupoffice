@@ -1259,3 +1259,14 @@ if(GO.util.isMobileOrTablet()) {
 		labelAlign: "top"
 	});
 }
+Ext.override(Ext.form.HtmlEditor, {
+	/**
+	 * Puts a Content Security Policy first in the head, so scripts in the edited HTML can't run, like event attributes
+	 * in a quoted e-mail. See GO.util.contentSecurityPolicyMeta().
+	 */
+	getDocMarkup: (function(original) {
+		return function() {
+			return original.call(this).replace('<head>', '<head>' + GO.util.contentSecurityPolicyMeta());
+		};
+	})(Ext.form.HtmlEditor.prototype.getDocMarkup)
+});

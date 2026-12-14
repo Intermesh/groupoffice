@@ -70,7 +70,7 @@ GO.email.MessageDialog = function(config){
 		text: t("Print"),
 		cls: 'x-btn-text-icon',
 		handler: function(){
-			this.messagePanel.body.print();
+			this.messagePanel.print();
 		},
 		scope: this
 	})];
