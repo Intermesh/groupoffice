@@ -173,7 +173,7 @@ export class Main extends Component {
 			tbar({
 					cls: "border-bottom table-aligned"
 				},
-				this.slideOut.openButton({icon: "filter_list", title: t("Filters")}),
+				this.slideOut.openButton({icon: "menu", title: t("Filters")}),
 				"->",
 				searchbtn({
 					listeners: {
