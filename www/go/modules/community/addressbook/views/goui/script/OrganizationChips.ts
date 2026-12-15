@@ -4,10 +4,13 @@ import {
 	btn,
 	Button,
 	column,
+	comp,
 	createComponent,
 	datasourcestore,
 	DataSourceStore,
 	FieldConfig,
+	h3,
+	p,
 	t,
 	table,
 	Table,
@@ -16,12 +19,17 @@ import {
 import {contactDS} from "./Index";
 
 /**
- * Picks organizations of the address book. A "Create new" entry below the list, or Enter on a name that isn't in the
- * list, creates the organization in the address book of the users, like the old organization combo did.
+ * Picks organizations of the address book and creates new ones in the address book of the users, like the old
+ * organization combo did. Without a match the empty state of the list offers to create the typed name, and Enter does
+ * the same. With matches a "Create new" entry below the list creates a name that is part of an existing organization.
  */
 export class OrganizationChips extends AutocompleteChips<Table<DataSourceStore>> {
 
 	private createBtn?: Button;
+	private readonly emptyHeading;
+	private readonly emptyDescription;
+	private readonly emptyCreateBtn;
+	private input = "";
 
 	constructor() {
 		super(table({
@@ -41,6 +49,20 @@ export class OrganizationChips extends AutocompleteChips<Table<DataSourceStore>>
 			]
 		}));
 
+		// Guides to creating the organization when the list has no match
+		this.list.emptyState = comp({cls: "list-empty-state"},
+			comp({tagName: "i", cls: "icon", text: "domain_add"}),
+			this.emptyHeading = h3(),
+			this.emptyDescription = p(),
+			this.emptyCreateBtn = btn({
+				cls: "filled primary",
+				icon: "add",
+				handler: () => void this.createFromInput()
+			})
+		);
+
+		this.list.store.on("datachanged", () => this.refreshCreate());
+
 		this.chipRenderer = async (chip, value) => {
 			const record = await contactDS.single(value);
 			chip.text = record.name!;
@@ -52,11 +74,8 @@ export class OrganizationChips extends AutocompleteChips<Table<DataSourceStore>>
 			this.list.store.setFilter("autocomplete", {text: input});
 			void this.list.store.load();
 
-			const name = input.trim();
-			if(this.createBtn) {
-				this.createBtn.hidden = !name;
-				this.createBtn.text = t("Create new") + ": " + name;
-			}
+			this.input = input.trim();
+			this.refreshCreate();
 		});
 	}
 
@@ -66,20 +85,42 @@ export class OrganizationChips extends AutocompleteChips<Table<DataSourceStore>>
 		this.createBtn = btn({
 			icon: "add",
 			hidden: true,
-			handler: async () => {
-				const id = await this.createOrganization(this.editor.el.innerText);
-				if(id) {
-					this.value = (this.value || []).concat([id]);
-					this.editor.el.innerText = "";
-					this.createBtn!.hidden = true;
-					this.list.store.clear();
-					this.focus();
-				}
-			}
+			handler: () => void this.createFromInput()
 		});
 		menu.items.add(this.createBtn);
 
 		return menu;
+	}
+
+	/**
+	 * Without a match the empty state offers to create the typed name, otherwise the "Create new" entry below the list,
+	 * for a name that is part of an existing organization.
+	 */
+	private refreshCreate() {
+		const hasMatches = this.list.store.count() > 0;
+
+		if(this.createBtn) {
+			this.createBtn.hidden = !this.input || !hasMatches;
+			this.createBtn.text = t("Create new") + ": " + this.input;
+		}
+
+		this.emptyHeading.text = this.input ? t("Organization not found", "community", "addressbook") : t("No items found");
+		this.emptyDescription.text = this.input ? t("Press Enter or click the button to create it.", "community", "addressbook") : "";
+		this.emptyDescription.hidden = !this.input;
+		this.emptyCreateBtn.text = t("Create") + " \"" + this.input + "\"";
+		this.emptyCreateBtn.hidden = !this.input;
+	}
+
+	private async createFromInput() {
+		const id = await this.createOrganization(this.input);
+		if(id) {
+			this.value = (this.value || []).concat([id]);
+			this.editor.el.innerText = "";
+			this.input = "";
+			this.list.store.clear();
+			this.menu?.hide();
+			this.focus();
+		}
 	}
 
 	/**
