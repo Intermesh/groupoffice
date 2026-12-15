@@ -129,9 +129,17 @@ final class Tokenizer
 	{
 		$tokens = [];
 		$stack = [];
+		$afterLiteral = false;
 		while (true) {
 			$pos += strspn($this->line, ' ', $pos);
 			if ($pos >= $this->length) {
+				if ($afterLiteral && $this->length === 0 && $stack) {
+					// some servers put a line break after a literal and continue the list on the next line
+					$this->nextLine();
+					$pos = 0;
+					$afterLiteral = false;
+					continue;
+				}
 				if ($code) {
 					throw new ParseException("Response code without \"]\": " . $this->line);
 				}
@@ -182,7 +190,8 @@ final class Tokenizer
 						// the response goes on after the literal
 						$this->nextLine();
 						$pos = 0;
-						break;
+						$afterLiteral = true;
+						continue 2;
 					}
 					$tokens[] = $this->parseAtom($pos, $code);
 					break;
@@ -190,6 +199,7 @@ final class Tokenizer
 				default:
 					$tokens[] = $this->parseAtom($pos, $code);
 			}
+			$afterLiteral = false;
 		}
 	}
 

@@ -177,6 +177,11 @@ class TokenizerTest extends TestCase
 				"* 1 FETCH (UID 1 FLAGS (\\Seen)\r\n",
 				['1', 'FETCH', ['UID', '1', 'FLAGS', ['\\Seen']]],
 			],
+			// fed27cd81: the line ends after the literal, and the list goes on on the next line
+			'list continued after a literal' => [
+				"* 1 FETCH (BODYSTRUCTURE (\"application\" \"pdf\" (\"name\" {10}\r\nreport.pdf\r\n) NIL))\r\n",
+				['1', 'FETCH', ['BODYSTRUCTURE', ['application', 'pdf', ['name', 'report.pdf'], null]]],
+			],
 			'thread' => [
 				"* THREAD (1)(2 3)(4 (5)(6 7))\r\n",
 				['THREAD', ['1'], ['2', '3'], ['4', ['5'], ['6', '7']]],
@@ -188,6 +193,16 @@ class TokenizerTest extends TestCase
 	public function testEdgeCases(string $response, array $tokens): void
 	{
 		$this->assertSame($tokens, $this->tokens($response));
+	}
+
+	/**
+	 * A response that ends with a literal and has no open list is complete: the next line is the next response
+	 */
+	public function testLiteralAtTheEndOfAResponse(): void
+	{
+		$tokenizer = $this->tokenizer("* 1 FETCH (UID 1) X-DATA {2}\r\nab\r\n* 2 EXISTS\r\n");
+		$this->assertSame(['1', 'FETCH', ['UID', '1'], 'X-DATA', 'ab'], $tokenizer->readResponse()->tokens);
+		$this->assertSame(['2', 'EXISTS'], $tokenizer->readResponse()->tokens);
 	}
 
 	public function testStatusResponses(): void
