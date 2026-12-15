@@ -341,6 +341,10 @@ class Wopi extends Controller
    */
   private function setLock(File $file, string $id): void
   {
+    // The callers checked the lock ID. When users edit together, the editor sends the requests of the one session with
+    // the token of any of them, so another user may hold the lock.
+    $file->ignoreLockChange = true;
+
     if($file->hasUserLock()) {
       $file->lock_id = $id;
     } else {
@@ -366,14 +370,17 @@ class Wopi extends Controller
 
 		go()->debug("WOPI: getLock($fileId) = " . $file->lock_id);
 
-    if(!$file->isLocked()) {
-      Response::get()->setHeader("X-WOPI-Lock", "");   
+    // Also the own lock of the user: the editor needs its lock ID
+    if(!$file->isLocked(true)) {
+      Response::get()->setHeader("X-WOPI-Lock", "");
     } else{
       Response::get()->setHeader("X-WOPI-Lock", $file->lock_id);
-      if($file->locked_user_id != go()->getUserId()) {
+      // A WOPI lock of another user can be of the same editing session when users edit together. Only a lock that
+      // another user set with "Lock" in the menu is a lock of another interface.
+      if($file->hasUserLock() && $file->locked_user_id != go()->getUserId()) {
         throw new Exception(409, "Locked by another user");
       }
-    }     
+    }
   }
 
   /**
@@ -388,7 +395,8 @@ class Wopi extends Controller
     $id = Request::get()->getHeader("X-WOPI-Lock");
     go()->debug($id);
 
-		if($file->isLocked() && $file->lock_id != $id) {
+		// Also the own lock of the user: the lock ID must match
+		if($file->isLocked(true) && $file->lock_id != $id) {
 			Response::get()->setHeader("X-WOPI-Lock", $file->lock_id);
 			throw new Exception(409, "Locked by another");
 		}
@@ -418,6 +426,9 @@ class Wopi extends Controller
       }
       throw new Exception(409, "Locked by another user");
     }
+
+		// The lock ID matches, also when another user of the same editing session locked the file
+		$file->ignoreLockChange = true;
 
 		if($file->hasUserLock()) {
 			// Keep the lock that the user set with "Lock" in the menu, but not with the lock ID of the editor
