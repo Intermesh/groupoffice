@@ -20,6 +20,7 @@ go.usersettings.AppPasswordDialog = Ext.extend(go.form.Dialog, {
 		this.scopesField = new go.form.Chips({
 			fieldLabel: t('Protocols', 'users', 'core'),
 			name: 'scopes',
+			allowBlank: false,
 			valueField: 'value',
 			displayField: 'text',
 			anchor: '100%',

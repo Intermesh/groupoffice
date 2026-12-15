@@ -112,6 +112,11 @@ class AppPassword extends Entity
 			$this->setValidationError('userId', ErrorCode::FORBIDDEN, 'You can only create app passwords for yourself');
 		}
 
+		// Without a protocol the app password can't be used anywhere
+		if (empty($this->scopes)) {
+			$this->setValidationError('scopes', ErrorCode::REQUIRED, 'Select at least one protocol');
+		}
+
 		parent::internalValidate();
 	}
 
