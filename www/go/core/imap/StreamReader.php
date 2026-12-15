@@ -21,8 +21,16 @@ final class StreamReader implements Reader
 	 * @param resource|null $handle Null after close()
 	 * @param float $timeout Seconds to wait for data
 	 */
-	public function __construct(private mixed $handle, private readonly float $timeout = 30)
+	public function __construct(private mixed $handle, private float $timeout = 30)
 	{
+	}
+
+	/**
+	 * Set the seconds to wait for data
+	 */
+	public function setTimeout(float $timeout): void
+	{
+		$this->timeout = $timeout;
 	}
 
 	/**
@@ -90,7 +98,7 @@ final class StreamReader implements Reader
 	}
 
 	/**
-	 * @throws ConnectionLostException|TimeLimitException
+	 * @throws ReadTimeoutException|TimeLimitException
 	 */
 	private function assertNotTimedOut(): void
 	{
@@ -101,7 +109,7 @@ final class StreamReader implements Reader
 			$this->exceedTimeLimit();
 		}
 		$this->close();
-		throw new ConnectionLostException("The IMAP server didn't send anything for " . $this->timeout . " seconds");
+		throw new ReadTimeoutException("The IMAP server didn't send anything for " . $this->timeout . " seconds");
 	}
 
 	/**

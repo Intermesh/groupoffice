@@ -83,7 +83,62 @@ class ConnectionSessionTest extends TestCase
 		$this->assertFalse($connection->authenticate('user', 'secret'));
 		$this->assertFalse($connection->isAuthenticated());
 		$this->assertTrue($connection->isConnected());
+		$this->assertSame('NO [AUTHENTICATIONFAILED] Authentication failed.', $connection->getLoginError());
 		$this->assertReplayComplete();
+	}
+
+	/**
+	 * A login that gets no answer isn't a refused login
+	 */
+	public function testLoginWithoutAnswer(): void
+	{
+		$connection = $this->connect([['C', "A1 LOGIN \"user\" \"secret\"\r\n"], ['wait']]);
+		$connection->setLoginTimeout(0.3);
+		$start = microtime(true);
+		try {
+			$connection->authenticate('user', 'secret');
+			$this->fail('No exception');
+		} catch (NoResponseException $e) {
+			$this->assertStringContainsString("didn't answer the login of user within 0.3 seconds", $e->getMessage());
+		}
+		$this->assertLessThan(2, microtime(true) - $start);
+		$this->assertFalse($connection->isConnected());
+		$this->assertReplayComplete();
+	}
+
+	public function testConnectionClosedDuringLogin(): void
+	{
+		$connection = $this->connect([['C', "A1 LOGIN \"user\" \"secret\"\r\n"], ['close']]);
+		try {
+			$connection->authenticate('user', 'secret');
+			$this->fail('No exception');
+		} catch (NoResponseException $e) {
+			$this->assertStringContainsString("closed the connection during the login of user", $e->getMessage());
+		}
+		$this->assertReplayComplete();
+	}
+
+	/**
+	 * Some servers take an empty password as an anonymous login, so it isn't sent
+	 */
+	public function testEmptyPasswordIsNotSent(): void
+	{
+		$connection = $this->connect([]);
+		$this->assertFalse($connection->authenticate('user', ''));
+		$this->assertFalse($connection->isAuthenticated());
+		$this->assertReplayComplete();
+	}
+
+	/**
+	 * After the login, reads wait for the normal read timeout again
+	 */
+	public function testLoginTimeoutIsOnlyForTheLogin(): void
+	{
+		$connection = $this->login(fn() => [['C', "A2 NOOP\r\n"], ['wait']]);
+		$reader = (new \ReflectionProperty(Connection::class, 'reader'))->getValue($connection);
+		$this->assertSame(30.0, (new \ReflectionProperty(StreamReader::class, 'timeout'))->getValue($reader));
+		$this->closeClient();
+		$this->server->finish();
 	}
 
 	/**

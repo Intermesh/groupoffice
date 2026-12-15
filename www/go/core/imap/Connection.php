@@ -66,6 +66,22 @@ class Connection {
 	private ?float $responseTimeLimit = null;
 
 	/**
+	 * Seconds to wait for the answer to a login. A mail server can take a while to set up a new mailbox at its first
+	 * login.
+	 */
+	private float $loginTimeout = 60;
+
+	/**
+	 * The host name of the server, for messages
+	 */
+	private string $server = '';
+
+	/**
+	 * Why the server refused the last login, eg. "NO [AUTHENTICATIONFAILED] Authentication failed."
+	 */
+	private ?string $loginError = null;
+
+	/**
 	 * Connects to the IMAP server
 	 * 
 	 * @param string $server eg. imap.example.com
@@ -87,6 +103,7 @@ class Connection {
 		}
 		$streamContext = stream_context_create($contextOptions);
 
+		$this->server = $server;
 		$remote = ($ssl ? 'ssl://' : '') . $server . ":" . $port;
 
 		go()->debug("Connection to " . $remote);
@@ -167,6 +184,14 @@ class Connection {
 	}
 
 	/**
+	 * Set the seconds to wait for the answer to a login
+	 */
+	public function setLoginTimeout(float $seconds): void
+	{
+		$this->loginTimeout = $seconds;
+	}
+
+	/**
 	 * Set the seconds a whole response may take, for example to stop a slow search, or null for no limit
 	 *
 	 * The connection is closed when a response takes longer, because the rest of it would arrive as the answer to the
@@ -241,18 +266,64 @@ class Connection {
 	 * 
 	 * Uses plain login
 	 *
+	 * @return bool False when the server refused the login, with the reason in {@see getLoginError()}
+	 * @throws NoResponseException When the server didn't answer the login. The credentials may be right.
 	 * @throws Exception
 	 */
 	public function authenticate(string $username, string $password): bool {
 
-		$result = $this->execute('LOGIN "' . Utils::escape($username) . '" "' . Utils::escape($password) . '"');
+		// some servers take an empty password as an anonymous login
+		if ($password === '') {
+			$this->loginError = "Empty password";
+			return false;
+		}
+
+		return $this->login($username, fn() => $this->execute('LOGIN "' . Utils::escape($username) . '" "' . Utils::escape($password) . '"'));
+	}
+
+	/**
+	 * Why the server refused the last login, eg. "NO [AUTHENTICATIONFAILED] Authentication failed.", or null when it
+	 * succeeded
+	 */
+	public function getLoginError(): ?string {
+		return $this->loginError;
+	}
+
+	/**
+	 * Run a login command with the login timeout
+	 *
+	 * @param \Closure(): CommandResponse $command
+	 * @throws NoResponseException|Exception
+	 */
+	private function login(string $username, \Closure $command): bool {
+		$this->reader?->setTimeout($this->loginTimeout);
+		try {
+			$result = $command();
+		} catch (NoResponseException $e) {
+			throw $e;
+		} catch (ReadTimeoutException $e) {
+			throw new NoResponseException(strtr(
+				go()->t("The IMAP server {server} didn't answer the login of {username} within {seconds} seconds. Please try again later."),
+				['{server}' => $this->server, '{username}' => $username, '{seconds}' => $this->loginTimeout]
+			), 0, $e);
+		} catch (ConnectionLostException $e) {
+			throw new NoResponseException(strtr(
+				go()->t("The IMAP server {server} closed the connection during the login of {username}. Please try again later."),
+				['{server}' => $this->server, '{username}' => $username]
+			), 0, $e);
+		} finally {
+			$this->reader?->setTimeout($this->readTimeout);
+		}
 
 		$this->authenticated = $result->isOk();
+		$this->loginError = $this->authenticated ? null : $result->getStatusText();
 
 		if ($this->authenticated) {
 			// eg. A1 OK [CAPABILITY IMAP4rev1 SORT] Logged in. Without it, they're asked again when needed.
 			$this->capabilities = null;
 			$this->captureCapabilities($result->status, ...$result->responses);
+		} else {
+			go()->debug("IMAP login of " . $username . " refused: " . $this->loginError);
 		}
 
 		return $this->authenticated;

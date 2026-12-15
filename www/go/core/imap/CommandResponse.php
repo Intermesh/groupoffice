@@ -35,11 +35,18 @@ final readonly class CommandResponse
 	}
 
 	/**
-	 * The status and text of the tagged response, eg. "NO Mailbox doesn't exist", for an error message
+	 * The status, code and text of the tagged response, eg. "NO [NONEXISTENT] Mailbox doesn't exist", for an error
+	 * message
 	 */
 	public function getStatusText(): string
 	{
-		return trim($this->status->status . ' ' . $this->status->text);
+		$code = isset($this->status->code) ? '[' . self::formatCode($this->status->code) . ']' : '';
+		return trim(implode(' ', array_filter([$this->status->status, $code, $this->status->text])));
+	}
+
+	private static function formatCode(array $tokens): string
+	{
+		return implode(' ', array_map(fn(mixed $token) => is_array($token) ? '(' . self::formatCode($token) . ')' : ($token ?? 'NIL'), $tokens));
 	}
 
 	/**
