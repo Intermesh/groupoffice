@@ -339,6 +339,7 @@ abstract class AbstractController extends Observable {
 				$module = $this->getModule();		
 				if(!$module || !$module->permissionLevel) {
 					$this->denyReason = 'no module permission';
+					GO::debug("No module permission for action: " . $action);
 					return false;
 				}
 			}
