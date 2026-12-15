@@ -92,6 +92,14 @@ class ImapScenario
 		$this->call('create_folder', [$child]);
 		$this->call('create_folder', [$archive]);
 		$this->call('get_folder_tree', [$root]);
+		$this->call('check_mbroot', ['INBOX']);
+		$this->call('check_mbroot', [$root . $delimiter]);
+
+		// A command the server refuses, and the errors the client keeps
+		$this->call('select_mailbox', [$root . $delimiter . 'Does not exist']);
+		$this->call('last_error', [false]);
+		$this->call('clear_errors');
+		$this->call('last_error');
 
 		$date = new \DateTimeImmutable('2026-01-02 03:04:05', new \DateTimeZone('UTC'));
 		foreach (self::corpus() as $i => $file) {
@@ -135,6 +143,12 @@ class ImapScenario
 			$this->saveToFile($uid, -1, '');
 		}
 
+		// The client can ask for an attachment that is uuencoded in the body
+		$uuencoded = array_search('08-uuencoded.eml', array_map('basename', self::corpus()));
+		if (isset($uids[$uuencoded])) {
+			$this->call('get_message_part_decoded', [$uids[$uuencoded], 1, 'uuencode', false, true]);
+		}
+
 		[$first, $second, $third] = array_pad(array_slice($uids, 0, 3), 3, 0);
 		$this->call('set_message_flag', [[$first], '\Flagged']);
 		$this->call('set_message_flag', [[$first, $second], '\Seen']);
@@ -150,6 +164,10 @@ class ImapScenario
 		$this->call('select_mailbox', [$child]);
 		$this->call('search', ['ALL']);
 		if ($capabilities['ACL']) {
+			$this->call('get_acl', [$root]);
+			$this->call('set_acl', [$root, 'go-imap-scenario@example.com', 'lr']);
+			$this->call('get_acl', [$root]);
+			$this->call('delete_acl', [$root, 'go-imap-scenario@example.com']);
 			$this->call('get_acl', [$root]);
 		}
 

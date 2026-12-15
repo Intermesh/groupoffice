@@ -327,6 +327,30 @@
         }
     },
     {
+        "call": "check_mbroot(\"INBOX\")",
+        "result": "INBOX/"
+    },
+    {
+        "call": "check_mbroot(\"GO IMAP scenario/\")",
+        "result": ""
+    },
+    {
+        "call": "select_mailbox(\"GO IMAP scenario/Does not exist\")",
+        "result": false
+    },
+    {
+        "call": "last_error(false)",
+        "result": "A19 NO Mailbox doesn't exist: GO IMAP scenario/Does not exist ( 0.001 + 0.000 secs)., Last command: A19 SELECT \"GO IMAP scenario/Does not exist\""
+    },
+    {
+        "call": "clear_errors()",
+        "result": null
+    },
+    {
+        "call": "last_error()",
+        "result": false
+    },
+    {
         "call": "append_message(GO IMAP scenario, 01-plain-ascii.eml, '')",
         "result": true
     },
@@ -355,6 +379,10 @@
         "result": true
     },
     {
+        "call": "append_message(GO IMAP scenario, 08-uuencoded.eml, '\\Seen')",
+        "result": true
+    },
+    {
         "call": "select_mailbox(\"GO IMAP scenario\")",
         "result": true
     },
@@ -362,12 +390,12 @@
         "call": "get_status(\"GO IMAP scenario\")",
         "result": {
             "unseen": 4,
-            "messages": 7
+            "messages": 8
         }
     },
     {
         "call": "get_uidnext(\"GO IMAP scenario\")",
-        "result": "8"
+        "result": "9"
     },
     {
         "call": "get_unseen(\"GO IMAP scenario\", true)",
@@ -390,7 +418,8 @@
             "4",
             "5",
             "6",
-            "7"
+            "7",
+            "8"
         ]
     },
     {
@@ -402,7 +431,8 @@
             "4",
             "5",
             "6",
-            "7"
+            "7",
+            "8"
         ]
     },
     {
@@ -413,6 +443,7 @@
             "3",
             "5",
             "6",
+            "8",
             "1",
             "4"
         ]
@@ -424,6 +455,7 @@
             "3",
             "6",
             "7",
+            "8",
             "5",
             "2",
             "4"
@@ -433,6 +465,7 @@
         "call": "sort_mailbox(\"SIZE\", false)",
         "result": [
             "1",
+            "8",
             "4",
             "3",
             "6",
@@ -444,6 +477,7 @@
     {
         "call": "sort_mailbox(\"ARRIVAL\", true)",
         "result": [
+            "8",
             "7",
             "6",
             "5",
@@ -456,6 +490,41 @@
     {
         "call": "get_message_headers_set(0, 50, \"ARRIVAL\", true, \"ALL\")",
         "result": [
+            {
+                "to": "bob@example.com",
+                "cc": "",
+                "bcc": "",
+                "from": "alice@example.com",
+                "subject": "Old style uuencoded attachment",
+                "uid": "8",
+                "size": "422",
+                "internal_date": "02-Jan-2026 03:11:05 +0000",
+                "date": "Fri, 02 Jan 2026 10:35:00 +0000",
+                "udate": 1767350100,
+                "internal_udate": 1767323465,
+                "x_priority": 3,
+                "reply_to": "",
+                "message_id": "<uuencoded@example.com>",
+                "references": "",
+                "in_reply_to": "",
+                "auto_submitted": "no",
+                "content_type": "text/plain",
+                "content_type_attributes": {
+                    "charset": "us-ascii"
+                },
+                "disposition_notification_to": "",
+                "content_transfer_encoding": "7bit",
+                "charset": "us-ascii",
+                "seen": true,
+                "flagged": 0,
+                "answered": 0,
+                "forwarded": 0,
+                "has_attachments": 0,
+                "labels": [
+                    "\\recent"
+                ],
+                "deleted": 0
+            },
             {
                 "to": "bob@example.com",
                 "cc": "",
@@ -775,7 +844,8 @@
             "4",
             "5",
             "6",
-            "7"
+            "7",
+            "8"
         ]
     },
     {
@@ -792,7 +862,8 @@
         "result": [
             "2",
             "4",
-            "6"
+            "6",
+            "8"
         ]
     },
     {
@@ -800,7 +871,8 @@
         "result": [
             "3",
             "5",
-            "7"
+            "7",
+            "8"
         ]
     },
     {
@@ -812,7 +884,8 @@
             "4",
             "5",
             "6",
-            "7"
+            "7",
+            "8"
         ]
     },
     {
@@ -822,7 +895,7 @@
         ]
     },
     {
-        "call": "get_message_headers([\"1\",\"2\",\"3\",\"4\",\"5\",\"6\",\"7\"], true)",
+        "call": "get_message_headers([\"1\",\"2\",\"3\",\"4\",\"5\",\"6\",\"7\",\"8\"], true)",
         "result": {
             "1": {
                 "to": "Bob Example <bob@example.com>",
@@ -1060,6 +1133,41 @@
                     "\\recent"
                 ],
                 "deleted": 0
+            },
+            "8": {
+                "to": "bob@example.com",
+                "cc": "",
+                "bcc": "",
+                "from": "alice@example.com",
+                "subject": "Old style uuencoded attachment",
+                "uid": "8",
+                "size": "422",
+                "internal_date": "02-Jan-2026 03:11:05 +0000",
+                "date": "Fri, 02 Jan 2026 10:35:00 +0000",
+                "udate": 1767350100,
+                "internal_udate": 1767323465,
+                "x_priority": 3,
+                "reply_to": "",
+                "message_id": "<uuencoded@example.com>",
+                "references": "",
+                "in_reply_to": "",
+                "auto_submitted": "no",
+                "content_type": "text/plain",
+                "content_type_attributes": {
+                    "charset": "us-ascii"
+                },
+                "disposition_notification_to": "",
+                "content_transfer_encoding": "7bit",
+                "charset": "us-ascii",
+                "seen": true,
+                "flagged": 0,
+                "answered": 0,
+                "forwarded": 0,
+                "has_attachments": 0,
+                "labels": [
+                    "\\recent"
+                ],
+                "deleted": 0
             }
         }
     },
@@ -1117,6 +1225,14 @@
                     "\\Recent"
                 ],
                 "date": "02-Jan-2026 03:10:05 +0000"
+            },
+            {
+                "uid": 8,
+                "flags": [
+                    "\\Seen",
+                    "\\Recent"
+                ],
+                "date": "02-Jan-2026 03:11:05 +0000"
             }
         ]
     },
@@ -2372,6 +2488,148 @@
         }
     },
     {
+        "call": "get_message_header(\"8\", true)",
+        "result": {
+            "to": "bob@example.com",
+            "cc": "",
+            "bcc": "",
+            "from": "alice@example.com",
+            "subject": "Old style uuencoded attachment",
+            "uid": "8",
+            "size": "422",
+            "internal_date": "02-Jan-2026 03:11:05 +0000",
+            "date": "Fri, 02 Jan 2026 10:35:00 +0000",
+            "udate": 1767350100,
+            "internal_udate": 1767323465,
+            "x_priority": 3,
+            "reply_to": "",
+            "message_id": "<uuencoded@example.com>",
+            "references": "",
+            "in_reply_to": "",
+            "auto_submitted": "no",
+            "content_type": "text/plain",
+            "content_type_attributes": {
+                "charset": "us-ascii"
+            },
+            "disposition_notification_to": "",
+            "content_transfer_encoding": "7bit",
+            "charset": "us-ascii",
+            "seen": true,
+            "flagged": 0,
+            "answered": 0,
+            "forwarded": 0,
+            "has_attachments": 0,
+            "labels": [
+                "\\recent"
+            ],
+            "deleted": 0
+        }
+    },
+    {
+        "call": "get_message_structure(\"8\")",
+        "result": {
+            "1": {
+                "type": "text",
+                "subtype": "plain",
+                "charset": "us-ascii",
+                "id": false,
+                "description": false,
+                "encoding": "7bit",
+                "size": "161",
+                "lines": "9",
+                "md5": false,
+                "disposition": false,
+                "language": false,
+                "location": false,
+                "name": false
+            }
+        }
+    },
+    {
+        "call": "has_alternative_body(structure of 8)",
+        "result": false
+    },
+    {
+        "call": "find_body_parts(structure of 8, text, html)",
+        "result": {
+            "text_found": false,
+            "parts": []
+        }
+    },
+    {
+        "call": "find_body_parts(structure of 8, text, plain)",
+        "result": {
+            "text_found": true,
+            "parts": [
+                {
+                    "type": "text",
+                    "subtype": "plain",
+                    "charset": "us-ascii",
+                    "id": false,
+                    "description": false,
+                    "encoding": "7bit",
+                    "size": "161",
+                    "lines": "9",
+                    "md5": false,
+                    "disposition": false,
+                    "language": false,
+                    "location": false,
+                    "name": false,
+                    "number": 1
+                }
+            ]
+        }
+    },
+    {
+        "call": "find_message_attachments(structure of 8)",
+        "result": [
+            {
+                "type": "text",
+                "subtype": "plain",
+                "charset": "us-ascii",
+                "id": false,
+                "description": false,
+                "encoding": "7bit",
+                "size": "161",
+                "lines": "9",
+                "md5": false,
+                "disposition": false,
+                "language": false,
+                "location": false,
+                "name": false,
+                "number": 1
+            }
+        ]
+    },
+    {
+        "call": "get_message_part_decoded(\"8\", 1, \"7bit\", \"us-ascii\", true)",
+        "result": "The attachment is uuencoded in the body.\r\n\r\nbegin 644 notes.txt\r\nM2&5L;&\\@9G)O;2!A('5U96YC;V1E9\"!A='1A8VAM96YT+@I396-O;F0@;&EN\r\n#92X*\r\n`\r\nend\r\n\r\nRegards, Alice\r\n"
+    },
+    {
+        "call": "save_to_file(8, 1, '7bit')",
+        "result": {
+            "saved": true,
+            "size": 161,
+            "sha1": "57c5d40270b6b8b76d018e657ca0b437d3f8a73e"
+        }
+    },
+    {
+        "call": "get_message_part(\"8\", \"HEADER\", true)",
+        "result": "From: alice@example.com\r\nTo: bob@example.com\r\nSubject: Old style uuencoded attachment\r\nDate: Fri, 02 Jan 2026 10:35:00 +0000\r\nMessage-ID: <uuencoded@example.com>\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=us-ascii\r\nContent-Transfer-Encoding: 7bit\r\n\r\n"
+    },
+    {
+        "call": "save_to_file(8, -1, '')",
+        "result": {
+            "saved": true,
+            "size": 426,
+            "sha1": "3a9047d175a57a8520d5a2b2d17df6ae435148f7"
+        }
+    },
+    {
+        "call": "get_message_part_decoded(\"8\", 1, \"uuencode\", false, true)",
+        "result": "Hello from a uuencoded attachment.\nSecond line.\n"
+    },
+    {
         "call": "set_message_flag([\"1\"], \"\\\\Flagged\")",
         "result": true
     },
@@ -2438,6 +2696,14 @@
                     "\\Recent"
                 ],
                 "date": "02-Jan-2026 03:10:05 +0000"
+            },
+            {
+                "uid": 8,
+                "flags": [
+                    "\\Seen",
+                    "\\Recent"
+                ],
+                "date": "02-Jan-2026 03:11:05 +0000"
             }
         ]
     },
@@ -2464,7 +2730,8 @@
             "4",
             "5",
             "6",
-            "7"
+            "7",
+            "8"
         ]
     },
     {
@@ -2486,7 +2753,7 @@
         "result": {
             "name": "GO IMAP scenario/Ünïcødé € folder",
             "uidnext": "2",
-            "uidvalidity": "1796915867",
+            "uidvalidity": "1796915873",
             "highestmodseq": false,
             "messages": "1",
             "flags": [
@@ -2511,6 +2778,36 @@
         "result": [
             "1"
         ]
+    },
+    {
+        "call": "get_acl(\"GO IMAP scenario\")",
+        "result": [
+            {
+                "identifier": "userus@xxxxxexample.com",
+                "permissions": "lrwstipekxacd"
+            }
+        ]
+    },
+    {
+        "call": "set_acl(\"GO IMAP scenario\", \"go-imap-scenario@example.com\", \"lr\")",
+        "result": true
+    },
+    {
+        "call": "get_acl(\"GO IMAP scenario\")",
+        "result": [
+            {
+                "identifier": "go-imap-scenario@example.com",
+                "permissions": "lr"
+            },
+            {
+                "identifier": "userus@xxxxxexample.com",
+                "permissions": "lrwstipekxacd"
+            }
+        ]
+    },
+    {
+        "call": "delete_acl(\"GO IMAP scenario\", \"go-imap-scenario@example.com\")",
+        "result": true
     },
     {
         "call": "get_acl(\"GO IMAP scenario\")",
