@@ -1,23 +1,35 @@
 <?php
 /**
- * IMAP server that replays a recording made with record.php
+ * IMAP server that replays a transcript: a recording made with record.php, or one written by hand in a test
  *
- * Usage: php replay-server.php <recording folder> <logfile>
- * Prints the port it listens on. It accepts one connection, answers the greeting and any login with OK, and then
- * plays the transcript: it sends what the server sent and checks that the client sends exactly what it sent in the
- * recording. On the first difference it writes "mismatch" with the details to the log file and closes the
- * connection. When the client has sent everything and closed the connection, it writes "replay complete".
- * It stops after 60 seconds.
+ * Usage: php replay-server.php <transcript.jsonl> <logfile> [scripted]
+ *
+ * Prints the port it listens on and accepts one connection. Without "scripted" it answers the greeting and any login
+ * with OK, as recordings start after the login. With "scripted" the transcript contains the greeting and the login.
+ *
+ * Then it plays the transcript entries:
+ * - S:      send the data
+ * - C:      check that the client sends exactly the data
+ * - close:  close the connection
+ * - wait:   send nothing more, and check that the client sends the data and then closes the connection
+ * - accept: wait for the client to connect again
+ *
+ * On the first difference it writes "mismatch" with the details to the log file and closes the connection. When the
+ * transcript has been played and the client closed the connection, it writes "replay complete". It gives up after
+ * 60 seconds.
  */
 
 require __DIR__ . '/ImapRecorder.php';
 
 use go\base\mail\imap\ImapRecorder;
 
-[, $folder, $logFile] = $argv;
+$transcriptFile = $argv[1];
+$logFile = $argv[2];
+$scripted = ($argv[3] ?? '') === 'scripted';
 
-$transcript = ImapRecorder::readTranscript($folder . '/transcript.jsonl');
+$transcript = ImapRecorder::readTranscript($transcriptFile);
 $log = fopen($logFile, 'a');
+$end = time() + 60;
 
 $server = stream_socket_server('tcp://127.0.0.1:0', $errno, $errstr);
 if (!$server) {
@@ -27,22 +39,6 @@ if (!$server) {
 $name = stream_socket_get_name($server, false);
 fwrite(STDOUT, substr($name, strrpos($name, ":") + 1) . "\n");
 fflush(STDOUT);
-
-// Wait at most 60 seconds for the client
-$client = false;
-$end = time() + 60;
-while (!$client && time() < $end) {
-	$read = [$server];
-	$write = $except = null;
-	if (@stream_select($read, $write, $except, 1)) {
-		$client = @stream_socket_accept($server, 0);
-	}
-}
-if (!$client) {
-	fwrite($log, "mismatch: the client didn't connect\n");
-	exit(1);
-}
-stream_set_timeout($client, 10);
 
 /**
  * Show data readably in the log, at most 2000 bytes of it
@@ -57,13 +53,34 @@ function fail(string $message): never
 {
 	global $log, $client;
 	fwrite($log, "mismatch: $message\n");
-	@fwrite($client, "* BYE replay mismatch\r\n");
-	fclose($client);
+	if (is_resource($client)) {
+		@fwrite($client, "* BYE replay mismatch\r\n");
+		fclose($client);
+	}
 	exit(1);
 }
 
 /**
- * Read exactly $length bytes, or less when the client stops sending
+ * Wait for a connection
+ *
+ * @return resource
+ */
+function accept($server)
+{
+	global $end;
+	while (time() < $end) {
+		$read = [$server];
+		$write = $except = null;
+		if (@stream_select($read, $write, $except, 1) && ($client = @stream_socket_accept($server, 0))) {
+			stream_set_timeout($client, 10);
+			return $client;
+		}
+	}
+	fail("the client didn't connect");
+}
+
+/**
+ * Read exactly $length bytes, or less when the client stops sending or closes the connection
  */
 function readBytes($client, int $length): string
 {
@@ -81,28 +98,75 @@ function readBytes($client, int $length): string
 	return $data;
 }
 
-// Before the recording: the greeting and the login
-fwrite($client, "* OK IMAP replay server ready\r\n");
-$login = fgets($client);
-if (!$login || !preg_match('/^(\S+) (LOGIN|AUTHENTICATE) /i', $login, $matches)) {
-	fail("expected a login, got " . show((string) $login));
-}
-fwrite($client, $matches[1] . " OK logged in\r\n");
-
-foreach ($transcript as $i => [$direction, $data]) {
-	if ($direction === 'S') {
-		fwrite($client, $data);
-		continue;
+/**
+ * Read until the client closes the connection
+ */
+function readUntilClosed($client): string
+{
+	global $end;
+	$data = '';
+	while (!feof($client) && time() < $end) {
+		$data .= (string) fread($client, 8192);
 	}
-	$received = readBytes($client, strlen($data));
-	if ($received !== $data) {
-		fail("transcript entry $i, the client sent something else\nexpected: " . show($data) . "\nreceived: " . show($received));
+	if (!feof($client)) {
+		fail("the client didn't close the connection");
 	}
+	return $data;
 }
 
-$extra = readBytes($client, 1);
-if ($extra !== '') {
-	fail("the recording has ended, but the client sent " . show($extra . fread($client, 2000)));
+$client = accept($server);
+
+if (!$scripted) {
+	// Recordings start after the login
+	fwrite($client, "* OK IMAP replay server ready\r\n");
+	$login = fgets($client);
+	if (!$login || !preg_match('/^(\S+) (LOGIN|AUTHENTICATE) /i', $login, $matches)) {
+		fail("expected a login, got " . show((string) $login));
+	}
+	fwrite($client, $matches[1] . " OK logged in\r\n");
+}
+
+foreach ($transcript as $i => [$action, $data]) {
+	switch ($action) {
+		case 'S':
+			fwrite($client, $data);
+			break;
+
+		case 'C':
+			$received = readBytes($client, strlen($data));
+			if ($received !== $data) {
+				fail("transcript entry $i, the client sent something else\nexpected: " . show($data) . "\nreceived: " . show($received));
+			}
+			break;
+
+		case 'close':
+			fclose($client);
+			$client = null;
+			break;
+
+		case 'wait':
+			$received = readUntilClosed($client);
+			if ($received !== $data) {
+				fail("transcript entry $i, the client sent something else before it closed the connection\nexpected: " . show($data) . "\nreceived: " . show($received));
+			}
+			fclose($client);
+			$client = null;
+			break;
+
+		case 'accept':
+			$client = accept($server);
+			break;
+
+		default:
+			fail("unknown action '$action' in transcript entry $i");
+	}
+}
+
+if (is_resource($client)) {
+	$extra = readUntilClosed($client);
+	if ($extra !== '') {
+		fail("the transcript has ended, but the client sent " . show($extra));
+	}
+	fclose($client);
 }
 fwrite($log, "replay complete\n");
-fclose($client);

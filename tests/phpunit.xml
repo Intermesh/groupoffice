@@ -10,7 +10,8 @@
   <testsuites>
     <testsuite name="core">
       <directory>./go/core</directory>
-      <directory>./go/base/mail</directory>
+      <file>./go/base/mail/ImapReplayTest.php</file>
+      <file>./go/base/mail/ImapErrorTest.php</file>
     </testsuite>
     <testsuite name="modules">
       <directory>./go/modules</directory>
