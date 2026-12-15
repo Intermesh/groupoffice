@@ -44,10 +44,18 @@ export class UserProfileSettingsPanel extends AppSettingsPanel {
 			containerfield({name: "profile", keepUnknownValues: false},
 
 				fieldset({},
-					textfield({
-						name: "name",
-						label: t("Name")
-					}),
+					// The parts of the name, like in the contact dialog. The server builds the name from them.
+					comp({cls: "flow"},
+						textfield({name: "prefixes", label: t("Prefix"), width: 100}),
+						textfield({name: "firstName", label: t("First"), flex: 1}),
+						textfield({name: "middleName", label: t("Middle"), width: 120}),
+						textfield({name: "lastName", label: t("Last"), flex: 1}),
+						textfield({name: "suffixes", label: t("Suffix"), width: 100})
+					),
+					comp({cls: "flow"},
+						textfield({name: "initials", label: t("Initials"), width: 120}),
+						textfield({name: "salutation", label: t("Salutation"), flex: 1})
+					),
 					textfield({
 						name: "jobTitle",
 						label: t("Job title")
