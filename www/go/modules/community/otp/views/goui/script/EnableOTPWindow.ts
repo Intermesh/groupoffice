@@ -109,7 +109,7 @@ class EnableOTPWindow extends Window {
 							p({
 								hidden: !isEnforced,
 								cls: "info",
-								text: t("Your system administrator requires you to setup two factor authentication")
+								text: t("Your system administrator requires you to setup two factor authentication", "community", "otp")
 							}),
 
 							p(t("Scan the QR code below with the OTP Authenticator app on your mobile device, after that fill in the field below with the code generated in the app.")),

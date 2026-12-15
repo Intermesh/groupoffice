@@ -33,6 +33,38 @@ client.on("authenticated", async () => {
 		return;
 	}
 
+	// Only an administrator may set a secret without the password. Ask it first, like before, so a wrong password
+	// doesn't leave a scanned secret in the app of the user.
+	let currentPassword: string | undefined;
+	if(!client.user.isAdmin) {
+		while(true) {
+			currentPassword = await Window.prompt({
+				fieldType: "password",
+				inputLabel: t("Current password", "core", "core"),
+				title: t("Enable OTP Authenticator", "community", "otp"),
+				text: t("Your system administrator requires you to setup two factor authentication", "community", "otp") + ". " +
+					t("Provide your current password before you can enable OTP Authenticator.", "community", "otp")
+			});
+
+			if(!currentPassword) {
+				if(settings.block) {
+					// Setting up 2FA can't be skipped
+					continue;
+				}
+				//user cancelled
+				return;
+			}
+
+			try {
+				// Only checks the password, it changes nothing
+				await userDS.update(client.user.id, {currentPassword});
+				break;
+			} catch (e) {
+				await Window.error(t("Wrong password", "core", "core"));
+			}
+		}
+	}
+
 	let secret: string;
 	try {
 		secret = await enableOTP(client.user.username, settings.countDown, settings.block, true);
@@ -41,33 +73,9 @@ client.on("authenticated", async () => {
 		return;
 	}
 
-	// Only an administrator may set a secret without the password
-	let currentPassword: string | undefined;
-	while(true) {
-		if(!client.user.isAdmin) {
-			currentPassword = await Window.prompt({
-				fieldType: "password",
-				inputLabel: t("Current password"),
-				title: t("Enable OTP Authenticator"),
-				text: t("Provide your current password before you can enable OTP Authenticator.")
-			});
-
-			if(!currentPassword) {
-				//user cancelled
-				return;
-			}
-		}
-
-		try {
-			await userDS.update(client.user.id, currentPassword ? {otp: {secret}, currentPassword} : {otp: {secret}});
-			return;
-		} catch (e: any) {
-			if(!currentPassword) {
-				void Window.error(e);
-				return;
-			}
-			// A wrong password, ask again
-			await Window.error(t("Wrong password"));
-		}
+	try {
+		await userDS.update(client.user.id, currentPassword ? {otp: {secret}, currentPassword} : {otp: {secret}});
+	} catch (e) {
+		void Window.error(e);
 	}
 })
