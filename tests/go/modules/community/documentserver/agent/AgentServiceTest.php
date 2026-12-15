@@ -704,6 +704,27 @@ class AgentServiceTest extends TestCase
 		$this->assertSame('file', $service->read($this->file())['source']);
 	}
 
+	/**
+	 * The editor keeps a lock that the user set with "Lock" in the menu, so only the session tells that the document
+	 * server may still save
+	 */
+	public function testRefusedWhileTheEditorMayStillSaveWithMenuLock(): void
+	{
+		go()->getDbConnection()->update('fs_files', ['locked_user_id' => self::$writer->id, 'lock_id' => uniqid('menu'), 'lock_expires_at' => null], ['id' => self::$file->id])->execute();
+		$session = $this->openBy();
+		go()->getDbConnection()->update('documentserver_session', ['createdAt' => new \go\core\util\DateTime('-10 minutes')], ['id' => $session->id])->execute();
+
+		$service = $this->service(self::$writer);
+		$service->builder = new TestBuilderJob([], fn() => $this->fail('The builder was used'));
+		$this->assertAgentError('was just closed in the editor', fn() => $service->read($this->file()));
+		$this->assertRefused('closing');
+
+		// As long as a lock of the editor would last
+		go()->getDbConnection()->update('documentserver_session', ['createdAt' => new \go\core\util\DateTime('-40 minutes')], ['id' => $session->id])->execute();
+		$service->builder = TestBuilderJob::result(['ok' => true, 'data' => []]);
+		$this->assertSame('file', $service->read($this->file())['source']);
+	}
+
 	public function testSessionWithoutActivityCountsAsClosed(): void
 	{
 		$session = $this->openBy();

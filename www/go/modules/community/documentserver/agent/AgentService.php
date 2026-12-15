@@ -52,6 +52,11 @@ class AgentService
 	private const IDLE_SESSION = 300;
 
 	/**
+	 * Seconds that a lock of the editor lasts, see {@see \GO\Files\Model\File::lock()}
+	 */
+	private const EDITOR_LOCK_LENGTH = 1800;
+
+	/**
 	 * Seconds after which an unfinished job of a file no longer blocks a new one
 	 */
 	private const STALE_JOB = 60;
@@ -293,7 +298,13 @@ class AgentService
 
 		// The editor locks the file while people work in it
 		$file = File::model()->findByPk($file->id, false, true);
-		return $file && !($file->lock_id === Module::LOCK_ID && $file->isLocked(true));
+		if (!$file || ($file->lock_id === Module::LOCK_ID && $file->isLocked(true))) {
+			return false;
+		}
+
+		// The editor keeps a lock that the user set with "Lock" in the menu. Then the session tells: the document server
+		// closes it when it saved the document. Just as the lock of the editor, it counts for as long as that lock lasts.
+		return !($file->hasUserLock() && $session && $session->lastActivityAt() > new \DateTime('-' . self::EDITOR_LOCK_LENGTH . ' seconds'));
 	}
 
 	/**
