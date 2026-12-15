@@ -44,7 +44,7 @@ GO.email.MessagesGrid = function(config){
 		},{
 			header: t("From", "email"),
 			dataIndex: 'from',
-			renderer:{ 
+			renderer:{
 				fn: this.renderMessage,
 				scope: this
 			},
@@ -106,7 +106,7 @@ GO.email.MessagesGrid = function(config){
 		totalDisplay: true,
 		getRowClass:function(row, index) {
 			return (row.data.seen == '0') ? 'ml-unseen-row' : 'ml-seen-row';
-		}		
+		}
 	});
 
 	config.sm=new Ext.grid.RowSelectionModel();
@@ -239,8 +239,6 @@ GO.email.MessagesGrid = function(config){
 						}
 					}
 				}
-
-
 			]
 		})
 	});
@@ -262,26 +260,41 @@ GO.email.MessagesGrid = function(config){
 		pressed:false,
 		text: t("Show flagged", "email")
 	});
-	
+
 	this.searchDialog = new GO.email.SearchDialog({
 		store:config.store,
 		grid: this
 	});
 
-	
-	
+
 	this.settingsMenu = new Ext.menu.Menu({
-		items:[{
-			iconCls: 'ic-account-box',
-			text: t("Accounts", "email"),
-			handler: function(){
-				this.emailClient.showAccountsDialog();
+		items: [
+			{
+				iconCls: 'ic-account-box',
+				text: t("Accounts", "email"),
+				handler: function () {
+					this.emailClient.showAccountsDialog();
+				},
+				scope: this
 			},
+			{
+				iconCls: 'ic-contact-mail',
+				text: t("Templates", "email"),
+				handler: function () {
+					var dlg = new GO.email.TemplatesSettingsDialog();
+
+					dlg.show();
+				},
+				scope: this
+			},
+			this.showFlaggedButton
+		],
+		listeners: {
+			beforeshow: this.loadLabelFilters,
 			scope: this
-		},
-		this.showFlaggedButton
-		]
+		}
 	});
+	this.labelFilterItems = [];
 
 
 	if(!config.hideSearch) {
@@ -336,7 +349,6 @@ GO.email.MessagesGrid = function(config){
 			'->',
 			this.showUnreadButton,
 			this.searchField = new go.toolbar.SearchButton({
-				//store: config.store,
 				paramName: 'search',
 				hidden: config.hideSearch,
 				tools: [
@@ -384,6 +396,7 @@ GO.email.MessagesGrid = function(config){
 				],
 				listeners: {
 					search: function (me, v) {
+						v = v.replace(/[\"\']/g, '');
 						config.store.baseParams['search'] = v;
 						config.store.load();
 
@@ -483,13 +496,97 @@ Ext.extend(GO.email.MessagesGrid, go.grid.GridPanel,{
 		GO.email.messagesGrid.store.load();
 	},
 
+	/**
+	 * Adds the labels of the current account to the more menu, so the user can show only messages with that label.
+	 * Labels belong to an account, so they are loaded again when the account changes.
+	 */
+	loadLabelFilters : function()
+	{
+		const accountId = this.store.baseParams.account_id;
+		if(!accountId || this.labelFiltersAccountId == accountId) {
+			return;
+		}
+		this.labelFiltersAccountId = accountId;
+
+		GO.request({
+			url: "email/label/store",
+			params: {
+				account_id: accountId
+			},
+			success: function(response, options, result) {
+				if(this.labelFiltersAccountId != accountId) {
+					return;
+				}
+
+				this.labelFilterItems.forEach(function(item) {
+					this.settingsMenu.remove(item);
+				}, this);
+				this.labelFilterItems = [];
+
+				if(!result.results.length) {
+					return;
+				}
+
+				this.labelFilterItems.push(this.settingsMenu.add('-'));
+				result.results.forEach(function(label) {
+					this.labelFilterItems.push(this.settingsMenu.add(new Ext.menu.CheckItem({
+						text: Ext.util.Format.htmlEncode(label.name),
+						flag: label.flag,
+						checked: this.store.baseParams.label === label.flag,
+						listeners: {
+							render: function(item) {
+								item.textEl.setStyle('color', '#' + label.color);
+							},
+							checkchange: this.toggleLabel,
+							scope: this
+						}
+					})));
+				}, this);
+				this.settingsMenu.doLayout();
+				if(this.settingsMenu.el) {
+					this.settingsMenu.el.sync();
+				}
+			},
+			scope: this
+		});
+	},
+
+	/**
+	 * Shows only the messages with the checked label. One label can be checked at a time.
+	 */
+	toggleLabel : function(item, checked)
+	{
+		if(checked) {
+			this.labelFilterItems.forEach(function(other) {
+				if(other !== item && other.setChecked) {
+					other.setChecked(false, true);
+				}
+			});
+			this.store.baseParams.label = item.flag;
+		} else if(this.store.baseParams.label === item.flag) {
+			delete this.store.baseParams.label;
+		} else {
+			return;
+		}
+		this.store.load();
+	},
+
+	/**
+	 * Removes the label filter, because labels differ per account.
+	 */
+	resetLabelFilter : function()
+	{
+		delete this.store.baseParams.label;
+		this.labelFiltersAccountId = null;
+	},
+
 	createQtipTemplate: function(record){
 		var qtipTemplate = '';
-		
+
 		if(this.getStore().baseParams.query){
 			qtipTemplate = 'ext:qtitle="'+t('folder','email')+'" ext:qtip="' + record.data['mailbox'] + '"';
 		}
-		
+
 		return qtipTemplate;
 	},
 
@@ -564,11 +661,11 @@ Ext.extend(GO.email.MessagesGrid, go.grid.GridPanel,{
                     title = ` title = "${numFinishedTasks} / ${numTasks} ${t("Completed tasks", "tasks")}"`;
                     break;
                 default:
-                    secondaryCls = 'c-primary';
+                    secondaryCls = 'c-secondary-text';
             }
 			return `<i class="icon ${secondaryCls}"${title}>${i}</i>`;
 		}).join("");
-		
+
 	},
 
 	showMoveMailToDialog : function() {

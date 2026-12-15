@@ -81,15 +81,7 @@ class AclUsersGroups extends ActiveRecord {
 			return true;
 		}
 
-		$success = App::get()->getDbConnection()
-			->insert('core_acl_group_changes',
-				[
-					'aclId' => $this->aclId,
-					'groupId' => $this->groupId,
-					'modSeq' => \go\core\model\Acl::entityType()->nextModSeq(),
-					'granted' => false
-				]
-			)->execute();
+		$success = $this->logChange(false);
 		
 		if(!$success) {
 			return false;
@@ -109,19 +101,46 @@ class AclUsersGroups extends ActiveRecord {
 			return true;
 		}
 
-		$success = App::get()->getDbConnection()
-							->insert('core_acl_group_changes',
-											[
-												'aclId' => $this->aclId,
-												'groupId' => $this->groupId,
-												'modSeq' => \go\core\model\Acl::entityType()->nextModSeq(),
-												'granted' => true
-											]
-											)->execute();
+		$success = $this->logChange(true);
 		if(!$success) {
 			return false;
 		}
 		
 		return parent::afterSave($wasNew);
+	}
+
+	/**
+	 * Logs the permission change for the JMAP state of the users in the group.
+	 *
+	 * The modSeq and the change are committed together. Otherwise a client could read the new modSeq of the ACLs before
+	 * the change exists and keep a state without it, see {@see \go\core\model\Acl::getHighestModSeqForUser()}.
+	 *
+	 * @param bool $granted
+	 * @return bool
+	 */
+	private function logChange(bool $granted): bool
+	{
+		$db = App::get()->getDbConnection();
+		$db->beginTransaction();
+		try {
+			$success = $db->insert('core_acl_group_changes',
+				[
+					'aclId' => $this->aclId,
+					'groupId' => $this->groupId,
+					'modSeq' => \go\core\model\Acl::entityType()->nextModSeq(),
+					'granted' => $granted
+				]
+			)->execute();
+		} catch(\Throwable $e) {
+			$db->rollBack();
+			throw $e;
+		}
+
+		if(!$success) {
+			$db->rollBack();
+			return false;
+		}
+
+		return $db->commit();
 	}
 }

@@ -1,6 +1,5 @@
 import {
-	autocomplete,
-	autocompletechips, AutocompleteField,
+	autocompletechips,
 	browser,
 	btn,
 	Button,
@@ -10,20 +9,21 @@ import {
 	column,
 	comp,
 	containerfield,
+	DataSourceStore,
 	datasourcestore,
 	DateInterval,
 	DateTime,
 	datetimefield,
 	DateTimeField,
-	Format, listStoreType,
+	Format,
 	MapField,
 	mapfield,
 	Notifier,
 	numberfield,
 	radio,
 	select,
-	store, storeRecordType,
-	table, TableColumn,
+	store,
+	table,
 	textarea,
 	textfield,
 	TextField,
@@ -39,7 +39,7 @@ import {
 	principalDS,
 	recurrencefield
 } from "@intermesh/groupoffice-core";
-import {categoryStore, OnlineMeetingButton, t, writeableCalendarStore} from "./Index.js";
+import {Calendar, OnlineMeetingButton, t, writeableCalendarStore} from "./Index.js";
 import {ParticipantField, participantfield} from "./ParticipantField.js";
 import {AlertField, alertfield} from "./AlertField.js";
 import {CalendarEvent, CalendarItem} from "./CalendarItem.js";
@@ -64,7 +64,10 @@ export class EventWindow extends FormWindow<CalendarEvent> {
 
 	private titleField: TextField
 	private alertField: AlertField
+	// the alert came from the event or the user, so don't replace it with the calendar's default
+	private alertChosen = false
 	private confirmedScheduleMessage: boolean = false;
+	private categoryStore: DataSourceStore;
 
 	constructor() {
 		super("CalendarEvent");
@@ -80,7 +83,7 @@ export class EventWindow extends FormWindow<CalendarEvent> {
 		// this.startTime = textfield({type:'time',value: '12:00', width: 128})
 		// this.endTime = textfield({type:'time',value: '13:00', width: 128})
 		var recurrenceField = recurrencefield({name: 'recurrenceRule',flex:1});
-		this.alertField = alertfield();
+		this.alertField = alertfield({listeners: {change: () => { this.alertChosen = true; }}});
 
 		const exceptionsBtn = btn({text:t('Exceptions'), handler: _b => {
 			this.openExceptionsWindow();
@@ -97,6 +100,7 @@ export class EventWindow extends FormWindow<CalendarEvent> {
 				.addDays(data.showWithoutTime? -1 : 0)
 				.format(data.showWithoutTime ? 'Y-m-d' : 'Y-m-dTH:i:s');
 			exceptionsBtn.hidden = !data.recurrenceOverrides;
+			this.alertChosen = !!data.id || !!data.alerts;
 			if(data.useDefaultAlerts) {
 				this.alertField.useDefault = true;
 				delete data.alerts;
@@ -164,10 +168,14 @@ export class EventWindow extends FormWindow<CalendarEvent> {
 							.add(di)
 							.format(format);
 					}
+
+					this.participantFld.checkAvailability(this.startDate.getValueAsDateTime()!, this.endDate.getValueAsDateTime()!, !!this.withoutTimeToggle.value);
+				},
+				setvalue: ev => {
+					const newEndDate = ev.target.getValueAsDateTime()
 					if(newEndDate && this.item) {
 						this.item.end = newEndDate; // for isInPast
 					}
-					this.participantFld.checkAvailability(this.startDate.getValueAsDateTime()!, this.endDate.getValueAsDateTime()!, !!this.withoutTimeToggle.value);
 				},
 				validate: ev => {
 
@@ -193,7 +201,10 @@ export class EventWindow extends FormWindow<CalendarEvent> {
 				'focus':()=> { this.titleField.input!.select();}
 			}}),
 			select({
-				label: t('Calendar'), name: 'calendarId', required: true, flex: '1 30%',
+				label: t('Calendar'),
+				name: 'calendarId',
+				required: true,
+				flex: '1 30%',
 				store: writeableCalendarStore,
 				valueField: 'id',
 				textRenderer: (r: any) => r.name,
@@ -210,24 +221,45 @@ export class EventWindow extends FormWindow<CalendarEvent> {
 							if(this.item)
 								this.item.cal = r;
 
-							const d = this.form.value.showWithoutTime ? r.defaultAlertsWithoutTime : r.defaultAlertsWithTime;
-							this.alertField.setDefaultLabel(d)
-							if (!this.item?.key && !this.participantFld.list.isEmpty()) {
+							this.categoryStore.setFilter("calendar",  {
+								operator: "OR",
+								conditions: [
+									{mine: true},
+									{inCalendars: newValue}
+								]
+						});
+
+							this.applyDefaultAlerts(r, !!this.form.value.showWithoutTime);
+
+							const hasParticipants = Object.keys(this.item?.participants || {}).length > 0;
+							if (!this.item?.key && hasParticipants) {
 								// calendar changed and event is new, check if organizer needs to change as well
 								principalDS.single(this.item!.ownerId).then(p => {
 									this.participantFld.addOrganiser(p);
-									// this.participantFld.list.trackReset();
 								}).catch(e => {
 									void Window.error(t("Could not add organizer because the calendar principal could not be read from the server. Do you have permissions?"));
 								})
+							}
+
+
+
+							if(!this.form.currentId && r.groupId != null) {
+								// Direct resource booking. We'll add the resource as participant.
+
+								principalDS.single("Calendar:" + r.id).then(p => {
+									this.participantFld.addParticipant(p);
+								}).catch(e => {
+									void Window.error(t("Could not add organizer because the calendar principal could not be read from the server. Do you have permissions?"));
+								})
+
+
 							}
 						}
 
 					}
 				}
 			}),
-			this.locationField = locationfield({flex:1, style:{minWidth:'80%'}}),
-			new OnlineMeetingButton(this.locationField, this.form),
+
 			this.withoutTimeToggle = checkbox({type:'switch',value:undefined, name: 'showWithoutTime', label: t('All day'), style:{width:'auto'},
 				listeners: {'setvalue':({newValue}) => {
 					this.alertField.fullDay = newValue;
@@ -236,20 +268,25 @@ export class EventWindow extends FormWindow<CalendarEvent> {
 					if(this.form.value.calendarId) {
 						writeableCalendarStore.dataSource.single(this.form.value.calendarId).then(r => {
 							if (!r) return;
-							const d = newValue ? r.defaultAlertsWithoutTime : r.defaultAlertsWithTime;
-							this.alertField.setDefaultLabel(d)
+							this.applyDefaultAlerts(r, newValue);
 						});
 					}
 					this.startDate.withTime = this.endDate.withTime = !newValue;
 				}}
 			}),
 			comp({}),
-			this.startDate,this.endDate,
+			this.startDate,
+			this.endDate,
 			comp({cls:'hbox'},
 				recurrenceField,
 				exceptionsBtn,
 			),
+
+			this.locationField = locationfield({flex:1, style:{minWidth:'80%'}}),
+			new OnlineMeetingButton(this.locationField, this.form),
+
 			this.participantFld = participantfield({
+				style:{minWidth:'80%'},
 				listeners: {
 					'setvalue': ({newValue}) => {
 						const count = (newValue && Object.keys(newValue).length);
@@ -272,6 +309,9 @@ export class EventWindow extends FormWindow<CalendarEvent> {
 					}
 				}
 			}),
+
+
+
 			this.btnFreeBusy = btn({hidden: true,text:t('Check availability'), handler: () => {
 				const dlg = new AvailabilityWindow();
 				dlg.on('changetime', ({start, end}) => {
@@ -281,30 +321,43 @@ export class EventWindow extends FormWindow<CalendarEvent> {
 				});
 				dlg.show(this.item, this.form.modified);
 			} }),
-			this.alertField,
-
 			textarea({
 				name:'description',
 				label: t('Description'),
 				autoHeight: true
 			}),
 
+			this.alertField,
+
 			autocompletechips({
-				list: table({fitParent: true, headers: false, store: datasourcestore({dataSource:categoryStore.dataSource}),
+				list: table({
+					headers: false,
+					store: this.categoryStore = datasourcestore({
+						dataSource:jmapds('CalendarCategory'),
+						sort: [{property:'name'}]
+					}),
 					rowSelectionConfig: {multiSelect: true},
 					columns: [
-						checkboxselectcolumn(),
+						checkboxselectcolumn().on('render', e => {
+							console.log(e.record);
+							(e.result as CheckboxField).color = '#'+e.record.color;
+						}),
 						column({id: "name"})
 					]
+
 				}),
 				label: t("Categories",'core','core'),
 				name: "categoryIds",
 				chipRenderer: async (chip, id) => {
-					categoryStore.dataSource.single(id).then(v => { chip.text = v?.name ?? '???'});
+					jmapds('CalendarCategory').single(id).then(v => {
+						chip.text = v?.name ?? '???';
+						if(v.color)
+							chip.el.style.color = '#'+v.color;
+					});
 				},
 				listeners: {
 					autocomplete: ( {target, input}) => {
-						target.list.store.queryParams = {filter: {name: input}};
+						target.list.store.setFilter("name", {name: input});
 						target.list.store.load();
 					}
 				}
@@ -341,9 +394,19 @@ export class EventWindow extends FormWindow<CalendarEvent> {
 		);
 
 		this.addCustomFields();
+
 	}
 
 
+
+	public addLinkOnSave(entityName:string, entityId:string) {
+		// Add name from linked entity to the title field when creating event with AddButton
+		jmapds(entityName)?.single(entityId).then(e => {
+			if(e.name)
+				this.titleField.value = e.name;
+		});
+		super.addLinkOnSave(entityName, entityId);
+	}
 
 	private openExceptionsWindow() {
 		const o = this.form.value.recurrenceOverrides;
@@ -355,21 +418,34 @@ export class EventWindow extends FormWindow<CalendarEvent> {
 			exceptionView = win({
 				title: t('Exceptions'),
 				height:400,
-			}, table({
-				fitParent:true,
+			}, comp({cls: "scroll", flex: 1}, table({
 				store: exceptionStore,
 				columns: [
 					column({id: "recurrenceId",htmlEncode:false, header:t('Start'), renderer(v,record) {
-						return Format.dateTime(v)+ '<br><small>'+t(record.excluded ? 'Excluded' : 'Override')+'</small>';
+						return Format.dateTime(v)+ '<br><small>'+(record.excluded ? t('Excluded') : t('Override'))+'</small>';
 					}}),
 					column({id: "excluded", header: '', width:90, renderer: (v,r) => btn({icon:'delete',handler:()=>{
 						this.item!.undoException(r.recurrenceId).then(_=> { exceptionStore.remove(r)})
 					}})
 					}),
 				]
-			}));
+			})));
 
 		exceptionView.show();
+	}
+
+	/**
+	 * Shows the calendar's default alert in the "Default" option and selects it for a new event when no alert was chosen yet
+	 *
+	 * @param cal
+	 * @param withoutTime Use the default alerts for full-day events
+	 */
+	private applyDefaultAlerts(cal: Calendar, withoutTime: boolean): void {
+		const alerts = withoutTime ? cal.defaultAlertsWithoutTime : cal.defaultAlertsWithTime;
+		this.alertField.setDefaultLabel(alerts);
+		if(!this.alertChosen) {
+			this.alertField.value = alerts && Object.keys(alerts).length ? alerts : 'default';
+		}
 	}
 
 	parseSavedData(data: any) {
@@ -394,7 +470,14 @@ export class EventWindow extends FormWindow<CalendarEvent> {
 		return data;
 	}
 
-	loadEvent(ev: CalendarItem) {
+	/**
+	 * Loads a calendar item into the event window.
+	 *
+	 * This can be a new or existing item.
+	 *
+	 * @param ev
+	 */
+	async loadEvent(ev: CalendarItem) {
 
 		//this.title = t(!ev.key ? 'New event' : 'Edit event');
 		if(ev.data.calendarId) {
@@ -404,7 +487,7 @@ export class EventWindow extends FormWindow<CalendarEvent> {
 			this.item = ev;
 			this.form.create(ev.data);
 		} else {
-			this.form.load(ev.data.id!).then(() => {
+			await this.form.load(ev.data.id!).then(() => {
 				if(ev.recurrenceId) {
 					this.startDate.value = ev.start.format(ev.data.showWithoutTime ? 'Y-m-d' : 'Y-m-d\TH:i');
 					this.startDate.trackReset();
@@ -429,6 +512,7 @@ export class EventWindow extends FormWindow<CalendarEvent> {
 	}
 
 	private onBeforeSubmit() {
+
 		if(this.confirmedScheduleMessage) {
 			return;
 		}
@@ -436,8 +520,10 @@ export class EventWindow extends FormWindow<CalendarEvent> {
 			this.close();
 			return false;
 		}
-		if(this.item!.isRecurring) {
 
+		if(this.form.currentId && this.item!.isRecurring) {
+
+			// patching only works on existing events
 			this.item!.patch(this.parseSavedData(this.form.modified), () => {
 				this.close();
 			});

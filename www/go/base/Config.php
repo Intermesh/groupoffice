@@ -1,9 +1,9 @@
 <?php
 /**
- * Group-Office
+ * GroupOffice
  *
  * Copyright Intermesh BV.
- * This file is part of Group-Office. You should have received a copy of the
+ * This file is part of GroupOffice. You should have received a copy of the
  * Group-Office license along with Group-Office. See the file /LICENSE.TXT
  *
  * If you have questions write an e-mail to info@intermesh.nl
@@ -343,14 +343,6 @@ var $billing_clear_payment_method_on_duplicate = true;
 	 * @access  public
 	 */
 	var $defaultView = 'Extjs3';
-
-	/**
-	 * Enable theme switching by users
-	 *
-	 * @var     bool
-	 * @access  public
-	 */
-	var $allow_themes = true;
 
 	/**
 	 * Enable password changing by users

@@ -7,4 +7,16 @@ return array (
   'Maximum days old' => 'Maximum days old',
   'Address books' => 'Rubriche',
   'Notebooks' => 'Blocchi note',
+  'Tasklists' => 'Tasklists',
+  'The following attachments were too big to synchronize' => 'I seguenti allegati erano troppo grandi per essere sincronizzati',
+  '** 2-Factor authentication **' => '** Autenticazione a 2 fattori **',
+  '2fa-body' => 'Ciao,
+
+accedi a {product_name} per completare la configurazione del tuo account su:
+
+{URL}
+
+Cordiali saluti,
+
+{TITLE}',
 );

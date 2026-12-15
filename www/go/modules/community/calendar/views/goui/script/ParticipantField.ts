@@ -1,15 +1,15 @@
 import {
-	autocomplete, avatar, btn, Button, checkbox,
+	autocomplete, AutocompleteField, avatar, btn, Button, checkbox,
 	column,
 	comp,
 	Component, Config, ContainerField, containerfield, createComponent, datasourcestore, DateTime, FieldEventMap, Format,
 	hr,
 	MapField,
-	mapfield, Menu, menu, ObservableListenerOpts,
+	mapfield, Menu, menu,
 	table
 } from "@intermesh/goui";
 import {getParticipantStatusIcon, statusIcons, t} from "./Index.js";
-import {client, jmapds, validateEmail} from "@intermesh/groupoffice-core";
+import {client, jmapds, principalDS, RecipientPicker,validateEmail} from "@intermesh/groupoffice-core";
 
 interface ParticipantFieldEventMap extends FieldEventMap {
 	beforeadd: {principal: any}
@@ -48,7 +48,7 @@ export class ParticipantField extends Component<ParticipantFieldEventMap> {
 						comp({
 							itemId: 'name',
 							flex: '1 0 60%',
-							html: v.name ? v.name.htmlEncode() + (v.email ? '<br>' + v.email :'') : v.email
+							html: v.name ? v.name.htmlEncode() + (v.email ? '<br>' + v.email.htmlEncode() :'') : Format.htmlEncode(v.email)
 						}),
 						comp({tagName:'i',cls:'icon '+statusIcon[2],html:statusIcon[0],title:statusIcon[1], style:{margin:'0 8px'}}),
 						btn({icon:'more_vert', menu: menu({},
@@ -75,6 +75,25 @@ export class ParticipantField extends Component<ParticipantFieldEventMap> {
 				}
 			}),
 			autocomplete({
+				buttons: [
+					btn({
+						icon: "person_add",
+						width: 48,
+						title: t('Add attendees'),
+						handler: () => {
+							const picker = new RecipientPicker();
+							picker.show();
+
+							picker.on("select",
+								async ({recipients}) => {
+
+									recipients.forEach(r => this.addParticipant(r));
+								}
+							)
+						}
+					})
+				],
+				freeInput: true,
 				placeholder:t('Invite people') + ' / ' + t('Resource request'),
 				//valueProperty: "id",
 				listeners: {
@@ -88,34 +107,54 @@ export class ParticipantField extends Component<ParticipantFieldEventMap> {
 						}
 					},
 					'render' : ({target}) => {
+
+						 const submitEMail = (target:AutocompleteField) => {
+							if(validateEmail(target.input.value)) {
+								const email = target.input.value;
+								this.addParticipant({id:email,email});
+								target.menu.hide();
+								target.input.value = "";
+							}
+						}
+
 						target.el.on('keydown' , ev => {
 							if(ev.key === 'Enter') {
 								ev.preventDefault();
-								if(validateEmail(target.input!.value)) {
-									const email = target.input!.value;
-									this.addParticipant({id:email,email});
-									target.menu.hide();
-									target.value = "";
-								}
+								submitEMail(target);
+								// if(validateEmail(target.input!.value)) {
+								// 	const email = target.input!.value;
+								// 	this.addParticipant({id:email,email});
+								// 	target.menu.hide();
+								// 	target.value = "";
+								// }
 							}
 						});
 					},
+					'blur': ({target})=> {
+						if(validateEmail(target.input!.value)) {
+							const email = target.input!.value;
+							this.addParticipant({id:email,email});
+						}
+						target.input!.value = "";
+						target.value = "";
+					},
 					'select': ({target, record}) => {
-
 						if(record)
 							this.addParticipant(record);
 
 						target.value = "";
 					}
 				},
+				valueToTextField: async () => "",
 				list:table({
-					style:{minWidth:'100%'},
 					headers: false,
 					store: datasourcestore({
 						dataSource: jmapds('Principal'),
 						filters: {
 							default: {
-								preferUser: true
+								preferUser: true,
+								// Also resources of which the user may only see the free / busy information, to book them
+								permissionLevel: 5
 							}
 						}
 						//properties: ['id', 'displayName', 'email']
@@ -210,7 +249,7 @@ export class ParticipantField extends Component<ParticipantFieldEventMap> {
 
 	addParticipant(principal: any) {
 		this.fire('beforeadd', {principal});
-
+		if(principal.id !== this.organizerId)
 		this.list.add({
 			email:principal.email,
 			name: principal.name || principal.email,

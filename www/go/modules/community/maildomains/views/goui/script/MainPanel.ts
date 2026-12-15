@@ -1,25 +1,11 @@
-import {
-	btn,
-	checkbox,
-	comp,
-	Component,
-	EntityID,
-	Notifier,
-	paginator,
-	router,
-	searchbtn,
-	t,
-	tbar,
-	Window
-} from "@intermesh/goui";
-import {authManager, client, jmapds, MainThreeColumnPanel, User} from "@intermesh/groupoffice-core";
+import {btn, checkbox, comp, Component, EntityID, Notifier, router, searchbtn, t, tbar, Window} from "@intermesh/goui";
+import {authManager, client, emptystate, MainThreeColumnPanel, User} from "@intermesh/groupoffice-core";
 import {DomainTable} from "./DomainTable.js";
 import {DomainDialog} from "./DomainDialog.js";
 import {DomainDetail} from "./DomainDetail.js";
 
-export class MainPanel extends MainThreeColumnPanel {
+export class MainPanel extends MainThreeColumnPanel<Component, DomainDetail> {
 
-		protected center!: DomainDetail;
     protected createEast(): Component {
 	    return comp({
 		    width: 260,
@@ -28,21 +14,31 @@ export class MainPanel extends MainThreeColumnPanel {
 		    hidden: true
 	    })
     }
-    protected createCenter(): Component {
+    protected createCenter() {
 	    const detail = new DomainDetail();
 
 	    detail.itemId = "detail";
 	    detail.stateId = "maildomains-detail";
 			detail.flex = 1;
 
-	    detail.toolbar.items.insert(0,this.showCenterButton());
+	    detail.toolbar.items.insert(0,
+				this.showWestButton(),
+				this.openWestButton(),);
 	    return detail;
     }
-    protected createWest(): Component {
+    protected createWest() {
 
 	    this.tbl = new DomainTable();
 			this.tbl.stateId = "maildomains-table";
 			this.tbl!.store.setFilter("active", {active: true});
+			this.tbl.emptyState = emptystate({
+				store: this.tbl.store,
+				icon: "domain",
+				heading: t("No mail domains yet"),
+				description: t("Host e-mail for your own domains on this mail server. Add a domain, then create its mailboxes and aliases and check its DNS records for MX, SPF, DKIM and DMARC."),
+				addText: t("Add mail domain"),
+				onAdd: () => this.addDomain()
+			});
 
 			this.tbl.rowSelection!.on("rowselect", ({target}) => {
 				if(target.getSelected().length) {
@@ -55,7 +51,10 @@ export class MainPanel extends MainThreeColumnPanel {
 			    cls: 'vbox active' //for mobile view this is active
 		    },
 
-		    tbar({},
+		    tbar({cls: "table-aligned"},
+
+
+
 					checkbox({
 						type: "switch",
 						label: t("Show inactive"),
@@ -81,12 +80,19 @@ export class MainPanel extends MainThreeColumnPanel {
 				    icon: "add",
 				    text: t("Add"),
 				    cls: "filled primary",
-				    handler: async () => {
-					    const dlg = new DomainDialog();
-					    dlg.show();
-					    dlg.form.value = {userId: this.user!.id, active: 1};
-				    }
-			    })
+				    handler: () => this.addDomain()
+			    }),
+
+
+					btn({
+						cls: "small for-medium-device",
+						title: t("Close sidebar"),
+						icon: "close",
+						handler: (button, ev) => {
+							this.activatePanel(this.center);
+						}
+					}),
+					this.closeWestButton(),
 		    ),
 
 		    comp({
@@ -104,6 +110,8 @@ export class MainPanel extends MainThreeColumnPanel {
 
 	constructor() {
 		super("section");
+
+		this.setup(this.createCenter(), this.createWest(), this.createEast());
 
 		this.on("render", async () => {
 			try {
@@ -133,6 +141,12 @@ export class MainPanel extends MainThreeColumnPanel {
 
 
 
+	}
+
+	private addDomain() {
+		const dlg = new DomainDialog();
+		dlg.show();
+		dlg.form.value = {userId: this.user!.id, active: 1};
 	}
 
 	setDomainId(domainId:EntityID) {

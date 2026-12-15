@@ -1,8 +1,8 @@
 {
   "name": "intermesh/groupoffice",
-  "description": "Group-Office",
+  "description": "GroupOffice",
   "require": {
-    "php": ">=8.1",
+    "php": ">=8.4 < 8.6",
     "ext-pcre": "*",
     "ext-mbstring": "*",
     "ext-ctype": "*",
@@ -20,8 +20,9 @@
     "sabre/dav": "@stable",
     "ext-json": "*",
     "ext-openssl": "*",
+    "ext-imagick": "*",
     "michelf/php-markdown": "@stable",
-    "tecnickcom/tcpdf": "@stable",
+    "tecnickcom/tcpdf": "6.11.3",
     "dragonmantank/cron-expression": "@stable",
     "setasign/fpdi": "@stable",
     "matthiasmullie/minify": "@stable",
@@ -43,8 +44,7 @@
     "thenetworg/oauth2-azure": "@stable",
     "erusev/parsedown": "@stable",
     "phpmailer/phpmailer": "@stable",
-    "jasny/phpdoc-parser": "^1.0",
-    "maestroerror/php-heic-to-jpg": "^1.0"
+    "jasny/phpdoc-parser": "^1.0"
   },
   "license": "AGPL",
   "authors": [
@@ -54,8 +54,8 @@
     }
   ],
   "require-dev": {
-    "phpunit/phpunit": "*",
-    "phpstan/phpstan": "^1.11"
+    "phpunit/phpunit": "@stable",
+    "phpstan/phpstan": "@stable"
   },
   "autoload": {
     "exclude-from-classmap": [
@@ -66,18 +66,18 @@
 
     ],
     "psr-4": {
-
       "go\\core\\": "go/core/",
       "go\\modules\\": "go/modules/"
     }
   },
   "scripts": {
-    "go:analyse": "./vendor/phpstan/phpstan/phpstan analyse -c ../tests/phpstan.neon --memory-limit=1G;"
+    "go:analyse": "./vendor/phpstan/phpstan/phpstan analyse -c ../tests/phpstan.neon --memory-limit=2G;"
   },
   "config": {
     "optimize-autoloader": true,
     "platform": {
-      "php": "8.2"
+      "php": "8.4"
     }
   }
+
 }

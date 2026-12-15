@@ -15,6 +15,7 @@ use go\core\model\RememberMe;
 use go\core\util\DateTime;
 use go\core\model\CronJob;
 use function GO;
+use go\core\db\Expression;
 use go\core\db\Query;
 use go\core\event\EventEmitterTrait;
 use go\core\orm\EntityType;
@@ -39,7 +40,8 @@ use Throwable;
  * docker compose exec -u www-data groupoffice ./www/cli.php core/System/runCron --name='GarbageCollection' --debug
  * 
  */
-class GarbageCollection extends CronJob {
+class GarbageCollection extends CronJob
+{
 
 	use EventEmitterTrait;
 
@@ -50,8 +52,10 @@ class GarbageCollection extends CronJob {
 
 	/**
 	 * @throws Exception
+	 * @throws Throwable
 	 */
-	public function run(CronJobSchedule $schedule) {
+	public function run(CronJobSchedule $schedule): void
+	{
 		$this->change();
 		$this->blobs();
 		$this->links();
@@ -84,34 +88,68 @@ class GarbageCollection extends CronJob {
 		}
 	}
 
-	private function alerts() {
+	private function alerts(): void
+	{
 		go()->debug("Cleaning up stale Alerts");
-		Alert::delete(Alert::findStale()->limit(200));
-		EntityType::push();
-		go()->debug("Deleted " . (isset(Alert::$lastDeleteStmt) ? Alert::$lastDeleteStmt->rowCount() : 0) . " stale alerts");
+		$count = 0;
+		do {
+			Alert::delete(Alert::findStale()->limit(200));
+			EntityType::push();
+			$count += Alert::deleteLastCount();
+		}while(Alert::deleteLastCount());
+			go()->debug("Deleted " . $count . " stale alerts");
 	}
 
-	private function blobs() {
+	private function blobs(): void
+	{
 		go()->debug("Cleaning up BLOB's");
-		$query = Blob::findStale()->limit(200);
-		go()->debug($query);
-		Blob::delete($query);
-		EntityType::push();
-		go()->debug("Deleted " . (isset(Blob::$lastDeleteStmt) ? Blob::$lastDeleteStmt->rowCount() : 0) . " stale blobs");
+		$count = 0;
+		do {
+			$query = Blob::findStale()->limit(200);
+			Blob::delete($query);
+			EntityType::push();
+
+			$count += Blob::deleteLastCount();
+		}while(Blob::deleteLastCount());
+
+		go()->debug("Deleted " . $count . " stale blobs");
 	}
 
-	private function acls() {
+	private function acls(): void
+	{
 		go()->debug("Cleaning up ACL's");
-		Acl::delete(Acl::findStale()->limit(200));
-		EntityType::push();
-		go()->debug("Deleted " .  (isset(Acl::$lastDeleteStmt) ? Acl::$lastDeleteStmt->rowCount() : 0). " stale ACL's");
+		$count = 0;
+		do {
+			$query = Acl::findStale()->limit(200);
+			Acl::delete($query);
+			EntityType::push();
+			$count += Acl::deleteLastCount();
+		}while(Acl::deleteLastCount());
+		go()->debug("Deleted " .  $count . " stale ACL's");
 	}
 
-	private function change() {
+	private function change() : void {
 
 		go()->debug("Cleaning up changes");
 		$date = new DateTime();
 		$date->modify('-' .go()->getSettings()->syncChangesMaxAge.' days');
+
+		// Remember up to which modSeq the changes are removed, before removing them. A client state below it can't be
+		// synced with changes anymore. See Entity::getChanges().
+		$removed = (new Query)
+			->select('entityTypeId, MAX(modSeq) AS modSeq')
+			->from('core_change')
+			->where('createdAt', '<', $date)
+			->groupBy(['entityTypeId'])
+			->all();
+
+		foreach($removed as $record) {
+			go()->getDbConnection()->update(
+				'core_entity',
+				['changesGcModSeq' => new Expression('GREATEST(changesGcModSeq, ' . (int) $record['modSeq'] . ')')],
+				['id' => $record['entityTypeId']]
+			)->execute();
+		}
 
 		go()->getDbConnection()->delete('core_change', (new Query)->where('createdAt', '<', $date))->execute();
 		go()->debug("Done");

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="520" height="180" viewBox="0 0 520 180">
+  <rect width="520" height="180" fill="#ffffff"/>
+  <g transform="translate(20,20)">
+    <circle cx="70" cy="70" r="70" fill="#0E7C86"/>
+    <circle cx="96" cy="46" r="16" fill="#F4B942"/>
+    <path d="M10 84 Q27 70 44 84 T78 84 T112 84 T140 84 L140 98 Q112 112 78 98 Q44 84 10 98 Z" fill="#ffffff"/>
+    <path d="M14 108 Q31 94 48 108 T82 108 T116 108 T136 108 L132 118 Q112 128 82 120 Q48 108 20 120 Z" fill="#ffffff" opacity="0.75"/>
+  </g>
+  <text x="185" y="98" font-family="DejaVu Sans" font-weight="bold" font-size="62" fill="#12354A">Lakeside</text>
+  <text x="188" y="146" font-family="DejaVu Sans" font-size="40" letter-spacing="2" fill="#0E7C86">DIGITAL</text>
+</svg>

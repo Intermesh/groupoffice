@@ -82,7 +82,7 @@ go.AuthenticationManager = (function () {
 						go.Jmap.processDebugResponse(result.debug, 'auth');
 					}
           
-          this.userAuthenticators = result.authenticators || [];
+          			this.userAuthenticators = result.authenticators || [];
 					this.loginToken = result.loginToken;
 					this.username = result.username;
 
@@ -122,30 +122,17 @@ go.AuthenticationManager = (function () {
 			});
 		},
 		
-		logout: function (first) {
-			if (Ext.Ajax.isLoading() || window.groupofficeCore.client.isBusy())
-			{
-				if (first) {
-					Ext.getBody().mask(t("Loading..."));
-				}
-				this.logout.defer(300, this, [true]);
-			} else
-			{
-				window.GOUI.browserStoreConnection.deleteDatabase().then(function() {
-					Ext.Ajax.request({
-						url: go.AuthenticationManager.getAuthUrl(),
-						method: "DELETE",
-						callback: function() {
-							go.reload();
-						}
-					});
-				});
-			}
+		/**
+		 * Waits for running requests, deletes the browser database, ends the session and reloads
+		 *
+		 * @see authManager.logout() of groupoffice-core
+		 */
+		logout: function () {
+			return window.groupofficeCore.authManager.logout();
 		},
 
 		doAuthentication: function (authenticators, cb, scope) {
-
-			var loginData = {
+			const loginData = {
 				loginToken: this.loginToken, //while the user is authenticating only loginToken is set 
 				rememberLogin: this.rememberLogin,
 				authenticators: authenticators
@@ -155,8 +142,7 @@ go.AuthenticationManager = (function () {
 				url: this.getAuthUrl(),
 				jsonData: loginData,
 				callback: function (options, success, response) {
-					var result = response.responseText ? Ext.decode(response.responseText) : {}, me = this;
-					
+					const result = response.responseText ? Ext.decode(response.responseText) : {}, me = this;
 					if(!success) {
 						switch(response.status) {
 							case 503:
@@ -174,8 +160,7 @@ go.AuthenticationManager = (function () {
 						this.onAuthenticated(result).then(function() {
 							cb.call(scope || me, me, success, result);	
 						});
-					} else
-					{
+					} else {
 						cb.call(scope || me, me, success, result);
 					}
 

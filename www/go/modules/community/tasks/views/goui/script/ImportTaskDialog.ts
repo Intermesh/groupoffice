@@ -43,7 +43,7 @@ export class ImportTaskDialog extends Window {
 				searchbtn({
 					listeners: {
 						input: ({text}) => {
-							this.taskListGrid.store.setFilter("text", {text: text});
+							this.tasklistGrid.store.setFilter("text", {text: text});
 							void this.tasklistGrid.store.load();
 						}
 					}
@@ -55,7 +55,6 @@ export class ImportTaskDialog extends Window {
 				},
 				this.tasklistGrid = tasklistgrid({
 					cls: "bg-lowest",
-					fitParent: true,
 					columns: [
 						column({
 							id: "id",

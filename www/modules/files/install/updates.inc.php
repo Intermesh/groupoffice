@@ -388,3 +388,35 @@ $updates['202508051525'][] = "alter table fs_files
 
 $updates['202508051525'][] = "delete s from core_search s inner join fs_folders f on f.id=s.entityId where entityTypeId=(select e.id from core_entity e inner join core_module m on m.id=e.moduleId where e.name='Folder' and m.name='files') and f.visible=0;";
 
+$updates['202607061104'][] = function() {
+	//make sure tmp has it's own acl and not shared with anyone
+	$folder =  \GO\Files\Model\Folder::model()->findByPath("tmp", true);
+	$folder->setNewAcl();
+	$folder->readonly=1;
+	$folder->save(true);
+};
+
+
+$updates['202609071447'][] = "alter table fs_files
+    add lock_expires_at bigint null after locked_user_id;";
+
+$updates['202609071447'][] = "update fs_files set lock_expires_at = unix_timestamp() + 1800 where locked_user_id > 0;";
+
+// Locks without an expiry time don't expire anymore. Before, WOPI could create these when saving a file that wasn't locked.
+$updates['202611231100'][] = "update fs_files set lock_expires_at = unix_timestamp() + 1800 where locked_user_id > 0 and lock_expires_at is null;";
+
+// The old cron jobs don't run anymore. Schedule the jobs that were scheduled in the old system.
+$updates['202611231300'][] = function() {
+	\GO\Files\Cron\RecalculateDiskUsageJob::migrateLegacySchedule();
+	\GO\Files\Cron\CorrectQuotaUserJob::migrateLegacySchedule();
+	\GO\Files\Cron\DeleteExpiredLinksJob::migrateLegacySchedule();
+	\GO\Files\Cron\NotifyFolderChangesJob::migrateLegacySchedule();
+};
+
+// Show the old cron jobs in the scheduled tasks, switched off when they weren't scheduled in the old system
+$updates['202611231500'][] = function() {
+	\GO\Files\Cron\RecalculateDiskUsageJob::installDisabled("24 2 * * *");
+	\GO\Files\Cron\CorrectQuotaUserJob::installDisabled("0 2 * * *");
+	\GO\Files\Cron\DeleteExpiredLinksJob::installDisabled("0 3 * * *");
+	\GO\Files\Cron\NotifyFolderChangesJob::installDisabled("*/15 * * * *");
+};

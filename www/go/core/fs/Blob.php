@@ -4,16 +4,15 @@ namespace go\core\fs;
 
 use Exception;
 use go\core\db\Table;
-use go\core\jmap\Request;
+use go\core\http\Request;
+use go\core\http\Response;
+use go\core\orm;
 use go\core\orm\exception\SaveException;
 use go\core\orm\Mapping;
 use go\core\orm\Query;
-use go\core\orm;
 use go\core\util\DateTime;
-
 use go\core\webclient\Extjs3;
-use PDO;
-use ReflectionException;
+use InvalidArgumentException;
 use function GO;
 
 /**
@@ -97,6 +96,12 @@ class Blob extends orm\Entity {
 
 	private $strContent;
 
+	/**
+	 * Set when a factory like fromFile() found an existing blob with the same content. It may be someone else's
+	 * attachment, so saving must not rename it.
+	 */
+	private bool $keepStoredMetaData = false;
+
 
 	protected function init()
 	{
@@ -137,7 +142,8 @@ class Blob extends orm\Entity {
 	public function isUsed(): bool
 	{
 		//TODO: logo must be referenced somewhere. maybe core_settings was a bad idea because it's not relational.
-		if($this->id == go()->getSettings()->logoId) {
+		$settings = go()->getSettings();
+		if($this->id == $settings->logoId || $this->id == $settings->logoIdDark) {
 			return true;
 		}
 
@@ -206,6 +212,8 @@ class Blob extends orm\Entity {
 			$blob->id = $hash;
 			$blob->size = $file->getSize();
 
+		} else {
+			$blob->keepStoredMetaData = true;
 		}
 		$blob->name = $file->getName();
 		$blob->tmpFile = $file->getPath();
@@ -241,6 +249,42 @@ class Blob extends orm\Entity {
 	}
 
 	/**
+	 * Store an uploaded file
+	 *
+	 * A blob with the same content may exist already, like someone else's attachment. It keeps its name, type and date:
+	 * the returned blob has the name and type of this upload, but they're only saved for a new blob. The temporary file is
+	 * removed.
+	 *
+	 * @param File $tmpFile The uploaded temporary file
+	 * @param string $name File name given by the client
+	 * @param DateTime $modifiedAt Modification time given by the client
+	 * @return self
+	 * @throws Exception
+	 */
+	public static function fromUpload(File $tmpFile, string $name, DateTime $modifiedAt): Blob
+	{
+		$blob = self::fromTmp($tmpFile);
+		$blob->name = $name;
+		$blob->modifiedAt = $modifiedAt;
+
+		if ($blob->isNew()) {
+			if (!$blob->save()) {
+				throw new Exception("Could not save file: " . $blob->getValidationErrorsAsString());
+			}
+		} else if (!file_exists($blob->path())) {
+			// Restore the missing file of the existing blob
+			if (!is_dir(dirname($blob->path()))) {
+				mkdir(dirname($blob->path()), 0775, true);
+			}
+			$tmpFile->move(new File($blob->path()));
+		} else {
+			$tmpFile->delete();
+		}
+
+		return $blob;
+	}
+
+	/**
 	 * Create from string
 	 *
 	 * @example
@@ -263,6 +307,8 @@ class Blob extends orm\Entity {
 			$blob->id = $hash;
 			$blob->size = mb_strlen($string, '8bit');
 			$blob->strContent = $string;
+		} else {
+			$blob->keepStoredMetaData = true;
 		}
 		return $blob;
 	}
@@ -290,32 +336,168 @@ class Blob extends orm\Entity {
 
 	protected function internalSave(): bool
 	{
-		if (!is_dir(dirname($this->path()))) {
-			mkdir(dirname($this->path()), 0775, true);
+		$path = $this->path();
+		if (!is_dir(dirname($path))) {
+			mkdir(dirname($path), 0775, true);
 		}
-		if (!file_exists($this->path())) { 
+		$created = false;
+		$movedFrom = null;
+		if (!file_exists($path)) {
 			if (!empty($this->tmpFile)) {
 
 				$tempFile = new File($this->tmpFile);
 
 				if($this->removeFile) {
-					$tempFile->move(new File($this->path()));
+					$tempFile->move(new File($path));
+					$movedFrom = $this->tmpFile;
 				} else if($this->hardLink) {
 					try {
-						$tempFile->link(new File($this->path()));
+						$tempFile->link(new File($path));
 					} catch(Exception $e) {
 						//ignore
-						$tempFile->copy(new File($this->path()));
+						$tempFile->copy(new File($path));
 					}
 				} else {
-					$tempFile->copy(new File($this->path()));					
+					$tempFile->copy(new File($path));
 				}
 			} else if (!empty($this->strContent)) {
-				file_put_contents($this->path(), $this->strContent);
+				file_put_contents($path, $this->strContent);
+			}
+			$created = is_file($path);
+		}
+
+		if (!$created) {
+			if (!$this->isNew()) {
+				return $this->saveRecord();
+			}
+			// The file was already there without a committed row: another request may have created it in a transaction
+			// that is still open. When that transaction rolls back, it removes the file, also when this save commits a
+			// row for it. Once this transaction has ended, write the file again if the row is committed but the file is gone.
+			return $this->saveRecordThen(self::restoreMissingFile($this->id, $path, $this->tmpFile, $this->tmpFile ? null : $this->strContent));
+		}
+
+		// The row may still be rolled back, by this save or by an outer transaction. Once the outermost
+		// transaction has ended, remove the file again if no row was committed for it.
+		return $this->saveRecordThen(self::discardCreatedFile($this->id, $path, $movedFrom));
+	}
+
+	/**
+	 * Saves the row and runs $after once the outermost transaction has ended, or right away without a transaction.
+	 */
+	private function saveRecordThen(\Closure $after): bool
+	{
+		$conn = go()->getDbConnection();
+		if ($conn->inTransaction()) {
+			$conn->afterTransaction($after);
+			return $this->saveRecord();
+		}
+
+		try {
+			return $this->saveRecord();
+		} finally {
+			$after();
+		}
+	}
+
+	/**
+	 * Removes a file that a save created, unless a blob row references it. A file that was moved from a temporary file
+	 * is moved back, so the caller can retry. Runs after the transaction has ended, so it sees every committed row.
+	 *
+	 * Static, so that a queued callback does not keep the blob and its content in memory.
+	 */
+	private static function discardCreatedFile(string $id, string $path, ?string $movedFrom): \Closure
+	{
+		return static function() use ($id, $path, $movedFrom) {
+			self::withFileLock($id, static function() use ($id, $path, $movedFrom) {
+				if (!is_file($path)) {
+					return;
+				}
+				// Another request may have saved the same content (same sha1) and committed meanwhile.
+				if (self::hasCommittedRow($id)) {
+					return;
+				}
+				if (isset($movedFrom) && !file_exists($movedFrom) && rename($path, $movedFrom)) {
+					return;
+				}
+				unlink($path);
+			});
+		};
+	}
+
+	/**
+	 * Writes the file of a committed row again when it is missing, because the request that created the file
+	 * removed it after its own transaction rolled back. See internalSave().
+	 *
+	 * Takes the content from the temporary file, or from the string when there is no temporary file.
+	 */
+	private static function restoreMissingFile(string $id, string $path, ?string $tmpFile, ?string $strContent): \Closure
+	{
+		return static function() use ($id, $path, $tmpFile, $strContent) {
+			self::withFileLock($id, static function() use ($id, $path, $tmpFile, $strContent) {
+				if (is_file($path) || !self::hasCommittedRow($id)) {
+					return;
+				}
+				if (!is_dir(dirname($path))) {
+					mkdir(dirname($path), 0775, true);
+				}
+				if (isset($tmpFile) && is_file($tmpFile)) {
+					copy($tmpFile, $path);
+				} else if (isset($strContent)) {
+					file_put_contents($path, $strContent);
+				} else {
+					throw new Exception("The file of blob " . $id . " is missing and its content is no longer available");
+				}
+			});
+		};
+	}
+
+	private static function hasCommittedRow(string $id): bool
+	{
+		return (bool) go()->getDbConnection()->selectSingleValue('id')->from('core_blob')->where('id', '=', $id)->single();
+	}
+
+	/**
+	 * Runs $fn while holding a database lock on the blob id, so that removing a file in discardCreatedFile() and
+	 * writing it again in restoreMissingFile() don't interleave. A database lock, because the requests may run on
+	 * different web servers that share the data folder.
+	 *
+	 * @throws Exception when the lock is not acquired within 10 seconds
+	 */
+	private static function withFileLock(string $id, \Closure $fn): void
+	{
+		$pdo = go()->getDbConnection()->getPDO();
+		$name = 'go_blob_' . $id;
+		$lock = $pdo->prepare("SELECT GET_LOCK(?, 10)");
+		$lock->execute([$name]);
+		if ((int) $lock->fetchColumn() !== 1) {
+			throw new Exception("Could not lock the file of blob " . $id);
+		}
+		try {
+			$fn();
+		} finally {
+			$pdo->prepare("SELECT RELEASE_LOCK(?)")->execute([$name]);
+		}
+	}
+
+	private function saveRecord(): bool
+	{
+		if (!$this->keepStoredMetaData || $this->isNew()) {
+			return parent::internalSave();
+		}
+
+		// An existing blob found by its content keeps its stored name, type and date. The caller still sees its own.
+		$own = [];
+		foreach (['name', 'type', 'modifiedAt'] as $prop) {
+			if ($this->isModified($prop)) {
+				$own[$prop] = $this->$prop;
+				$this->$prop = $this->getOldValue($prop);
 			}
 		}
-		
-		return parent::internalSave();
+		$success = parent::internalSave();
+		foreach ($own as $prop => $value) {
+			$this->$prop = $value;
+		}
+		return $success;
 	}
 
 	/**
@@ -375,10 +557,33 @@ class Blob extends orm\Entity {
 	}
 
 	/**
+	 * Check if the value has the format of a blob ID, a SHA-1 hash in lowercase hex.
+	 *
+	 * @param mixed $id
+	 * @return bool
+	 */
+	public static function isValidId(mixed $id): bool
+	{
+		return is_string($id) && preg_match('/^[a-f0-9]{40}\z/', $id) === 1;
+	}
+
+	/**
+	 * Get the path of a blob in the data folder.
+	 *
+	 * Blob IDs are SHA-1 hashes. Other values are refused because callers may pass IDs from the client and something
+	 * like "../../etc/passwd" would point outside the blob folder.
+	 *
+	 * @param string $id
+	 * @return string
+	 * @throws InvalidArgumentException When the ID is not a SHA-1 hash
 	 * @throws Exception
 	 */
-	static function buildPath($id): string
+	static function buildPath(string $id): string
 	{
+		if (!self::isValidId($id)) {
+			throw new InvalidArgumentException("Invalid blob ID");
+		}
+
 		$dir = substr($id,0,2) . DIRECTORY_SEPARATOR .substr($id,2,2). DIRECTORY_SEPARATOR;
 		return go()->getDataFolder()->getPath() . DIRECTORY_SEPARATOR . 'data'. DIRECTORY_SEPARATOR . $dir . $id;
 	}
@@ -406,40 +611,47 @@ class Blob extends orm\Entity {
 	}
 
 	/**
-	 * Parse blob id's inserted as images in HTML content.
+	 * Parse blob id's inserted as images or links in HTML or Markdown content.
 	 *
-	 * @param ?string $html
+	 * Finds blob download URL's and data-blob-id attributes. eg.
+	 *
+	 * ```
+	 * <img src="https://example.com/api/download.php?blob=<blobId>">
+	 * <img data-blob-id="<blobId>" src="...">
+	 * ![image.png](https://example.com/api/download.php?blob=<blobId>)
+	 * ```
+	 *
+	 * @param ?string $content HTML or Markdown
 	 * @param bool $checkIfExists Verify if the blob exists in the database
 	 * @return string[] Array of blob ID's
 	 */
-	public static function parseFromHtml(?string $html, bool $checkIfExists = false): array
+	public static function parse(?string $content, bool $checkIfExists = false): array
 	{
-//		if(!preg_match_all('/<img [^>]*src="[^>]*\?blob=([^>"]*)"[^>]*>/i', $html, $matches)) {
-//			return [];
-//		}
-
-		if(empty($html)) {
+		if(empty($content)) {
 			return [];
 		}
 
-		$matches = [];
-
-		if(preg_match_all('/blob=([^>&"]*)"[^>]*>/i', $html, $urlMatches)) {
-			$matches = $urlMatches[1];
+		// blob ID's are SHA1 hashes. The ";" is for HTML encoded URL's with "&amp;blob=".
+		if(!preg_match_all('/(?:[?&;]blob=|data-blob-id=")([a-f0-9]{40})(?![a-f0-9])/i', $content, $matches)) {
+			return [];
 		}
 
-		if(preg_match_all('/data-blob-id="([^"]*)"/', $html, $dataBlobIdMatches)){
-			$matches = array_merge($matches, $dataBlobIdMatches[1]);
-		}
-
-		$matches =  array_unique($matches);
+		$blobIds = array_values(array_unique(array_map('strtolower', $matches[1])));
 
 		if($checkIfExists) {
-			$matches = array_filter($matches, function($blobId) {
+			$blobIds = array_values(array_filter($blobIds, function($blobId) {
 				return Blob::exists($blobId);
-			});
+			}));
 		}
-		return $matches;
+		return $blobIds;
+	}
+
+	/**
+	 * @deprecated Use {@see parse()}
+	 */
+	public static function parseFromHtml(?string $html, bool $checkIfExists = false): array
+	{
+		return self::parse($html, $checkIfExists);
 	}
 
 	public static function parseTmpFilesFromHtml(?string &$html) {
@@ -472,7 +684,7 @@ class Blob extends orm\Entity {
 	 * Useful when attaching inline images for example:
 	 *
 	 * ````
-	 * $blobIds = \go\core\fs\Blob::parseFromHtml($body);
+	 * $blobIds = \go\core\fs\Blob::parse($body);
 	 * foreach($blobIds as $blobId) {
 	 *  $blob = \go\core\fs\Blob::findById($blobId);
 	 *
@@ -498,17 +710,47 @@ class Blob extends orm\Entity {
 
 	/**
 	 * Output for download
+	 *
+	 * HTML, SVG and XML are always downloaded and sent as text/plain, unless the browser loads them as an image. See
+	 * {@see Response::downloadContentType()}.
+	 *
+	 * @param bool $inline Show the file inside the browser
+	 * @param string|null $fetchDest Destination the file is loaded for, like "image". Defaults to the
+	 *   "Sec-Fetch-Dest" request header. Pass "image" for a file that is only used as an image, like the logo, so it
+	 *   also shows in browsers that don't send the header.
 	 * @throws Exception
 	 */
-	public function output($inline = false) {
-		$disp = $inline ? 'inline' : 'attachment';
+	public function output(bool $inline = false, ?string $fetchDest = null): void
+	{
+		$this->getFile()->output(true, true, $this->getOutputHeaders($inline, $fetchDest));
+	}
 
-		$this->getFile()->output(true, true, [
+	/**
+	 * HTTP headers that {@see output()} sends
+	 *
+	 * @param bool $inline Show the file inside the browser
+	 * @param string|null $fetchDest Destination the file is loaded for, see {@see output()}
+	 * @return array<string, string> header name => value
+	 */
+	public function getOutputHeaders(bool $inline = false, ?string $fetchDest = null): array
+	{
+		// prevent html to render on same domain having access to all global JS stuff.
+		// Decide this on the real type: the type that is sent can be text/plain, which looks safe.
+		$safe = Response::isSafeInlineContentType($this->type);
+		$disp = $inline && $safe ? 'inline' : 'attachment';
+
+		$headers = [
 			'ETag' => $this->id,
-			'Content-Type' => $this->type, 
+			'Content-Type' => Response::downloadContentType($this->type, $fetchDest ?? Request::get()->getHeader('Sec-Fetch-Dest')),
 			"Expires" => (new DateTime("1 year"))->format("D, j M Y H:i:s"),
-			'Content-Disposition' => $disp . ';filename="' . $this->name . '"'
-					]);
+			'Content-Disposition' => Response::contentDisposition($disp, (string) $this->name)
+		];
+
+		if(!$safe) {
+			$headers['Vary'] = 'Sec-Fetch-Dest';
+		}
+
+		return $headers;
 	}
 
 	public static function atypicalApiProperties(): array
@@ -518,33 +760,67 @@ class Blob extends orm\Entity {
 
 
 	/**
-	 * Iterates all blobs on disk and checks if they are in the database
+	 * Iterates all blobs on disk and checks if they are in the database. Meant to run by hand (core/System/checkBlobs),
+	 * not by the garbage collection: it walks every file in the data folder.
 	 *
-	 * @param bool $delete
+	 * @param bool $delete Delete the files without a row
+	 * @param int $minAgeHours Only delete files older than this, so that a file whose row is still being written is kept
 	 * @return void
 	 * @throws Exception
 	 */
-	public static function removeMissingFromFilesystem(bool $delete = false) {
+	public static function removeMissingFromFilesystem(bool $delete = false, int $minAgeHours = 24): void
+	{
 		$folder = go()->getDataFolder()->getFolder("data");
+		$cutoff = time() - $minAgeHours * 3600;
 
+		$batch = [];
 		foreach($folder->getFolders() as $level1) {
 			foreach($level1->getFolders() as $level2) {
 				foreach($level2->getFiles() as $file) {
-					$blobId = $file->getName();
-
-					echo $blobId . ": ";
-
-					$blob = static::findById($blobId);
-
-					echo $blob ? "found" : "NOT FOUND";
-
-					if(!$blob && $delete) {
-						$file->delete();
+					$batch[$file->getName()] = $file;
+					if(count($batch) == 500) {
+						self::checkFilesOnDisk($batch, $delete, $cutoff);
+						$batch = [];
 					}
-
-					echo "\n";
 				}
 			}
+		}
+		self::checkFilesOnDisk($batch, $delete, $cutoff);
+	}
+
+	/**
+	 * @param File[] $files indexed by file name
+	 */
+	private static function checkFilesOnDisk(array $files, bool $delete, int $cutoff): void
+	{
+		$ids = array_values(array_filter(array_map('strval', array_keys($files)), [self::class, 'isValidId']));
+		// One query for the batch instead of loading an entity for every file
+		$found = empty($ids) ? [] : array_flip(go()->getDbConnection()
+			->selectSingleValue('id')
+			->from('core_blob')
+			->where('id', 'IN', $ids)
+			->all());
+
+		foreach($files as $name => $file) {
+			$name = (string) $name;
+			if(!self::isValidId($name)) {
+				// Not a blob file. Leave it alone.
+				echo $name . ": not a blob\n";
+				continue;
+			}
+
+			$blobExists = isset($found[$name]);
+			echo $name . ": " . ($blobExists ? "found" : "NOT FOUND");
+
+			// Skip young files: a request may be between writing the file and committing the row.
+			// ctime, not mtime: a moved or hard-linked file keeps the mtime of its source.
+			// The file may be gone by now: a transaction that just ended can remove its own file.
+			$ctime = @filectime($file->getPath());
+			if(!$blobExists && $delete && $ctime !== false && $ctime <= $cutoff) {
+				$file->delete();
+			}
+
+			echo "\n";
 		}
 	}
 }

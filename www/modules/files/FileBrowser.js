@@ -173,7 +173,7 @@ GO.files.FileBrowser = function(config){
 			renderer: function (v, meta, r) {
 				var cls = r.get('acl_id') > 0 && r.get('readonly') == 0 ? 'filetype filetype-folder-shared' : 'filetype filetype-' + r.get('extension');
 				if (r.get('locked_user_id') > 0)
-					v = '<div class="fs-grid-locked">' + v + '</div>';
+					v = '<div class="fs-grid-locked"><i class="icon ic-lock"></i> ' + v + '</div>';
 
 				return '<div class="go-grid-icon ' + cls + '" style="float:left;">' + v + '</div>';
 			}
@@ -188,6 +188,7 @@ GO.files.FileBrowser = function(config){
 			id: 'path',
 			header: t("Path"),
 			dataIndex: 'path',
+			renderer: Ext.util.Format.htmlEncode,
 			sortable: true,
 			hidden: true,
 			width: 200
@@ -498,7 +499,7 @@ GO.files.FileBrowser = function(config){
 
 	this.moveToTrashButton = new Ext.menu.Item({
 		iconCls: "ic-delete",
-		text: t("Move to trash"),
+		text: t("Move to Trash", "files"),
 		handler: () => {
 			this.onMoveToTrash('grid');
 		}
@@ -699,7 +700,7 @@ GO.files.FileBrowser = function(config){
 		this.contextTreeID = node.id;
 
 		var coords = e.getXY();
-		this.filesContextMenu.showAt(coords, records);
+		this.filesContextMenu.showAt(coords, records, 'grid');
 
 	}, this);
 
@@ -957,9 +958,6 @@ Ext.extend(GO.files.FileBrowser, Ext.Panel,{
 		this.filesContextMenu.decompressButton.setDisabled(!enable);
 		this.filesContextMenu.createDownloadLinkButton.setDisabled(!enable);
 		this.filesContextMenu.createDirectLinkButton.setDisabled(!enable);
-
-		if (!GO.util.empty(this.filesContextMenu.gotaButton))
-			this.filesContextMenu.gotaButton.setDisabled(!enable);
 
 		if (!GO.util.empty(this.filesContextMenu.downloadLinkButton))
 			this.filesContextMenu.downloadLinkButton.setDisabled(!enable);
@@ -1528,7 +1526,6 @@ Ext.extend(GO.files.FileBrowser, Ext.Panel,{
 				},
 				count: 1,
 				callback: function (responseParams) {
-
 					if (responseParams.success) {
 						const treeNode = this.treePanel.getNodeById(records[0].data.id);
 						if (treeNode) {
@@ -1576,7 +1573,33 @@ Ext.extend(GO.files.FileBrowser, Ext.Panel,{
 
 	onMoveToTrash: function (clickedAt) {
 		if (clickedAt === 'tree') {
-			// TODO?
+			const records = this.getSelectedTreeRecords(),
+
+				params = {
+				deleteParam: "trash_keys"
+			}, me = this;
+			params["trash_keys"] = Ext.encode([records[0].data.type_id]);
+
+			let deleteItemsConfig = {
+				store: this.gridStore,
+				params: params,
+				count: 1,
+				callback: function (responseParams) {
+					const treeNode = me.treePanel.getNodeById(records[0].data.id);
+					if (treeNode) {
+						//parentNode is destroyed after remove so keep it for later use
+						const parentNodeId = treeNode.parentNode.id;
+						treeNode.remove();
+
+						const activeTreenode = me.treePanel.getNodeById(me.folder_id);
+						if (!activeTreenode) {
+							//current folder must have been removed. Let's go up.
+							this.setFolderID(parentNodeId);
+						}
+					}
+				}
+			};
+			GO.deleteItems(deleteItemsConfig);
 		} else {
 			//detect grid on selModel. thumbs doesn't have that
 			if (this.cardPanel.getLayout().activeItem.id === this.gridPanel.id) {
@@ -2206,7 +2229,10 @@ GO.files.showFolderPropertiesDialog = function(folder_id){
 
 GO.mainLayout.onReady(function(){
 
-	GO.checker.registerRequest("files/notification/unsent",{},function(checker, data){});
+	// Without access to the module the request is denied and logged on every check
+	if(go.Modules.isAvailable("legacy", "files")) {
+		GO.checker.registerRequest("files/notification/unsent",{},function(checker, data){});
+	}
 });
 
 

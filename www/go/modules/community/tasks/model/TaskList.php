@@ -26,7 +26,7 @@ use GO\Projects2\Model\ProjectEntity;
  */
 class TaskList extends AclOwnerEntity
 {
-	const UserProperties = ['color', 'sortOrder', 'isVisible', 'isSubscribed', 'syncToDevice'];
+	const UserProperties = ['color', 'sortOrder', 'isVisible', 'isSubscribed', 'syncToDevice', 'showInCalendar'];
 
 	const List = 1;
 	const Board = 2;
@@ -51,7 +51,7 @@ class TaskList extends AclOwnerEntity
 	public ?string $description = null;
 
 	public ?int $createdBy;
-	public ?int $ownerId;
+//	public ?int $ownerId;
 
 	protected string $defaultColor;
 
@@ -60,6 +60,7 @@ class TaskList extends AclOwnerEntity
 	public ?bool $isVisible= null;
 	public ?bool $isSubscribed= null;
 	public ?bool $syncToDevice = true;
+	public ?bool $showInCalendar = null;
 
 	protected $highestItemModSeq;
 
@@ -68,6 +69,7 @@ class TaskList extends AclOwnerEntity
 	public $projectId = null;
 
 	public $groupingId = null;
+
 
 	protected static function defineFilters(): Filters
 	{
@@ -84,7 +86,6 @@ class TaskList extends AclOwnerEntity
 			->add('projectId', function (Criteria $criteria, $value) {
 				$criteria->where(['projectId' => $value]);
 			});
-
 	}
 
 	/** @var string What kind of list: 'list', 'board' */
@@ -117,6 +118,30 @@ class TaskList extends AclOwnerEntity
 			->add('groups', Relation::array(TaskListGroup::class, 'sortOrder')->keys(['id' => 'tasklistId']));
 	}
 
+	/**
+	 * The class of the tasks in this list
+	 *
+	 * @return class-string<Task>
+	 */
+	protected static function taskClass(): string
+	{
+		return Task::class;
+	}
+
+	/**
+	 * Deletes the tasks through the ORM before the list, so their search records, links, changes and files folders are
+	 * deleted too. The database cascade on tasks_task.tasklistId skips all of that.
+	 */
+	protected static function internalDelete(Query $query): bool
+	{
+		$taskClass = static::taskClass();
+		if (!$taskClass::delete(['tasklistId' => $query])) {
+			return false;
+		}
+
+		return parent::internalDelete($query);
+	}
+
 	protected function internalSave(): bool
 	{
 		if(!isset($this->color)) {
@@ -144,7 +169,7 @@ class TaskList extends AclOwnerEntity
 				$project = ProjectEntity::findById($this->projectId, ['id', 'acl_id']);
 				$this->aclId = $project->acl_id;
 			}
-		} else if($this->ownerId === go()->getUserId() && !empty($this->color)) {
+		} else if($this->createdBy === go()->getUserId() && !empty($this->color)) {
 			$this->defaultColor = $this->color;
 		}
 		if(empty($this->color)) {
@@ -185,6 +210,11 @@ class TaskList extends AclOwnerEntity
 			->getUserRights()->mayChangeTasklists;
 	}
 
+	public static function readOnlyProps(): array
+	{
+		return ["modifiedBy", "createdAt", "modifiedAt"];
+	}
+
 	protected static function checkAclJoinEntityTable()
 	{
 		return (new Query())
@@ -211,7 +241,7 @@ class TaskList extends AclOwnerEntity
 		}
 		go()->getDbConnection()
 			->update(self::getMapping()->getPrimaryTable()->getName(),
-				['highestItemModSeq' => Task::getState()],
+				['highestItemModSeq' => Task::getGlobalState()],
 				['id' => $tasklistId]
 			)->execute();
 	}

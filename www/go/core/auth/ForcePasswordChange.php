@@ -19,8 +19,10 @@ class ForcePasswordChange extends SecondaryAuthenticator {
 
 		$user = $token->getUser();
 
-		$user->setCurrentPassword($data['currentPassword']);
-		if($user->checkPassword($data['password'])) {
+		$user->setCurrentPassword($data['currentPassword'] ?? '');
+		// passwordVerify() only compares the hash. checkPassword() would replace the verification of the current
+		// password above with the result for the new one, so the save always failed with an invalid current password.
+		if($user->passwordVerify($data['password'])) {
 			$this->setValidationError('password', ErrorCode::INVALID_INPUT, go()->t("You must choose a different password"));
 			return false;
 		}

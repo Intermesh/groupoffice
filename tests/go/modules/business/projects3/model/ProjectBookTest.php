@@ -1,0 +1,135 @@
+<?php
+namespace go\modules\business\projects3\model;
+
+use go\core\auth\TemporaryState;
+use go\core\http\PostResponseProcessor;
+use go\core\model\Link;
+use go\core\model\User;
+use go\modules\business\business\model\Business;
+use go\modules\business\ModuleTablesTrait;
+use GO\Files\Model\Folder;
+use PHPUnit\Framework\TestCase;
+
+require_once __DIR__ . '/../../fixtures/ModuleTablesTrait.php';
+
+/**
+ * Deleting a book deletes its projects through the ORM, so their search records, links and folders don't stay behind
+ * #38444
+ */
+class ProjectBookTest extends TestCase
+{
+	use ModuleTablesTrait;
+
+	private $authState;
+	private ?Business $business = null;
+	/** @var int[] */
+	private array $bookIds = [];
+
+	public static function setUpBeforeClass(): void
+	{
+		$path = go()->getEnvironment()->getInstallPath() . '/go/modules/business/';
+		try {
+			self::installModuleTables('business', 'business', $path . 'business/install/install.sql');
+			self::installModuleTables('business', 'finance', $path . 'finance/install/install.sql');
+			self::installModuleTables('business', 'projects3', $path . 'projects3/install/install.sql');
+		} catch (\Throwable $e) {
+			// PHPUnit doesn't call tearDownAfterClass() when this fails, and the module tables would stay behind
+			self::uninstallModuleTables();
+			throw $e;
+		}
+	}
+
+	public static function tearDownAfterClass(): void
+	{
+		if (in_array('business_projects3_project3', self::$createdModuleTables)) {
+			// install.sql adds these to the tasks table, which isn't dropped
+			foreach (['tasks_task_business_projects3_project3_id_fk', 'tasks_task_business_projects3_project3_milestone_id_fk'] as $fk) {
+				if (go()->getDbConnection()->query("SELECT 1 FROM information_schema.TABLE_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE() AND TABLE_NAME = 'tasks_task' AND CONSTRAINT_NAME = '" . $fk . "'")->fetch()) {
+					go()->getDbConnection()->exec('ALTER TABLE `tasks_task` DROP FOREIGN KEY `' . $fk . '`');
+				}
+			}
+		}
+		self::uninstallModuleTables();
+	}
+
+	protected function setUp(): void
+	{
+		$this->authState = go()->getAuthState();
+		go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
+
+		// The tables are created for every test class, so books of other classes may have had the same id. Forget them.
+		(new \ReflectionProperty(\go\core\acl\model\AclItemEntity::class, 'aclEntityCache'))->setValue(null, []);
+
+		$this->business = new Business();
+		$this->business->name = uniqid('p3business');
+		$this->assertTrue($this->business->save(), $this->business->getValidationErrorsAsString());
+	}
+
+	protected function tearDown(): void
+	{
+		PostResponseProcessor::get()->runTasks();
+		if (!empty($this->bookIds)) {
+			ProjectBook::delete(['id' => $this->bookIds]);
+			PostResponseProcessor::get()->runTasks();
+		}
+		if ($this->business) {
+			// Business::delete() needs more finance tables
+			go()->getDbConnection()->delete('business_business', ['id' => $this->business->id])->execute();
+		}
+		go()->setAuthState($this->authState);
+	}
+
+	private function createBook(): ProjectBook
+	{
+		$book = new ProjectBook();
+		$book->name = uniqid('p3book');
+		$book->businessId = $this->business->id;
+		$this->assertTrue($book->save(), $book->getValidationErrorsAsString());
+		$this->bookIds[] = $book->id;
+		return $book;
+	}
+
+	private function createProject(ProjectBook $book): Project3
+	{
+		$project = new Project3();
+		$project->name = uniqid('p3project');
+		$project->bookId = $book->id;
+		$this->assertTrue($project->save(), $project->getValidationErrorsAsString());
+		return $project;
+	}
+
+	private function exists(string $table, array $where): bool
+	{
+		return (bool) go()->getDbConnection()->selectSingleValue('id')->from($table)->where($where)->single();
+	}
+
+	public function testDeleteBookDeletesSearchLinksAndFolderOfProjects(): void
+	{
+		$book = $this->createBook();
+		$project = $this->createProject($book);
+		$other = $this->createProject($this->createBook());
+		$this->assertNotFalse(Link::create($project, $other));
+
+		$folder = Folder::model()->findByPath($project->buildFilesPath(), true);
+		go()->getDbConnection()->update('business_projects3_project3', ['filesFolderId' => $folder->id], ['id' => $project->id])->execute();
+
+		$search = ['entityTypeId' => Project3::entityType()->getId(), 'entityId' => $project->id];
+		$link = ['fromEntityTypeId' => Project3::entityType()->getId(), 'fromId' => $project->id];
+		$this->assertTrue($this->exists('core_search', $search));
+		$this->assertTrue($this->exists('core_link', $link));
+
+		$this->assertTrue(ProjectBook::delete(['id' => $book->id]));
+
+		$this->assertFalse($this->exists('core_search', $search), "The search record of the project is deleted with the book");
+		$this->assertFalse($this->exists('core_link', $link), "The links of the project are deleted with the book");
+
+		PostResponseProcessor::get()->runTasks();
+		$this->assertFalse($this->exists('fs_folders', ['id' => $folder->id]), "The folder of the project is deleted with the book");
+	}
+
+	public function testDeleteEmptyBook(): void
+	{
+		$book = $this->createBook();
+		$this->assertTrue(ProjectBook::delete(['id' => $book->id]));
+	}
+}

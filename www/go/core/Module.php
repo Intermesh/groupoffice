@@ -43,8 +43,38 @@ abstract class Module extends Singleton implements ArrayableInterface {
 	const STATUS_DEPRECATED = "deprecated";
 
 	/**
+	 * Find the module class for a request to its download or page methods (api/download.php and api/page.php)
+	 *
+	 * Only installed and enabled modules are returned. The files of other modules may be present, but their methods may
+	 * not be used.
+	 *
+	 * @param string $package
+	 * @param string $name
+	 * @return class-string<Module>|null Null when the package or name is invalid, the class doesn't exist or the module
+	 *  isn't installed and enabled
+	 */
+	public static function findClassForRequest(string $package, string $name): ?string
+	{
+		// they end up in a class name: allow identifiers only (no namespace separators)
+		if (!preg_match('/^\w+$/', $package) || !preg_match('/^\w+$/', $name)) {
+			return null;
+		}
+
+		$cls = "go\\modules\\" . $package . "\\" . $name . "\\Module";
+		if (!class_exists($cls) || !is_subclass_of($cls, self::class)) {
+			return null;
+		}
+
+		if (!model\Module::isInstalled($package, $name, true)) {
+			return null;
+		}
+
+		return $cls;
+	}
+
+	/**
 	 * Find module class file by name
-	 * 
+	 *
 	 * @param string $moduleName
 	 * @return ?self
 	 */
@@ -153,7 +183,6 @@ abstract class Module extends Singleton implements ArrayableInterface {
 			$model->package = static::getPackage();
 			$model->version = $this->getUpdateCount();
 			$model->checkDepencencies = false;
-			$model->sort_order = static::getDefaultSortOrder();
 
 			if(!$this->beforeInstall($model)) {
 				go()->warn(static::class .'::beforeInstall returned false');
@@ -256,19 +285,25 @@ abstract class Module extends Singleton implements ArrayableInterface {
 		$oldHist = \go\modules\community\history\Module::$enabled;
 		\go\modules\community\history\Module::$enabled = false;
 
+		// Restore both also after a successful uninstall, or the rest of the process doesn't log changes for JMAP sync
+		// and history
 		try {
-			$ret = $this->beforeUninstall();
+			return $this->beforeUninstall() && $this->uninstallModule();
 		} finally {
-			if(empty($ret)) {
-				\go\core\jmap\Entity::$trackChanges = $oldTC;
-				\go\modules\community\history\Module::$enabled = $oldHist;
-			}
+			\go\core\jmap\Entity::$trackChanges = $oldTC;
+			\go\modules\community\history\Module::$enabled = $oldHist;
 		}
+	}
 
-		if(!$ret) {
-			return false;
-		}
-		
+	/**
+	 * Removes the database tables and the module record, after {@see beforeUninstall()}
+	 *
+	 * @return bool
+	 * @throws NotFound
+	 * @throws Exception
+	 */
+	private function uninstallModule(): bool
+	{
 		$this->uninstallDatabase();
 		
 		$model = model\Module::find()->where(['name' => static::getName(), 'package' => static::getPackage()])->single();
@@ -447,6 +482,21 @@ abstract class Module extends Singleton implements ArrayableInterface {
 	}
 	
 	/**
+	 * Sub-namespaces of this module that can only be loaded when another module is available
+	 *
+	 * Their classes extend classes of the other module, like the tools of a module for the MCP server.
+	 * {@see ClassFinder} skips them when the other module isn't available. A business module is encoded, and loading
+	 * one of its classes without a SourceGuardian loader ends PHP, so the other module is only checked through its
+	 * Module class.
+	 *
+	 * @return array<string, string> The sub-namespace, like "mcp", and the Module class name of the other module
+	 */
+	public static function optionalNamespaces(): array
+	{
+		return [];
+	}
+
+	/**
 	 * Get a class finder instance that only searches this module
 	 * 
 	 * @return ClassFinder
@@ -552,6 +602,16 @@ abstract class Module extends Singleton implements ArrayableInterface {
 	}
 
 	/**
+	 * Override this to add specific URNs with capabilities other then user rights
+	 *
+	 * @param model\Module $module
+	 * @return array
+	 */
+	public function getCapabilities(\go\core\model\Module $module): array {
+		return ['go:'.$module->package.':'.$module->name => $module->getUserRights()];
+	}
+
+	/**
 	 *
 	 * @param static[]|LegacyModule $module
 	 * @return static[]|LegacyModule[]
@@ -612,7 +672,7 @@ abstract class Module extends Singleton implements ArrayableInterface {
 						throw new Exception("Could not install '" . get_class($dependency) . "'");
 					}
 				} else{
-					if (!LegacyModuleModel::install($dependency->getName(), true, $dependency::getDefaultSortOrder())) {
+					if (!LegacyModuleModel::install($dependency->getName(), true)) {
 						throw new Exception("Could not install '" . get_class($dependency) . "'");
 					}
 				}
@@ -712,17 +772,6 @@ abstract class Module extends Singleton implements ArrayableInterface {
 
 
 	/**
-	 * Default sort order when installing. If null it will be auto generated.
-	 * Modules wit a sort under below 100 will be shown by default. Otherwise they can be opened from the menu.
-	 *
-	 * @return int|null
-	 */
-	public static function getDefaultSortOrder() : ?int{
-		return null;
-	}
-
-	
-	/**
 	 * // backwards compatible 6.2
 	 * 
 	 * @deprecated since version number
@@ -773,6 +822,11 @@ abstract class Module extends Singleton implements ArrayableInterface {
 		return go()->t("name", $pkg, $name);
 	
 	}
+
+	public static function getCategory(): string
+	{
+		return go()->t("Main", static::getPackage(), static::getName());
+	}
 	
 	
 	/**
@@ -821,11 +875,18 @@ abstract class Module extends Singleton implements ArrayableInterface {
 	 */
 	public function getModel(array $props = []): ?model\Module
 	{
-		if(!$this->model) {
-			$this->model = model\Module::findByName($this->getPackage(), $this->getName(), null, $props);
+		if($this->model) {
+			return $this->model;
 		}
 
-		return $this->model;
+		$model = model\Module::findByName($this->getPackage(), $this->getName(), null, $props);
+
+		// Only cache a fully loaded model. A partial one (e.g. ['id']) would be returned to later callers that need all props.
+		if(empty($props)) {
+			$this->model = $model;
+		}
+
+		return $model;
 	}
 
 	/**
@@ -912,6 +973,18 @@ abstract class Module extends Singleton implements ArrayableInterface {
 	}
 	
 	/**
+	 * Public data for the web client before login, like the sign-in buttons of the login screen
+	 *
+	 * It's in views/goui/capabilities.php, which everybody can load without logging in. So never return secrets.
+	 *
+	 * @return array|null null when the module has nothing to show before login
+	 */
+	public function getLoginData(): ?array
+	{
+		return null;
+	}
+
+	/**
 	 * Get the module settings
 	 * 
 	 * A module must override this function and implement a \go\core\Settings object
@@ -967,7 +1040,7 @@ abstract class Module extends Singleton implements ArrayableInterface {
 
 	}
 
-	public function toArray(?array $properties = null): array|null
+	public function toArray(?array $properties = null): array
 	{
 		$model = $this->getModel();
 		return array(
@@ -984,8 +1057,9 @@ abstract class Module extends Singleton implements ArrayableInterface {
 			'enabled'=>$model && $model->enabled,
 			'installed' => $this->isInstalled(false),
 			'model' => $model,
-			'installable'=> !$this->isInstallable(),
-			'documentationUrl' => $this->getDocumentationURL()
+			'available'=> $this->isInstallable(),
+			'documentationUrl' => $this->getDocumentationURL(),
+			'category' => $this->getCategory(),
 		);
 	}
 }

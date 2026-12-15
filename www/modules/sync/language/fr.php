@@ -26,4 +26,14 @@ return array (
   '<h1>Group-Office SyncML Server</h1><p>This is the Group-Office SyncML server. Use a SyncML compliant device or software package and connect it to this URL to synchronize with Group-Office.</p>' => '<h1>Serveur SyncML {product_name}</h1><br><p>Veuillez utiliser un appareil ou un logiciel compatible et connecter vous à cette adresse pour synchroniser vos données {product_name}.</p>',
   'Notebooks' => 'Carnets de notes',
   'Address books' => 'Carnets d\'adresses',
+  '** 2-Factor authentication **' => '** Authentification à deux facteurs **',
+  '2fa-body' => 'Bonjour,
+
+Veuillez vous connecter à {product_name} pour terminer la configuration de votre compte :
+
+{URL}
+
+Cordialement,
+
+{TITLE}',
 );

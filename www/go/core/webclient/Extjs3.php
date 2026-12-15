@@ -47,6 +47,7 @@ class Extjs3 {
 
           $file = $folder->getFile('views/extjs3/themes/' . $theme . '/style.css');
           if ($file->exists()) {
+			  $css .= "\n\n/** ".$file->getRelativePath(go()->getEnvironment()->getInstallFolder())." */\n\n";
             $css .= $this->replaceCssUrl($file->getContents(),$file)."\n";
 
             if($debug && $file->getModifiedAt() > $modifiedAt) {
@@ -57,6 +58,7 @@ class Extjs3 {
 
 					$file = $folder->getFile('views/extjs3/themes/default/style.css');
 					if ($file->exists()) {
+						$css .= "\n\n/** ".$file->getRelativePath(go()->getEnvironment()->getInstallFolder())." */\n\n";
 						$css .= $this->replaceCssUrl($file->getContents(),$file)."\n";
 
 						if($debug && $file->getModifiedAt() > $modifiedAt) {
@@ -66,6 +68,7 @@ class Extjs3 {
 
 					$file = $folder->getFile('views/goui/dist/style.css');
 					if ($file->exists()) {
+						$css .= "\n\n/** ".$file->getRelativePath(go()->getEnvironment()->getInstallFolder())." */\n\n";
 						$css .= $this->replaceCssUrl($file->getContents(),$file)."\n";
 
 						if($debug && $file->getModifiedAt() > $modifiedAt) {
@@ -80,6 +83,7 @@ class Extjs3 {
 				$folder = Environment::get()->getInstallFolder()->getFolder('modules/' . $module->name);
 				$file = $folder->getFile('themes/Default/style.css');
 				if ($file->exists()) {
+					$css .= "\n\n/** ".$file->getRelativePath(go()->getEnvironment()->getInstallFolder())." */\n\n";
 					$css .= $this->replaceCssUrl($file->getContents(),$file)."\n";
 					if($debug && $file->getModifiedAt() > $modifiedAt) {
 						$modifiedAt = $file->getModifiedAt();
@@ -88,6 +92,7 @@ class Extjs3 {
 
 				$file = $folder->getFile('themes/' . $theme . '/style.css');
 				if ($file->exists()) {
+					$css .= "\n\n/** ".$file->getRelativePath(go()->getEnvironment()->getInstallFolder())." */\n\n";
 					$css .= $this->replaceCssUrl($file->getContents(),$file)."\n";
 					if($debug && $file->getModifiedAt() > $modifiedAt) {
 						$modifiedAt = $file->getModifiedAt();
@@ -362,20 +367,7 @@ class Extjs3 {
 		}
 		echo '<script>';
 
-		//these parameter are passed by dialog.php. These are used to directly link to
-//a dialog.
-		if (isset($_REQUEST['f'])) {
-			if (substr($_REQUEST['f'], 0, 9) == '{GOCRYPT}')
-				$fp = Crypt::decrypt($_REQUEST['f']);
-			else
-				$fp = json_decode(base64_decode($_REQUEST['f']), true);
-
-			GO::debug("External function parameters:");
-			GO::debug($fp);
-
-			echo 'if (GO.' . $fp['m'] .'){GO.mainLayout.on("render", function () {GO. '. $fp['m'] . '.' . $fp['f'] . '.call(this,  '. json_encode($fp['p']) .');});}';
-		}
-
+		// The ?f= external functions are run by the GOUI client, see main.runExternalFunction() in groupoffice-core
 
 		echo 'Ext.onReady(GO.mainLayout.boot, GO.mainLayout);</script>';
 	}
@@ -390,7 +382,6 @@ class Extjs3 {
 				'title' => GO::config()->title,
 				'full_url' => GO::config()->full_url,
 				'allow_password_change' => GO::config()->allow_password_change,
-				'allow_themes' => GO::config()->allow_themes,
 				'allow_profile_edit' => GO::config()->allow_profile_edit,
 				'max_users' => GO::config()->max_users,
 				'debug' => go()->getDebugger()->enabled,

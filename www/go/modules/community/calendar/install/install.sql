@@ -2,6 +2,7 @@ CREATE TABLE IF NOT EXISTS calendar_resource_group (
 	id             INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
 	name           VARCHAR(200) NULL,
 	description    MEDIUMTEXT NULL,
+	autoAccept	TINYINT(1) NOT NULL DEFAULT 1,
 	defaultOwnerId INT NOT NULL,
 	`createdBy` INT NULL,
 	CONSTRAINT calendar_resource_group_core_user_id_fk FOREIGN KEY (defaultOwnerId)
@@ -18,6 +19,7 @@ CREATE TABLE IF NOT EXISTS `calendar_calendar` (
     `defaultColor` VARCHAR(21) NOT NULL, # lightgoldenrodyellow
     `timeZone` VARCHAR(45) NULL,
 	  `webcalUri` VARCHAR(512) NULL DEFAULT NULL,
+		`webcalHash` CHAR(40) COLLATE ascii_bin NULL DEFAULT NULL,
 	  `groupId` INT UNSIGNED NULL,
     `aclId` INT NOT NULL,
     `createdBy` INT NULL,
@@ -56,6 +58,7 @@ CREATE TABLE IF NOT EXISTS `calendar_calendar_user` (
     `timeZone` VARCHAR(45) NULL,
     `syncToDevice` TINYINT(1) NOT NULL DEFAULT 0,
     `includeInAvailability` ENUM('all', 'attending', 'none') NOT NULL DEFAULT 'none',
+    `useCreatorAlerts` TINYINT(1) NULL DEFAULT NULL,
 	`modSeq` INT NOT NULL DEFAULT 0,
     PRIMARY KEY (`id`, `userId`),
     CONSTRAINT `fk_calendar_calendar_user_calendar_calendar1`
@@ -136,7 +139,6 @@ CREATE TABLE IF NOT EXISTS `calendar_event` (
     `isOrigin` TINYINT(1) NOT NULL DEFAULT 1,
 	  `recurrenceId` VARCHAR(24) DEFAULT NULL,
 		`etag` VARCHAR(100) NULL,
-		`uri` VARCHAR(512) NULL,
 	  `replyTo` VARCHAR(100),
 	  `requestStatus` varchar(255) DEFAULT NULL,
     PRIMARY KEY (`eventId`),
@@ -159,9 +161,10 @@ CREATE TABLE IF NOT EXISTS `calendar_calendar_event` (
      `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
      `eventId` INT UNSIGNED NOT NULL,
      `calendarId` INT UNSIGNED NOT NULL,
+     `uri` VARCHAR(512) NULL,
      PRIMARY KEY (`id`),
-    INDEX `fk_calendar_calendar_event_calendar_event1_idx` (`eventId` ASC),
-    INDEX `fk_calendar_calendar_event_calendar_calendar1_idx` (`calendarId` ASC),
+    INDEX `calendar_calendar_event_calendar_event_idx` (`calendarId` ASC, `eventId` ASC),
+    INDEX `calendar_calendar_event_uri_idx` (`calendarId` ASC, `uri`(191) ASC),
 		 UNIQUE INDEX `event_once_per_calendar` (`eventId` ASC, `calendarId` ASC),
     CONSTRAINT `fk_calendar_calendar_event_calendar_event1`
     FOREIGN KEY (`eventId`)
@@ -380,6 +383,9 @@ CREATE TABLE calendar_preferences (
 	lastProcessed					VARCHAR(11) DEFAULT '' NOT NULL,
 	lastProcessedUid		  BIGINT DEFAULT 1 NOT NULL,
 	showDeclined          TINYINT(1) DEFAULT 1 NOT NULL,
+	multiLine          TINYINT(1) DEFAULT 0 NOT NULL,
+	showCategoryColor  TINYINT(1) DEFAULT 0 NOT NULL,
+	printWeekInGrid    TINYINT(1) DEFAULT 0 NOT NULL,
 	showWeekNumbers				TINYINT(1) DEFAULT 1 NOT NULL,
 	birthdaysAreVisible   TINYINT(1) DEFAULT 0 NOT NULL,
 	tasksAreVisible       TINYINT(1) DEFAULT 0 NOT NULL,
@@ -441,7 +447,7 @@ CREATE TABLE  IF NOT EXISTS `calendar_view` (
 	CONSTRAINT `calendar_View_ownerId`
 		FOREIGN KEY (`ownerId`)
 		REFERENCES `core_user` (`id`)
-		ON DELETE RESTRICT
+		ON DELETE CASCADE
 		ON UPDATE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 

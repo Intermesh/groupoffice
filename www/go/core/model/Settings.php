@@ -6,13 +6,46 @@ use Exception;
 use go\core;
 use go\core\exception\Forbidden;
 use go\core\jmap\Request as JmapRequest;
+use go\core\mail\Util;
 use go\core\util\Crypt;
 use go\modules\business\license\model\License;
 use go\modules\community\addressbook\model\AddressBook;
 
-class Settings extends core\Settings {
+class Settings extends core\Settings
+{
 
 	use core\validate\ValidationTrait;
+
+
+	/**
+	 * Settings provided to clients without authentication
+	 */
+
+	const CLIENT_SETTINGS = [
+		'title',
+		'language',
+		'maintenanceMode',
+		'loginMessageEnabled',
+		'loginMessage',
+		'lostPasswordURL',
+		'logoutWhenInactive',
+
+		'primaryColor',
+		'secondaryColor',
+		'tertiaryColor',
+		'accentColor',
+		'logoId',
+
+		'primaryDark',
+		'secondaryDark',
+		'tertiaryDark',
+		'accentDark',
+		'logoIdDark',
+
+		'defaultAuthenticationDomain',
+		'allowRegistration'
+
+	];
 
 	/**
 	 * @throws Exception
@@ -30,7 +63,13 @@ class Settings extends core\Settings {
 		if(!isset($this->language)) {
 			$this->language = $this->getDefaultLanguage();
 			$save = true;
+		} else {
+			// An old code like "cn" in config.php
+			$this->language = core\Language::normalizeIsoCode($this->language);
 		}
+
+		// Clients show "Automatic" for an empty string. A saved null would show an empty field.
+		$this->pdfFont ??= '';
 
 		if($save) {
 			try {
@@ -47,19 +86,43 @@ class Settings extends core\Settings {
 
 	private function hasLanguage(string $lang): bool
 	{
-		return core\Environment::get()->getInstallFolder()->getFile('go/modules/core/language/'.$lang.'.php')->exists();
+		// The code becomes part of a file path, so only allow codes like "nl", "pt_br" and "zh_tw"
+		if(!preg_match('/^[a-z]{2,3}(_[a-z]{2,4})?$/', $lang)) {
+			return false;
+		}
+		return core\Environment::get()->getInstallFolder()->getFile('go/core/language/'.$lang.'.php')->exists();
+	}
+
+	/**
+	 * Find the language of a code like "ja-JP" from the browser: "ja_jp" if that exists, otherwise "ja"
+	 */
+	private function findLanguage(string $lang): ?string
+	{
+		$lang = strtolower(str_replace('-', '_', trim($lang)));
+		$candidates = [$lang];
+		if(($pos = strpos($lang, '_'))) {
+			$candidates[] = substr($lang, 0, $pos);
+		}
+
+		foreach($candidates as $candidate) {
+			$candidate = core\Language::normalizeIsoCode($candidate);
+			if($this->hasLanguage($candidate)) {
+				return $candidate;
+			}
+		}
+		return null;
 	}
 
 	private function getDefaultLanguage() {
 		//can't use Language here because an infinite loop will occur as it depends on this model.
-		if(isset($_GET['SET_LANGUAGE']) && $this->hasLanguage($_GET['SET_LANGUAGE'])) {
-			return $_GET['SET_LANGUAGE'];
+		if(isset($_GET['SET_LANGUAGE']) && is_string($_GET['SET_LANGUAGE']) && ($lang = $this->findLanguage($_GET['SET_LANGUAGE']))) {
+			return $lang;
 		}
 
 		$browserLanguages= JmapRequest::get()->getAcceptLanguages();
 		foreach($browserLanguages as $lang){
-			$lang = str_replace('-','_',explode(';', $lang)[0]);
-			if($this->hasLanguage($lang)){
+			$lang = $this->findLanguage(explode(';', $lang)[0]);
+			if($lang){
 				return $lang;
 			}
 		}
@@ -104,11 +167,51 @@ class Settings extends core\Settings {
 	public string $language;
 	
 	/**
-	 * The title of the Group-Office environment
+	 * Default font of generated PDF files, for example "kozgopromedium" for Japanese.
+	 *
+	 * Empty picks a font that supports the system language. See {@see resolvePdfFont()}.
+	 * It can also be set in config.php with $config['core']['pdfFont'].
+	 *
+	 * @var string|null
+	 */
+	public $pdfFont = '';
+
+	/**
+	 * TCPDF fonts that support the characters of a system language. Western fonts like
+	 * DejaVu Sans don't have Chinese, Japanese and Korean characters. Each of these CID fonts
+	 * only covers the character set of its own language.
+	 */
+	const PDF_LANGUAGE_FONTS = [
+		'ja' => 'kozgopromedium',
+		'zh_cn' => 'stsongstdlight',
+		'zh_tw' => 'msungstdlight',
+		'ko' => 'hysmyeongjostdmedium',
+	];
+
+	/**
+	 * Get the font for generated PDF files
+	 *
+	 * Returns the "pdfFont" setting when it's set, otherwise a font that supports the
+	 * system language, otherwise the given fallback.
+	 *
+	 * @param string|null $fallback Font of the PDF when the system language works with any font
+	 * @return string|null
+	 */
+	public function resolvePdfFont(?string $fallback = 'dejavusans'): ?string
+	{
+		if(!empty($this->pdfFont)) {
+			return $this->pdfFont;
+		}
+
+		return self::PDF_LANGUAGE_FONTS[$this->language] ?? $fallback;
+	}
+
+	/**
+	 * The title of the GroupOffice environment
 	 * 
 	 * @var string
 	 */
-	public string $title = 'Group-Office';
+	public string $title = 'GroupOffice';
 	
 	
 	/**
@@ -300,8 +403,15 @@ class Settings extends core\Settings {
 	 * @var string
 	 */
 	public string|null $lostPasswordURL = null;
-	
-	
+
+
+	/**
+	 * Force apps like WebDAV to authenticate with app passwords created by the user
+	 *
+	 * @var bool
+	 */
+	public $forceAppPasswords = false;
+
 	/**
 	 * The full URL to Group-Office. With trailing /.
 	 * 
@@ -339,6 +449,87 @@ class Settings extends core\Settings {
 		return empty($this->corsAllowOrigin) ? [] : explode(" ", $this->corsAllowOrigin);
 	}
 
+	/**
+	 * Entity names that are left out of the global search, separated by a space.
+	 *
+	 * @var string
+	 */
+	protected $searchExcludedEntities = "";
+
+	/**
+	 * Set the entities to leave out of the global search
+	 *
+	 * Their keywords are removed from the search index. The core_search record stays because links depend on it.
+	 *
+	 * @param string[]|null $entities Entity names like "File" or "Comment". Unknown names are skipped.
+	 * @throws Exception
+	 */
+	public function setSearchExcludedEntities(?array $entities): void
+	{
+		$names = [];
+		foreach($entities ?? [] as $name) {
+			if(is_string($name) && core\orm\EntityType::existsByName($name)) {
+				$names[] = core\orm\EntityType::findByName($name)->getName();
+			}
+		}
+		$names = array_unique($names);
+		sort($names);
+		$this->searchExcludedEntities = implode(" ", $names);
+	}
+
+	/**
+	 * Get the entities that are left out of the global search
+	 *
+	 * @return string[] Entity names
+	 */
+	public function getSearchExcludedEntities(): array
+	{
+		return empty($this->searchExcludedEntities) ? [] : explode(" ", $this->searchExcludedEntities);
+	}
+
+	/**
+	 * Remove the keywords of newly excluded entities and mark the search records of entities that are included again
+	 * for a rebuild of the search index.
+	 *
+	 * @throws Exception
+	 */
+	private function applySearchExcludedEntities(): void
+	{
+		if(!$this->isModified('searchExcludedEntities')) {
+			return;
+		}
+
+		$old = (new core\db\Query)
+			->selectSingleValue('value')
+			->from('core_setting')
+			->where(['moduleId' => $this->getModuleId(), 'name' => 'searchExcludedEntities'])
+			->single();
+
+		$old = empty($old) ? [] : explode(" ", $old);
+		$new = $this->getSearchExcludedEntities();
+
+		$toIds = function(array $names) : array {
+			return array_values(array_map(function($name) {
+				return core\orm\EntityType::findByName($name)->getId();
+			}, array_filter($names, [core\orm\EntityType::class, 'existsByName'])));
+		};
+
+		$excludedIds = $toIds(array_diff($new, $old));
+		if(!empty($excludedIds)) {
+			go()->getDbConnection()->delete('core_search_word', (new core\db\Query)
+				->join('core_search', 's', 's.id = t.searchId')
+				->where('s.entityTypeId', 'IN', $excludedIds)
+			)->execute();
+		}
+
+		$includedIds = $toIds(array_diff($old, $new));
+		if(!empty($includedIds)) {
+			go()->getDbConnection()->update('core_search', ['rebuild' => true], ['entityTypeId' => $includedIds])->execute();
+		}
+
+		Search::resetExcludedEntityTypeIds();
+	}
+
 
 	/** @var bool Allow registration via the auth.php endpoint */
 	public bool $allowRegistration = false;
@@ -359,11 +550,17 @@ class Settings extends core\Settings {
 	 */
 	public string|null $databaseVersion = null;
 
+	/**
+	 * The version before the last upgrade. The web client shows administrators the changes since this version when it
+	 * doesn't know which version they saw last.
+	 */
+	public string|null $upgradedFrom = null;
+
 
 	/** @var int Time the db cache was cleared. The client will invalidate it's indexeddb cache when this changes.
 	 */
 	public int|null $cacheClearedAt = null;
-	
+
 	/** Primary color in html notation 000000; */
 	public string|null $primaryColor = null;
 
@@ -375,10 +572,19 @@ class Settings extends core\Settings {
 
 	/**  Secondary color in html notation 000000; */
 	public string|null $accentColor = null;
-	
+
 	/** Blob ID for the logo */
 	public string|null $logoId = null;
 
+	protected string|null $defaultPinnedTabs = null;
+
+	public function getDefaultPinnedTabs() {
+		return !empty($this->defaultPinnedTabs) ? json_decode($this->defaultPinnedTabs, true) : [];
+	}
+
+	public function setDefaultPinnedTabs(array $tabs) : void {
+		$this->defaultPinnedTabs = json_encode($tabs);
+	}
 
 	/** Primary color in html notation 000000; */
 	public string|null $primaryDark = null;
@@ -464,9 +670,8 @@ class Settings extends core\Settings {
 	
 	/**
 	 * The default address book for new users
-	 * @var int 
 	 */
-	public int|null $userAddressBookId = null;
+	public string|null $userAddressBookId = null;
 
 
 	private $userAddressBook;
@@ -515,7 +720,7 @@ class Settings extends core\Settings {
 	/**
 	 * @var int
 	 */
-	public int|null $archivedUsersAddressBook;
+	public int|null $archivedUsersAddressBook = null;
 	/**
 	 * When archiving a user, move profile user
 	 *
@@ -640,22 +845,43 @@ class Settings extends core\Settings {
 	}
 
 	/**
-	 * Set default groups for new groups
+	 * Default groups set by setDefaultGroups() that are written on save()
 	 *
-	 * @param array $groups eg [['groupId' => 1]]
-	 * @throws Exception
+	 * Private so the parent save() doesn't store it in core_setting.
+	 *
+	 * @var string[]|null
+	 */
+	private $pendingDefaultGroups;
+
+	/**
+	 * Set default groups for new users. They are stored when save() is called.
+	 *
+	 * @param int[] $groups eg [1, 3]
 	 */
 	public function setDefaultGroups(array $groups) {
-		
-		go()->getDbConnection()->exec("TRUNCATE TABLE core_group_default_group");
-		
-		foreach($groups as $groupId) {
+		$this->pendingDefaultGroups = array_map("strval", $groups);
+	}
+
+	/**
+	 * @throws Exception
+	 */
+	private function saveDefaultGroups(): void
+	{
+		if(!isset($this->pendingDefaultGroups)) {
+			return;
+		}
+
+		// DELETE and not TRUNCATE because TRUNCATE commits the current transaction
+		go()->getDbConnection()->exec("DELETE FROM core_group_default_group");
+
+		foreach($this->pendingDefaultGroups as $groupId) {
 			if(!go()->getDbConnection()->insert("core_group_default_group", ['groupId' => $groupId])->execute()) {
 				throw new Exception("Could not save group id ".$groupId);
 			}
 		}
+
+		$this->pendingDefaultGroups = null;
 		unset($this->defaultGroups);
-		$this->getDefaultGroups();
 	}
 
 
@@ -668,6 +894,26 @@ class Settings extends core\Settings {
 	 * When false administrator has to enable each new device
 	 */
 	public bool  $activeSyncCanConnect = true;
+
+	/**
+	 * @var int database usage in bytes. Refactored from old framework
+	 */
+	public int $databaseUsage = 0;
+
+	/**
+	 * @var int fily storage usage in bytes. Refactored from old framework
+	 */
+	public int $fileStorageUsage = 0;
+
+	/**
+	 * @var int mailbox usage in bytes. Refactored from old framework
+	 */
+	public int $mailboxUsage = 0;
+
+	/**
+	 * @var core\util\DateTime|null Last cron running time (is this still necessary?)
+	 */
+	public core\util\DateTime| null $cronLastRun = null;
 	
 	
 	public function save(): bool
@@ -680,9 +926,12 @@ class Settings extends core\Settings {
 			$this->activeSyncCanConnect = "0"; // We save this into a varchar field, which will save a false as an empty string.
 		}
 
-		if(isset($this->logoId)) {
-			//todo settings should have real columns with real keys?
-			$blob = core\fs\Blob::findById($this->logoId);
+		//todo settings should have real columns with real keys?
+		foreach([$this->logoId ?? null, $this->logoIdDark ?? null] as $logoId) {
+			if(!isset($logoId)) {
+				continue;
+			}
+			$blob = core\fs\Blob::findById($logoId);
 			if($blob && isset($blob->staleAt)) {
 				$blob->staleAt = null;
 				$blob->save();
@@ -702,7 +951,11 @@ class Settings extends core\Settings {
 		if($this->isModified('maintenanceMode') && $this->maintenanceMode) {
 			Token::logoutEveryoneButAdmins();
 		}
-		
+
+		$this->saveDefaultGroups();
+
+		$this->applySearchExcludedEntities();
+
 		return parent::save();
 	}
 
@@ -711,6 +964,15 @@ class Settings extends core\Settings {
 	 */
 	protected function internalValidate()
 	{
+		if($this->isModified('systemEmail') && !Util::validateEmail($this->systemEmail)) {
+			$this->setValidationError('systemEmail', core\validate\ErrorCode::MALFORMED);
+		}
+
+		// A font that doesn't exist breaks every PDF
+		if($this->isModified('pdfFont') && !empty($this->pdfFont) && !core\util\PdfRenderer::fontExists($this->pdfFont)) {
+			$this->setValidationError('pdfFont', core\validate\ErrorCode::INVALID_INPUT, go()->t("The PDF font isn't installed"));
+		}
+
 		if($this->isModified('license')) {
 			if(isset($this->license)) {
 				if(!go()->getEnvironment()->hasIoncube()) {

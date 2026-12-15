@@ -11,5 +11,5 @@ Please login to Group-Office to complete your account setup at:
 
 Best regards,
 
-{TITLE}'
+{TITLE}',
 );

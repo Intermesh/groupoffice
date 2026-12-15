@@ -1,19 +1,20 @@
-import {br, btn, Button, comp, Component, datasourceform, DataSourceForm, h3, hr, menu, t} from "@intermesh/goui";
+import {br, btn, Button, comp, Component, datasourceform, DataSourceForm, h3, hr, menu, t, tbar} from "@intermesh/goui";
 import {
 	AclLevel,
 	addbutton,
 	customFields,
-	DetailFieldset,
+	CustomFieldDetailFieldset,
 	DetailPanel,
 	filesbutton,
 	Image,
-	linkbrowsebutton, LinkDetail,
+	linkbrowsebutton,
+	Markdown,
 	modules
 } from "@intermesh/groupoffice-core";
 import {NoteDialog} from "./NoteDialog";
-import {CommentsPanel} from "@intermesh/community/comments";
+import {CommentsPanel} from "@intermesh/community-comments";
 import {Note, noteDS} from "./Index";
-import {HistoryDetailPanel} from "@intermesh/community/history";
+import {Encrypt} from "./Encrypt";
 
 export class NoteDetail extends DetailPanel<Note> {
 	private content: Component;
@@ -26,24 +27,24 @@ export class NoteDetail extends DetailPanel<Note> {
 
 		this.scroller.items.add(
 			this.content = comp({
-				cls: "normalize card pad"
+				cls: "normalize code-blocks card"
 			})
 		);
 
-		this.scroller.items.add(this.form = datasourceform({dataSource: noteDS}, ...customFields.getFieldSets("Note").map(fs => new DetailFieldset(fs))))
+		this.scroller.items.add(
+			//todo hide when empty
+			this.form = datasourceform({dataSource: noteDS}, ...customFields.getFieldSets("Note").map(fs => new CustomFieldDetailFieldset(fs))))
+		// Enlarge images when clicked in window
+		Image.enableZoom(this.content.el);
 
 		if(modules.isAvailable("community", "comments")) {
 			this.scroller.items.add(new CommentsPanel(this.entityName));
 		}
 
 		this.addFiles();
-		// this.addLinks();
+		this.addLinks();
 
-		this.scroller.items.add(...LinkDetail.getAll());
-
-		if(modules.isAvailable("community", "history")) {
-			this.scroller.items.add(new HistoryDetailPanel(this.entityName));
-		}
+		this.addHistory();
 
 		this.toolbar.items.add(
 			this.editBtn = btn({
@@ -70,7 +71,7 @@ export class NoteDetail extends DetailPanel<Note> {
 					hr(),
 					this.deleteBtn = btn({
 						icon: "delete",
-						text: "Delete",
+						text: t("Delete"),
 						handler: () => {
 							void noteDS.confirmDestroy([this.entity!.id]);
 						}
@@ -90,11 +91,18 @@ export class NoteDetail extends DetailPanel<Note> {
 			this.editBtn.disabled = entity.permissionLevel < AclLevel.WRITE;
 
 			this.content.items.clear();
-			this.content.items.add(h3({
+			this.content.items.add(tbar({},h3({
 				text: entity.name
-			}));
-			this.content.items.add(br());
-			this.content.items.add(Image.replace(entity.content));
+			})));
+			// this.content.items.add());
+
+			if(Encrypt.isEncrypted(entity.content)) {
+				Encrypt.prompt(entity.content).then(decryptedText => {
+					this.content.items.add(comp({cls: "pad"}, Image.replace(Markdown.contentToHtml(decryptedText, entity.type))));
+				})
+			} else{
+				this.content.items.add(comp({cls: "pad"}, Image.replace(Markdown.contentToHtml(entity.content, entity.type))));
+			}
 
 			void this.form.load(entity.id);
 

@@ -13,6 +13,7 @@ use go\core\orm\Property;
  * a simpler approach for task participants.
  *
  * @link https://www.rfc-editor.org/rfc/rfc8984.html#name-participants
+ * @property CalendarEvent $owner
  */
 class Participant extends Property
 {
@@ -129,6 +130,13 @@ class Participant extends Property
 		return $this->id;
 	}
 
+	/**
+	 * The secret that gives access to the invite page, as it is saved
+	 */
+	public function scheduleSecret(): ?string {
+		return $this->scheduleSecret;
+	}
+
 	public function expectReply(bool $v) {
 		$this->expectReply = $v;
 		if($v) {
@@ -156,7 +164,7 @@ class Participant extends Property
 	}
 
 	public function isFree(\DateTimeInterface $start, \DateTimeInterface $end) : bool {
-		$result = BusyPeriod::fetch($this->id, $start->format('c'), $end->format('c'));
+		$result = BusyPeriod::fetch($this->id, $start->format('c'), $end->format('c'),!empty($this->owner) ? $this->owner->uid : null);
 		return empty($result['list']);
 	}
 

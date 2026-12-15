@@ -33,7 +33,9 @@
  * @property int $completedat // timestamp of the latest run
  * 
  */
-
+/**
+ * @deprecated - Use JMAP cron classes
+ */
 namespace GO\Base\Cron;
 
 use GO;
@@ -281,14 +283,13 @@ class CronJob extends \GO\Base\Db\ActiveRecord {
 	 */
 	private function _calculateNextRun(){
 		$completeExpression = new \GO\Base\Util\Cron($this->_buildExpression());
-		return $completeExpression->getNextRunDate()->getTimestamp();
+		// Use the system time zone like the new framework cron jobs. The PHP time zone is UTC during an upgrade.
+		return $completeExpression->getNextRunDate('now', 0, false, go()->getSettings()->defaultTimezone)->getTimestamp();
 	}
 	
 	public function run(){
 		GO::session()->runAsRoot();
 		GO::debug('CRONJOB ('.$this->name.') START : '.date('d-m-Y H:i:s'));
-
-		ob_start();
 
 		if($this->_prepareRun()){
 
@@ -349,15 +350,7 @@ class CronJob extends \GO\Base\Db\ActiveRecord {
 				
 				\GO\Base\Mail\AdminNotifier::sendMail("CronJob ".$this->name." failed at " . go()->getSettings()->URL, "EXCEPTION: ". $e->getMessage());
 
-				$this->error = date('c') . ": " .(string)$e;
-
-			}
-
-			$output = ob_get_contents();
-			ob_end_clean();
-
-			if(!empty($output)) {
-				echo get_class($this) . " output: \n\n" . $output . "\n---\n\n";
+				$this->error = date('c') . ": " . $e;
 			}
 			
 			$this->_finishRun($failed);

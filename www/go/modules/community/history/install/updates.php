@@ -61,3 +61,6 @@ $updates['202506122116'][] = function() {
 		->update("history_log_entry", ['aclId' => $aclId], (new \go\core\db\Query())->where("aclId", "=", null))
 		->execute();
 };
+
+$updates['202612141323'][] = "alter table history_log_entry
+    modify description varchar(384) null";

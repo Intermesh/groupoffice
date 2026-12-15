@@ -277,32 +277,20 @@ class File extends Base{
 	 */
 	public function mimeType()
 	{
-		$types = file_get_contents(__DIR__ . '/mime.types');
-
-		if($this->extension()!='')
-		{			
-
-			$pos = stripos($types, ' '.$this->extension());
-
-			if($pos)
-			{
-				$pos++;
-
-				$start_of_line = \GO\Base\Util\StringHelper::rstrpos($types, "\n", $pos);
-				$end_of_mime = strpos($types, ' ', $start_of_line);
-				$mime = substr($types, $start_of_line+1, $end_of_mime-$start_of_line-1);
-
-				return $mime;
-			}
+		$contentType = \go\core\fs\File::contentTypeOfExtension($this->extension());
+		if(isset($contentType)) {
+			return $contentType;
 		}
 
 		//if($this->exists()){ Don't use exists function because MemoryFile returns true but it does not exist on disk
 		if(file_exists($this->path())){
 			if(function_exists('finfo_open')){
-					$finfo    = finfo_open(FILEINFO_MIME);
-					$mimetype = finfo_file($finfo, $this->path());
+				$finfo    = finfo_open(FILEINFO_MIME);
+				$mimetype = finfo_file($finfo, $this->path());
+				if(version_compare(PHP_VERSION, '8.5.0') < 0) {
 					finfo_close($finfo);
-					return $mimetype;
+				}
+				return $mimetype;
 			}elseif(function_exists('mime_content_type'))
 			{
 				return mime_content_type($this->path());
@@ -388,6 +376,10 @@ class File extends Base{
 			}
 		}
 		
+		if(!\go\core\fs\FileSystemObject::isValidName($newFileName)) {
+			throw new \InvalidArgumentException("Invalid file name");
+		}
+
 		$newPath = $destination->path().'/'.$newFileName;
 		
 		if($appendNumberToNameIfDestinationExists){
@@ -470,6 +462,10 @@ class File extends Base{
 		if(!$newFileName)
 			$newFileName=$this->name();
 			
+		if(!\go\core\fs\FileSystemObject::isValidName($newFileName)) {
+			throw new \InvalidArgumentException("Invalid file name");
+		}
+
 		$newPath = $destinationFolder->path().'/'.$newFileName;
 		\GO::debug('copy: '.$this->path.' > '.$newPath);
 		

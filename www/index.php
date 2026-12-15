@@ -1,152 +1,179 @@
 <?php
 
-use go\core\model\Token;
-use go\core\http\Request;
-use go\core\ErrorHandler;
+// Block Apple's exchange accounts that will create a massive amount of requests on the server if we don't stop it here
+$ua = $_SERVER['HTTP_USER_AGENT'] ?? '';
 
-use go\core\http\Response;
-use go\modules\business\license\model\License;
-
-/**
- * Copyright Intermesh
- *
- * This file is part of Group-Office. You should have received a copy of the
- * Group-Office license along with Group-Office. See the file /LICENSE.TXT
- *
- * If you have questions write an e-mail to info@intermesh.nl
- *
- * @copyright Copyright Intermesh
- * @version $Id: index.php 8246 2011-10-05 13:55:38Z mschering $
- * @author Merijn Schering <mschering@intermesh.nl>
- */
-
-//$root = dirname(__FILE__).'/';
-
-/**
- * This file loads the web client
- */
-
-
-function errorHander($e) {
-	if(!Request::get()->isXHR() && (empty($_REQUEST['r']) || $_REQUEST['r'] != 'maintenance/upgrade')) {
-		
-		$msg = ErrorHandler::logException($e);
-
-		if(go()->getDebugger()->enabled || headers_sent()) {
-
-			echo "DEBUGGER: Showing error message because debug is enabled. Normally we would have redirected to install. I you're doing a fresh install and your database is empty then you can safely ignore this.:<br /><br />";
-			echo $msg;
-			echo "<pre>" . $e->getTraceAsString() . "</pre>";
-			echo '<br /><br /><a href="install/">Click here to launch the installer</a>';
-			exit();
-		}
-
-    header('Location: install/');				
-    exit();
-  } else
-  {
-		echo "<h1>Fatal error</h1>";
-		echo "<pre>";
-    echo $e->getMessage();
-	  if(go()->getDebugger()->enabled) {
-		  echo $e->getTraceAsString();
-	  }
-		echo "</pre>";
-  }
+if (str_starts_with($ua, 'AppleExchangeWebServices')) {
+    http_response_code(404);
+    exit;
 }
 
+// Routes of the old framework moved to legacy.php. Older URLs like "?r=email/message/mailto" of registered mailto
+// handlers, bookmarks and links in e-mails still point here. 307 keeps the method and body of a POST. An empty "r" is
+// part of the external URLs of GO::createExternalUrl(), which the web client handles.
+if(!empty($_REQUEST['r'])) {
+	header('Location: legacy.php?' . $_SERVER['QUERY_STRING'], true, 307);
+	exit;
+}
+
+require_once('vendor/autoload.php');
+use go\core\App;
+use go\core\jmap\State;
+use go\core\webclient\Startup;
 
 try {
-  //initialize autoloading of library
-  require('GO.php');  
-	
-
-
-	//check if GO is installed
-	if(empty($_REQUEST['r']) && PHP_SAPI!='cli'){
-
-        //fire index event before version check so multi instance can check if it exists before comparing versions
-        go()->fireEvent(\go\core\App::EVENT_INDEX);
-
-        if(go()->getSettings()->databaseVersion != go()->getVersion()) {
-
-            require('views/Extjs3/externalHeader.php');
-
-            echo "<h1>". go()->t("Service unavailable") . "</h1>";
-            echo "<p>". go()->t("The system is not available because an update is currently being installed. Please try again later.") . "</p>";
-
-            require('views/Extjs3/externalFooter.php');
-            exit();
-        }
-
-        if(!empty(go()->getSettings()->license) && !License::isValid()) {
-	        require('views/Extjs3/externalHeader.php');
-            echo "<h1>Invalid license</h1>";
-            echo "<p>" . License::$validationError. "</p>";
-	        require('views/Extjs3/externalFooter.php');
-            exit();
-        }
-
-		//Server manager uses this when directly signing in
-		if(!empty($_POST['accessToken'])) {
-			$old = date_default_timezone_get();
-			date_default_timezone_set('UTC');
-			//used for direct token login from multi_instance module
-			//this token is used in Extjs3.clientSettings() too
-			$token = Token::find()->where('accessToken', '=', $_POST['accessToken'])->single();
-			if($token) {
-
-                go()->getAuthState()->setToken($token);
-				$token->setAuthenticated();
-				$token->setCookie();
-
-			} else
-			{
-				unset($_POST['accessToken']);
-			}
-
-			date_default_timezone_set($old);
-		}
-
-        // Process remember me persistent cookie
-        if($_SERVER['REQUEST_METHOD'] == "GET" && !go()->getAuthState()->isAuthenticated() && ($rememberMe = \go\core\model\RememberMe::verify())) {
-            $rememberMe->setCookie();
-
-            $token = new Token();
-            $token->userId = $rememberMe->userId;
-            go()->getAuthState()->setToken($token);
-            $token->setAuthenticated();
-            $token->setCookie();
-
-            //for default_scripts.php to pass accessToken to script
-            $_POST['accessToken'] = $token->accessToken;
-        }
-
-
-
-
-	}
-
-	GO::router()->runController();
-
-} catch(\go\core\exception\RememberMeTheft $e) {
-	$tp = \go\core\webclient\Extjs3::get()->getThemePath();
-	require($tp .'pageHeader.php');
-	?>
-	<section>
-			<fieldset>
-				<h1><?= go()->t("Security warning"); ?></h1>
-				<p><?= go()->t("It looks like someone might have had unauthorized access to your account. You have been logged out everywhere. Please reset your password immediately."); ?></p>
-				<a class="button primary right" href="<?= \go\core\webclient\Extjs3::get()->getBaseUrl(); ?>"><?= go()->t('Continue'); ?></a>
-			</fieldset>
-	</section>
-	<?php
-	require($tp .'pageFooter.php');
-} catch(Error $e) {
-  errorHander($e);  
-} catch(Exception $e) {
-  errorHander($e);  
+	App::get()->setAuthState(new State());
+	// Shows a page when the system is unavailable, and logs in with a token of the server manager or the remember me cookie
+	Startup::run();
+} catch(Throwable $e) {
+	Startup::handleException($e);
+	exit();
 }
 
+// Relative URL to GO Without the path and query of the request, eg. "?oauthConsent=1" or "index.php?lang=nl"
+$baseUrl = \go\core\webclient\Extjs3::get()->getRelativeUrl();
+
+// Before any output, because ?SET_LANGUAGE= sets the language cookie
+$isoCode = go()->getLanguage()->getIsoCode();
+// The language chosen on the login screen
+if(isset($_GET['lang']) && go()->getLanguage()->setLanguage($_GET['lang']) !== false) {
+	$isoCode = go()->getLanguage()->getIsoCode();
+}
+$textDirection = go()->getLanguage()->getTextDirection();
+
+?>
+
+<!DOCTYPE html>
+<html lang="<?= htmlspecialchars($isoCode) ?>" dir="<?= htmlspecialchars($textDirection) ?>" style="height:100%">
+<head>
+    <title>GroupOffice</title>
+    <script>
+			var BaseHref = "<?= $baseUrl ?>";
+    </script>
+
+    <script type="importmap">
+		<?php
+
+        // Relative paths are cached, because the base URL depends on the request. Not cached when debugging, so
+        // rebuilt scripts get a new version straight away. Upgrades and installs flush the cache.
+        $importMap = go()->getDebugger()->enabled ? null : go()->getCache()->get("gouiImportMap");
+
+        if(!$importMap) {
+            $gouiScript = "node_modules/@intermesh/goui/dist/index.js";
+            $coreScript = "node_modules/@intermesh/groupoffice-core/dist/index.js";
+            $importMap = [
+                    "@intermesh/goui" => $gouiScript ."?v=" . filemtime(__DIR__ . '/' . $gouiScript),
+                    "@intermesh/groupoffice-core" => $coreScript . "?v=" . filemtime(__DIR__ . '/' . $coreScript)
+            ];
+
+            // All modules on disk, not only installed ones, because code may import from a module that is not installed.
+            // Legacy modules in "modules/" use the "legacy" package in their specifier, eg. "@intermesh/legacy-email".
+            $scripts = array_merge(
+                    glob(__DIR__ . "/go/modules/*/*/views/goui/dist/Index.js") ?: [],
+                    glob(__DIR__ . "/modules/*/views/goui/dist/Index.js") ?: []
+            );
+
+            foreach($scripts as $script) {
+                $relativePath = substr($script, strlen(__DIR__) + 1);
+                $parts = explode("/", $relativePath);
+                $specifier = $parts[0] == "go" ? $parts[2] . "-" . $parts[3] : "legacy-" . $parts[1];
+
+                $importMap["@intermesh/" . $specifier] = $relativePath . "?v=" . filemtime($script);
+            }
+
+            if(!go()->getDebugger()->enabled) {
+                go()->getCache()->set("gouiImportMap", $importMap);
+            }
+        }
+
+        $importMap = array_map(fn($url) => $baseUrl . $url, $importMap);
+
+        ?>
+        {
+            "imports": <?= json_encode($importMap); ?>
+        }
+    </script>
+
+    <script src="views/Extjs3/javascript/ext-base-debug.js"></script>
+    <script src="views/Extjs3/javascript/ext-all-debug.js"></script>
+    <!-- The language and its version are in the URL, because the browser caches the translations for a year -->
+    <script src="views/Extjs3/lang.php?lang=<?= urlencode($isoCode) ?>&amp;v=<?= \go\core\webclient\Extjs3::get()->getLanguageJS()->getModifiedAt()->format("U") ?>"></script>
+<!--    <script src="views/goui/legacyscripts.php"></script>-->
+
+    <script type="module" src="views/goui/dist/Index.js?v=<?= filemtime(__DIR__ . '/views/goui/dist/Index.js'); ?>"></script>
+
+<?php
+    $title = htmlspecialchars(go()->getSettings()->title);
+    $primaryColor = htmlspecialchars(!empty(go()->getSettings()->primaryColor) ? '#' . go()->getSettings()->primaryColor : 'rgb(22, 82, 161)');
+    $favicon = go()->getConfig()['favicon'] ?? null;
+    $faviconUrl = "views/Extjs3/themes/Paper/img/favicon/";
+    ?>
+    <meta name="theme-color" content="<?= $primaryColor ?>" data-light-color="<?= $primaryColor ?>">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="HandheldFriendly" content="true">
+    <meta name="apple-mobile-web-app-capable" content="no">
+    <meta name="apple-mobile-web-app-title" content="<?= $title ?>">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black">
+    <meta name="msapplication-TileColor" content="<?= $primaryColor ?>">
+
+<?php if(!empty($favicon)): ?>
+    <link rel="icon" type="image/x-icon" href="<?= htmlspecialchars($favicon) ?>">
+<?php else: ?>
+    <link rel="icon" type="image/x-icon" href="./favicon.ico">
+    <link rel="icon" type="image/png" sizes="32x32" href="<?= $faviconUrl ?>favicon-32x32.png">
+    <link rel="icon" type="image/png" sizes="16x16" href="<?= $faviconUrl ?>favicon-16x16.png">
+    <link rel="apple-touch-icon" sizes="180x180" href="<?= $faviconUrl ?>apple-touch-icon.png">
+    <link rel="manifest" href="views/site.webmanifest">
+    <link rel="mask-icon" href="<?= $faviconUrl ?>safari-pinned-tab.svg" color="#888888">
+<?php endif; ?>
+
+    <link rel="stylesheet" media="print,screen" href="views/Extjs3/themes/Paper/style.css">
+    <link rel="stylesheet" href="node_modules/@intermesh/groupoffice-core/dist/groupoffice.css">
+    <link rel="stylesheet" href="views/Extjs3/css.php">
+<?php if(!empty(go()->getConfig()['custom_css_url'])): ?>
+    <link rel="stylesheet" href="<?= htmlspecialchars(go()->getConfig()['custom_css_url']) ?>">
+<?php endif; ?>
+<?php
+    // Custom logos of the system settings. The blob ID is added for caching only.
+    $logoId = go()->getSettings()->logoId;
+    $logoIdDark = go()->getSettings()->logoIdDark;
+    if(!empty($logoId) || !empty($logoIdDark)): ?>
+    <style>
+<?php if(!empty($logoId)): ?>
+        .groupoffice-logo, .login-overlay:after {
+            background-image: url("api/page.php/core/logo?v=<?= urlencode($logoId) ?>");
+        }
+<?php endif; ?>
+<?php if(!empty($logoIdDark)): ?>
+        .dark .groupoffice-logo, .dark .login-overlay:after {
+            background-image: url("api/page.php/core/logo/dark?v=<?= urlencode($logoIdDark) ?>");
+        }
+<?php endif; ?>
+    </style>
+<?php endif; ?>
 
 
+<!--    <meta http-equiv="Content-Security-Policy"-->
+<!--          content="default-src 'self' data:; style-src 'unsafe-inline' 'self'; script-src 'self'; child-src 'none'; connect-src 'self'; img-src data: blob: 'self'">-->
+
+<body id="goui" style="height:100%"><script>
+	// The color scheme of the user straight away, instead of when go.User has loaded the user. Otherwise the page and
+	// the status bar of an installed app show the light theme first. The server can't read the color scheme: iOS drops
+	// the session cookie when the app is closed. go.User stores it.
+	(function() {
+		// The compact theme makes everything smaller. applyTheme() of groupoffice-core stores the theme.
+		if(localStorage.getItem('theme') === 'Compact') {
+			document.documentElement.classList.add('compact');
+		}
+
+		var scheme = localStorage.getItem('themeColorScheme');
+		if(!scheme) {
+			return;
+		}
+		document.body.classList.add(scheme);
+		if(scheme === 'dark' || (scheme === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
+			document.body.classList.add('dark');
+			document.querySelector('meta[name="theme-color"]').content = '#202020';
+		}
+	})();
+</script></body>

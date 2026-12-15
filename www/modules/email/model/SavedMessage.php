@@ -63,6 +63,66 @@ class SavedMessage extends ComposerMessage
 	}
 
 	/**
+	 * Reads a MIME file that the client asked for and creates a SavedMessage model from it.
+	 *
+	 * A file in the file storage must be either a file in the files module or a linked e-mail (savemailas module, stored
+	 * in file_storage_path/email) that the current user may read. A temporary file is always in the current user's own
+	 * temporary folder, because \GO::config()->tmpdir is that folder.
+	 *
+	 * Use {@see createFromMimeFile()} for paths that don't come from the client.
+	 *
+	 * @param mixed $path Relative path from file_storage_path or tmpdir where the MIME file is stored
+	 * @param bool $isTempFile Indicates if path it relative from tmpdir or file_storage_path
+	 * @param bool $preserveHtmlStyle
+	 * @return SavedMessage|null
+	 * @throws \GO\Base\Exception\AccessDenied
+	 */
+	public function createFromReadableMimeFile($path, bool $isTempFile = false, bool $preserveHtmlStyle = true): ?SavedMessage
+	{
+		if(!is_string($path) || $path === '') {
+			throw new \GO\Base\Exception\AccessDenied();
+		}
+
+		if(!$isTempFile) {
+			$path = $this->findReadableMimeFilePath($path);
+			(new \GO\Base\Fs\File(\GO::config()->file_storage_path . $path))->checkFileStoragePath();
+		}
+
+		return $this->createFromMimeFile($path, $isTempFile, $preserveHtmlStyle);
+	}
+
+	/**
+	 * Get the path of a MIME file in the file storage that the current user may read
+	 *
+	 * @param string $path Relative path from file_storage_path
+	 * @return string The path of the file or linked e-mail, relative from file_storage_path
+	 * @throws \GO\Base\Exception\AccessDenied Also when the file doesn't exist, so it can't be used to find files
+	 */
+	private function findReadableMimeFilePath(string $path): string
+	{
+		if(\GO::modules()->isInstalled('files')) {
+			try {
+				return \GO\Files\Model\File::model()->findReadableByPath($path)->path;
+			} catch(\GO\Base\Exception\AccessDenied $e) {
+				// may be a linked e-mail
+			}
+		}
+
+		// The same message can be linked more than once with different permissions. findByAttribute() ignores them, so
+		// check every link.
+		if(\GO::modules()->isInstalled('savemailas')) {
+			$linkedEmails = \GO\Savemailas\Model\LinkedEmail::model()->findByAttribute('path', $path);
+			foreach($linkedEmails as $linkedEmail) {
+				if($linkedEmail->checkPermissionLevel(\GO\Base\Model\Acl::READ_PERMISSION)) {
+					return $linkedEmail->path;
+				}
+			}
+		}
+
+		throw new \GO\Base\Exception\AccessDenied();
+	}
+
+	/**
 	 * Reads MIME data and creates a SavedMessage model from it.
 	 * @param string $mimeData The MIME data string.
 	 * @param bool $preserveHtmlStyle
@@ -131,7 +191,9 @@ class SavedMessage extends ComposerMessage
 			$this->_tmpDir=\GO::config()->tmpdir.'saved_messages/'.md5(serialize($this->attributes)).'/';
 
 			$dir = new \GO\Base\Fs\Folder($this->_tmpDir);
+			$old = File::setAllowDeletes(true);
 			$dir->delete();
+			File::setAllowDeletes($old);
 			$dir->create();
 		}
 		
@@ -200,50 +262,7 @@ class SavedMessage extends ComposerMessage
 					
 				} else {
 					//attachment
-
-					if (!empty($part->ctype_parameters['name'])) {
-						$filename = $part->ctype_parameters['name'];
-					} elseif (!empty($part->d_parameters['filename'])) {
-						$filename = $part->d_parameters['filename'];
-					} elseif (!empty($part->d_parameters['filename*'])) {
-						$filename = $part->d_parameters['filename*'];
-					} else {
-						$filename = uniqid(time());
-					}
-
-					$mime_type = $part->ctype_primary . '/' . $part->ctype_secondary;
-
-					if (isset($part->headers['content-id'])) {
-						$content_id = trim($part->headers['content-id']);
-						if (strpos($content_id, '>')) {
-							$content_id = substr($part->headers['content-id'], 1, strlen($part->headers['content-id']) - 2);
-						}
-					} else {
-						$content_id='';						
-					}
-
-					$filename = File::stripInvalidChars($filename);
-					
-					$f = new \GO\Base\Fs\File($filename);
-					
-					$a = new MessageAttachment();										
-					$a->name=$filename;
-					$a->number=$part_number_prefix.$part_number;
-					$a->content_id=$content_id;
-					$a->mime=$mime_type;
-					if(!empty($part->body)){
-						$tmp_file = new \GO\Base\Fs\File($this->_getTempDir(). \GO\Base\Fs\File::stripInvalidChars($filename));
-						$tmp_file->appendNumberToNameIfExists();						
-						$tmp_file->putContents($part->body);
-						
-						$a->setTempFile($tmp_file);
-					}					
-
-					$a->index=count($this->attachments);
-					$a->encoding = isset($part->headers['content-transfer-encoding']) ? $part->headers['content-transfer-encoding'] : '';
-					$a->disposition = isset($part->disposition) ? $part->disposition : '';
-		
-					$this->addAttachment($a);
+					$this->_parseAtachment($part, $part_number_prefix.$part_number);
 					
 				}
 
@@ -256,7 +275,10 @@ class SavedMessage extends ComposerMessage
 			$charset = isset($structure->ctype_parameters['charset']) ? $structure->ctype_parameters['charset'] : 'UTF-8';
 			$text_part = \GO\Base\Util\StringHelper::clean_utf8( $structure->body,$charset);
 			//convert text to html
-			if (stripos($structure->ctype_secondary, 'plain') !== false) {
+			if(stripos($structure->ctype_primary, 'text') === false){
+				$this->_parseAtachment($structure, '1');
+				$text_part = '';
+			} else if (stripos($structure->ctype_secondary, 'plain') !== false) {
 				$this->extractUuencodedAttachments($text_part);
 				$text_part = nl2br($text_part);
 			}else{
@@ -266,6 +288,52 @@ class SavedMessage extends ComposerMessage
 			
 			$this->_loadedBody .= $text_part;
 		}
+	}
+
+	private function _parseAtachment($part , $number) {
+		if (!empty($part->ctype_parameters['name'])) {
+			$filename = $part->ctype_parameters['name'];
+		} elseif (!empty($part->d_parameters['filename'])) {
+			$filename = $part->d_parameters['filename'];
+		} elseif (!empty($part->d_parameters['filename*'])) {
+			$filename = $part->d_parameters['filename*'];
+		} else {
+			$filename = uniqid(time());
+		}
+
+		$mime_type = $part->ctype_primary . '/' . $part->ctype_secondary;
+
+		if (isset($part->headers['content-id'])) {
+			$content_id = trim($part->headers['content-id']);
+			if (strpos($content_id, '>')) {
+				$content_id = substr($part->headers['content-id'], 1, strlen($part->headers['content-id']) - 2);
+			}
+		} else {
+			$content_id='';
+		}
+
+		$filename = File::stripInvalidChars($filename);
+
+		$f = new \GO\Base\Fs\File($filename);
+
+		$a = new MessageAttachment();
+		$a->name=$filename;
+		$a->number=$number;
+		$a->content_id=$content_id;
+		$a->mime=$mime_type;
+		if(!empty($part->body)){
+			$tmp_file = new \GO\Base\Fs\File($this->_getTempDir(). \GO\Base\Fs\File::stripInvalidChars($filename));
+			$tmp_file->appendNumberToNameIfExists();
+			$tmp_file->putContents($part->body);
+
+			$a->setTempFile($tmp_file);
+		}
+
+		$a->index=count($this->attachments);
+		$a->encoding = isset($part->headers['content-transfer-encoding']) ? $part->headers['content-transfer-encoding'] : '';
+		$a->disposition = isset($part->disposition) ? $part->disposition : '';
+
+		$this->addAttachment($a);
 	}
 
 	private function _hasHtmlPart($structure)

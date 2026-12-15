@@ -9,7 +9,8 @@
 	color: #febf35;
 }
 
-.go-addressbook-index-row:not(:first-child):before {
+// ::after, because the grid paints the row colour on ::before
+.go-addressbook-index-row:not(:first-child)::after {
 	content: '';
 	top: dp(-8);
 	position:absolute;

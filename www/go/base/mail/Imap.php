@@ -6,6 +6,8 @@ use Exception;
 use GO;
 use GO\Base\Fs\File;
 use GO\Base\Mail\Exception\ImapAuthenticationFailedException;
+use GO\Base\Mail\Exception\ImapNoResponseException;
+use go\core\ErrorHandler;
 use go\core\util\DateTime;
 
 class Imap extends ImapBodyStruct
@@ -37,7 +39,7 @@ class Imap extends ImapBodyStruct
 	/**
 	 * @var null|string
 	 */
-	private $token;
+	private $token = null;
 
 	var $selected_mailbox=false;
 
@@ -52,6 +54,12 @@ class Imap extends ImapBodyStruct
 	var $permittedFlags = false;
 
 	public $ignoreInvalidCertificates = false;
+
+	/**
+	 * Seconds to wait for the reply to the login. Longer than $timeout, because a mail server can take a while
+	 * to set up a new mailbox at its first login.
+	 */
+	public int $loginTimeout = 60;
 
 	public static $systemFlags = array(
 		'Seen',
@@ -68,12 +76,20 @@ class Imap extends ImapBodyStruct
 
 	public function __destruct()
 	{
-		$this->disconnect();
+		// An exception thrown in a destructor at the end of a request is fatal and turns a successful
+		// response into a server error. The socket is closed by disconnect() anyway.
+		try {
+			$this->disconnect();
+		} catch (\Throwable $e) {
+			error_log("IMAP disconnect failed for " . $this->username . '@' . $this->server . ': ' . $e->getMessage());
+		}
 	}
 
 	public function checkConnection() :bool
 	{
-		if (!is_resource($this->handle)){
+		if (!is_resource($this->handle) || $this->state !== 'authed'){
+			// an open socket of a failed login is not a usable session
+			$this->closeSocket();
 			return $this->connect(
 							$this->server,
 							$this->port,
@@ -113,7 +129,7 @@ class Imap extends ImapBodyStruct
 		$this->starttls = $starttls;
 		$this->auth = strtolower($auth);
 
-		if ($token) {
+		if (isset($token)) {
 			$this->token = $token;
 		}
 
@@ -141,14 +157,43 @@ class Imap extends ImapBodyStruct
 		if (!is_resource($this->handle)) {
 			throw new \Exception('Failed to open socket #' . $errorno . '. ' . $errorstr);
 		}
-		stream_set_timeout($this->handle, 10);
+		stream_set_timeout($this->handle, $this->timeout);
 //		$this->metadata = stream_get_meta_data($this->handle); // for debugging purposes
 		$greeting = trim(fgets($this->handle, 8192));
 //		$this->handleGreeting($greeting);
 		if (self::$debug && $greeting) {
 			go()->debug('S: ' . $greeting);
 		}
-		return $this->authenticate($username, $password);
+
+		try {
+			$authed = $this->authenticate($username, $password);
+		} catch (\Throwable $e) {
+			$this->closeSocket();
+			throw $e;
+		}
+
+		if (!$authed) {
+			$this->closeSocket();
+		}
+		return $authed;
+	}
+
+	/**
+	 * Close the socket without the LOGOUT exchange and reset the connection state
+	 */
+	protected function closeSocket(): void
+	{
+		if (is_resource($this->handle)) {
+			@fclose($this->handle);
+		}
+		$this->handle = false;
+		$this->state = 'disconnected';
+		$this->selected_mailbox = false;
+	}
+
+	private function reconnect() {
+		$this->disconnect();
+		return $this->connect($this->server, $this->port, $this->username, $this->password, $this->ssl, $this->starttls, $this->auth, $this->token);
 	}
 
 //	private function handleGreeting($greeting) {
@@ -174,19 +219,20 @@ class Imap extends ImapBodyStruct
 	public function disconnect() :bool
 	{
 		if (is_resource($this->handle)) {
-			$command = "LOGOUT\r\n";
-			$this->send_command($command);
-			$this->state = 'disconnected';
-			$result = $this->get_response();
-			$this->check_response($result);
-			fclose($this->handle);
+			try {
+				$command = "LOGOUT\r\n";
+				$this->send_command($command);
+				$this->state = 'disconnected';
+				$result = $this->get_response();
+				$this->check_response($result);
+			} finally {
+				// always release the socket, also when the LOGOUT exchange fails
+				$this->closeSocket();
+			}
 
 			foreach($this->errors as $error){
 				error_log("IMAP error ". $this->username .'@' . $this->server .': ' . $error);
 			}
-
-			$this->handle=false;
-			$this->selected_mailbox=false;
 
 			return true;
 		}
@@ -208,7 +254,6 @@ class Imap extends ImapBodyStruct
 	 * @return bool
 	 * @throws \Exception|ImapAuthenticationFailedException
 	 */
-
 	private function authenticate(string $username, string $pass): bool
 	{
 		if ($this->starttls) {
@@ -219,7 +264,7 @@ class Imap extends ImapBodyStruct
 			if (!empty($response)) {
 				$end = array_pop($response);
 				if (substr($end, 0, strlen('A' . $this->command_count . ' OK')) == 'A' . $this->command_count . ' OK') {
-					if (!stream_socket_enable_crypto($this->handle, true, STREAM_CRYPTO_METHOD_TLS_CLIENT)) {
+					if (!stream_socket_enable_crypto($this->handle, true, STREAM_CRYPTO_METHOD_ANY_CLIENT)) {
 						throw new \Exception("Failed to enable TLS on socket");
 					}
 				} else {
@@ -252,17 +297,27 @@ class Imap extends ImapBodyStruct
 
 			case 'xoauth2': // TODO: ???
 				$login = 'A'.$this->command_number().' AUTHENTICATE XOAUTH2 ' . $pass . "\r\n";
+				$this->assertSingleLineCommand($login);
 				$this->commands[trim(str_replace($pass, 'xxxx', $login))] = \GO\Base\Util\Date::getmicrotime();
 				fputs($this->handle, $login);
 				break;
 
 			default:
 				$login = 'A' . $this->command_number() . ' LOGIN "' . $this->_escape($username) . '" "' . $this->_escape($pass) . "\"\r\n";
+				$this->assertSingleLineCommand($login);
 				$this->commands[trim(str_replace($pass, 'xxxx', $login))] = \GO\Base\Util\Date::getmicrotime();
 				fputs($this->handle, $login);
 				break;
 		}
+		// A mail server can take a while to set up a new mailbox at its first login. OAuth2 replies to a
+		// failed login with a continuation request and waits, so it keeps the normal timeout.
+		$timeout = in_array(strtolower($this->auth), ['googleoauth2', 'azure', 'xoauth2']) ? $this->timeout : $this->loginTimeout;
+		stream_set_timeout($this->handle, $timeout);
 		$res = $this->get_response();
+		$timedOut = stream_get_meta_data($this->handle)['timed_out'];
+		stream_set_timeout($this->handle, $this->timeout);
+
+		$this->assertLoginReply($res, $username, $timedOut, $timeout);
 
 		$authed = false;
 		if (is_array($res) && !empty($res)) {
@@ -282,6 +337,7 @@ class Imap extends ImapBodyStruct
 					$this->banner = $res[0];
 				}
 			}
+
 			if (stristr($response, 'A' . $this->command_count . ' OK')) {
 				$authed = true;
 				$this->state = 'authed';
@@ -289,10 +345,56 @@ class Imap extends ImapBodyStruct
 //				$this->handleGreeting($response);
 			}else
 			{
+				// Azure quirck workaround :(
+				// https://techcommunity.microsoft.com/discussions/outlookgeneral/microsoft-exchange-server-error-user-is-authenticated-but-not-connected-/3747957
+				if(str_contains($response,'User is authenticated but not connected')) {
+					ErrorHandler::log("AZURE QUIRCK");
+					sleep(2);
+					return $this->reconnect();
+				}
+
+				ErrorHandler::log("IMAP AUTHENTICATION FAILED: $response");
+				ErrorHandler::log($this->last_error(false));
+
 				throw new ImapAuthenticationFailedException('Authentication failed for user '.$username.' on IMAP server '.$this->server);
 			}
 		}
 		return $authed;
+	}
+
+	/**
+	 * Check that the server answered the login at all
+	 *
+	 * Without a reply the server didn't answer in time or closed the connection. That isn't an authentication
+	 * failure, because the credentials may be right.
+	 *
+	 * @param mixed $res The result of get_response()
+	 * @param string $username
+	 * @param bool $timedOut The read timed out
+	 * @param int $timeout The seconds that were waited
+	 * @throws ImapNoResponseException
+	 */
+	private function assertLoginReply($res, string $username, bool $timedOut, int $timeout): void
+	{
+		foreach ((array) $res as $line) {
+			if (is_string($line) && trim($line) !== '') {
+				return;
+			}
+		}
+
+		ErrorHandler::log("IMAP NO LOGIN REPLY for " . $username . '@' . $this->server . ($timedOut ? ': timed out after ' . $timeout . ' seconds' : ': connection closed'));
+
+		if ($timedOut) {
+			throw new ImapNoResponseException(strtr(
+				go()->t("The IMAP server {server} didn't answer the login of {username} within {seconds} seconds. Please try again later."),
+				['{server}' => $this->server, '{username}' => $username, '{seconds}' => $timeout]
+			));
+		}
+
+		throw new ImapNoResponseException(strtr(
+			go()->t("The IMAP server {server} closed the connection during the login of {username}. Please try again later."),
+			['{server}' => $this->server, '{username}' => $username]
+		));
 	}
 
 	private function _escape(string $str) :string
@@ -386,6 +488,11 @@ class Imap extends ImapBodyStruct
 		$mailbox = $this->addslashes($this->utf7_encode($mailbox));
 		$this->clean($mailbox, 'mailbox');
 
+		$identifier = $this->quoteAclIdentifier($identifier);
+		if(!preg_match('/^[a-z0-9]*$/', $permissions)) {
+			throw new \Exception("INVALID IMAP INPUT DETECTED: permissions: " . $permissions);
+		}
+
 		$command = "SETACL \"$mailbox\" $identifier $permissions\r\n";
 		//throw new \Exception($command);
 		$this->send_command($command);
@@ -395,9 +502,24 @@ class Imap extends ImapBodyStruct
 		return $this->check_response($response);
 	}
 
+	/**
+	 * Quote the user or group name of an ACL command as an IMAP string
+	 *
+	 * @param string $identifier
+	 * @return string
+	 * @throws Exception when it contains a line break
+	 */
+	private function quoteAclIdentifier(string $identifier): string
+	{
+		$this->clean($identifier, 'mailbox');
+		return '"' . $this->_escape($identifier) . '"';
+	}
+
 	public function delete_acl($mailbox, $identifier){
 		$mailbox = $this->addslashes($this->utf7_encode($mailbox));
 		$this->clean($mailbox, 'mailbox');
+
+		$identifier = $this->quoteAclIdentifier($identifier);
 
 		$command = "DELETEACL \"$mailbox\" $identifier\r\n";
 		$this->send_command($command);
@@ -440,11 +562,21 @@ class Imap extends ImapBodyStruct
 		if(strtoupper($mailboxName)=="INBOX"){
 			return true;
 		} else {
-			if(!isset($this->_subscribedFoldersCache[$this->server.$this->username])){
-				$this->_subscribedFoldersCache[$this->server.$this->username] = $this->list_folders(true, false, '', '*');
-			}
-			return isset($this->_subscribedFoldersCache[$this->server.$this->username][$mailboxName]);
+			return isset($this->get_subscribed_folders()[$mailboxName]);
 		}
+	}
+
+	/**
+	 * Get all subscribed folders indexed by name. The result is cached for this connection.
+	 *
+	 * @return array
+	 */
+	public function get_subscribed_folders() :array
+	{
+		if(!isset($this->_subscribedFoldersCache[$this->server.$this->username])){
+			$this->_subscribedFoldersCache[$this->server.$this->username] = $this->list_folders(true, false, '', '*');
+		}
+		return $this->_subscribedFoldersCache[$this->server.$this->username];
 	}
 
 	public function list_folders($listSubscribed=true, $withStatus=false, $namespace='', $pattern='*', $isRoot=false)
@@ -1106,11 +1238,12 @@ class Imap extends ImapBodyStruct
 //		\GO::debug("server_side_sort($sort, $reverse, $filter)");
 
 		$this->clean($sort, 'keyword');
+		$this->clean(trim($filter), 'search_str');
 
 		$charset = $forceAscii || !\GO\Base\Util\StringHelper::isUtf8($filter) ? 'US-ASCII' : 'UTF-8';
 
 		$command = 'UID SORT ('.$sort.') '.$charset.' '.trim($filter)."\r\n";
-		
+
 		$this->send_command($command);
 		$speedup = true;
 
@@ -1182,7 +1315,7 @@ class Imap extends ImapBodyStruct
 		// Check if the imap_sort_on_date flag is set. Usually this can be set when 
 		// the mailserver is a Microsoft Exchange server that 
 		// does NOT support Server Side Sort
-		
+
 		if (!\GO::config()->imap_sort_on_date) {
 			\GO::debug("imap::Config::imap_sort_on_date(false)");
 			if ($sort == 'DATE' || $sort == 'R_DATE') {
@@ -1536,7 +1669,7 @@ class Imap extends ImapBodyStruct
 						"DATE CONTENT-TYPE X-PRIORITY TO CC";
 
 		if($full_data) {
-			$command .= " BCC REPLY-TO DISPOSITION-NOTIFICATION-TO CONTENT-TRANSFER-ENCODING MESSAGE-ID REFERENCES IN-REPLY-TO";
+			$command .= " BCC REPLY-TO DISPOSITION-NOTIFICATION-TO CONTENT-TRANSFER-ENCODING MESSAGE-ID REFERENCES IN-REPLY-TO AUTO-SUBMITTED";
 		}
 
 		if(!empty($extraHeaders)) {
@@ -1550,7 +1683,7 @@ class Imap extends ImapBodyStruct
 		$res = $this->get_response(false, true);
 
 		$tags = array('UID' => 'uid', 'FLAGS' => 'flags', 'X-GM-LABELS' => 'flags', 'RFC822.SIZE' => 'size', 'INTERNALDATE' => 'internal_date');
-		$junk = array_merge(array('SUBJECT', 'FROM', 'CONTENT-TYPE', 'TO', 'CC','BCC', '(', ')', ']', 'X-PRIORITY', 'DATE','REPLY-TO','DISPOSITION-NOTIFICATION-TO','CONTENT-TRANSFER-ENCODING', 'MESSAGE-ID', 'REFERENCES', 'IN-REPLY-TO'), $extraHeaders);
+		$junk = array_merge(array('SUBJECT', 'FROM', 'CONTENT-TYPE', 'TO', 'CC','BCC', '(', ')', ']', 'X-PRIORITY', 'DATE','REPLY-TO','DISPOSITION-NOTIFICATION-TO','CONTENT-TRANSFER-ENCODING', 'MESSAGE-ID', 'REFERENCES', 'IN-REPLY-TO', 'AUTO-SUBMITTED'), $extraHeaders);
 
 		$headers = array();
 		foreach ($res as $n => $vals) {
@@ -1572,6 +1705,7 @@ class Imap extends ImapBodyStruct
 					'message_id'=>'',
 					'references'=>'',
 					'in_reply_to'=>'',
+					'auto_submitted'=>'no',
 					'content_type'=>'',
 					'content_type_attributes'=>array(),
 					'disposition_notification_to'=>'',
@@ -1681,7 +1815,7 @@ class Imap extends ImapBodyStruct
 					$message['to']=$this->mime_header_decode($message['to']);
 					$message['reply_to']=$this->mime_header_decode($message['reply_to']);
 					$message['disposition_notification_to']=$this->mime_header_decode($message['disposition_notification_to']);
-					
+
 					//remove non ascii stuff. Incredimail likes iso encoded chars too :(
 					if(isset($message['message_id'])) {
 						$message['message_id']= preg_replace('/[[:^print:]]/', '', $message['message_id']);
@@ -1695,7 +1829,9 @@ class Imap extends ImapBodyStruct
 
 					preg_match("'([^/]*)/([^ ;\n\t]*)'i", $message['content_type'], $ct);
 
-					if (isset($ct[2]) && $ct[1] != 'text' && $ct[2] != 'alternative' && $ct[2] != 'related') {
+					// A guess from the content type only. A message that is only a calendar invitation is shown with the
+					// invitation as an attachment. Invitations in a multipart/alternative message aren't detected.
+					if (isset($ct[2]) && (($ct[1] != 'text' && $ct[2] != 'alternative' && $ct[2] != 'related') || (strtolower($ct[1]) == 'text' && strtolower($ct[2]) == 'calendar'))) {
 						$message["has_attachments"] = 1;
 					}
 
@@ -1739,7 +1875,7 @@ class Imap extends ImapBodyStruct
 		}
 
 		$command = 'UID FETCH '.$uidRange.' (FLAGS INTERNALDATE)'."\r\n";
-		
+
 		$this->send_command($command);
 		$res = $this->get_response(false, false);
 
@@ -1750,9 +1886,9 @@ class Imap extends ImapBodyStruct
 
 		//remove status response
 		array_pop($res);
-		
+
 		$data = [];
-		
+
 		foreach($res as $message) {
 			//UID 17 FLAGS ( \Flagged \Seen ) INTERNALDATE 24-May-2018 13:02:43 +0000
 
@@ -1771,7 +1907,7 @@ class Imap extends ImapBodyStruct
 				return false;
 			}
 
-			if(preg_match('/INTERNALDATE ([^\s\)]+ [^\s\)]+ [^\s\)]+)/', $message, $dateMatches)) {
+			if(preg_match('/INTERNALDATE\s+([^\s\)]+ [^\s\)]+ [^\s\)]+)/', $message, $dateMatches)) {
 				$date = $dateMatches[1];
 			}else{
 				return false;
@@ -1784,7 +1920,7 @@ class Imap extends ImapBodyStruct
 			];
 
 		}
-		
+
 		return $data;
 	}
 
@@ -1807,7 +1943,7 @@ class Imap extends ImapBodyStruct
 
 			$key = 'sort_cache_'.$this->selected_mailbox['name'].'_'.$this->server.'_'.$sort_field;
 			$key .= $reverse ? '_1' : '_0';
-			
+
 			$unseenCheck = $unseen['count'].':'.$this->selected_mailbox['messages'];
 			if(!empty($this->selected_mailbox['uidnext']))
 				$unseenCheck .= ':'.$this->selected_mailbox['uidnext'];
@@ -1832,11 +1968,15 @@ class Imap extends ImapBodyStruct
 
 		\GO::debug("Count uids: ".count($uids));
 
-		if(!is_array($uids))
+		if(!is_array($uids)) {
 			return array();
+		}
 
-		if($limit>0)
-			$uids=array_slice($uids,$start, $limit);
+		$limit = (int) $limit;
+		$start = (int) $start;
+		if ($limit>0) {
+			$uids = array_slice($uids, $start, $limit);
+		}
 
 		$chunks = array_chunk($uids, 1000);
 
@@ -2261,10 +2401,10 @@ class Imap extends ImapBodyStruct
 		}
 		return $str;
 	}
-	
+
 	/**
 	 * Decode an uuencoded attachment
-	 * 
+	 *
 	 * @param int $uid
 	 * @param int $part_no
 	 * @param boolean $peek
@@ -2275,7 +2415,7 @@ class Imap extends ImapBodyStruct
 	private function _uudecode(int $uid, int $part_no, bool $peek, $fp)
 	{
 		$regex = "/(begin ([0-7]{1,3}) (.+))\n/";
-		
+
 		$body = $this->get_message_part($uid, $part_no, $peek);
 
 		if (preg_match($regex, $body, $matches, PREG_OFFSET_CAPTURE)) {
@@ -2285,7 +2425,7 @@ class Imap extends ImapBodyStruct
 			$endpos = strpos($body, 'end', $offset) - $offset - 1;
 
 
-			if(!$endpos){					
+			if(!$endpos){
 				throw new Exception("Invalid UUEncoded attachment in uid: ".$uid);
 			}
 
@@ -2314,8 +2454,8 @@ class Imap extends ImapBodyStruct
 
 	public function get_message_part_decoded($uid, $part_no, $encoding, $charset=false, $peek=false, $cutofflength=false, $fp=false) {
 		\GO::debug("get_message_part_decoded($uid, $part_no, $encoding, $charset)");
-		
-		
+
+
 		if($encoding == 'uuencode') {
 			return $this->_uudecode($uid, $part_no, $peek, $fp);
 		}
@@ -2363,7 +2503,7 @@ class Imap extends ImapBodyStruct
 					}else{
 						fputs($fp, quoted_printable_decode($line));
 					}
-					break;				
+					break;
 				default:
 					if(!$fp){
 						$str .= $line;
@@ -2394,15 +2534,15 @@ class Imap extends ImapBodyStruct
 
 			//some clients don't send the charset.
 			if($charset=='us-ascii') {
-				$charset = $this->findCharsetInHtmlBody($str);				
+				$charset = $this->findCharsetInHtmlBody($str);
 			}
 
 			$str = \GO\Base\Util\StringHelper::clean_utf8($str, $charset);
-			if($charset != 'utf-8') {
+			if(isset($charset) && $charset != 'utf-8') {
 				$str = str_replace($charset, 'utf-8', $str);
 			}
 		}
-		
+
 
 		return $fp ? true : $str;
 	}
@@ -2418,7 +2558,7 @@ class Imap extends ImapBodyStruct
 			return $matches[1];
 		}
 
-		return 'windows-1252';
+		return null;
 	}
 
 
@@ -2475,7 +2615,7 @@ class Imap extends ImapBodyStruct
 		}
 		$this->send_command($command);
 		$result = fgets($this->handle);
-		
+
 		$size = false;
 		if (preg_match("/\{(\d+)\}\r\n/", $result, $matches)) {
 			$size = $matches[1];
@@ -2739,7 +2879,7 @@ class Imap extends ImapBodyStruct
 		if($this->delimiter == '\\') {
 			return str_replace('"', '\"', $mailbox);
 		}
-		
+
 		return $this->_escape( $mailbox);
 	}
 
@@ -2903,8 +3043,8 @@ class Imap extends ImapBodyStruct
 	{
 		$command = 'STATUS "'.$this->addslashes($this->utf7_encode($mailbox)).'" (MESSAGES UNSEEN)'."\r\n";
 		$this->send_command($command);
-		$result = $this->get_response(false, true);		
-		
+		$result = $this->get_response(false, true);
+
 		if($result[0][1] === 'NO'){
 			return false;
 		}

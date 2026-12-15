@@ -1,63 +1,170 @@
 import {
 	btn,
 	Button,
-	checkbox,
 	checkboxselectcolumn,
 	column,
 	comp,
+	Component,
 	EntityID,
-	h3,
+	h4,
 	hr,
 	menu,
 	menucolumn,
 	mstbar,
 	router,
 	searchbtn,
+	selectallcheckboxfield,
+	selectmodebtn,
 	t,
 	tbar,
 	Toolbar
 } from "@intermesh/goui";
-import {AclLevel, client, filterpanel, jmapds, MainThreeColumnPanel} from "@intermesh/groupoffice-core";
+import {
+	AclLevel,
+	client,
+	emptystate,
+	entities,
+	Export,
+	filterpanel, Import,
+	jmapds,
+	MainThreeColumnPanel,
+	TableTitle,
+	tabletitle
+} from "@intermesh/groupoffice-core";
 import {notebookgrid, NoteBookGrid} from "./NoteBookGrid";
 import {NoteBookDialog} from "./NoteBookDialog";
 import {NoteGrid} from "./NoteGrid";
 import {NoteDetail} from "./NoteDetail";
 import {NoteDialog} from "./NoteDialog";
-import {noteBookDS, noteDS} from "./Index.js";
+import {noteBookDS} from "./Index.js";
 
-export class Main extends MainThreeColumnPanel {
+export class Main extends MainThreeColumnPanel<Component, Component, NoteDetail> {
 	private noteBookGrid!: NoteBookGrid;
 	private noteGrid!: NoteGrid;
 	private noteGridToolbar!: Toolbar;
-	protected east!: NoteDetail;
 	private addButton!: Button;
+	private tblTitle!: TableTitle;
 
 	constructor() {
 		super("notes");
+
+		this.setup(this.createCenter(), this.createWest(), this.createEast());
 
 		this.on("render", async () => {
 			void this.noteBookGrid.store.load();
 		});
 	}
 
+	private addNote() {
+		const dlg = new NoteDialog();
+		const noteBookId = this.noteBookGrid.rowSelection!.getSelected()[0].record.id;
+		dlg.form.value = {
+			noteBookId: noteBookId
+		};
+		dlg.show();
+		dlg.form.on("save", ({data, isNew}) => {
+			if (isNew) {
+				entities.get("Note")!.goto(data.id);
+			}
+		})
+	}
+
 	protected createWest() {
+		this.noteBookGrid = notebookgrid({
+			headers: false,
+			stateId: "notes-noteBookGrid",
+			cls: "no-row-lines",
+			rowSelectionConfig: {
+				multiSelect: true,
+				listeners: {
+					selectionchange: ({selected}) => {
+
+						const noteBookIds = selected.map((row) => row.record.id),
+							title = selected.map(r => r.record.name);
+
+						this.tblTitle.title = title.join(", ");
+
+						this.noteGrid.store.setFilter("notebook", {
+							noteBookId: noteBookIds
+						});
+
+						void this.noteGrid.store.load();
+
+						this.addButton.disabled = !noteBookIds[0];
+
+						if (client.user.notesSettings.rememberLastItems) {
+							void jmapds("User").update(client.user.id, {
+								notesSettings: {
+									lastNoteBookIds: noteBookIds
+								}
+							})
+						}
+					}
+				}
+			},
+			columns: [
+				checkboxselectcolumn(),
+				column({
+					header: t("Name"),
+					id: "name",
+					sortable: true,
+					resizable: false
+				}),
+
+				menucolumn({
+						menu: menu({
+								listeners: {
+									show: ({target}) => {
+										const record = this.noteBookGrid.store.get(target.dataSet.rowIndex)!;
+
+										target.findChild("edit")!.disabled = record.permissionLevel < AclLevel.MANAGE;
+										target.findChild("delete")!.disabled = !go.Modules.get("community", 'notes').userRights.mayChangeNoteBooks || record.permissionLevel < AclLevel.MANAGE;
+
+									}
+								}
+							},
+							btn({
+								itemId: "edit",
+								icon: "edit",
+								text: t("Edit"),
+								handler: (btn) => {
+									const record = this.noteBookGrid.store.get(btn.parent!.dataSet.rowIndex)!
+
+									const dlg = new NoteBookDialog();
+									void dlg.load(record.id);
+									dlg.show();
+
+								}
+							}),
+
+							btn({
+								itemId: "delete",
+								icon: "delete",
+								text: t("Delete"),
+								handler: (btn) => {
+									const record = this.noteBookGrid.store.get(btn.parent!.dataSet.rowIndex)!
+									void noteBookDS.confirmDestroy([record.id]);
+								}
+							})
+						)
+					}
+				),
+
+
+			]
+		});
+
 		return comp({
 				cls: "scroll",
 				width: 300,
 			},
-			tbar({
-				},
-				checkbox({
-					listeners: {
-						change: ({newValue}) => {
-							const rs = this.noteBookGrid.rowSelection!
-							newValue ? rs.selectAll() : rs.clear();
-						}
-					}
-				}),
-				h3(t("Notebooks")),
+			tbar({cls: "table-aligned compact"},
+				selectallcheckboxfield({list: this.noteBookGrid}),
+
+				h4(t("Notebooks")),
 				"->",
 				searchbtn({
+					cls: "small",
 					listeners: {
 						input: ({text}) => {
 							this.noteBookGrid.store.setFilter("search", {text});
@@ -66,97 +173,20 @@ export class Main extends MainThreeColumnPanel {
 					}
 				}),
 				btn({
+					cls: "small",
 					icon: "add",
 					handler: () => {
 						const dlg = new NoteBookDialog();
 						dlg.show();
 					}
 				}),
-				this.showCenterButton()
+				this.hideWestButton(),
+				this.closeWestButton()
 			),
 			comp({
-				flex: 1
-			}, this.noteBookGrid = notebookgrid({
-				headers: false,
-				fitParent: true,
-				stateId: "notes-noteBookGrid",
-				cls: "no-row-lines",
-				rowSelectionConfig: {
-					multiSelect: true,
-					listeners: {
-						selectionchange: ({selected}) => {
-
-							const noteBookIds = selected.map((row) => row.record.id);
-
-							this.noteGrid.store.setFilter("notebook", {
-								noteBookId: noteBookIds
-							});
-
-							void this.noteGrid.store.load();
-
-							this.addButton.disabled = !noteBookIds[0];
-
-							if (client.user.notesSettings.rememberLastItems) {
-								void jmapds("User").update(client.user.id, {
-									notesSettings: {
-										lastNoteBookIds: noteBookIds
-									}
-								})
-							}
-						}
-					}
-				},
-				columns: [
-					checkboxselectcolumn(),
-					column({
-						header: t("Name"),
-						id: "name",
-						sortable: true,
-						resizable: false
-					}),
-
-					menucolumn({
-							menu: menu({
-									listeners: {
-										show: ({target}) => {
-											const record = this.noteBookGrid.store.get(target.dataSet.rowIndex)!;
-
-											target.findChild("edit")!.disabled = record.permissionLevel < AclLevel.MANAGE;
-											target.findChild("delete")!.disabled = !go.Modules.get("community", 'notes').userRights.mayChangeNoteBooks || record.permissionLevel < AclLevel.MANAGE;
-
-										}
-									}
-								},
-								btn({
-									itemId: "edit",
-									icon: "edit",
-									text: t("Edit"),
-									handler: (btn) => {
-										const record = this.noteBookGrid.store.get(btn.parent!.dataSet.rowIndex)!
-
-										const dlg = new NoteBookDialog();
-										void dlg.load(record.id);
-										dlg.show();
-
-									}
-								}),
-
-								btn({
-									itemId: "delete",
-									icon: "delete",
-									text: t("Delete"),
-									handler: (btn) => {
-										const record = this.noteBookGrid.store.get(btn.parent!.dataSet.rowIndex)!
-										void noteBookDS.confirmDestroy([record.id]);
-									}
-								})
-							)
-						}
-					),
-
-
-				]
-			})),
+					flex: 1
+				}, this.noteBookGrid
+			),
 			filterpanel({
 				flex: 1,
 				store: this.noteGrid.store,
@@ -171,7 +201,12 @@ export class Main extends MainThreeColumnPanel {
 		this.noteGrid.rowSelectionConfig = {
 			multiSelect: true,
 			listeners: {
-				selectionchange: ({selected}) => {
+				selectionchange: ({target, selected}) => {
+					// in select mode a tap selects the note instead of opening it
+					if (target.selectMode) {
+						return;
+					}
+
 					const noteIds = selected.map((row) => row.record.id);
 
 					if (noteIds[0]) {
@@ -183,28 +218,36 @@ export class Main extends MainThreeColumnPanel {
 
 		this.addButton = btn({
 			cls: "filled primary",
-			text: "Add",
+			title: t("Add"),
 			icon: "add",
 			disabled: true,
-			handler: () => {
-				const dlg = new NoteDialog();
+			handler: () => this.addNote()
+		});
 
-				const noteBookId = this.noteBookGrid.rowSelection!.getSelected()[0].record.id;
-
-				dlg.form.value = {
-					noteBookId: noteBookId
-				};
-				dlg.show();
-			}
+		this.noteGrid.emptyState = emptystate({
+			store: this.noteGrid.store,
+			icon: "sticky_note_2",
+			heading: t("No notes yet"),
+			description: t("Keep information you want to find again, like meeting minutes, instructions or ideas. Share notebooks with your colleagues and link notes to contacts and projects."),
+			addText: t("Add note"),
+			mayAdd: () => !this.addButton.disabled,
+			onAdd: () => this.addNote()
 		});
 
 		return comp({
 				cls: "vbox bg-lowest"
 			},
 			this.noteGridToolbar = tbar({
-					cls: "bg-mid border-bottom"
+					cls: "bg-mid border-bottom table-aligned"
 				},
 				this.showWestButton(),
+				this.openWestButton(),
+
+				this.tblTitle = tabletitle({
+					store: this.noteGrid.store,
+					countEntityText: t("notes")
+				}),
+
 				"->",
 				searchbtn({
 					listeners: {
@@ -218,11 +261,14 @@ export class Main extends MainThreeColumnPanel {
 				btn({
 					icon: "more_vert",
 					menu: menu({},
+						selectmodebtn({table: this.noteGrid, icon: "checklist"}),
+						this.noteGrid.getVisibleColumnButton(),
+						'-',
 						btn({
 							icon: "cloud_upload",
 							text: t("Import"),
 							handler: () => {
-								go.util.importFile(
+								Import.fromFile(
 									'Note',
 									'.csv, .xlsx, .json',
 									{},
@@ -239,7 +285,7 @@ export class Main extends MainThreeColumnPanel {
 									icon: "unknown_document",
 									text: t("Microsoft Excel"),
 									handler: () => {
-										go.util.exportToFile(
+										Export.toFile(
 											'Note',
 											this.noteGrid.store.queryParams,
 											"xlsx");
@@ -247,9 +293,9 @@ export class Main extends MainThreeColumnPanel {
 								}),
 								btn({
 									icon: "csv",
-									text: "Comma Seperated Values",
+									text: t("Comma Separated Values"),
 									handler: () => {
-										go.util.exportToFile(
+										Export.toFile(
 											'Note',
 											this.noteGrid.store.queryParams,
 											"csv");
@@ -259,7 +305,7 @@ export class Main extends MainThreeColumnPanel {
 									icon: "html",
 									text: t("Web page") + " (HTML)",
 									handler: () => {
-										go.util.exportToFile(
+										Export.toFile(
 											'Note',
 											this.noteGrid.store.queryParams,
 											"html");
@@ -269,7 +315,7 @@ export class Main extends MainThreeColumnPanel {
 									icon: "text_snippet",
 									text: "JSON",
 									handler: () => {
-										go.util.exportToFile(
+										Export.toFile(
 											'Note',
 											this.noteGrid.store.queryParams,
 											"json");
@@ -291,7 +337,7 @@ export class Main extends MainThreeColumnPanel {
 							btn.parent!.hide();
 						}
 					})
-				),
+				)
 			),
 
 			comp({
@@ -305,7 +351,7 @@ export class Main extends MainThreeColumnPanel {
 
 	protected createEast() {
 		const detail = new NoteDetail();
-		detail.toolbar.items.insert(0, this.showCenterButton());
+		detail.toolbar.items.insert(0, this.hideEastButton(), this.closeEastButton());
 		return detail;
 	}
 

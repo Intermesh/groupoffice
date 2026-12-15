@@ -7,7 +7,11 @@ currently being supported with security updates.
 
 | Version | Supported          |
 | ------- | ------------------ |
-| >6.6.x  | :white_check_mark: |
+| >6.8.x  | :white_check_mark: |
+
+### Testing release
+
+Please don't report security issues with our testing release (currently 26.1.x) if they have been fixed in our master branch. These fixes will be merged before it becomes stable.
 
 ## Reporting a Vulnerability
 

@@ -4,20 +4,19 @@ import {
 	comp,
 	DateInterval,
 	DateTime,
-	E, EntityID, Format, MaterialIcon, ObjectUtil, root,
-	tbar, Timezone,
-	win, Window
+	E,
+	EntityID,
+	Format,
+	MaterialIcon,
+	ObjectUtil,
+	root,
+	tbar,
+	Timezone,
+	win,
+	Window
 } from "@intermesh/goui";
-import {
-	calendarStore,
-	CalendarView,
-	categoryStore,
-	getParticipantStatusIcon,
-	statusIcons,
-	t,
-	writeableCalendarStore
-} from "./Index.js";
-import {client, jmapds, Principal, Recurrence, RecurrenceField} from "@intermesh/groupoffice-core";
+import {calendarStore, categoryStore, getParticipantStatusIcon, t, writeableCalendarStore} from "./Index.js";
+import {client, jmapds, Recurrence, RecurrenceField} from "@intermesh/groupoffice-core";
 import {EventWindow} from "./EventWindow.js";
 import {EventDetailWindow} from "./EventDetail.js";
 import {SubscribeWindow} from "./SubscribeWindow";
@@ -59,6 +58,7 @@ export interface CalendarEvent extends BaseEntity {
 	modifier: any
 	creator: any
 	createdAt: string
+	createdBy?: string
 	modifiedAt: string
 	location?:string
 	description?:string
@@ -96,6 +96,12 @@ export class CalendarItem {
 
 	static clipboard?: CalendarItem;
 
+	/** User preference to show events in their category color. Set by Main. */
+	static showCategoryColor = false;
+
+	/** The number of calendars currently shown. Set by Main. */
+	static visibleCalendarCount = 0;
+
 	/**
 	 * Provider index type
 	 * eg. "event", "birthday", "task" etc.
@@ -130,10 +136,11 @@ export class CalendarItem {
 		Object.assign(this,obj);
 
 		this.patched = ObjectUtil.patch(structuredClone(obj.data), obj.override) as CalendarEvent;
-		 if(obj.recurrenceId && (!obj.override || !obj.override.start))
-		 	this.patched.start = obj.recurrenceId;
+		if(obj.recurrenceId && (!obj.override || !obj.override.start)) {
+			this.patched.start = obj.recurrenceId;
+		}
  		// if(obj.override)
-		 // 	debugger;
+		// debugger;
 		if(!obj.start) {
 			this.start = DateTime.createFromFormat(this.patched.start, this.data.showWithoutTime ? "Y-m-d": "Y-m-dTH:i:s" , this.patched.timeZone)!; // ignore stored timezone
 			if(!this.start) {
@@ -176,7 +183,7 @@ export class CalendarItem {
 		if(obj.key && obj.key[0] === 'L') {
 			this.extraIcons.push('logout');
 			this.readOnly = true; //no dragging
-			this.open = async (_c)=>{};
+			this.open = async (_c, forceWrite=false)=>undefined;
 		}
 		this.divs = {};
 	}
@@ -203,6 +210,15 @@ export class CalendarItem {
 		return new CalendarItem({key: this.data.id + '/' + recurrenceId, recurrenceId, override: o, data: this.data});
 	}
 
+	/**
+	 * Expands a recurring calendar event into individual calendar items within a specific timeframe.
+	 * Handles recurrence rules, exceptions, and overrides while generating items.
+	 *
+	 * @param {CalendarEvent} e The calendar event to expand. This includes details such as start time, duration, recurrence rule, and overrides.
+	 * @param {DateTime} from The start of the timeframe for which to generate calendar items.
+	 * @param {DateTime} until The end of the timeframe for which to generate calendar items.
+	 * @return {Generator<CalendarItem>} A generator yielding individual calendar items that fall within the specified timeframe.
+	 */
 	static *expand(e: CalendarEvent, from: DateTime, until: DateTime) : Generator<CalendarItem> {
 		const start = new DateTime(e.start),
 			end = start.clone().add(new DateInterval(e.duration));
@@ -213,9 +229,9 @@ export class CalendarItem {
 					const o = e.recurrenceOverrides[recurrenceId];
 					if(o.excluded) continue;
 					const oStart = new DateTime(o.start ?? recurrenceId);
-					if(oStart.date > from.date) {
+					if(oStart.date < until.date) {
 						const oEnd = oStart.add(new DateInterval(o.duration ?? e.duration));
-						if(oEnd.date < until.date) {
+						if(oEnd.date > from.date) {
 							yield new CalendarItem({key: e.id + '/' + recurrenceId, recurrenceId, override: o, data: e});
 						}
 					}
@@ -264,8 +280,31 @@ export class CalendarItem {
 		return this.calendarPrincipal?.participationStatus === 'needs-action' && !this.isOwner;
 	}
 
-	get color() {
+	/**
+	 * The color of the calendar this item is in
+	 */
+	get calendarColor() {
 		return this.cal?.color || this.defaultColor || '356772';
+	}
+
+	/**
+	 * The color to display the item in. This is the calendar color, unless the user enabled "showCategoryColor",
+	 * exactly one calendar is visible and the event has exactly one category.
+	 */
+	get color() {
+		return this.categoryColor ?? this.calendarColor;
+	}
+
+	private get categoryColor(): string | undefined {
+		if(!CalendarItem.showCategoryColor || CalendarItem.visibleCalendarCount !== 1 || this.provider !== 'event') {
+			return undefined;
+		}
+		// count the ids, not the resolved categories. Not every category might be loaded.
+		const ids = this.patched.categoryIds;
+		if(!ids || ids.length !== 1) {
+			return undefined;
+		}
+		return this.categories.find(c => c.id == ids[0])?.color || undefined;
 	}
 
 	get participants() {
@@ -296,15 +335,21 @@ export class CalendarItem {
 	get icons() {
 		const e = this.data;
 		const icons = [...this.extraIcons];
-		//if(e.recurrenceRule) icons.push('refresh');
+		if(e.recurrenceRule) icons.push('refresh');
 		if(e.links) icons.push('attachment');
 		if(e.alerts) icons.push('notifications');
 		if(this.isTentative) icons.push('question_mark');
 		if(!!e.participants) icons.push('group');
+		if(e.privacy && e.privacy !== 'public') icons.push('lock');
 
 		return icons.map(i=>E('i',i).cls('icon'));
 	}
 
+	/**
+	 * Save the calendar item.
+	 *
+	 * @param onCancel
+	 */
 	save(onCancel?: () => void) {
 		const f = this.data.showWithoutTime ? 'Y-m-d' : 'Y-m-dTH:i:s';
 		const start = this.start.format(f),
@@ -333,9 +378,14 @@ export class CalendarItem {
 		return dlg;
 	}
 
-	async open(onCancel?: Function, forceWrite?: boolean) {
-
-		const internalOpen = () => {
+	/**
+	 * Opens the calendar event window or read only EventDetailWindow depending on the users' permissions
+	 *
+	 * @param onCancel
+	 * @param forceWrite
+	 */
+	async open(onCancel?: Function, forceWrite?: boolean) : Promise<EventWindow| EventDetailWindow | undefined> {
+		const internalOpen = async () => {
 			const dlg = !forceWrite && !this.mayChange  ? new EventDetailWindow() : new EventWindow();
 			if (dlg instanceof EventWindow) {
 				dlg.on('close', () => {
@@ -348,7 +398,7 @@ export class CalendarItem {
 				})
 			}
 			dlg.show();
-			dlg.loadEvent(this);
+			await dlg.loadEvent(this);
 
 			return dlg;
 		}
@@ -356,6 +406,7 @@ export class CalendarItem {
 		if(!writeableCalendarStore.loaded) {
 			await writeableCalendarStore.load();
 		}
+
 		const cals = writeableCalendarStore.all()
 		if(!cals.length) {
 			return new Promise(resolve => {
@@ -481,12 +532,44 @@ export class CalendarItem {
 	}
 
 	get isOwner() {
-		return !this.participants || this.calendarPrincipal?.roles?.owner || false;
+		if(!this.participants) return true;
+		const hasOwner = Object.values(this.participants).some(p => p.roles?.owner);
+		return !hasOwner || this.calendarPrincipal?.roles?.owner || false;
+	}
+
+	/**
+	 * The user may only read the free / busy information of the calendar. The server sends the time only.
+	 */
+	get isBusyOnly() {
+		return this.cal.myRights?.mayReadItems === false;
+	}
+
+	/**
+	 * The server left out the details: a busy only event, or a private event of someone else
+	 */
+	get detailsHidden() {
+		return this.isBusyOnly || this.showsAsPrivate;
+	}
+
+	/**
+	 * A private event of someone else. The server leaves out its details. Like CalendarEvent::showAsPrivate() on the
+	 * server: the owner of the calendar and the creator of the event see everything.
+	 */
+	get showsAsPrivate() {
+		if(!this.data.id || !this.data.privacy || this.data.privacy === 'public' || this.data.createdBy == client.user.id) {
+			return false;
+		}
+		const ownerId = this.cal.ownerId;
+		return ownerId ? ownerId != client.user.id : this.data.createdBy != client.user.id;
 	}
 
 	get mayChange() {
-		return (this.isNew() ||
-			(this.cal.myRights.mayWriteOwn && this.isOwner)) && !this.readOnly;
+		// A private event of someone else is read only, as its details aren't shown
+		return (this.isNew() || (this.cal.myRights.mayWriteOwn && this.isOwner && !this.showsAsPrivate)) && !this.readOnly;
+	}
+
+	get mayMove() { // or remove
+		return this.cal.myRights.mayWriteAll && !this.readOnly && !this.showsAsPrivate; // change calendar or delete single instance/full series
 	}
 
 	private _calendarPrincipal:Participant|undefined;
@@ -533,51 +616,92 @@ export class CalendarItem {
 	}
 
 	get quickText(): string {
-		const cal = this.cal ? ('<sup style="color:#'+this.cal.color+';">'+this.cal.name+'</sup>') : '';
+		const cal = this.cal ? ('<sup style="color:#'+Format.htmlEncode(this.cal.color)+';">'+(this.cal.name || t("Unknown")).htmlEncode()+'</sup>') : '';
 		const lines = [
-			'<h2 style="padding:0;margin:0;">' + this.title.htmlEncode() + '</h2>' + cal,
-			...this.humanReadableDate(),
+			'<h2 style="padding:0;margin:0;">' + this.title.htmlEncode() + '</h2>' + cal + "<br />",
+			this.humanReadableDate().join("<br>"), "<br />"
 		];
+
+		if(this.patched.location) {
+			lines.push('<div style="white-space: pre;">' + t('Location')+ ': ' + this.formatLocation(this.patched.location) + '</div>');
+		}
+
 		if(this.isRecurring) {
-			lines.push(RecurrenceField.toText(this.data.recurrenceRule,this.start));
+			lines.push(RecurrenceField.toText(this.data.recurrenceRule,this.start) + "<br />");
 		}
 		if(this.participants) {
-			lines.push('<hr>'+t('Participants'));
+			lines.push('<hr>'+t('Participants') + "<br>");
 			for(const key in this.participants) {
 				const p = this.participants[key],
 					icon = getParticipantStatusIcon(p);
 
 				const i = '<i class="icon '+icon[2]+'" title="'+icon[1]+'">'+icon[0]+'</i>' ;
-				lines.push(i+' '+(p.name || p.email).htmlEncode());
+				lines.push(i+' '+(p.name || p.email).htmlEncode() + "<br />");
 			}
 
 		}
+
+
+		if(this.categories.length) {
+			const cats = [];
+			for (const cat of this.categories) {
+				cats.push(`<span><i class="cat" style="color: #${Format.htmlEncode(cat.color)};"></i> ${cat.name.htmlEncode()}</span>`);
+			}
+
+			lines.push('<div class="categories">' + cats.join("") + '</div>');
+		}
+
+		if(this.patched.description) {
+			lines.push(`<p>${Format.textToHtml(this.patched.description)}</p>`);
+		}
+
+
 		if(this.patched.creator && this.patched.modifier) {
 			lines.push(
 				'<hr>' + t('Created at') + ': ' + Format.smartDateTime(this.data.createdAt) + ' ' + t('by') + ' ' + this.data.creator.name.htmlEncode(),
+				"<br>",
 				t('Modified at') + ': ' + Format.smartDateTime(this.data.modifiedAt) + ' ' + t('by') + ' ' + this.data.modifier.name.htmlEncode()
 			);
 		}
 
-		if(this.patched.location) {
-			lines.push('<div style="white-space: pre">' + t('Location')+ ': ' + this.formatLocation(this.patched.location)) + '</div>';
-		}
+		console.log(lines);
 
-		if(this.patched.description)
-			lines.push('<p style="max-width:360px;">'+Format.textToHtml(this.patched.description)+'</p>');
-
-		return lines.join('<br>');
+		return lines.join('');
 	}
 
 	private formatLocation(l:string) {
-		l = l.htmlEncode();
-		const withUris = Format.convertUrisToAnchors(l);
+		const encoded = l.htmlEncode(),
+			withUris = Format.convertUrisToAnchors(l);
 
-		if(withUris != l) {
+		if(withUris != encoded) {
 			return withUris;
 		} else {
-			return `<a rel="noopener noreferrer" href="maps:q=${l}">${l}</a>`;
+			return `<a rel="noopener noreferrer" href="maps:q=${encoded}">${encoded}</a>`;
 		}
+	}
+
+	/**
+	 * Compact date span in the user's date and time format, e.g. "Wed, 04-11-2026, 08:15 - 10:00"
+	 */
+	get compactDate(): string {
+		const withTime = !this.data.showWithoutTime,
+			end = this.end.clone(),
+			weekday = new Intl.DateTimeFormat(navigator.language, {weekday: 'short'}),
+			day = (d: DateTime) => weekday.format(d.date).replace(/\.$/, '') + ', ' + d.format(Format.dateFormat),
+			time = (d: DateTime) => withTime ? ', ' + Format.time(d, true) : '';
+
+		if(!withTime) {
+			// the end of an event without time is exclusive
+			end.addSeconds(-1);
+		}
+
+		let str = day(this.start) + time(this.start);
+		if(this.start.format('Ymd') !== end.format('Ymd')) {
+			str += ' - ' + day(end) + time(end);
+		} else if(withTime) {
+			str += ' - ' + Format.time(end, true);
+		}
+		return str;
 	}
 
 	private humanReadableDate() {
@@ -642,7 +766,6 @@ export class CalendarItem {
 			throw new Error('Not a participant');
 		const oldStatus = this.calendarPrincipal.participationStatus;
 		this.calendarPrincipal.participationStatus = status;
-
 		//eventDS.setParams.sendSchedulingMessages = true;
 		// should we notify a reply is sent?
 		this.patch({participants: this.participants}, onFinish,() => {
@@ -658,7 +781,7 @@ export class CalendarItem {
 			}
 			return undefined;
 		}
-		if(!this.isOwner) {
+		if(!this.isOwner && Object.keys(modified).some(k => k.startsWith('participants'))) {
 			return 'status';
 		}
 		if(modified.participants || this.participants) {
@@ -674,6 +797,16 @@ export class CalendarItem {
 		}
 	}
 
+	/**
+	 * Saves an existing event.
+	 *
+	 * Handles recurrences in series too
+	 *
+	 * @param modified
+	 * @param onFinish
+	 * @param onCancel
+	 * @param skipAsk
+	 */
 	patch(modified: any, onFinish?: () => void, onCancel?: () => void, skipAsk = false) {
 		if(!this.isRecurring) {
 			this.confirmScheduleMessage(modified, () => {
@@ -706,7 +839,7 @@ export class CalendarItem {
 			const isFirstInSeries = this.data.start == this.recurrenceId
 			const w = win({
 					title: t('Do you want to edit a recurring event?'),
-					width:550,
+					width: 550,
 					modal: true,
 					listeners: {'close': ({byUser}) => { if(byUser && onCancel) onCancel();  }}
 				},comp({cls: 'pad flow'},
@@ -715,7 +848,7 @@ export class CalendarItem {
 				),tbar({},'->',
 					btn({
 						text: t('This event'),
-						hidden: modified.recurrenceRule, // user must change future if rrule is modified
+						hidden: modified.recurrenceRule || modified.privacy, // user must change future if rrule or privacy is modified
 						cls:'primary',
 						handler: _b => {
 							this.patchOccurrence(modified, onFinish, onCancel); w.close();
@@ -743,6 +876,14 @@ export class CalendarItem {
 		}
 	}
 
+	/**
+	 * Saves the main event / whole series and not a specific occurrence
+	 *
+	 * @param modified
+	 * @param onFinish
+	 * @param onCancel
+	 * @private
+	 */
 	private patchSeries(modified: any, onFinish?: () => void, onCancel?: () => void) {
 		this.confirmScheduleMessage(modified, () => {
 
@@ -762,6 +903,14 @@ export class CalendarItem {
 
 	// todo: per-user -per-override properties ['alert']
 
+	/**
+	 * Patches one occurrence in the series creating an override
+	 *
+	 * @param modified
+	 * @param onFinish
+	 * @param onCancel
+	 * @private
+	 */
 	private patchOccurrence(modified: any, onFinish?: () => void,  onCancel?: () => void) {
 		//this.data.recurrenceOverrides ??= {};
 
@@ -771,7 +920,7 @@ export class CalendarItem {
 			if(!original) return; // why could this be undefined?
 			this.confirmScheduleMessage(modified, () => {
 
-				for(const name of ['start', 'duration', 'title', 'freeBusyStatus', 'location','status', 'description']) {
+				for(const name of ['start', 'duration', 'title', 'freeBusyStatus', 'location','status', 'description', 'categoryIds']) {
 					if((name in modified) && modified[name] != original[name])
 						patch[name] = modified[name]; // remove properties that are the same as original
 				}
@@ -872,10 +1021,16 @@ export class CalendarItem {
 			const update : Partial<CalendarEvent> = {recurrenceRule: rule};
 
 			// remove patches that occur after the until
-			const patchRecurrenceOverrides = this.removeFutureOverrides(until);
+			// keep the overrides before this occurrence, also the one of the day before
+			const patchRecurrenceOverrides = this.removeFutureOverrides(new DateTime(this.recurrenceId));
 			if(Object.keys(patchRecurrenceOverrides).length != Object.keys(this.data.recurrenceOverrides ?? {}).length) {
 				update.recurrenceOverrides = patchRecurrenceOverrides;
 			}
+
+			eventDS.on('statemismatch', p => {
+				onFinish?.()
+				return false;
+			},{once:true})
 
 			eventDS.update(this.data.id, update); // set until on original
 
@@ -906,7 +1061,7 @@ export class CalendarItem {
 	copy() {
 		const data: any = {};
 		const copyKeys = ['alerts','categoryIds','duration','description', 'freeBusyStatus','location','participants','privacy',
-			'showWithoutTime','start','status','timeZone','title','useDefaultAlerts'];
+			'showWithoutTime','start','status','timeZone','title','useDefaultAlerts', 'calendarId'];
 		for (const key of copyKeys) { // @ts-ignore
 			data[key] = this.data[key];
 		}
@@ -914,60 +1069,124 @@ export class CalendarItem {
 		CalendarItem.clipboard = new CalendarItem({
 			data,
 			key: "",
-			open(this: CalendarItem) { // when opening the copy. just save
-				this.confirmScheduleMessage(data, () => {
-					root.mask();
-					eventDS.create(data).catch(e => {
-						void Window.error(e);
-						throw e;
-					}).then(r => {
-						// to copy again keep the id empty
-						this.data.id = '';
-					}).finally(() => {
-						root.unmask();
-					});
-				});
-			}
+			// open(this: CalendarItem) { // when opening the copy. just save
+			// 	this.confirmScheduleMessage(data, () => {
+			// 		root.mask();
+			// 		eventDS.create(data).catch(e => {
+			// 			void Window.error(e);
+			// 			throw e;
+			// 		}).then(r => {
+			// 			// to copy again keep the id empty
+			// 			this.data.id = '';
+			// 		}).finally(() => {
+			// 			root.unmask();
+			// 		});
+			// 	});
+			// }
 		});
 	}
 
-	static paste(calendarId: string, date: string) {
-		if (!CalendarItem.clipboard!) return;
-		const withoutTime = date.length === 10;
-		let item = CalendarItem.clipboard;
-		if (withoutTime) { // keep orig time
+	static pasteGetStart(date: string) {
+		const withoutTime = date.length === 10, item = CalendarItem.clipboard!;
+
+		let start = item.start;
+		if(withoutTime) {
 			const [y, m, d] = date.split('-').map(Number);
-			item.start.setYear(y).setMonth(m).setDate(d);
+			start.setYear(y).setMonth(m).setDate(d);
 		} else {
-			item.start = new DateTime(date);
+			start = new DateTime(date);
 		}
-		item.end = item.start.clone().add(new DateInterval(item.data.duration));
-		item.data.calendarId = calendarId;
-		item.save();
+
+		return start;
 	}
 
+	static async paste(calendarId: string, date: string, viewSupportsTime: boolean) {
 
+		if (!CalendarItem.clipboard!) return;
+		const item = CalendarItem.clipboard;
+
+		let start = this.pasteGetStart(date);
+
+		if(viewSupportsTime) {
+			const newShowWithoutTime = date.length === 10;
+			if(newShowWithoutTime && !item.data.showWithoutTime) {
+				item.data.duration = "P1D";
+			}
+			item.data.showWithoutTime = newShowWithoutTime;
+		}
+
+		let end = start.clone().add(new DateInterval(item.data.duration));
+		if(item.data.showWithoutTime) {
+			end.add(new DateInterval("-P1D"))
+		}
+		item.data.calendarId = calendarId;
+		const dlg = await item.open()
+
+		if(dlg instanceof EventWindow) {
+			dlg.form.patch({
+				start: start.format("c"),
+				end: end.format("c"),
+				calendarId
+			});
+		}
+	}
 
 	remove() {
-		if(!this.mayChange) {
+
+		if(!this.mayChange && !this.mayMove) {
 			if(this.cal.myRights.mayWriteAll && !this.isOwner) {
 				// this is an invite
 				this.updateParticipation("declined");
 			}
 			return;
 		}
+		if(!this.isOwner && this.calendarPrincipal && !this.isDeclined) {
+			// Removing an invite declines it. The event is kept, so opening the invitation again does not add it back in.
+			// Declined events are hidden unless "Show events that you have declined" is on, where they can be deleted.
+			if(!this.isRecurring) {
+				this.updateParticipation("declined");
+				return;
+			}
+			const w = win({title: t('This event is part of a recurring invite'), modal: true, width: 540,},
+				comp({cls:'pad',
+					html: t('Do you want to decline this occurrence or the entire series?'),
+				}),tbar({},
+					btn({
+						text: t('Decline this instance'),
+						cls:'primary',
+						handler: _b => {
+							this.calendarPrincipal!.participationStatus = 'declined';
+							this.patchOccurrence({participants: this.participants});
+							w.close();
+						}
+					}),'->',btn({
+						text: t('Decline entire series'),
+						handler: _b => {
+							this.calendarPrincipal!.participationStatus = 'declined';
+							this.patchSeries({participants: this.participants});
+							w.close();
+						}
+					})
+				)
+			)
+			w.show();
+			return;
+		}
 
-		if(!this.isRecurring) {
+		if(!this.isOwner && this.isRecurring) {
+			// an already declined recurring invite
+			this.removeSeries();
+		} else if(!this.isRecurring) {
 			this.confirmScheduleMessage(false, () => {
 				eventDS.destroy(this.data.id).catch(e => Window.error(e))
 				Object.values(this.divs).forEach(d => d.remove())
 			});
-		} else {
+		} else if (this.mayChange) {
 			const isFirstInSeries = this.data.start == this.recurrenceId;
 			const w = win({
 					title: t('Do you want to delete a recurring event?'),
 					modal: true,
-					width: 540,
+					width: 800,
 				},comp({
 					cls:'pad',
 					html: t('You will be deleting a recurring event. Do you want to delete this occurrence only or all future occurrences?'),

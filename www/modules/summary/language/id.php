@@ -16,8 +16,8 @@ return array (
   'Notes' => 'Catatan',
   'webfeeds' => 'umpanweb',
   'Summary' => 'Ringkasan',
-  "welcomeTitle" => "Selamat datang di Group-Office!",
-  "welcomeContent" => "<p>Terima kasih telah menginstal Group-Office!</p>
+  "welcomeTitle" => "Selamat datang di GroupOffice!",
+  "welcomeContent" => "<p>Terima kasih telah menginstal GroupOffice!</p>
 <p>Berikut tautan untuk membantu Anda memulai: {{link}}</p>
-<p>Kami harap Anda menikmati Group-Office!</p>"
+<p>Kami harap Anda menikmati GroupOffice!</p>"
 );

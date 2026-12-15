@@ -26,7 +26,15 @@ return array (
   '<h1>Group-Office SyncML Server</h1><p>This is the Group-Office SyncML server. Use a SyncML compliant device or software package and connect it to this URL to synchronize with Group-Office.</p>' => '<h1>{product_name} Servidor SyncML</h1><p>Este es el servidor SyncML de {product_name}. Utiliza un cliente SyncML Seleccionar calendarios a sincronizar.',
   'Notebooks' => 'Libretas',
   'Address books' => 'Libretas de direcciones',
-  'Allow delete via synchronization' => 'Permitir borrar a través de la sincronización',
-  'By default devices are not allowed to delete items. This was added due to a bug in Android 12 that deleted contacts after an update.' => 'Por defecto, los dispositivos no pueden borrar elementos. Esto se añadió debido a un error en Android 12 que eliminaba contactos después de una actualización.',
   'Tasklists' => 'Listas de tareas',
+  '** 2-Factor authentication **' => '** Autenticación de 2 factores **',
+  '2fa-body' => 'Hola:
+
+Inicie sesión en {product_name} para completar la configuración de su cuenta en:
+
+{URL}
+
+Atentamente,
+
+{TITLE}',
 );

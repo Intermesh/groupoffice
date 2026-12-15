@@ -30,7 +30,7 @@ class Installer {
 	
 	use event\EventEmitterTrait;
 	
-	const MIN_UPGRADABLE_VERSION = "25.0.18";
+	const MIN_UPGRADABLE_VERSION = "26.0.62";
 	
 	const EVENT_UPGRADE = 'upgrade';
 
@@ -65,6 +65,25 @@ class Installer {
 	public static function isUpgrading(): bool
 	{
 		return self::$isUpgrading || basename($_SERVER['PHP_SELF']) == 'upgrade.php';
+	}
+
+	/**
+	 * Check if the web upgrade may run for the current request.
+	 *
+	 * When the database version differs from the code version, Group-Office can't be used until it's upgraded and
+	 * login may not work with the old schema, so anyone may start it. When the database is up to date, only an
+	 * administrator may run it again. Also used to protect install/license.php.
+	 *
+	 * @return bool
+	 */
+	public function isUpgradeAllowed(): bool
+	{
+		if (go()->getSettings()->databaseVersion != go()->getVersion()) {
+			return true;
+		}
+
+		$state = go()->getAuthState();
+		return $state !== null && $state->isAuthenticated() && $state->isAdmin();
 	}
 
 	/**
@@ -112,6 +131,8 @@ class Installer {
 		if(!$cron->save()) {
 			throw new Exception("Failed to save cron job: " . var_export($cron->getValidationErrors(), true));
 		}
+
+		\go\core\cron\EmailReminders::install("*/5 * * * *");
 	}
 
 	/**
@@ -171,6 +192,13 @@ class Installer {
 		Group::check();
 		GoCoreModule::check();
 
+		// The principal of the admin could not be saved before the core entities were registered. Alerts and other
+		// records that reference the creator need it.
+		$admin->savePrincipal = true;
+		if(!$admin->savePrincipal()) {
+			throw new Exception("Failed to create the principal of the admin user");
+		}
+
 		$tempAuthState = new TemporaryState();
 		$tempAuthState->setUserId(1);
 		go()->setAuthState($tempAuthState);
@@ -207,6 +235,46 @@ class Installer {
 		self::$isInstalling = false;
 
 		go()->enableEvents();
+	}
+
+	/**
+	 * Completes a new installation after install(): installs the legacy modules that install automatically, schedules
+	 * the disk usage job and caches the legacy event listeners.
+	 *
+	 * Used by the web installer and the core/System/install command.
+	 *
+	 * @throws Exception
+	 */
+	public function installLegacy(): void
+	{
+		// Fresh install: the modules are installed for the whole system. The ACL bypass is restored below.
+		// nosemgrep: go-acl-bypass-not-restored
+		GO::$ignoreAclPermissions = true;
+		try {
+			foreach (GO::modules()->getAvailableModules() as $moduleClass) {
+				$moduleController = $moduleClass::get();
+				if ($moduleController instanceof Module) {
+					continue;
+				}
+				if ($moduleController->autoInstall() && $moduleController->isInstallable()) {
+					try {
+						\GO\Base\Model\Module::install($moduleController->name());
+					} catch (Exception $e) {
+						//could be a license error due to an unlicensed module depending
+						//on a licensed module
+						ErrorHandler::logException($e);
+					}
+				}
+			}
+		} finally {
+			GO::$ignoreAclPermissions = false;
+		}
+
+		$this->enableDiskUsage();
+
+		\GO\Base\Observable::cacheListeners();
+
+		User::findById(1)->legacyOnSave();
 	}
 
 	/**
@@ -395,9 +463,57 @@ class Installer {
 
 	}
 
+	/**
+	 *
+	 * @param bool|null $enabled
+	 * @return array {name:string, package:string, version:int, enabled:bool}[]
+	 */
+	/**
+	 * Modules that were renamed: [old package, old name, new package, new name]
+	 */
+	private const RENAMED_MODULES = [
+		['business', 'onlyoffice', 'community', 'documentserver'],
+		// Development versions had it in business before it moved to community
+		['business', 'documentserver', 'community', 'documentserver'],
+	];
+
+	/**
+	 * Rename the modules of {@see RENAMED_MODULES} in the database
+	 *
+	 * Runs before unavailable modules are disabled, because the old module folder doesn't exist anymore. The settings,
+	 * permissions and ACL are linked by module ID, so they're kept. A module that is already installed with the new name
+	 * isn't renamed: then the old one is disabled like any other unavailable module.
+	 *
+	 * @return int The number of renamed modules
+	 */
+	public function renameModules(): int
+	{
+		$count = 0;
+		foreach (self::RENAMED_MODULES as [$oldPackage, $oldName, $newPackage, $newName]) {
+			$exists = (new Query)
+				->selectSingleValue('id')
+				->from('core_module')
+				->where(['package' => $newPackage, 'name' => $newName])
+				->single();
+
+			if ($exists) {
+				continue;
+			}
+
+			$stmt = go()->getDbConnection()->update('core_module',
+				['package' => $newPackage, 'name' => $newName],
+				['package' => $oldPackage, 'name' => $oldName]);
+			$stmt->execute();
+			$count += $stmt->rowCount();
+		}
+
+		return $count;
+	}
+
 	public function getUnavailableModules(bool|null $enabled = true): array
 	{
 		$this->removeObsoleteModules();
+		$this->renameModules();
 
 		$modules = (new Query)
 						->select('*')
@@ -418,6 +534,12 @@ class Installer {
 			}
 
 			if (isset($module['package']) && $module['package'] != 'legacy') {
+				// The class map of an optimized autoloader still has the class of a removed module, so class_exists() would
+				// fail on the include.
+				if (!go()->getEnvironment()->getInstallFolder()->getFile("go/modules/" . $module['package'] . "/" . $module['name'] . "/Module.php")->exists()) {
+					$unavailable[] = $module;
+					continue;
+				}
 				$moduleCls = "go\\modules\\" . $module['package'] . "\\" . $module['name'] . "\\Module";
 			} else
 			{
@@ -501,22 +623,17 @@ class Installer {
 
 		go()->setAuthState((new TemporaryState())->setUserId(1));
 		GO::session()->runAsRoot();
+		$oldIgnoreAcl = GO::$ignoreAclPermissions;
 		GO::$ignoreAclPermissions = true;
 
 		go()->disableEvents();
-
 
 		$this->isValidDb();
 		go()->getCache()->flush(true, false);
 		GO::clearCache(); //legacy framework
 		go()->setCache(new None());
+		\GO\Base\Db\Columns::$forceLoad = true;
 		
-//		$unavailable = go()->getInstaller()->getUnavailableModules();
-//		if(!empty($unavailable)) {
-//			throw new \Exception("There are unavailable modules: " . var_export($unavailable, true));
-//		}
-
-
 		$this->disableUnavailableModules();
 
 		$lock = new Lock("upgrade", false);
@@ -537,6 +654,9 @@ class Installer {
 		jmap\Entity::$trackChanges = false;
 
 		ActiveRecord::$log_enabled = false;
+
+		// for moving wopi module. remove later.
+		go()->getDbConnection()->exec("update core_module set package='community' where name='wopi'");
 
 		$database = go()->getDatabase();
 		$database->setUtf8();
@@ -559,6 +679,9 @@ class Installer {
 		go()->setCache(new $cls);
 
 
+		if(go()->getSettings()->databaseVersion != go()->getVersion()) {
+			go()->getSettings()->upgradedFrom = go()->getSettings()->databaseVersion;
+		}
 		go()->getSettings()->databaseVersion = go()->getVersion();
 		go()->getSettings()->save();
 
@@ -591,6 +714,7 @@ class Installer {
 
 		$this->enableGarbageCollection();
 		$this->enableDiskUsage();
+		GO::$ignoreAclPermissions = $oldIgnoreAcl;
 
 		// old framework messes it up somewhere
 		date_default_timezone_set("UTC");
@@ -604,26 +728,22 @@ class Installer {
 	}
 
     private function enableDiskUsage() {
+	    $job = model\CronJobSchedule::findByName("CalculateDiskUsage", "core", "core");
+	    if($job) {
+		    return;
+	    }
 
-        $cron = \GO\Base\Cron\CronJob::model()->findSingleByAttribute('job', 'GO\Base\Cron\CalculateDiskUsage');
-        if(!$cron) {
-            $cron = new \GO\Base\Cron\CronJob();
-            $cron->name = 'Calculate disk usage';
-            $cron->job = 'GO\Base\Cron\CalculateDiskUsage';
-        }
+	    $module = model\Module::findByName("core", "core");
 
-        $cron->active = true;
-        $cron->runonce = false;
-        $cron->minutes = '1';
-        $cron->hours = '1';
-        $cron->monthdays = '*';
-        $cron->months = '*';
-        $cron->weekdays = '*';
+	    $cron = new model\CronJobSchedule();
+	    $cron->moduleId = $module->id;
+	    $cron->name = "CalculateDiskUsage";
+	    $cron->expression = "1 1 * * *";
+	    $cron->description = "Calculate disk usage";
 
-        if(!$cron->save()) {
-            var_dump($cron->getValidationErrors());
-            throw new Exception("Could not save calculate disk usage cron");
-        }
+	    if(!$cron->save()) {
+		    throw new Exception("Failed to save cron job: " . var_export($cron->getValidationErrors(), true));
+	    }
     }
 	
 	/**
@@ -798,6 +918,7 @@ class Installer {
 								$e->getPrevious()->getCode() == '23000' ||
 								$e->getPrevious()->getCode() == '42S21' || //duplicate col
 								$e->getPrevious()->getCode() == '42S01' || //table exists
+								$e->getPrevious()->getCode() == '42S02' || //table doesn't exist
 								$e->getPrevious()->getCode() == '42S22' || //col not found
 								strstr($e->getPrevious()->getMessage(), 'errno: 121 ') || // (errno: 121 "Duplicate key on write or update")
 								strstr($e->getPrevious()->getMessage(), ' 1826 ') || //HY000: SQLSTATE[HY000]: General error: 1826 Duplicate foreign key constraint

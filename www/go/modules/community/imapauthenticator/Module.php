@@ -16,6 +16,11 @@ class Module extends core\Module implements DomainProvider {
 		return self::STATUS_STABLE;
 	}
 
+	public static function getCategory(): string
+	{
+		return go()->t("Authentication", static::getPackage(), static::getName());
+	}
+
 	public function getAuthor(): string
 	{
 		return "Intermesh BV";
@@ -39,4 +44,8 @@ class Module extends core\Module implements DomainProvider {
 						->all();
 	}
 
+	public function getDocumentationURL(): ?string
+	{
+		return "https://www.group-office.com/docs/latest/system-settings/authentication/imap.html";
+	}
 }

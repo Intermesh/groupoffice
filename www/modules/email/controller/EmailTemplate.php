@@ -5,6 +5,9 @@ namespace GO\Email\Controller;
 use go\core\jmap\EntityController;
 use go\core\model;
 
+/**
+ * @extends EntityController<\GO\Email\Model\EmailTemplate>
+ */
 class EmailTemplate extends EntityController {
 	
 	/**
@@ -25,7 +28,7 @@ class EmailTemplate extends EntityController {
 	 */
 	public function parse($params) {
 		
-		$template = \GO\Email\Model\EmailTemplate::findById($params['id']);
+		$template = \GO\Email\Model\EmailTemplate::findById($params['id']); // nosemgrep: go-entity-from-params-without-acl -- unreachable: the model class doesn't exist and the JMAP router only routes go\ namespaces
 		
 		$parser = $this->getParser($params['entities'] ?? []);
 		

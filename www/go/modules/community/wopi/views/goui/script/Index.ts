@@ -1,27 +1,21 @@
-import {AclOwnerEntity, appSystemSettings, client, JmapDataSource, modules, router} from "@intermesh/groupoffice-core";
-import {t, translate} from "@intermesh/goui";
+import {AclOwnerEntity, JmapDataSource, modules,} from "@intermesh/groupoffice-core";
 import {Settings} from "./Settings";
+import {t} from "@intermesh/goui";
 
 
 modules.register({
 	package: "community",
 	name: "wopi",
 	entities: [
-		"WopiService",
+		{
+			name: "WopiService",
+			permissions: [
+				{value: 10, name: t("Read")},
+				{value: 30, name: t("Write")}
+			]
+		},
 	],
-	async init() {
-		client.on("authenticated", ( {session}) => {
-			if (!session.capabilities["go:community:wopi"]) {
-				return;
-			}
-
-			translate.load(GO.lang.community.wopi, "community", "wopi");
-			if (session.isAdmin) {
-				appSystemSettings.addPanel("community", "wopi", Settings);
-			}
-
-		});
-	}
+	systemSettingsPanels: [Settings]
 });
 
 export interface WopiService extends AclOwnerEntity {

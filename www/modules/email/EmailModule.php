@@ -47,6 +47,11 @@ class EmailModule extends \GO\Base\Module{
 		return parent::initListeners();
 	}
 
+	public function getCategory(): string
+	{
+		return go()->t("E-mail", $this->getPackage(), $this->getName());
+	}
+
 	/**
 	 * Default sort order when installing. If null it will be auto generated.
 	 * @return int|null
@@ -65,11 +70,38 @@ class EmailModule extends \GO\Base\Module{
 
 		App::on(App::EVENT_USER_MAILER, static::class, 'getUserMailer');
 
+		// E-mail tools for AI assistants, only when the MCP server module is available. Only Module.php of a business
+		// module is not encoded, so check its license before loading Server. Loading an encoded file without the
+		// SourceGuardian loader ends the script.
+		if (class_exists(\go\modules\business\mcp\Module::class) && \go\modules\business\mcp\Module::get()->isAvailable()) {
+			\go\modules\business\mcp\Server::on(\go\modules\business\mcp\Server::EVENT_TOOL_PROVIDERS, static::class, 'onMcpToolProviders');
+		}
+	}
+
+	/**
+	 * Add the e-mail tools to the MCP server
+	 *
+	 * @param \go\core\util\ArrayObject $providers
+	 */
+	public static function onMcpToolProviders(\go\core\util\ArrayObject $providers): void
+	{
+		$providers[] = new \GO\Email\Mcp\EmailToolProvider();
 	}
 
 	public function depends()
 	{
 		return ['community/addressbook'];
+	}
+
+	/**
+	 * mayManage only allows changing the module settings and permissions. mayChangeAccounts allows creating e-mail
+	 * accounts and changing their server settings and aliases. Only add new rights at the end.
+	 *
+	 * @return int[]
+	 */
+	public function getRights()
+	{
+		return ['mayManage' => 1, 'mayChangeAccounts' => 2];
 	}
 
 	public static function getUserMailer(string $email): ?Mailer
@@ -110,5 +142,10 @@ class EmailModule extends \GO\Base\Module{
 	public static function reminderDisplay($controller, &$html, $params){
 		if(!empty($params['unseenEmails']))
 			$html .= '<p>'.str_replace('{new}', $params['unseenEmails'], GO::t("You have {new} new e-mail(s)", "email")).'</p>';
+	}
+
+	public function getDocumentationURL(): ?string
+	{
+		return "https://www.group-office.com/docs/latest/using/email.html";
 	}
 }

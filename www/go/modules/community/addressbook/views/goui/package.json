@@ -1,22 +1,30 @@
 {
   "type": "module",
-  "name": "community-addressbook",
+  "name": "@intermesh/community-addressbook",
+  "exports": {
+    ".": {
+      "types": "./script/Index.ts",
+      "default": "./dist/Index.js"
+    }
+  },
+  "description": "GroupOffice Addressbook module",
   "devDependencies": {
     "concurrently": "latest",
     "esbuild": "latest",
     "sass": "latest",
-    "typescript": "latest"
+    "typescript": "5.9.*"
   },
   "scripts": {
-    "start addressbook": "npm run build:clean && concurrently --kill-others \"npm run start:ts\"  \"npm run start:dts\"",
+    "start addressbook": "concurrently --kill-others \"npm run start:ts\" ",
     "start:ts": "node ../../../../../../views/goui/esbuild-module.mjs watch",
-    "start:dts": "npx tsc --declaration --emitDeclarationOnly --watch",
+    "start:dts": "npx tsc -b --declaration --emitDeclarationOnly --watch",
 
-    "build": "npm run build:clean && npm run build:ts && npm run build:dts",
+    "build": "npm run build:ts",
     "build:clean": "rm -rf ./dist/*",
     "build:ts": "node ../../../../../../views/goui/esbuild-module.mjs",
-    "build:dts": "npx tsc --declaration --emitDeclarationOnly",
+    "build:dts": "npx tsc -b --declaration --emitDeclarationOnly",
 
-    "test": "npx tsc --noEmit"
+    "test": "npx tsc --noEmit",
+    "prepare": "npm run build"
   }
 }

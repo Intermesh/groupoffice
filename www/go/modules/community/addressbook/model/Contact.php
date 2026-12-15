@@ -42,7 +42,18 @@ class Contact extends AclItemEntity {
 	
 	use SearchableTrait;
 
-	use PrincipalTrait;
+	use PrincipalTrait {
+		queryMissingPrincipals as originalQueryMissingPrincipals;
+	}
+
+	protected static function queryMissingPrincipals(int $offset = 0): Query
+	{
+		$query = static::originalQueryMissingPrincipals($offset);
+
+		$query->join("addressbook_email_address", "e", "e.contactId = c.id");
+
+		return $query;
+	}
 
 	/**
 	 * 
@@ -50,6 +61,7 @@ class Contact extends AclItemEntity {
 	 */							
 	public ?string $id;
 
+	/** ID of the AddressBook the contact is in. The permissions of the address book apply to the contact. */
 	public string $addressBookId;
 	
 	/**
@@ -66,8 +78,11 @@ class Contact extends AclItemEntity {
 	 */							
 	public ?string $prefixes = '';
 	public ?string $initials = '';
+	/** First name of a person */
 	public ?string $firstName = '';
+	/** Middle name of a person, like "van der" */
 	public ?string $middleName = '';
+	/** Last name of a person */
 	public ?string $lastName = '';
 
 	/**
@@ -76,11 +91,35 @@ class Contact extends AclItemEntity {
 	public ?string $suffixes = '';
 
 	/**
-	 * M for Male, F for Female or null for unknown
+	 * Gender
+	 *
+	 * [null, t("Unknown")],
+	 * ['M', t("Male")],
+	 * ['F', t("Female")],
+	 * ['N', t("Non-binary")],
+	 * ['P', t("Won't say")]
 	 */							
 	public ?string $gender;
+	/** Free text notes about the contact */
 	public ?string $notes;
+	/** True for an organization, false for a person */
 	public bool $isOrganization = false;
+
+	public function genderAsText(): string {
+
+		switch($this->gender) {
+			case 'M':
+				return go()->t("Male", "community", "addressbook");
+			case 'F':
+				return go()->t("Female", "community", "addressbook");
+			case 'N':
+				return go()->t("Non-binary", "community", "addressbook");
+			case 'P':
+				return go()->t("Won't say", "community", "addressbook");
+			default:
+				return go()->t("Unknown", "community", "addressbook");
+		}
+	}
 	
 	/**
 	 * The job title
@@ -145,6 +184,13 @@ class Contact extends AclItemEntity {
 	 * @var string
 	 */
 	public ?string $debtorNumber = null;
+
+	/**
+	 * Reference that the customer wants on its invoices, like the Leitweg-ID of a German public authority.
+	 *
+	 * It's the default reference of a new finance document and the buyer reference (BT-10) of e-invoices.
+	 */
+	public ?string $buyerReference = null;
 
 	/**
 	 * 
@@ -402,12 +448,6 @@ class Contact extends AclItemEntity {
 											$criteria->andWhere('starred', '=', $value);
 
 										})
-										->add("addressBookIds", function(Criteria $criteria, $value) {
-											if(count($value) > 0) {
-												$criteria->andWhere('addressBookId IN (' .  implode(',',$value). ')');
-
-											}
-										})
 
 										->add("groupId", function(Criteria $criteria, $value, Query $query) {
 											$query->join('addressbook_contact_group', 'g', 'g.contactId = c.id');
@@ -515,20 +555,6 @@ class Contact extends AclItemEntity {
 										->addDate("lastContactAt", function(Criteria $criteria, $comparator, ?DateTime $value){
 										 	$criteria->where('lastContactAt', $comparator, $value);
 										})
-//
-//										->add("orgFilter", function(Criteria $criteria, $value, Query $query){
-//											if( !$query->isJoined('addressbook_contact', 'orgFilter')) {
-//												$query->join('core_link', 'lOrgFilter', 'c.id = lOrgFilter.fromId and lOrgFilter.fromEntityTypeId = '.self::entityType()->getId() . ' AND lOrgFilter.toEntityTypeId=' . self::entityType()->getId(), 'LEFT');
-//											}
-//
-//											$orgs = Contact::find(['id'])
-//												->selectSingleValue('id')
-//												->where('isOrganization', '=', true)
-//												->filter($value);
-//
-//											$query->where('lOrgFilter.id', 'IN', $orgs);
-//										})
-
 										->addText("orgCity", function(Criteria $criteria, $comparator, $value, Query $query) {
 											if( !$query->isJoined('addressbook_contact', 'org')) {
 												$query->join('core_link', 'l', 'c.id=l.fromId and l.fromEntityTypeId = '.self::entityType()->getId() . ' AND l.toEntityTypeId=' . self::entityType()->getId() , 'LEFT')
@@ -838,25 +864,74 @@ class Contact extends AclItemEntity {
 			return false;
 		}
 
-		$this->updateUser();
+		if(!$this->updateUser()) {
+			return false;
+		}
 
 		return $this->saveOriganizationIds();
 
 	}
 
-	private function updateUser() {
+	/**
+	 * Copy the name and e-mail address of a user's profile contact to the user
+	 *
+	 * @return bool
+	 * @throws Exception
+	 */
+	private function updateUser(): bool
+	{
 		if(isset($this->goUserId) && $this->isModified([
 				'name',
 				'emailAddresses',
 			])) {
 
 			$user = User::findById($this->goUserId,['email', 'displayName']);
+			if(!$user) {
+				return true;
+			}
 			$user->displayName = $this->name;
 			if(isset($this->emailAddresses[0])) {
 				$user->email = $this->emailAddresses[0]->email;
 			}
-			if($user->isModified()) {
-				$user->save();
+			if(!$user->isModified()) {
+				return true;
+			}
+
+			// The e-mail address of a user is used for password recovery. So only those who may change the user may change it.
+			if(!$user->currentUserMayChange()) {
+				$this->setValidationError('goUserId', ErrorCode::FORBIDDEN, go()->t("Permission denied"));
+				return false;
+			}
+
+			if(!$user->save()) {
+				$this->setValidationError('goUserId', ErrorCode::RELATIONAL, $user->getValidationErrorsAsString());
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	/**
+	 * Only those who may change a user may make a contact the profile of that user or unlink it.
+	 *
+	 * @throws Exception
+	 */
+	private function validateGoUserId(): void
+	{
+		if(!$this->isModified(['goUserId'])) {
+			return;
+		}
+
+		foreach([$this->getOldValue('goUserId'), $this->goUserId] as $userId) {
+			if(empty($userId)) {
+				continue;
+			}
+
+			$user = User::findById($userId, ['id']);
+			if(!$user || !$user->currentUserMayChange()) {
+				$this->setValidationError('goUserId', ErrorCode::FORBIDDEN, go()->t("Permission denied"));
+				return;
 			}
 		}
 	}
@@ -903,6 +978,8 @@ class Contact extends AclItemEntity {
 				}
 			}
 		}
+
+		$this->validateGoUserId();
 		
 		parent::internalValidate();
 	}
@@ -941,6 +1018,9 @@ class Contact extends AclItemEntity {
 	private $organizationIds;
 	protected $setOrganizationIds;
 	
+	/**
+	 * IDs of the organizations (contacts with isOrganization) a person belongs to
+	 */
 	public function getOrganizationIds() {
 
 		if(!isset($this->organizationIds)) {			
@@ -1280,6 +1360,36 @@ class Contact extends AclItemEntity {
 	 */
 	public function findDateByType(string $type, bool $returnAny = true) {
 		return $this->findPropByType("dates", $type, $returnAny);
+	}
+
+	public function hasPhone(string $number): bool
+	{
+		foreach($this->phoneNumbers as $phone) {
+			if($phone->number == $number) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	public function hasEmail(string $email): bool
+	{
+		foreach($this->emailAddresses as $emailAddress) {
+			if($emailAddress->email == $email) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	public function hasAddress(string $value): bool
+	{
+		foreach($this->addresses as $address) {
+			if($address->address == $value) {
+				return true;
+			}
+		}
+		return false;
 	}
 	
 	private function findPropByType($propName, $type, $returnAny) {

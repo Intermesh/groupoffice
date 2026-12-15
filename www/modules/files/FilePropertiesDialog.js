@@ -53,7 +53,7 @@ GO.files.FilePropertiesDialog = function(config){
 					name: 'name',
 					flex: 1,
 					validator:function(v){
-						return !v.match(/[\/\*\"<>|\\]/);
+						return !v.match(/[\/\*\"<>|\\]/) && !v.match(/[\.\s]$/);
 					}
 				}),{
 					xtype: 'textfield',
@@ -65,7 +65,8 @@ GO.files.FilePropertiesDialog = function(config){
 		,
 		this.pathField = new Ext.form.DisplayField({
 				fieldLabel: t("Location"),
-				name: 'path'
+				name: 'path',
+				htmlEncode: true
 			})
 		]},
 		{xtype:'fieldset', items:[{

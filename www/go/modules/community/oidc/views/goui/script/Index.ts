@@ -1,33 +1,11 @@
-import {appSystemSettings, client, JmapDataSource, modules} from "@intermesh/groupoffice-core";
-import {Settings} from "./Settings.js";
-import {CalendarEvent, CalendarItem, onlineMeetingServices} from "@intermesh/community/calendar";
-import {SystemSettings} from "./SystemSettings";
-
+import {authManager, JmapDataSource, modules} from "@intermesh/groupoffice-core";
+import {SystemSettings} from "./SystemSettings.js";
+import {btn, t} from "@intermesh/goui";
 
 modules.register({
 	package: "community",
 	name: "oidc",
-	init: () => {
-
-		client.on("authenticated",  ({session}) => {
-			if (!session.capabilities["go:community:oidc"]) {
-				// User has no access to this module
-				return;
-			}
-
-			if (session.capabilities["go:community:oidc"].mayManage) {
-				// @deprecated
-				modules.addSystemSettingsPanel("community", "oidc", "oidc", "OIDC", "app_registration", () => {
-					return new SystemSettings();
-				});
-			}
-
-			if (session.isAdmin) {
-				appSystemSettings.addPanel("community", "oidc", Settings);
-			}
-
-		});
-	},
+	systemSettingsPanels: [SystemSettings],
 	entities: [
 		{
 			name: "OIDConnectClient"
@@ -36,3 +14,17 @@ modules.register({
 })
 
 export const OIDConnectClientDS = new JmapDataSource("OIDConnectClient");
+
+// The clients come with the capabilities, because the API can't be used before login
+authManager.on("login", async ({loginWindow}) => {
+	const data = await modules.getLoginData<{clients: {id: string, name: string}[]}>("community", "oidc");
+
+	data?.clients.forEach(c => {
+		loginWindow.addSignInButton(btn({
+			text: t("Sign in with {name}").replace("{name}", c.name),
+			handler: () => {
+				document.location = BaseHref + 'api/page.php/community/oidc/auth/' + c.id;
+			}
+		}))
+	});
+})

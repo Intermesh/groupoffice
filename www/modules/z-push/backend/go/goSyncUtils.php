@@ -1,67 +1,13 @@
 <?php /** @noinspection PhpDeprecationInspection */
 
 use GO\Base\Db\ActiveRecord;
-use GO\Base\Model\User;
-use GO\Base\Util\Date;
 use GO\Base\Util\Icalendar\Rrule;
-use GO\Base\Util\Rtf as RtfAlias;
 use GO\Base\Util\StringHelper;
-use GO\Calendar\Model\Event;
 use go\core\orm\Entity;
 use go\core\util\StringUtil;
-use GO\Sync\Model\Settings as SyncSettings;
 
 class GoSyncUtils {
 
-
-	/**
-	 * Get the Group-Office Sync settings for the given user
-	 * If no user is given then it will take the settings for the current user
-	 *
-	 * @param ?User $user
-	 * @return SyncSettings
-	 */
-	public static function getUserSettings(?User $user = null): SyncSettings
-	{
-
-		if (empty($user))
-			$user = GO::user();
-
-		/** @noinspection PhpUndefinedMethodInspection */
-		return SyncSettings::model()->findForUser($user);
-	}
-	
-//	public static function getEntityModSeq($entity) {
-//		$entityModSeq = go()->getDbConnection()
-//						->selectSingleValue("MAX(modSeq)")
-//						->from("core_change")
-//						->where([
-//								"entityTypeId" => $entity->getType()->getId(), 
-//								"entityId" => $entity->id
-//										])
-//						->single();
-//		
-//		if(empty($entityModSeq)) {
-//			return false;
-//		}
-//		
-//		$userModSeq = go()->getDbConnection()
-//						->selectSingleValue("MAX(modSeq)")
-//						->from("core_change_user")
-//						->where([
-//								"entityTypeId" => $entity->getType()->getId(), 
-//								"entityId" => $entity->id,  
-//								"userId" => go()->getUserId()
-//										])
-//						->single();
-//		
-//		if(empty($entityModSeq)) {
-//			return false;
-//		}
-//		
-//		return $entityModSeq.':'.$userModSeq;	
-//		
-//	}
 
 	/**
 	 * Returns the best match of preferred body preference types.
@@ -361,6 +307,28 @@ class GoSyncUtils {
 	,"540/-60/11/1/0/2/3/2/0/2"=>"America/Anchorage"
 	,"600/-60/0/0/0/0/0/0/0/0"=>"Pacific/Honolulu"
 	);
+
+	/*
+		* Calculate a unix timestamp for DST or STD start times in the MS time zone.
+		* @param array $mstz_parts
+		* @param string $prefix
+		* @param integer $bias
+		* @param string $year
+		* @return integer
+		*/
+	private static function timestampFromMSTZ($mstz_parts, $prefix, $bias, $year){
+		if($mstz_parts[$prefix."month"] == 0){return 0;} // If month is empty, there is no transition
+
+		$month = $mstz_parts[$prefix."month"];
+		$weeks = array('', 'first', 'second', 'third', 'fourth', 'last');
+		$week = $weeks[$mstz_parts[$prefix."week"]];
+		$days = array('Sunday', 'Monday', 'Tuesday', 'Wednesday','Thursday','Friday', 'Saturday');
+		$day = $days[$mstz_parts[$prefix."day"]];
+
+		$second = $mstz_parts[$prefix."hour"] * 3600 + $mstz_parts[$prefix."minute"] * 60 + $mstz_parts[$prefix."second"] + $bias * 60;
+
+		return date("U", strtotime("$week $day of $year-$month Z") + $second);
+	}
 
 	/**
 	 * Given the MS timezone find a matching tzid, for the year the event starts in.

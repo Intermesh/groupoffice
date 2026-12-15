@@ -79,7 +79,9 @@ class CalendarConvertor
 
 		$message->uid = $event->uid;
 
-		if(!$event->isPrivate() || $event->currentUserIsOwner()) {
+		// Private events of others show the time only, like in JMAP and CalDAV. See CalendarEvent::showAsPrivate()
+		$hideDetails = $event->showAsPrivate();
+		if(!$hideDetails) {
 			$message->subject = $event->title;
 			if(isset($event->location)) {
 				$message->location = $event->location;//str_replace("\n", ", ", $event->location);
@@ -97,7 +99,8 @@ class CalendarConvertor
 		if(!empty($event->freeBusyStatus))
 		$message->busystatus = $event->freeBusyStatus == 'busy' ? "2" : "0";
 		$message->meetingstatus = 0;
-		if (!empty($event->participants)) {
+		// Who takes part tells what a private event is about
+		if (!empty($event->participants) && !$hideDetails) {
 			$calPart = $event->calendarParticipant();
 			$message->meetingstatus = $event->status == CalendarEvent::Cancelled ? 5 : 1;
 			self::toSyncAttendee($event, $message, $calPart);
@@ -136,7 +139,8 @@ class CalendarConvertor
 					}
 
 					$tz = $event->timeZone() ?? new DateTimeZone("UTC");
-					$msgException->exceptionstarttime = (new DateTime($recurrenceId, $tz))->getTimestamp();
+					// AS 16.0+ uses instanceid
+					$msgException->exceptionstarttime = $msgException->instanceid = (new DateTime($recurrenceId, $tz))->getTimestamp();
 					$message->exceptions[] = $msgException;
 				}
 			}
@@ -222,7 +226,7 @@ class CalendarConvertor
 			$att = new SyncAttendee();
 			$att->name = $participant->name ?? $participant->email;
 			$att->email = $participant->email;
-			$att->attendeetype = 1; // 1=required, 2=optional, 3=resource
+			$att->attendeetype = $participant->kind==='resource' ? 3 : 1; // 1=required, 2=optional, 3=resource
 			$att->attendeestatus = self::$participationStatusMap[$participant->participationStatus] ?? 0;
 			$message->attendees[] = $att;
 			if($participant == $me) {
@@ -354,11 +358,6 @@ class CalendarConvertor
 
 		//todo remove attendee?
 		if (!empty($message->attendees)) {
-			if($event->isNew() || !$event->organizer()) {
-				$organizer = $event->generatedOrganizer($principal);
-				if (!empty($message->organizeremail) && Util::validateEmail($message->organizeremail)) $organizer->email = $message->organizeremail;
-				if (!empty($message->organizername)) $organizer->name = $message->organizername;
-			}
 
 			foreach ($message->attendees as $attendee) {
 				$key = $attendee->email;
@@ -366,16 +365,19 @@ class CalendarConvertor
 					continue; // do not att attendee if client does not send a valid email address (TBSync uses login name)
 				$principalIds = Principal::findIdsByEmail($key);
 				$principalId = $principalIds[0] ?? $key;
-				if(!isset($event->participants[$principalId])) {
-					$p = new Participant($event);
-					$p->email = $attendee->email;
-					$p->name = $attendee->name;
-					$p->expectReply = true;
-					$p->kind = Participant::Individual; // todo: read from $attendee->attendeetype
-					$event->participants[$principalId] = $p;
-				} else {
-					$p = &$event->participants[$principalId];
+
+				$suffix = "";
+				while(isset($event->participants[$principalId.$suffix])) {
+					$suffix++;
 				}
+				$principalId .= $suffix;
+
+				$p = new Participant($event);
+				$p->email = $attendee->email;
+				$p->name = $attendee->name;
+				$p->expectReply = true;
+				$p->kind = $attendee->attendeetype==3 ? Participant::Resource : Participant::Individual;
+				$event->participants[$principalId] = $p;
 
 				if(isset($attendee->attendeestatus)) {
 					$newStatus = array_search($attendee->attendeestatus, self::$participationStatusMap);
@@ -383,6 +385,12 @@ class CalendarConvertor
 						$p->participationStatus = $newStatus;
 					}
 				}
+			}
+
+			if(!$event->organizer()) {
+				$organizer = $event->generatedOrganizer($principal);
+				if (!empty($message->organizeremail) && Util::validateEmail($message->organizeremail)) $organizer->email = $message->organizeremail;
+				if (!empty($message->organizername)) $organizer->name = $message->organizername;
 			}
 		}
 
@@ -392,7 +400,10 @@ class CalendarConvertor
 		if (isset($message->exceptions)) {
 			$event->recurrenceOverrides = []; // empty first to delete what is not present
 			foreach ($message->exceptions as $v) {
-				$rDT = new DateTime('@'.$v->exceptionstarttime, new DateTimeZone('etc/UTC'));
+
+				$recurTime = $v->exceptionstarttime ?? $v->instanceid;
+
+				$rDT = new DateTime('@'.$recurTime, new DateTimeZone('etc/UTC'));
 				if($event->timeZone && !$event->showWithoutTime) {
 					$rDT->setTimezone($event->timeZone());
 				}

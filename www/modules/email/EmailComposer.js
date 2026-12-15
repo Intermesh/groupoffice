@@ -139,9 +139,9 @@ GO.email.EmailComposer = function(config) {
 
 			case "User":
 					go.Jmap.request({
-						method: "User/get",
+						method: "Principal/get",
 						params: {
-							properties: ["displayName", "email"],
+							properties: ["name", "email"],
 							ids: ids
 						}
 					}).then(function(result) {
@@ -153,7 +153,7 @@ GO.email.EmailComposer = function(config) {
 							if(!go.util.empty(v)) {
 								v += ", ";
 							}							
-							v += '"' + go.util.addSlashes(user.displayName) + '" <' + user.email + '>';
+							v += '"' + go.util.addSlashes(user.name) + '" <' + user.email + '>';
 							combo.setValue(v);
 						});
 					}).finally(function(){
@@ -636,7 +636,8 @@ GO.email.EmailComposer = function(config) {
 		'send' : true,
 		'reset' : true,
 		afterShowAndLoad:true,
-		beforesendmail:true
+		beforesendmail:true,
+		sendfailure:true
 
 	});
 };
@@ -949,15 +950,6 @@ Ext.extend(GO.email.EmailComposer, GO.Window, {
 		} else {
 			//keep attachments when switching from text <> html
 			this.reset();
-			
-			//save the mail to a file location
-			if(config.saveToPath){
-				this.sendParams.save_to_path=config.saveToPath;
-				this.sendButton.hide();
-			}else
-			{
-				this.sendButton.show();
-			}
 
 			this.initFrom(config);
 
@@ -1109,6 +1101,18 @@ Ext.extend(GO.email.EmailComposer, GO.Window, {
 							Ext.apply(this.sendParams, action.result.sendParams);
 
 						this.afterShowAndLoad(config);
+
+						// Links of the autolink tags in a draft, so that removing a link also removes its tag
+						if(action.result.data.autoLinks) {
+							action.result.data.autoLinks.forEach(function(link) {
+								const exists = this.createLinkButton.newLinks.some(function(l) {
+									return l.toEntity == link.entity && l.toId == link.entityId;
+								});
+								if(!exists) {
+									this.createLinkButton.addLink(link.entity, link.entityId);
+								}
+							}, this);
+						}
 						
 						if(action.result.data.account_id) {
 							this.lastLoadParams.account_id = action.result.data.account_id
@@ -1268,10 +1272,7 @@ Ext.extend(GO.email.EmailComposer, GO.Window, {
 		this.sendButton.setDisabled(true);
 
 		if(autoSave) {
-			go.Notifier.flyout({
-				description: t("Autosaving e-mail message to drafts (every 2 mins)"),
-				time: 2000
-			});
+			window.GOUI.Notifier.notice(t("Autosaving e-mail message to drafts (every 2 mins)"));
 		}
 
 		var strNoSubjectMsg = draft ?
@@ -1290,9 +1291,7 @@ Ext.extend(GO.email.EmailComposer, GO.Window, {
 				this.stopAutoSave();
 			
 			var sendUrl = this.sendURL;
-			if(this.sendParams.save_to_path)
-				sendUrl = GO.url("email/message/saveToFile");
-			else if(draft || autoSave)
+			if(draft || autoSave)
 				sendUrl = GO.url("email/message/save");
 			
 			const newLinks = this.createLinkButton.getNewLinks();
@@ -1354,14 +1353,20 @@ Ext.extend(GO.email.EmailComposer, GO.Window, {
 				},
 
 				failure : function(form, action) {
+					this.saveButton.setDisabled(false);
+					this.sendButton.setDisabled(false);
+
+					// a listener returns false when it handled the error
+					if(!this.fireEvent('sendfailure', this, action, draft, autoSave)) {
+						return;
+					}
+
 					if(!autoSave)
 					{
 						var fb = action.result && action.result.feedback ? action.result.feedback : t("Could not connect to the server. Please check your internet connection.");
 						
 						GO.errorDialog.show(fb);
 					}
-					this.saveButton.setDisabled(false);
-					this.sendButton.setDisabled(false);
 				},
 				scope : this
 

@@ -22,7 +22,8 @@ use go\core\util\JSON;
  * @param int $status
  * @param ?string $statusMsg
  */
-function output(array $data = [], int $status = 200, string|null $statusMsg = null) {
+function output(array $data = [], int $status = 200, string|null $statusMsg = null): void
+{
 
 	Response::get()->setHeader('Content-Type', 'application/json;charset=utf-8');
 	Response::get()->setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
@@ -33,7 +34,11 @@ function output(array $data = [], int $status = 200, string|null $statusMsg = nu
 	Response::get()->sendHeaders();
 
 	go()->getDebugger()->groupEnd();
-	$data['debug'] = go()->getDebugger()->getEntries();
+	// Only when debugging, otherwise it replaces the session's "debug" flag with an empty array, which is true in
+	// JavaScript and shows the debug warning after login
+	if(go()->getDebugger()->enabled) {
+		$data['debug'] = go()->getDebugger()->getEntries();
+	}
 
 	try {
 		$json = JSON::encode($data);
@@ -118,8 +123,13 @@ try {
 				exit();
 			}
 
+			if(!isset($data['user']) || !is_array($data['user'])) {
+				output([], 400, "Missing 'user' object");
+			}
+
 			$user = new User();
-			$user->setValues($data['user']);
+			// Only allow the basic profile properties. Otherwise anyone could choose their own groups.
+			$user->setValues(User::filterRegistrationValues($data['user']));
 			if(!$user->save()) {
 				$errors = $user->getValidationErrors();
 				$first = array_shift($errors);
@@ -143,8 +153,17 @@ try {
 			break;
 		case 'forgotten':
 
+			if(empty($data['email']) || !is_string($data['email'])) {
+				output([], 400, "Missing 'email'");
+			}
+
 			// Don't change log message as fail2ban relies on it
 			ErrorHandler::log("Lost password request from IP: '" . Request::get()->getRemoteIpAddress() . "'");
+
+			// Otherwise this form can be used to flood somebody's mailbox. Every request is counted, also for addresses
+			// that don't exist, so it doesn't reveal if a user exists. Throws Forbidden when there were too many.
+			$auth->checkThrottle(trim($data['email']), 'recovery');
+			$auth->registerFailure(trim($data['email']), 'recovery');
 
 			$start = (int) (microtime(true) * 1000);
 
@@ -162,8 +181,11 @@ try {
 			break;
 
 		case 'recover':
-			$user = $auth->recovery($data['hash']);
+			// Wrong hashes are counted per IP address, so they can't be guessed
+			$auth->checkThrottle('recover', 'recover');
+			$user = $auth->recovery($data['hash'] ?? null);
 			if (empty($user)) {
+				$auth->registerFailure('recover', 'recover');
 				output(['success' => false]);
 			}
 			if (!empty($data['newPassword'])) {
@@ -184,10 +206,20 @@ try {
 			/** @var ?Token $token */
 			$token = null;
 
+			// JSON can contain numbers and arrays. An array would be used as a list of tokens to look up.
+			foreach (['accessToken', 'rememberMeToken', 'loginToken'] as $key) {
+				if (isset($data[$key]) && !is_string($data[$key])) {
+					output(["error" => "Invalid token given"], 400, "Invalid token given");
+				}
+			}
+
 			if (isset($data['accessToken'])) {
 				$token = Token::find()->where(['accessToken' => $data['accessToken']])->single();
 				if ($token && $token->isAuthenticated()) {
+					$auth->assertUserIdMayLogin($token->userId);
 					$token->refresh();
+				} else {
+					$token = null;
 				}
 			} else if(isset($data['rememberMeToken'])) {
 				// Process remember me persistent cookie. This is not used by the browser. The browser verifies the remember me token in index.php with a cookie.
@@ -204,7 +236,8 @@ try {
 					output(["error" => "Invalid remember me token"], 400, "Invalid remember me token");
 				}
 			} elseif (isset($data['loginToken'])) {
-				$token = Token::find()->where(['loginToken' => $data['loginToken']])->single();
+				// Not after the login was finished or when it expired. Expired ones stay in the database until garbage collection.
+				$token = Token::findPendingLogin($data['loginToken']);
 			} else {
 
 				if (empty($data['username']) || empty($data['password'])) {
@@ -217,11 +250,17 @@ try {
 
 				$user = $auth->passwordLogin($data['username'], $data['password']);
 				if (!$user) {
+					$errorDescription = 'Bad username or password';
+					$errorCode = ErrorCode::INVALID_INPUT;
+					if ($pwAuth = $auth->getUsedPasswordAuthenticator()) {
+						$errorDescription = $pwAuth->getErrorMessage();
+						$errorCode = $pwAuth->getErrorCode();
+					}
 					output([
 						'errors' => [
-							'username' => ["description" => "Bad username or password", "code" => ErrorCode::INVALID_INPUT]
+							'username' => ["description" => $errorDescription, "code" => $errorCode]
 						]
-					], 401, "Bad username or password");
+					], 401, $errorDescription);
 				}
 
 
@@ -244,6 +283,11 @@ try {
 				$data['authenticators'] = $data['methods'];
 			}
 
+			$throttleUsername = $token->getUser()->username;
+			if(!empty($data['authenticators'])) {
+				$auth->checkThrottle($throttleUsername, 'secondary');
+			}
+
 			$testedAuthenticators = $token->validateSecondaryAuthenticators($data['authenticators'] ?? []);
 
 			$authenticators = array_map(function ($o) {
@@ -253,6 +297,8 @@ try {
 			$authenticated = empty($authenticators);
 
 			if ($authenticated) {
+
+				$auth->clearThrottle($throttleUsername, 'secondary');
 
 				$rememberMeToken = null;
 				if(!empty($data['rememberLogin'])) {
@@ -278,15 +324,20 @@ try {
 			foreach ($testedAuthenticators as $authenticator) {
 				$errors = $authenticator->getValidationErrors();
 				if (!empty($errors)) {
+					// $authenticator is an authenticator object, not a class name from the client
+					// nosemgrep: go-class-from-request
 					$validationErrors[$authenticator::id()] = $errors;
+				// nosemgrep: go-class-from-request
 				} else if (in_array($authenticator::id(), $authenticators)) {
 					//no validation errors set but failed. Return a default error
+					// nosemgrep: go-class-from-request
 					$validationErrors[$authenticator::id()] = [$authenticator::id() . ' ' . go()->t('failed')];
 				}
 			}
 
 			if (!empty($validationErrors)) {
 				$user = $token->getUser();
+				$auth->registerFailure($user->username, 'secondary');
 				User::fireEvent(User::EVENT_BADLOGIN, $user->username, $user);
 
 				$response['errors'] = $validationErrors;

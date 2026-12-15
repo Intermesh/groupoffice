@@ -3,6 +3,7 @@ namespace go\modules\community\multi_instance;
 
 use go\core\App;
 use go\core\ErrorHandler;
+use go\core\exception\Forbidden;
 use go\core\http\Request;
 use go\core\http\Response;
 use go\core\Installer;
@@ -130,6 +131,10 @@ class Module extends \go\core\Module {
 
 	public function downloadSiteConfig() {
 
+		if(!$this->getModel()->hasPermissionLevel()) {
+			throw new Forbidden();
+		}
+
 		Response::get()->setContentType('text/plain');
 		Response::get()->sendHeaders();
 
@@ -225,5 +230,10 @@ class Module extends \go\core\Module {
 		}
 
 		return trim($str, " \n\\");
+	}
+
+	public function getDocumentationURL(): ?string
+	{
+		return "https://www.group-office.com/docs/latest/install/extras/multi_instance.html";
 	}
 }

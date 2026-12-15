@@ -46,6 +46,7 @@ class State extends AbstractState {
 
 		if(!$tokenStr) {
 			$tokenStr = static::getFromHeader();
+			self::$headerAccessTokenUsed = !empty($tokenStr);
 		} else{
 			self::$cookieAccessTokenUsed = true;
 		}
@@ -54,6 +55,8 @@ class State extends AbstractState {
 	}
 
 	private static $cookieAccessTokenUsed = false;
+
+	private static $headerAccessTokenUsed = false;
 
 	/**
 	 * Check if cookies were used to authenticate
@@ -64,12 +67,35 @@ class State extends AbstractState {
 		return $this->isAuthenticated() && self::$cookieAccessTokenUsed;
 	}
 
+	/**
+	 * Check if the "Authorization: Bearer" header was used to authenticate
+	 *
+	 * Such requests can't be made by other websites, so they don't need a CSRF token.
+	 *
+	 * @return bool
+	 * @throws Exception
+	 */
+	public function isAuthenticatedUsingHeader() : bool {
+		return $this->isAuthenticated() && self::$headerAccessTokenUsed && !self::$cookieAccessTokenUsed;
+	}
+
 
 	/**
 	 * Check CSRF token on each POST request.
 	 * @var bool
 	 */
 	public static $CSRFcheck = true;
+
+	/**
+	 * A disabled user can't use a token. Checked when the token is loaded from the database, so it's cached for
+	 * {@see Token::CACHE_TTL} at most.
+	 */
+	private static function isUserEnabled(Token $token): bool
+	{
+		$user = User::find(['id', 'enabled'], true)->where(['id' => $token->userId])->single();
+
+		return $user && $user->enabled;
+	}
 
 	/**
 	 * @throws Forbidden
@@ -81,23 +107,53 @@ class State extends AbstractState {
 		}
 
 		// if cookie is used then we must also check the CSRF token
-		$csrfToken = Request::get()->getHeader('X-CSRF-Token') ?: $_REQUEST['CSRFToken'] ?? null;
+		$csrfToken = self::getRequestCSRFToken();
 		if(!$csrfToken) {
 			go()->debug("'X-CSRF-Token' header or 'CSRFToken' request parameter missing");
 			return false;
 		}
 
-		if($csrfToken != $token->CSRFToken) {
+		if(!is_string($csrfToken) || !is_string($token->CSRFToken) || !hash_equals($token->CSRFToken, $csrfToken)) {
 			go()->debug("CSRFToken mismatch");
 			return false;
 		}
 
 		return true;
 	}
-	
-	/**	
+
+	/**
+	 * Get the CSRF token from the 'X-CSRF-Token' header or the 'CSRFToken' request parameter
 	 *
-	 * @var Token 
+	 * The parameter can be an array ("CSRFToken[]=x"), which is never a valid token.
+	 *
+	 * @return string|null
+	 */
+	private static function getRequestCSRFToken(): ?string
+	{
+		$token = Request::get()->getHeader('X-CSRF-Token') ?: ($_REQUEST['CSRFToken'] ?? null);
+		return is_string($token) && $token !== '' ? $token : null;
+	}
+
+	/**
+	 * Check if the request carries the CSRF token of the access token as 'X-CSRF-Token' header or 'CSRFToken'
+	 * parameter. Also for GET requests.
+	 *
+	 * Used by the legacy controllers, which the GOUI client calls without the old session security token.
+	 *
+	 * @return bool
+	 * @throws Exception
+	 */
+	public function hasValidCSRFToken(): bool
+	{
+		$token = $this->getToken();
+		$csrfToken = self::getRequestCSRFToken();
+
+		return $token && isset($token->CSRFToken) && is_string($csrfToken) && hash_equals($token->CSRFToken, $csrfToken);
+	}
+
+	/**
+	 *
+	 * @var Token
 	 */
 	private $token;
 
@@ -124,13 +180,20 @@ class State extends AbstractState {
 
 			$this->token = go()->getCache()->get('token-' . $tokenStr);
 			if($this->token) {
-				if(!self::checkCSRF($this->token)) {
-					return false;
+				if($this->token->isExpired()) {
+					// The cache can outlive the database record (eg. removed by garbage collection). Never use or extend it.
+					go()->getCache()->delete('token-' . $tokenStr);
+					$this->token = null;
+				} else {
+					if(!self::checkCSRF($this->token)) {
+						$this->token = null;
+						return false;
+					}
+					$this->token->activity();
+					return $this->token;
 				}
-				$this->token->activity();
-				return $this->token;
 			}
-		
+
 			$this->token = Token::find()->where(['accessToken' => $tokenStr])->single();
 			
 			if(!$this->token) {
@@ -145,12 +208,15 @@ class State extends AbstractState {
 					ErrorHandler::logException($e);
 				}
 				$this->token = false;
+			} else if(!self::isUserEnabled($this->token)) {
+				// Not deleted: tokens that never expire (API keys) must work again when the user is enabled again.
+				$this->token = false;
 			} else{
 				if(!self::checkCSRF($this->token)) {
 					$this->token = null;
 					return false;
 				}
-				go()->getCache()->set('token-' . $tokenStr, $this->token);
+				go()->getCache()->set('token-' . $tokenStr, $this->token, true, Token::CACHE_TTL);
 			}
 		}
 		
@@ -171,12 +237,19 @@ class State extends AbstractState {
 	public function changeUser(int $userId): bool
 	{
 		$token = $this->getToken();
+		$oldAccessToken = $token->accessToken;
 		$token->userId = $userId;
 		$token->clientId = null;
+		// New tokens for the other user, so the tokens of the administrator's session can't be used for it
+		$token->accessToken = null;
+		$token->CSRFToken = null;
 		$success = $token->setAuthenticated(false);
 
-		go()->getCache()->delete('token-' . $token->accessToken);
-		go()->getCache()->delete('session-' . $token->accessToken);
+		go()->getCache()->delete('token-' . $oldAccessToken);
+		go()->getCache()->delete('session-' . $oldAccessToken);
+		if($success && self::$cookieAccessTokenUsed) {
+			$token->setCookie();
+		}
 		
 		//for old framework
 		$_SESSION['GO_SESSION'] = array_filter($_SESSION['GO_SESSION'], function($key) {
@@ -229,7 +302,7 @@ class State extends AbstractState {
 			$accounts[$account->id()] = $account;
 		}
 
-		$response = [
+		return [
 			'version' => go()->getVersion(),
 			'cacheClearedAt' => go()->getSettings()->cacheClearedAt,
 			// 'username' => $user->username,
@@ -237,34 +310,31 @@ class State extends AbstractState {
 			"auth" => [
 				"domains" => User::getAuthenticationDomains()
 			],
-			'capabilities' => Capabilities::get(),
+			'capabilities' => $this->fetchCapabilities(),
+			'baseUrl' => $this->getBaseUrl(),
 			'apiUrl' => $this->getApiUrl(),
 			'downloadUrl' => $this->getDownloadUrl("{blobId}"),
 			'pageUrl' => $this->getPageUrl(),
 			'uploadUrl' => $this->getUploadUrl(),
 			'eventSourceUrl' => $this->getEventSourceUrl(),
 			'userId' => $this->getUserId(),
-			'isAdmin' => $this->isAdmin()
+			'isAdmin' => $this->isAdmin(),
+			// Shown as a warning after login, debug mode makes GroupOffice slow
+			'debug' => !empty(go()->getConfig()['debug']),
+			'state' => OldState::model()->getFullClientState($this->getUserId()), //todo optimize
+			'CSRFToken' => $this->getToken()->CSRFToken,
+
+			// The client of the old framework sends it with its requests. {@see Token::getLegacySecurityToken()}
+			'securityToken' => $this->getToken()->getLegacySecurityToken()
 		];
-		$this->addModuleCapabilities($response);
 
-		//todo optimize
-		$response['state'] = OldState::model()->getFullClientState($this->getUserId());
-
-		$response['CSRFToken'] = $this->getToken()->CSRFToken;
-
-		return $response;
 	}
 
-	private function addModuleCapabilities(array $response) {
-		$modules = Module::getInstalled();
-		foreach ($modules as $module) {
-			$p = $module->getUserRights();
-
-			if($p->mayRead) {
-				$response['capabilities']->{'go:' . ($module->package ?? 'legacy') . ':' . $module->name} = $p;
-			}
-		}
+	private function fetchCapabilities() {
+		return array_merge(...array_map(
+			fn($mod) => $mod->getCapabilities(),
+			Module::getInstalled()
+		));
 	}
 
 	/**

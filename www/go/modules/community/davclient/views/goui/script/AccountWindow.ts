@@ -22,12 +22,13 @@ export class AccountWindow extends FormWindow {
 				enabledCb,
 				textfield({name:'name', label: t('Name')}),
 				textfield({name:'host', label: t('Host')}),
+				checkbox({name: 'verifySSL', label: t('Verify SSL certificate'), value: true}),
 				// textfield({name:'principalUri', label: t('Path')}),
 				textfield({name:'username', label: t('Username')}),
 				textfield({name:'password', label: t('Password'), type:'password'}),
 				//textfield({name:'uri', readOnly:true, label: t('Common name')}),
 				select({name:'refreshInterval', label: t('Refresh calendars'), value:15,options: [
-					{name: t('Every quarter'), value: 15},
+					{name: t('Every 15 minutes'), value: 15},
 					{name: t('Every hour'), value: 60}
 				]}),
 				displayfield({itemId: 'lastError',name:'lastError', cls:'warning'})
@@ -46,7 +47,7 @@ export class AccountWindow extends FormWindow {
 
 					const f = containerfield({cls:'hbox', style: {alignItems: 'center', cursor:'default'}},
 						icon,
-						comp({flex: '1 0 30%', html: v.name+'<br><small>'+v.uri+'</small>'}),
+						comp({flex: '1 0 30%', html: Format.htmlEncode(v.name)+'<br><small>'+Format.htmlEncode(v.uri)+'</small>'}),
 						comp({width:160, html: v.lastSync ? Format.dateTime(v.lastSync) : t('Never')}),
 						btn({icon:'more_vert', menu: menu({},
 							btn({icon:'sync',text:t('Sync now'), handler: _ =>{

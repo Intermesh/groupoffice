@@ -26,4 +26,15 @@ return array (
   'Model' => 'Model',
   'Notebooks' => 'Notebooky',
   'Address books' => 'Adresář',
+  'Tasklists' => 'Seznam úkolů',
+  '** 2-Factor authentication **' => '** Dvoufázové ověření **',
+  '2fa-body' => 'Dobrý den,
+
+přihlaste se prosím do {product_name} a dokončete nastavení svého účtu na adrese:
+
+{URL}
+
+S pozdravem
+
+{TITLE}',
 );

@@ -23,9 +23,18 @@ class SmimeModule extends \GO\Base\Module{
 		\GO\Base\Model\User::model()->addListener('delete', "GO\Smime\SmimeModule", "deleteUser");
 		
 	}
+
+	public function getCategory(): string
+	{
+		return go()->t("E-mail", $this->getPackage(), $this->getName());
+	}
 	
 	public static function deleteUser($user) {		
-		Model\PublicCertificate::model()->deleteByAttribute('user_id', $user->id);
+		// The certificates of the deleted user are removed by whoever deletes the user
+		$stmt = Model\PublicCertificate::model()->findByAttribute('user_id', $user->id, \GO\Base\Db\FindParams::newInstance()->ignoreAcl());
+		foreach($stmt as $cert) {
+			$cert->delete(true);
+		}
 	}
 
 
@@ -34,7 +43,7 @@ class SmimeModule extends \GO\Base\Module{
 	 *
 	 * @param string $data
 	 * @param string $passphrase
-	 * @return string[]
+	 * @return array
 	 * @throws Exception
 	 */
 	public static function readPKCS12(string $data, string $passphrase): array
@@ -50,5 +59,10 @@ class SmimeModule extends \GO\Base\Module{
 		}
 
 		return $certs;
+	}
+
+	public function getDocumentationURL(): ?string
+	{
+		return "https://www.group-office.com/docs/latest/using/email.html#s-mime";
 	}
 }

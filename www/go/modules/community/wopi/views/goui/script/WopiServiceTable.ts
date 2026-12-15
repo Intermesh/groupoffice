@@ -1,8 +1,6 @@
-import {btn, column, comp, datasourcestore, DataSourceStore, menu, t, Table, Window} from "@intermesh/goui";
+import {btn, column, comp, datasourcestore, DataSourceStore, menu, menucolumn, t, Table, Window} from "@intermesh/goui";
 import {jmapds} from "@intermesh/groupoffice-core";
 import {WopiServiceDialog} from "./WopiServiceDialog";
-import {WopiServiceDS} from "@intermesh/community/wopi";
-import {noteDS} from "@intermesh/community/notes";
 
 export class WopiServiceTable extends Table<DataSourceStore> {
 	constructor() {
@@ -28,38 +26,31 @@ export class WopiServiceTable extends Table<DataSourceStore> {
 				header: t("name"),
 				sortable: true
 			}),
-			column({
+			menucolumn({
 				id: "id",
-				header: "",
-				width: 50,
-				sticky: true,
-				sortable: false,
-				renderer: (v, record) => {
-					return btn({
-						icon: "more_vert",
-						menu: menu({},
-							btn({
-								text: "Edit",
-								icon: "edit",
-								handler: () => {
-									const dlg = new WopiServiceDialog();
-									dlg.on("close", () => {
-										void store.reload();
-									})
-									dlg.load(v).then(() => {
-										dlg.show();
-									})
-								}
-							}),
-							btn({
-								text: "Delete",
-								icon: "delete",
-								handler: () => {
-									void jmapds("WopiService").confirmDestroy([v]);
-								}
-							}))
-					})
-				}
+				menu: menu({},
+					btn({
+						text: "Edit",
+						icon: "edit",
+						handler: (btn) => {
+							const record = store.get(btn.parent!.dataSet.rowIndex)!;
+							const dlg = new WopiServiceDialog();
+							dlg.on("close", () => {
+								void store.reload();
+							})
+							dlg.load(record.id).then(() => {
+								dlg.show();
+							})
+						}
+					}),
+					btn({
+						text: "Delete",
+						icon: "delete",
+						handler: (btn) => {
+							const record = store.get(btn.parent!.dataSet.rowIndex)!;
+							void jmapds("WopiService").confirmDestroy([record.id]);
+						}
+					}))
 			})
 		];
 		super(store, columns);

@@ -5,6 +5,8 @@ namespace go\modules\community\addressbook\convert;
 use Exception;
 use go\core\data\convert\AbstractConverter;
 use go\core\ErrorHandler;
+use go\core\exception\Forbidden;
+use go\core\model\Acl;
 use go\core\fs\Blob;
 use go\core\fs\File;
 use go\core\orm\Entity;
@@ -175,10 +177,11 @@ class VCard extends AbstractConverter {
 	 */
 	private function exportOrganization(Contact $contact) {
 		
-			$organizations = Contact::find()
+			// Only organizations the user may read
+			$organizations = Contact::applyAclToQuery(Contact::find()
 							->withLink($contact)
 							->andWhere('isOrganization', '=', true)
-							->selectSingleValue('name')
+							->selectSingleValue('c.name'))
 							->all();
 			$count = count($organizations);
 			switch($count) {
@@ -417,17 +420,28 @@ class VCard extends AbstractConverter {
 	/**
 	 * @throws Exception
 	 */
-	private function importPhoto(Contact $entity, VCardComponent $vcardComponent) {
-		$vcardComponent = isset($vcardComponent->PHOTO) ? $vcardComponent->PHOTO->getValue() : null;
-		if ($vcardComponent) {
-			$blob = Blob::fromString($vcardComponent);
-			$blob->type = 'image/jpeg';
-			$blob->name = $entity->getUid() . '.jpg';
+	private function importPhoto(Contact $entity, VCardComponent $vcardComponent)
+	{
+		$p = isset($vcardComponent->PHOTO) ? $vcardComponent->PHOTO : null;
+		$entity->photoBlobId = null;
+		if ($p) {
+			$pparam = $p->parameters();;
+			$uid = $entity->getUid() ?? md5($entity->name);
+			$pv = $p->getValue();
+
+			if (isset($pparam['TYPE']) && $pparam['TYPE']->getValue() === "JPEG") {
+				$blob = Blob::fromString($pv);
+				$blob->type = 'image/jpeg';
+				$blob->name = $uid . '.jpg';
+			} elseif (isset($pparam['ENCODING']) && $pparam['ENCODING']->getValue() === "BASE64") {
+				$blob = Blob::fromString(base64_decode($pv));
+				// We make an educated guess and assume that it is a .png file
+				$blob->type = "image/png";
+				$blob->name = $uid . '.png';
+			}
 			if ($blob->save()) {
 				$entity->photoBlobId = $blob->id;
 			}
-		} else {
-			$entity->photoBlobId = null;
 		}
 	}
 
@@ -475,9 +489,10 @@ class VCard extends AbstractConverter {
 		go()->debug($vcardOrganizationNames);
 
 		//compare with existing.
-		$goOrganizations = $contact->isNew() ? [] : Contact::find()
+		// Organizations the user can't read are not in the vCard, so they are left alone
+		$goOrganizations = $contact->isNew() ? [] : Contact::applyAclToQuery(Contact::find()
 										->withLink($contact)
-										->andWhere('isOrganization', '=', true)
+										->andWhere('isOrganization', '=', true))
 										->all();
 
 		$goOrganizationsNames = [];
@@ -495,7 +510,8 @@ class VCard extends AbstractConverter {
 
 		$newVcardOrgNames = array_diff($vcardOrganizationNames, $goOrganizationsNames);
 		foreach ($newVcardOrgNames as $name) {
-			$org = Contact::find()->where(['isOrganization' => true])->andWhere('name', 'LIKE', $name)->single();
+			// Link an existing organization by its exact name, but only one the user may read
+			$org = Contact::applyAclToQuery(Contact::find()->where(['isOrganization' => true])->andWhere('name', '=', $name))->single();
 			if (!$org) {
 				go()->debug("Create org: " . $name);
 				$org = new Contact();
@@ -628,6 +644,11 @@ class VCard extends AbstractConverter {
 				$contact = new Contact();
 			}
 			$contact->setValues($this->clientParams['values']);
+
+			// The contact is saved by import(), so check permissions before AbstractConverter::importFile() does
+			if(!$contact->hasPermissionLevel($contact->isNew() ? Acl::LEVEL_CREATE : Acl::LEVEL_WRITE)) {
+				throw new Forbidden("Access denied");
+			}
 			
 			//Serialize data to store vcard
 			$blob = $this->saveBlob($vcardComponent);			

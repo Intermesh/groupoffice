@@ -13,6 +13,11 @@ class SieveModule extends Module{
 		return true;
 	}
 
+	public function getCategory(): string
+	{
+		return go()->t("E-mail", $this->getPackage(), $this->getName());
+	}
+
 	public function depends() {
 		return array("email");
 	}
@@ -39,6 +44,10 @@ class SieveModule extends Module{
 	 *
 	 */
 	public static function loadOutOfOfficeMessage($self,&$response,&$model,&$params){
+		// Like the filters, the out of office reply is only for account managers
+		if(!$model->checkPermissionLevel(\GO\Base\Model\Acl::MANAGE_PERMISSION)) {
+			return;
+		}
 		try {
 			$sieve = new \GO\Sieve\Util\Sieve();
 			$connected = $sieve->connect($model->username,$model->decryptPassword(),$model->host,$model->sieve_port,null,!empty($model->sieve_usetls),array(),true);
@@ -322,4 +331,8 @@ class SieveModule extends Module{
 //			$response['sieve_after'] = $rule;
 		}
 
+	public function getDocumentationURL(): ?string
+	{
+		return "https://www.group-office.com/docs/latest/using/email.html#filtering-and-out-of-office";
+	}
 }

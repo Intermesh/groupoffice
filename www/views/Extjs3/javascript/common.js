@@ -62,6 +62,21 @@ GO.permissionLevels = go.permissionLevels = {
 	};
 })();
 
+/**
+ * Content Security Policy meta tag for a frame with HTML from others, like an e-mail. Put it first in the head, so it
+ * applies to everything after it. Scripts in the HTML can't run, like event attributes, also when they get past the
+ * sanitizer on the server. It also blocks plugins, frames, a <base> with a URL and form submits. This page still
+ * handles the events of the frame.
+ *
+ * Use it instead of a sandboxed iframe: Safari (WebKit) runs no event listeners on a document sandboxed without
+ * "allow-scripts", also not the listeners of this page.
+ *
+ * @return {string}
+ */
+GO.util.contentSecurityPolicyMeta = function() {
+	return '<meta http-equiv="Content-Security-Policy" content="script-src \'none\'; object-src \'none\'; frame-src \'none\'; base-uri \'none\'; form-action \'none\'">';
+}
+
 GO.util.isTabletScreenSize = function() {
 	return window.innerWidth < 1200;
 }
@@ -186,7 +201,10 @@ GO.openHelp = function(page){
 
 
 GO.util.callToLink = function(phone){
-		return '<a onclick="GO.util.callToHandler(\''+phone+'\');">'+phone+'</a>';	
+		// The phone number comes HTML encoded from the server. Escape it for the JavaScript string of the handler and
+		// encode it again for the HTML.
+		phone = GO.util.html_entity_decode(phone || '', 'ENT_QUOTES');
+		return '<a onclick="GO.util.callToHandler(\'' + Ext.util.Format.htmlEncode(GO.util.add_slashes(phone)) + '\');">' + Ext.util.Format.htmlEncode(phone) + '</a>';
 }
 
 GO.util.callToHandler = function(phone) {	
@@ -204,7 +222,14 @@ GO.url = function(relativeUrl, params){
 	if(!relativeUrl && !params)
 		return BaseHref;
 	
-	var url = BaseHref+'index.php?r='+relativeUrl+'&security_token='+GO.securityToken;
+	var url = BaseHref+'legacy.php?r='+relativeUrl;
+
+	// Links can't send the X-CSRF-Token header. The GOUI client has no legacy session token, only the CSRF token.
+	if(GO.securityToken) {
+		url += '&security_token='+GO.securityToken;
+	} else if(window.go && go.User && go.User.session && go.User.session.CSRFToken) {
+		url += '&CSRFToken='+encodeURIComponent(go.User.session.CSRFToken);
+	}
 	if(params){
 		for(var name in params){
 			url += '&'+name+'='+encodeURIComponent(params[name]);

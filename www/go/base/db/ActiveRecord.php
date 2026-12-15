@@ -383,6 +383,12 @@ abstract class ActiveRecord extends \GO\Base\Model{
 	 */
 	public function hasLinks(){return false;}
 
+	/**
+	 * Force ActiveRecord models to register as entities
+	 * @return bool
+	 */
+	public function doRegisterEntity():bool { return false;}
+
 
 	private $_filesFolder;
 
@@ -1392,6 +1398,10 @@ abstract class ActiveRecord extends \GO\Base\Model{
 
 		$joins = "";
 		if (!empty($params['linkModel'])) { //passed in case of a MANY_MANY relation query
+			// only a model class may be created here, never any class
+			if(!is_string($params['linkModel']) || !is_subclass_of($params['linkModel'], self::class)) {
+				throw new \Exception("Invalid linkModel");
+			}
       $linkModel = new $params['linkModel'];
       $primaryKeys = $linkModel->primaryKey();
 
@@ -1898,13 +1908,13 @@ abstract class ActiveRecord extends \GO\Base\Model{
 
 	public function findByPk($primaryKey, $findParams=false, $ignoreAcl=false, $noCache=false){
 
-		if(empty($primaryKey))
+		if(empty($primaryKey)) {
 			return false;
+		}
 
 		//Use cache so identical findByPk calls are only executed once per script request
 		if(!$noCache){
 			$cachedModel =  GO::modelCache()->get($this->className(), $primaryKey);
-//			GO::debug("Cached : ".$this->className()."::findByPk($primaryKey)");
 			if($cachedModel){
 
 				if($cachedModel && !$ignoreAcl && !$cachedModel->checkPermissionLevel(\GO\Base\Model\Acl::READ_PERMISSION)){
@@ -1920,15 +1930,13 @@ abstract class ActiveRecord extends \GO\Base\Model{
 
 		$sql = $this->_appendPkSQL($sql, $primaryKey);
 
-//		GO::debug("DEBUG SQL: ".var_export($this->_debugSql, true));
 
-		if($this->_debugSql)
-				GO::debug($sql);
+		if($this->_debugSql) {
+			GO::debug($sql);
+		}
 
 		try{
 			$result = $this->getDbConnection()->query($sql);
-//			$result->model=$this;
-//			$result->findParams=$findParams;
 
 			$result->setFetchMode(PDO::FETCH_CLASS, $this->className(),array(false));
 
@@ -1943,8 +1951,9 @@ abstract class ActiveRecord extends \GO\Base\Model{
 			throw new \GO\Base\Exception\AccessDenied($msg);
 		}
 
-		if($model)
+		if($model) {
 			GO::modelCache()->add($this->className(), $model);
+		}
 
 		return $model;
 	}
@@ -2262,7 +2271,7 @@ abstract class ActiveRecord extends \GO\Base\Model{
 					if(preg_match('/[a-z]+/i', $value)){
 						return $value;
 					}else{
-						return trim(preg_replace('/[\s-_\(\)]+/','', $value));
+						return trim(preg_replace('/[\s_()-]+/','', $value));
 					}
 					break;
 				case 'boolean':
@@ -3524,7 +3533,7 @@ abstract class ActiveRecord extends \GO\Base\Model{
 		$acl->ownedBy=$user_id;
 		$acl->entityTypeId = $this->entityType()->getId();
 		$acl->entityId = $this->id;
-		if(!$acl->save()) {
+		if(!$acl->save()) { // nosemgrep: go-setter-persists -- legacy ActiveRecord, not set through JMAP
 			throw new \Exception("Could not save ACL: ".var_export($this->getValidationErrors(), true));
 		}
 
@@ -3615,7 +3624,8 @@ abstract class ActiveRecord extends \GO\Base\Model{
 	 *
 	 * @return boolean
 	 */
-	public function cacheSearchRecord(){
+	public function cacheSearchRecord(): bool
+	{
 
 		//don't do this on datbase checks.
 		if(!self::$updateSearch)
@@ -3651,6 +3661,20 @@ abstract class ActiveRecord extends \GO\Base\Model{
 		
 		$search->entityId = $this->id;
 		$search->setAclId(!empty($attr['aclId']) ? $attr['aclId'] : $this->findAclId());
+
+		// The search record is always saved because links depend on it. Excluded entities just don't get keywords.
+		if(\go\core\model\Search::isExcluded(static::entityType())) {
+			$isNew = $search->isNew();
+			$search->rebuild = false;
+			$search->cutPropertiesToColumnLength();
+			if(!$search->save()) {
+				throw new SaveException($search);
+			}
+			if(!$isNew) {
+				go()->getDbConnection()->delete('core_search_word', ['searchId' => $search->id])->execute();
+			}
+			return true;
+		}
 
 		$keywords = $this->getSearchCacheKeywords($this->localizedName.','.implode(',', $attr));
 		$keywords = array_filter($keywords, function($word) {
@@ -5364,8 +5388,7 @@ abstract class ActiveRecord extends \GO\Base\Model{
 
 		$alert->triggerAt = $triggerAt;
 		$alert->userId = $userId ?? go()->getAuthState()->getUserId();
-		$alert->entityId =  $this->id;
-		$alert->setEntity(static::entityType()->getName());
+		$alert->setEntity($this);
 		$alert->tag = $tag;
 
 		return $alert;

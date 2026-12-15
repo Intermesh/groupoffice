@@ -30,7 +30,6 @@ use go\modules\business\business\model\EmployeeAgreement;
  * @property int $ctime
  * @property int $max_rows_list
  * @property String $timezone
- * @property String $start_module
  * @property String $language
  * @property String $theme
  * @property int $first_weekday
@@ -306,13 +305,22 @@ class User extends \GO\Base\Db\ActiveRecord {
 		$attr = parent::getAttributes($outputType);
 		$attr['name']=$this->getName();
 
-		// Unset these 2 fields so they are not returned by default
-		$attr['password'] = null;
-		$attr['digest'] = null;
+		$attr['recoveryHash'] = $attr['recoveryEmail'] = $attr['recoverySendAt'] = null;
 
 		return $attr;
 	}
-	
+
+	/**
+	 * Recovery data must never be sent to the client. Saving uses the internal attributes so it's not affected.
+	 */
+	public function getAttribute($attributeName, $outputType = 'raw')
+	{
+		if (in_array($attributeName, ['recoveryHash', 'recoveryEmail', 'recoverySendAt'])) {
+			return null;
+		}
+		return parent::getAttribute($attributeName, $outputType);
+	}
+
 	public function attributeLabels() {
 		$labels = parent::attributeLabels();
 		$labels['passwordConfirm']=GO::t("Password confirmation");

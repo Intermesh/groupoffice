@@ -155,6 +155,10 @@ class Module extends Observable implements ArrayableInterface {
 		return $this->icon();
 	}
 
+	public function getCapabilities(\go\core\model\Module $module): array {
+		return ['go:legacy:'.$module->name => $module->getUserRights()];
+	}
+
 	/**
 	 * Default sort order when installing. If null it will be auto generated.
 	 * @return int|null
@@ -246,16 +250,16 @@ class Module extends Observable implements ArrayableInterface {
 	public function getDocumentationURL(): ?string {
 		return null;
 	}
-	
+
 	/**
 	 * Return true if this module belongs in the admin menu.
-	 * 
-	 * @return boolean 
+	 *
+	 * @return boolean
 	 */
 	public function adminModule(){
 		return false;
 	}
-	
+
 	/**
 	 * Return true if this module has a GUI
 	 * 
@@ -414,11 +418,6 @@ class Module extends Observable implements ArrayableInterface {
 			throw new \Exception("SQL query failed: ".$query."\n\n".$e->getMessage());
 		}
 		go()->rebuildCache(true);
-		//call saveUser for each user
-//		$stmt = Model\User::model()->find(array('ignoreAcl'=>true));		
-//		while($user = $stmt->fetch()){
-//			call_user_func(array(get_class($this),'saveUser'), $user, true);
-//		}
 		
 		$this->registerEntities();
 		
@@ -437,7 +436,7 @@ class Module extends Observable implements ArrayableInterface {
 		
 		foreach($records as $ar) {
 			$cls = $ar->getName();
-			if(is_a($cls, Db\ActiveRecord::class, true) && ($cls::model()->hasLinks() || method_exists($cls::model(), 'getCustomFields'))) {
+			if(is_a($cls, Db\ActiveRecord::class, true) && ($cls::model()->doRegisterEntity() || $cls::model()->hasLinks() || method_exists($cls::model(), 'getCustomFields'))) {
 				if(!$cls::entityType()) {
 					return false;
 				}
@@ -476,14 +475,7 @@ class Module extends Observable implements ArrayableInterface {
 	public function uninstall() {
 		
 		$oldIgnore = \GO::setIgnoreAclPermissions();
-		
-		
-//		//call deleteUser for each user
-//		$stmt = Model\User::model()->find(array('ignoreAcl'=>true));		
-//		while($user = $stmt->fetch()){
-//			call_user_func(array(get_class($this),'deleteUser'), $user);
-//		}
-		
+
 		//Uninstall cron jobs for this module
 		$cronClasses = $this->findClasses('cron');
 		foreach($cronClasses as $class){
@@ -511,7 +503,6 @@ class Module extends Observable implements ArrayableInterface {
 		}
 		
 		// \GO::clearCache();
-		// Observable::cacheListeners();
 		if(!Installer::isInstalling()) {
 			go()->rebuildCache(true);
 		}
@@ -551,9 +542,6 @@ class Module extends Observable implements ArrayableInterface {
 	 * @param array $response Array of output lines
 	 */
 	public function buildSearchCache(&$response){		
-		
-		//$response[]  = "Building search cache for ".$this->name()."\n";		
-				
 		$models=$this->getModels();
 
 		foreach($models as $model){
@@ -772,7 +760,7 @@ class Module extends Observable implements ArrayableInterface {
 
 	}
 
-	public function toArray(?array $properties = null): array|null
+	public function toArray(?array $properties = null): array
 	{
 		$model = \go\core\model\Module::findByName(null, $this->name(), null);
 
@@ -788,12 +776,20 @@ class Module extends Observable implements ArrayableInterface {
 
 			'packageTitle'=> $this->package(),
 			'enabled'=> $model && $model->enabled,
-			'installable'=> $this->isInstallable(),
+			'available'=> $this->isInstallable(),
 			'installed' => $model != false,
 
 			'model' => $model,
 
-			'documentationUrl' => $this->getDocumentationURL()
+			'documentationUrl' => $this->getDocumentationURL(),
+			'category' => $this->getCategory(),
 		);
+
 	}
+
+	public function getCategory() {
+		return go()->t("Main");
+	}
+
+
 }

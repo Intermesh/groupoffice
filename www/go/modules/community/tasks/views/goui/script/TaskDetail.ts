@@ -180,7 +180,9 @@ export class TaskDetail extends DetailPanel {
 
 			this.editBtn.disabled = (entity.permissionLevel < go.permissionLevels.write);
 			this.deleteBtn.disabled = (entity.permissionLevel < go.permissionLevels.writeAndDelete);
-			this.assignMeBtn.hidden = (entity.responsibleUserId);
+			// Also offer it when someone else is responsible, so a task can be taken over
+			this.assignMeBtn.hidden = entity.responsibleUserId == client.user.id;
+			this.assignMeBtn.text = entity.responsibleUserId ? t("Take over") : t("Assign me");
 
 			void this.form.load(entity.id);
 		});

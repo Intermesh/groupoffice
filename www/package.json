@@ -1,12 +1,24 @@
 {
-  "name": "group-office",
+  "name": "groupoffice",
   "private": true,
   "workspaces": [
-    "views/goui",
     "views/goui/goui",
     "views/goui/groupoffice-core",
-    "promodules/*/views/goui",
+    "views/goui",
+    "modules/*/views/goui",
     "go/modules/community/*/views/goui",
     "go/modules/business/*/views/goui"
-  ]
+  ],
+  "scripts": {
+    "build": "npm run build --workspaces",
+    "test": "npm run test --workspaces"
+  },
+  "dependencies": {
+    "pdfjs-dist": "latest"
+  },
+  "allowScripts": {
+    "esbuild@*": true,
+    "@parcel/watcher@*": true,
+    "fsevents@*": true
+  }
 }

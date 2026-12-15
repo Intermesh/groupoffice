@@ -1,16 +1,16 @@
 import {
-	a,
 	autocompletechips,
-	checkbox, checkboxselectcolumn, column,
-	containerfield, datasourcestore,
-	displayfield,
+	checkbox,
+	checkboxselectcolumn,
+	column,
+	containerfield,
+	datasourcestore,
 	Fieldset,
-	h3,
 	radio,
-	t, table,
-	textfield
+	t,
+	table
 } from "@intermesh/goui";
-import {jmapds} from "@intermesh/groupoffice-core";
+import {jmapds, modules} from "@intermesh/groupoffice-core";
 
 export class Settings extends Fieldset {
 
@@ -31,6 +31,8 @@ export class Settings extends Fieldset {
 			radio({
 				name:"autoLink",
 				cls: "vertical-stack",
+				// E-mails are linked by the savemailas module
+				disabled: !modules.isAvailable("legacy", "savemailas"),
 				label: t("Automatic e-mail linking"),
 				options: [
 					{text: t("Don't link automatically to contacts"), value: "off"},
@@ -40,7 +42,7 @@ export class Settings extends Fieldset {
 				],
 				listeners: {
 					setvalue: ({target, newValue}) => {
-						target.nextSibling()!.disabled = newValue !== "incl"  && newValue !== "excl";
+						target.nextSibling()!.disabled = target.disabled || (newValue !== "incl"  && newValue !== "excl");
 					}
 				}
 
@@ -49,7 +51,6 @@ export class Settings extends Fieldset {
 			autocompletechips({
 				disabled: true,
 				list: table({
-					fitParent: true,
 					headers: false,
 					store: datasourcestore({
 						dataSource: jmapds("AddressBook"),

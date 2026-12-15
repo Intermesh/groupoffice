@@ -20,6 +20,9 @@ GO.email.MessagePanel = Ext.extend(Ext.Panel, {
 
 	account_id: 0,
 
+	// The white message body fills the rest of the panel, see the theme
+	bodyCssClass: 'message-panel-body',
+
 	initComponent : function(){
 
 		GO.email.MessagePanel.superclass.initComponent.call(this);
@@ -49,27 +52,27 @@ GO.email.MessagePanel = Ext.extend(Ext.Panel, {
 
 			'<td style="width:70px"><b>'+t("From", "email")+'</b></td>'+
 
-			'<td>: {from} &lt;<a href="mailto:&quot;{[GO.util.html_entity_decode(values.from, \'ENT_QUOTES\')]}&quot; &lt;{sender}&gt;">{sender}</a>&gt;</td>'+
+			'<td>: {from:htmlEncode} &lt;<a href="{[this.mailtoHref(values.from, values.sender)]}">{sender:htmlEncode}</a>&gt;</td>'+
 
 			'</tr>'+
 			'<tr><td><b>'+t("Subject", "email")+'</b></td><td>: {subject}</td></tr>'+
 			'<tr><td><b>'+t("Date")+'</b></td><td>: {date}</td></tr>'+
 			'<tr><td><b>'+t("To", "email")+'</b></td><td>: '+
 			'<tpl for="to">'+
-			'{personal} <tpl if="email.length">&lt;<a href="mailto:&quot;{[GO.util.html_entity_decode(values.personal, \'ENT_QUOTES\')]}&quot; &lt;{email}&gt;">{email}</a>&gt;; </tpl>'+
+			'{personal:htmlEncode} <tpl if="email.length">&lt;<a href="{[this.mailtoHref(values.personal, values.email)]}">{email:htmlEncode}</a>&gt;; </tpl>'+
 			'</tpl>'+
 			'</td></tr>'+
 			'<tpl if="cc.length">'+
 			'<tr><td><b>'+t("CC", "email")+'</b></td><td>: '+
 			'<tpl for="cc">'+
-			'{personal} <tpl if="email.length">&lt;<a href="mailto:&quot;{[GO.util.html_entity_decode(values.personal, \'ENT_QUOTES\')]}&quot; &lt;{email}&gt;">{email}</a>&gt;; </tpl>'+
+			'{personal:htmlEncode} <tpl if="email.length">&lt;<a href="{[this.mailtoHref(values.personal, values.email)]}">{email:htmlEncode}</a>&gt;; </tpl>'+
 			'</tpl>'+
 			'</td></tr>'+
 			'</tpl>'+
 			'<tpl if="bcc.length">'+
 			'<tr><td><b>'+t("BCC", "email")+'</b></td><td>: '+
 			'<tpl for="bcc">'+
-			'{personal} <tpl if="email.length">&lt;<a href="mailto:&quot;{[GO.util.html_entity_decode(values.personal, \'ENT_QUOTES\')]}&quot; &lt;{email}&gt;">{email}</a>&gt;; </tpl>'+
+			'{personal:htmlEncode} <tpl if="email.length">&lt;<a href="{[this.mailtoHref(values.personal, values.email)]}">{email:htmlEncode}</a>&gt;; </tpl>'+
 			'</tpl>'+
 			'</td></tr>'+
 			'</tpl>'+
@@ -77,21 +80,27 @@ GO.email.MessagePanel = Ext.extend(Ext.Panel, {
 			'<div class="em-contact-link-container"><span id="'+this.linkMessageId+'" class="em-contact-link"></span></div>'+
 			'<tpl if="attachments.length">'+
 			'<div style="clear:both;"></div>'+
+
+			'<tpl if="attachments.length &gt; 0">'+
+			'<div class="goui hbox border-bottom"><h3 style="flex:1">' + t('Attachments') + '</h3>' +
+			'<i style="align-self: center" class="icon ic-more-horiz" id="downloadAllMenu-'+this.downloadAllMenuId +'"></i>'+
+			'</div>'+
+			'</tpl>'+
 			// '<table>'+
 			// '<tr><tr><td id="'+this.attachmentsId+'">'+
 			'<div class="em-attachments" id="'+this.attachmentsId+'">'+
 			'<tpl for="attachments">'+
 				'<tpl if="extension==\'vcf\'">';
-				templateStr += '<a class="filetype-link filetype-{extension}" id="'+this.attachmentsId+'_{[xindex-1]}">{name:htmlEncode} ({human_size})</a> ';
+				templateStr += '<a class="filetype-link filetype-{extension:htmlEncode}" id="'+this.attachmentsId+'_{[xindex-1]}">{name:htmlEncode} ({human_size})</a> ';
 				templateStr += '</tpl>'+
 				'<tpl if="extension!=\'vcf\'">'+
-				'<a class="filetype-link filetype-{extension}" id="'+this.attachmentsId+'_{[xindex-1]}">{name:htmlEncode} ({human_size})</a> '+
+				'<a class="filetype-link filetype-{extension:htmlEncode}" id="'+this.attachmentsId+'_{[xindex-1]}">{name:htmlEncode} ({human_size})</a><i id="'+this.attachmentsId+'_more_{[xindex-1]}" class="icon ic-more-vert"></i> '+
 				'</tpl>'+
 			'</tpl>'+
 
-			'<tpl if="attachments.length&gt;0">'+
-				'<i class="icon ic-more-vert" id="downloadAllMenu-'+this.downloadAllMenuId +'"></i>'+
-			'</tpl>'+
+			// '<tpl if="attachments.length&gt;0">'+
+			// 	'<i class="icon ic-more-vert" id="downloadAllMenu-'+this.downloadAllMenuId +'"></i>'+
+			// '</tpl>'+
 							
 			// '</td></tr>'+
 			// '</table>'+
@@ -105,7 +114,7 @@ GO.email.MessagePanel = Ext.extend(Ext.Panel, {
 					'<div class="go-icon-list"><p class="more-btn"><i class="label entity {[this.linkIconCls(values)]}"></i> ' +
 					'<a href="#email"  onclick="const win = new go.links.LinkDetailWindow({entity\:\'{entity}\'});win.load({model_id});">'+
 					// '{name}</a> <label>{description}</label>' +
-					'{name}</a> <label>{[this.getLabel(values)]}</label>' +
+					'{name:htmlEncode}</a> <label>{[this.getLabel(values)]}</label>' +
 					'{[this.addDeleteBtn(values)]}</p>' +
 					'</div>' +
 				'</tpl>'+
@@ -122,13 +131,13 @@ GO.email.MessagePanel = Ext.extend(Ext.Panel, {
 			'<tpl if="labels.length">' +
 				'<div class="em-message-labels-container">' +
 				'<tpl for="labels">'+
-					'<span style="background-color: #{color}">{name}</span>' +
+					'<span style="background-color: #{color:htmlEncode}">{name:htmlEncode}</span>' +
 				'</tpl>'+
 				'</div>' +
 				'<div style="clear: both"></div>' +
 			'</tpl>' +
 			
-			'<a href="mailto:&quot;{[GO.util.html_entity_decode(values.from, \'ENT_QUOTES\')]}&quot; &lt;{sender}&gt;" class="avatar" style="{[this.getAvatarStyle(values.contact)]}">{[this.getAvatarHtml(values.contact)]}</a>'+
+			'<a href="{[this.mailtoHref(values.from, values.sender)]}" class="avatar" style="{[this.getAvatarStyle(values.contact)]}">{[this.getAvatarHtml(values.contact)]}</a>'+
 
 		'</div><ul class="actions"></ul>';
 
@@ -139,13 +148,17 @@ GO.email.MessagePanel = Ext.extend(Ext.Panel, {
 			'</tpl>'+
 			'<tpl if="values.isInSpamFolder==\'0\';">'+
 				'<div class="message-move">'+
-					t("Click", "email")+' <a id="em-move-mail-link-'+this.bodyId+'" class="normal-link" style="background-repeat:no-repeat;" onclick="GO.email.moveToSpam(\'{values.uid}\',\'{values.mailbox}\',\'{values.account_id}\');" >'+t("here", "email")+'</a> '+t("if you think this message is spam.", "email")+
+					t("Click", "email")+' <a id="em-move-mail-link-'+this.bodyId+'" class="normal-link" style="background-repeat:no-repeat;" onclick="GO.email.moveToSpam(\'{values.uid}\',\'{[this.addSlashes(values.mailbox)]}\',\'{values.account_id}\');" >'+t("here", "email")+'</a> '+t("if you think this message is spam.", "email")+
 				'</div>'+
 			'</tpl>';
 
-		templateStr += '<div id="'+this.bodyId+'" class="message-body go-html-formatted">{htmlbody:raw}'+
+		// The message is shown in an iframe with a Content Security Policy, so scripts in it can't run, also when they get
+		// past the sanitizer on the server. See renderBody() and frameDocumentStart(). It's not sandboxed, because Safari
+		// then runs none of the event listeners of this panel on it.
+		templateStr += '<div id="'+this.bodyId+'" class="message-body">' +
+			'<iframe class="message-body-frame" title="'+t("Message", "email")+'"></iframe>'+
 			'<tpl if="body_truncated">'+
-			'<br /><a href="javascript:GO.email.showMessageDialog({uid},\'{[this.addSlashes(values.mailbox)]}\',{account_id},true);" class="normal-link">'+t("The actual message is larger than can be shown here. Click here to see the entire message.", "email")+'</a>'+
+			'<br /><a href="#" onclick="GO.email.showMessageDialog({uid},\'{[this.addSlashes(values.mailbox)]}\',{account_id},true);return false;" class="normal-link">'+t("The actual message is larger than can be shown here. Click here to see the entire message.", "email")+'</a>'+
 			'</tpl>'+
 			'</div>';
 
@@ -162,10 +175,20 @@ GO.email.MessagePanel = Ext.extend(Ext.Panel, {
 				if(!v) {
 					return "cursor:pointer;";
 				}
-				return v.photoBlobId ? 'background-image: url(' + go.Jmap.thumbUrl(v.photoBlobId, {w: 40, h: 40, zc: 1})  + ')"' : "background-image:none;cursor:pointer;background-color: #" + v.color;;
+				return v.photoBlobId ? 'background-image: url(' + go.Jmap.thumbUrl(v.photoBlobId, {w: 40, h: 40, zc: 1})  + ')"' : "background-image:none;cursor:pointer;background-color: #" + Ext.util.Format.htmlEncode(v.color);
 			},
 
 			defaultFormatFunc : false,
+
+			/**
+			 * Build a mailto link for the href attribute. The name and address come from the message headers, so they
+			 * are URL encoded and HTML encoded. EmailClient decodes them when the link is clicked.
+			 */
+			mailtoHref: function(personal, email) {
+				personal = (personal || "").replace(/["\\]/g, "");
+				const address = personal ? '"' + personal + '" <' + (email || "") + '>' : (email || "");
+				return Ext.util.Format.htmlEncode("mailto:" + encodeURIComponent(address));
+			},
             linkIconCls: function (link) {
                 return go.Entities.getLinkIcon(link.entity, link.filter);
 
@@ -176,24 +199,35 @@ GO.email.MessagePanel = Ext.extend(Ext.Panel, {
                 // });
 			},
             getLabel: function (link) {
+                // A link of a draft is made when the message is sent
+                if(link.pending) {
+                    return Ext.util.Format.htmlEncode(t("Linked when the message is sent", "email"));
+                }
                 // 2025-1513: make task list and assignee more visible if linked item is a task
                 if(link.entity === "Task") {
                     const arDesc = link.description.split(":");
                     if(!arDesc.length) {
-                        return link.description || ""; // We always return something
+                        return Ext.util.Format.htmlEncode(link.description || ""); // We always return something
                     }
-                    return "<strong>"+arDesc[0]+"</strong>:"+(arDesc[1] || ""); // Let's not bother with more than one colon
+                    return "<strong>"+Ext.util.Format.htmlEncode(arDesc[0])+"</strong>:"+Ext.util.Format.htmlEncode(arDesc[1] || ""); // Let's not bother with more than one colon
                 }
-                return link.description;
+                return Ext.util.Format.htmlEncode(link.description);
             },
 			addDeleteBtn: function(link) {
+				// A link of a draft is removed in the composer
+				if(!link.link_id) {
+					return '';
+				}
 				return '<a class="icon" onclick="GO.email.unlink('+link.link_id+');">delete</a>';
 			},
+			/**
+			 * Escape a value for a JavaScript string in an HTML attribute
+			 */
 			addSlashes : function(str)
 			{
 				str = GO.util.html_entity_decode(str, 'ENT_QUOTES');
 				str = GO.util.add_slashes(str);
-				return str;
+				return Ext.util.Format.htmlEncode(str);
 			},
 
 		});
@@ -203,8 +237,273 @@ GO.email.MessagePanel = Ext.extend(Ext.Panel, {
 
 	data: null,
 
+	/**
+	 * The start of an HTML document for an iframe, with the stylesheets and theme classes of this page, so the message
+	 * looks the same as the rest of GroupOffice. It starts with a Content Security Policy, so scripts in the message
+	 * can't run.
+	 *
+	 * @param {string} title
+	 * @param {string} htmlCls Extra classes for the html element
+	 * @param {string} [htmlStyle] Extra style for the html element
+	 * @return {string}
+	 */
+	frameDocumentStart : function(title, htmlCls, htmlStyle) {
+		const enc = Ext.util.Format.htmlEncode,
+			links = Array.from(document.querySelectorAll('link[rel="stylesheet"]'))
+				.filter(link => link.href)
+				.map(link => '<link rel="stylesheet" href="' + enc(link.href) + '">')
+				.join(''),
+			// Like the colors of the theme that the user chose
+			styles = Array.from(document.head.querySelectorAll('style'))
+				.map(style => '<style>' + style.textContent.replace(/<\/style/gi, '<\\/style') + '</style>')
+				.join(''),
+			// Without the layout classes of ExtJS, like x-viewport, which make the page as high as the window, without the
+			// "goui root" classes of the page, which give it the grey background of the theme, and without "dark": the
+			// message is always shown light, because its own styles often don't fit a dark theme
+			skipCls = ['dark', 'goui', 'root'],
+			cls = el => el.className.split(/\s+/).filter(c => c && c.substr(0, 2) !== 'x-' && skipCls.indexOf(c) === -1).join(' ');
+
+		htmlStyle = [document.documentElement.getAttribute('style'), htmlStyle].filter(s => s).join(';');
+		const bodyStyle = document.body.getAttribute('style');
+
+		return '<!DOCTYPE html><html class="' + enc(cls(document.documentElement) + ' ' + htmlCls) + '"' +
+			(htmlStyle ? ' style="' + enc(htmlStyle) + '"' : '') + '>' +
+			'<head>' + GO.util.contentSecurityPolicyMeta() + '<meta charset="utf-8"><title>' + enc(title) + '</title>' +
+			// Links open in a new window. Without this they would open in the frame.
+			'<base target="_blank">' + links + styles + '</head>' +
+			'<body class="' + enc(cls(document.body)) + '"' + (bodyStyle ? ' style="' + enc(bodyStyle) + '"' : '') + '>';
+	},
+
+	/**
+	 * Show the message body in the iframe of the template
+	 *
+	 * @param {string} html Sanitized message body
+	 */
+	renderBody : function(html) {
+		this.frameEl = this.body.dom.querySelector('iframe.message-body-frame');
+		if(!this.frameEl) {
+			return;
+		}
+
+		// Not once, because Firefox can first fire load for the empty document the frame starts with
+		this.frameEl.addEventListener('load', () => this.onFrameLoad());
+
+		// The theme has a rule for tables on small screens. A media query in the frame would check the width of the
+		// frame instead of the screen, so the class is set here.
+		const htmlCls = 'message-frame' + (window.innerWidth <= 1000 ? ' message-frame-narrow' : '');
+
+		// Elements may be as wide as the screen, like before the message was in a frame. "100vw" in the frame would be
+		// the width of the frame, which makes wide newsletters narrower.
+		this.frameEl.srcdoc = this.frameDocumentStart(this.data.subject || "", htmlCls, '--message-max-width:' + window.innerWidth + 'px') +
+			'<div class="message-frame-content go-html-formatted">' + html + '</div></body></html>';
+	},
+
+	onFrameLoad : function() {
+		const frameEl = this.frameEl, doc = frameEl && frameEl.contentDocument;
+		// Skip the empty document the frame starts with, a document that was already set up and the document of a
+		// removed frame, which has no window anymore, like when a window with this panel is closed
+		if(!doc || !doc.defaultView || !doc.querySelector('.message-frame-content') || doc === this.frameDoc) {
+			return;
+		}
+		this.frameDoc = doc;
+
+		if(this.frameResizeObserver) {
+			this.frameResizeObserver.disconnect();
+		}
+
+		// The frame gets the height of the message, so the panel scrolls the header and message together
+		const updateHeight = () => {
+			// The frame was removed
+			if(!doc.defaultView) {
+				return;
+			}
+			const html = doc.documentElement;
+			// The difference is the height of a horizontal scroll bar, when the message is too wide
+			frameEl.style.height = (html.scrollHeight + Math.max(0, doc.defaultView.innerHeight - html.clientHeight)) + "px";
+		};
+		updateHeight();
+		this.frameResizeObserver = new ResizeObserver(updateHeight);
+		this.frameResizeObserver.observe(doc.body);
+
+		if(go.ActivityWatcher) {
+			go.ActivityWatcher.registerDocument(doc);
+		}
+
+		doc.addEventListener('click', ev => this.onFrameClick(ev));
+		doc.addEventListener('contextmenu', ev => {
+			if(ev.target.tagName === "IMG" && this.data.inlineAttachments.length) {
+				this.onImageContextMenu(this.wrapFrameEvent(ev), ev.target);
+			}
+		});
+
+		// Events in the frame don't reach this page. These close open menus and run keyboard shortcuts.
+		doc.addEventListener('mousedown', ev => {
+			const xy = this.frameToPageXY(ev);
+			frameEl.dispatchEvent(new MouseEvent('mousedown', {bubbles: true, cancelable: true, clientX: xy[0], clientY: xy[1], button: ev.button}));
+		});
+		doc.addEventListener('keydown', ev => this.forwardKeyEvent(ev));
+
+		// Don't open a dropped file in the frame
+		['dragover', 'drop'].forEach(name => doc.addEventListener(name, ev => {
+			if(ev.dataTransfer && ev.dataTransfer.types.indexOf('Files') > -1) {
+				ev.preventDefault();
+			}
+		}));
+	},
+
+	/**
+	 * Position of a mouse event in the frame on this page
+	 *
+	 * @param {MouseEvent} ev
+	 * @return {number[]}
+	 */
+	frameToPageXY : function(ev) {
+		const rect = this.frameEl.getBoundingClientRect();
+		return [ev.clientX + rect.left, ev.clientY + rect.top];
+	},
+
+	/**
+	 * Wrap an event of the frame like an Ext.EventObject, with the position on this page, for menus
+	 *
+	 * @param {Event} ev
+	 */
+	wrapFrameEvent : function(ev) {
+		const xy = this.frameToPageXY(ev);
+		return {
+			browserEvent: ev,
+			target: ev.target,
+			getXY: () => xy,
+			getTarget: () => ev.target,
+			preventDefault: () => ev.preventDefault(),
+			stopEvent: () => { ev.preventDefault(); ev.stopPropagation(); }
+		};
+	},
+
+	onFrameClick : function(ev) {
+		const a = ev.target.closest ? ev.target.closest('a[href], area[href]') : null;
+		if(!a) {
+			return;
+		}
+
+		const href = a.getAttribute('href');
+
+		if(href.substr(0, 7).toLowerCase() === 'mailto:') {
+			GO.email.showAddressContextMenu(this.wrapFrameEvent(ev), href);
+			return;
+		}
+
+		// Jump to an anchor in the message instead of opening it in a new window
+		if(href.charAt(0) === '#') {
+			ev.preventDefault();
+			let name = href.substr(1);
+			try {
+				name = decodeURIComponent(name);
+			} catch(e) {
+				// not URL encoded
+			}
+			const doc = this.frameEl.contentDocument,
+				target = doc.getElementById(name) || doc.getElementsByName(name)[0];
+			if(target) {
+				target.scrollIntoView();
+			}
+			return;
+		}
+
+		// Open other links in a new window without access to this page. The message could set target="_top" to open a
+		// link in place of GroupOffice, which a sandbox used to prevent.
+		a.target = '_blank';
+		a.rel = 'noopener noreferrer';
+	},
+
+	/**
+	 * Send a key event of the frame to this page, so global shortcuts like CTRL + P work when the message has focus
+	 *
+	 * @param {KeyboardEvent} ev
+	 */
+	forwardKeyEvent : function(ev) {
+		const copy = new KeyboardEvent(ev.type, {
+			bubbles: true, cancelable: true, key: ev.key, code: ev.code, location: ev.location,
+			ctrlKey: ev.ctrlKey, shiftKey: ev.shiftKey, altKey: ev.altKey, metaKey: ev.metaKey, repeat: ev.repeat
+		});
+		// ExtJS reads keyCode, which can't be given to the constructor
+		Object.defineProperty(copy, 'keyCode', {get: () => ev.keyCode});
+		Object.defineProperty(copy, 'which', {get: () => ev.which});
+		Object.defineProperty(copy, 'charCode', {get: () => ev.charCode});
+
+		if(!this.frameEl.dispatchEvent(copy)) {
+			ev.preventDefault();
+		}
+	},
+
+	/**
+	 * Print the message. The message body is printed in an iframe with a Content Security Policy too, so scripts in it
+	 * can't run.
+	 */
 	print : function() {
-		this.body.print({title: this.data.date + " - " + this.data.sender + " - " + this.data.subject});
+		if(!this.data) {
+			return;
+		}
+
+		const title = (this.data.date + " - " + this.data.sender + " - " + this.data.subject)
+			// Replace characters not valid for file names, for saving to PDF
+			.replace(':', '.').replace(/[/\\?%*|"<>]+/g, '-');
+
+		// The header is made by the template, so it's safe to copy
+		const header = this.body.dom.cloneNode(true),
+			frame = header.querySelector('iframe.message-body-frame'),
+			marker = 'go-message-body';
+		if(frame) {
+			frame.replaceWith(document.createComment(marker));
+		}
+
+		const body = '<div class="message-frame-content go-html-formatted">' + (this.data.htmlbody || "") + '</div>',
+			// A function, because "$" in the message would have a special meaning in a replacement string
+			content = header.innerHTML.replace('<!--' + marker + '-->', () => body);
+
+		if(this.printFrame) {
+			this.printFrame.remove();
+		}
+		const printFrame = this.printFrame = document.createElement('iframe');
+		printFrame.className = 'message-print-frame';
+		let printed = false;
+		printFrame.addEventListener('load', () => {
+			const win = printFrame.contentWindow, doc = printFrame.contentDocument;
+			// Skip the empty document the frame can start with
+			if(printed || !doc || !doc.getElementById('paper')) {
+				return;
+			}
+			printed = true;
+
+			const doPrint = () => {
+				const oldTitle = document.title;
+				document.title = title;
+				win.addEventListener('afterprint', () => {
+					document.title = oldTitle;
+				}, {once: true});
+				win.focus();
+				// Like go.print()
+				if(Ext.isSafari) {
+					doc.execCommand('print');
+				} else {
+					win.print();
+				}
+			};
+
+			if(Ext.isGecko) {
+				// Like go.print(): Firefox waits for the images itself and the promises below didn't resolve there
+				doPrint();
+				return;
+			}
+
+			Promise.all(Array.from(doc.images).filter(img => !img.complete).map(img => new Promise(resolve => {
+				img.addEventListener('load', resolve);
+				img.addEventListener('error', resolve);
+			}))).then(doPrint);
+		});
+
+		printFrame.srcdoc = this.frameDocumentStart(title, 'message-frame-print') +
+			'<div id="paper" class="' + Ext.util.Format.htmlEncode(this.body.dom.className) + '">' + content + '</div></body></html>';
+		document.body.appendChild(printFrame);
 	},
 
 	popup : function(){
@@ -324,6 +623,14 @@ GO.email.MessagePanel = Ext.extend(Ext.Panel, {
 		}
 	},
 
+	onDestroy : function() {
+		if(this.frameResizeObserver) {
+			this.frameResizeObserver.disconnect();
+			this.frameResizeObserver = null;
+		}
+		GO.email.MessagePanel.superclass.onDestroy.call(this);
+	},
+
 	reset : function(){
 		this.data=false;
 		this.uid=0;
@@ -347,6 +654,12 @@ GO.email.MessagePanel = Ext.extend(Ext.Panel, {
 			this.unblockEl.removeAllListeners();
 		}
 
+		if(this.frameResizeObserver) {
+			this.frameResizeObserver.disconnect();
+			this.frameResizeObserver = null;
+		}
+		this.frameEl = this.frameDoc = null;
+
 		this.body.update('');
 
 		this.fireEvent('reset', this);
@@ -363,7 +676,7 @@ GO.email.MessagePanel = Ext.extend(Ext.Panel, {
 			this.contactImageE].forEach(e => e && e.removeAllListeners());
 
 		this.template.overwrite(this.body, data);
-
+		this.renderBody(data.htmlbody || "");
 
 		this.unblockEl = Ext.get('em-unblock-'+this.bodyId);
 		if(this.unblockEl)
@@ -395,7 +708,7 @@ GO.email.MessagePanel = Ext.extend(Ext.Panel, {
 		}
 
 		// Add 'Delete all attachmennts' option to allAttachment Context menu
-		if(data.attachments.length && this.allAttachmentContextMenu) {
+		if(data.attachments.length > 0 && this.allAttachmentContextMenu) {
 			this.allAttachmentsMenuEl = Ext.get('downloadAllMenu-'+this.downloadAllMenuId);
 			const single = data.attachments.length === 1;
 			this.allAttachmentContextMenu.downloadButton.setVisible(!single);
@@ -409,10 +722,9 @@ GO.email.MessagePanel = Ext.extend(Ext.Panel, {
 			this.allAttachmentsMenuEl.on('contextmenu', this.onAllAttachmentContextMenu, this);
 		}
 
+		// The context menu of inline images is opened in onFrameLoad()
 		if(data.inlineAttachments.length) {
 			this.attachmentContextMenu.messagePanel = this;
-			this.allAttachmentsMenuEl = Ext.get(this.bodyId);
-			this.allAttachmentsMenuEl.on('contextmenu', this.onImageContextMenu, this);
 		}
 
 		this.actions = this.body.dom.querySelector('ul.actions');
@@ -565,7 +877,15 @@ GO.email.MessagePanel = Ext.extend(Ext.Panel, {
 			//prevent double clicking
 			return;
 		}
-		if(target.id.substr(0,this.attachmentsId.length)==this.attachmentsId)
+
+		if(target.id.indexOf(this.attachmentsId + "_more") > -1)
+		{
+			var attachment_no = target.id.substr(this.attachmentsId.length + 6);
+			// e.preventDefault();
+			var attachment = this.data.attachments[attachment_no];
+			this.attachmentContextMenu.showAt(e.getXY(), attachment);
+
+		} else if(target.id.substr(0,this.attachmentsId.length)==this.attachmentsId)
 		{
 			var attachment_no = target.id.substr(this.attachmentsId.length+1);
 

@@ -5,9 +5,11 @@ namespace go\core\data;
 use ArrayAccess;
 use go\core\App;
 use go\core\ErrorHandler;
+use go\core\exception\InvalidPropertyValue;
 use go\core\util\ArrayObject;
 use go\core\util\DateTime;
 use InvalidArgumentException;
+use go\core\util\DocBlock;
 use Jasny\PhpdocParser\PhpdocParser;
 use Jasny\PhpdocParser\Set\PhpDocumentor;
 use Jasny\PhpdocParser\Tag\Summery;
@@ -94,7 +96,7 @@ abstract class Model implements ArrayableInterface, JsonSerializable, ArrayAcces
 					}
 
 					$meta = $parser->parse($method->getDocComment());
-					$arr[$propName]['description'] = $meta['description'] ?? null;
+					$arr[$propName]['description'] = DocBlock::description($method->getDocComment());
 					if(!isset($arr[$propName]['type']) && isset($meta['return']['type'])) {
 						$arr[$propName]['type'] = $meta['return']['type'];
 					}
@@ -143,8 +145,7 @@ abstract class Model implements ArrayableInterface, JsonSerializable, ArrayAcces
 					}
 					try {
 						if(!isset($arr[$propName]['description'])) {
-							$meta = $parser->parse($method->getDocComment());
-							$arr[$propName]['description'] = $meta['description'] ?? null;
+							$arr[$propName]['description'] = DocBlock::description($method->getDocComment());
 						}
 					}catch(\Throwable $e) {
 						$arr[$propName]['error'] = $e->getMessage();
@@ -184,7 +185,7 @@ abstract class Model implements ArrayableInterface, JsonSerializable, ArrayAcces
 					}
 					try {
 						$meta = $parser->parse($prop->getDocComment());
-						$arr[$propName]['description'] = $meta['description'] ?? null;
+						$arr[$propName]['description'] = DocBlock::description($prop->getDocComment());
 						if (isset($meta['var']['type'])) {
 							$arr[$propName]['type'] = $meta['var']['type'];
 						}
@@ -348,9 +349,9 @@ abstract class Model implements ArrayableInterface, JsonSerializable, ArrayAcces
    * Convert model into array for API output.
    *
    * @param ?array $properties
-   * @return ?array
+   * @return array
    */
-	public function toArray(?array $properties = null): ?array
+	public function toArray(?array $properties = null): array
 	{
 		$arr = [];
 		
@@ -370,6 +371,7 @@ abstract class Model implements ArrayableInterface, JsonSerializable, ArrayAcces
 		$value = $this->getValue($name);
 		return $this->convertValueToArray($value);
 	}
+	public static bool $convertDatesToString = true;
 
 	/**
 	 * Converts value to an array if supported
@@ -396,10 +398,10 @@ abstract class Model implements ArrayableInterface, JsonSerializable, ArrayAcces
 				$arr[$key] = static::convertValueToArray($v);
 			}
 			return $arr;
-		} else if($value instanceof DateTime) {
+		} else if(self::$convertDatesToString && $value instanceof DateTime) {
 			// this will support DateTime::$isLocal
 			return (string) $value;
-		} else if($value instanceof \DateTimeInterface) {
+		} else if(self::$convertDatesToString && $value instanceof \DateTimeInterface) {
 			return $value->format(DateTime::FORMAT_API);
 		}else{
 			return $value;
@@ -460,10 +462,25 @@ abstract class Model implements ArrayableInterface, JsonSerializable, ArrayAcces
 		}
 
 		if($props[$propName]['setter']) {
-			$setter = 'set' . $propName;	
-			$this->$setter($value);
+			$setter = 'set' . $propName;
+			try {
+				$this->$setter($value);
+			} catch(\TypeError $e) {
+				// Only an argument of the wrong type. A type error inside the setter is a bug.
+				$frame = $e->getTrace()[0] ?? [];
+				if(strcasecmp($frame['function'] ?? '', $setter) !== 0 || ($frame['file'] ?? null) !== __FILE__) {
+					throw $e;
+				}
+				throw new InvalidPropertyValue($propName, static::class, $e);
+			}
 		} else if(!$checkAPIRights || $props[$propName]['access'] == self::PROP_PUBLIC){
-			$this->{$propName} = $this->normalizeValue($propName, $value);
+			$value = $this->normalizeValue($propName, $value);
+			try {
+				$this->{$propName} = $value;
+			} catch(\TypeError $e) {
+				// A typed property
+				throw new InvalidPropertyValue($propName, static::class, $e);
+			}
 		}	else if($props[$propName]['access'] == self::PROP_PUBLIC_READONLY || $props[$propName]['getter']) {
 			go()->warn("Ignoring setting of read only property ". $propName ." for " . static::class);
 		} else{

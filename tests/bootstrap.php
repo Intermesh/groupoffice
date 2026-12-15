@@ -7,14 +7,10 @@ ini_set('display_startup_errors', '1');
 
 use go\core;
 use go\core\App;
-use go\core\cli\controller\System;
 use go\core\cli\State;
 use GO\Base\Model\Module;
-use go\core\db\Connection;
-use go\core\db\Table;
 use go\core\model\User;
 use go\core\orm\Property;
-use GO\Demodata\Controller\DemodataController;
 
 const INSTALL_NEW = 0;
 const INSTALL_UPGRADE = 1;
@@ -26,6 +22,10 @@ $autoLoader->add('go\\', __DIR__);
 $dataFolder = new \go\core\fs\Folder( '/tmp/phpunit');
 
 require(__DIR__ . "/config.php");
+if (!preg_match('/^[a-zA-Z0-9_]+$/', $config['db_name'])) {
+	throw new Exception("Invalid test database name: " . $config['db_name']);
+}
+$dbName = $config['db_name'];
 $config['file_storage_path'] = $dataFolder->getPath();
 $config['tmpdir'] = $dataFolder->getFolder('tmp')->getPath();
 
@@ -40,13 +40,16 @@ try {
 	$c = new core\util\ArrayObject(go()->getConfig());
 	$c->mergeRecursive($config);
 	go()->setConfig($c->getArray());
-	\GO::config()->file_storage_path = $config['file_storage_path'];
-	\GO::config()->tmpdir = $config['tmpdir'];
+	// The legacy config always ends these with a slash, and legacy code appends paths to them
+	\GO::config()->file_storage_path = rtrim($config['file_storage_path'], '/') . '/';
+	\GO::config()->tmpdir = rtrim($config['tmpdir'], '/') . '/';
 
 	// Install new if db doesn't exist otherwise use existing
 	if(!isset($installDb)) {
 		$installDb = !go()->isInstalled() ? INSTALL_NEW : INSTALL_NONE;
 	}
+	// PHPUnit loads the bootstrap in a function, so tests can't read $installDb
+	define('TEST_INSTALL_DB', $installDb);
 
 	if($installDb == INSTALL_NEW || $installDb == INSTALL_UPGRADE) {
 		core\fs\FileSystemObject::allowRootFolderDelete();
@@ -61,8 +64,16 @@ try {
 		$pdo = new PDO('mysql:host='. $config['db_host'], $config['db_user'], $config['db_pass']);
 
 		try {
-			echo "Dropping database 'groupoffice_phpunit'\n";
-			$pdo->query("DROP DATABASE groupoffice_phpunit");
+
+			// only for testing. It speeds up but never use this for production.
+			$pdo->exec("SET GLOBAL innodb_flush_log_at_trx_commit = 2");
+		} catch (\Exception $e) {
+			echo "Could not relax InnoDB flushing: " . $e->getMessage() . "\n";
+		}
+
+		try {
+			echo "Dropping database '" . $dbName . "'\n";
+			$pdo->query("DROP DATABASE `" . $dbName . "`");
 		}catch(\Exception $e) {
 			echo $e->getMessage() ."\n";
 		}
@@ -75,8 +86,8 @@ try {
 		Property::clearCachedRelationStmts();
 
 
-		echo "Creating database 'groupoffice_phpunit'\n";
-		$pdo->query("CREATE DATABASE groupoffice_phpunit");
+		echo "Creating database '" . $dbName . "'\n";
+		$pdo->query("CREATE DATABASE `" . $dbName . "`");
 		$pdo = null;
 	}
 
@@ -91,6 +102,14 @@ try {
 			'email' => "admin@intermesh.mailserver",
 			'language' => 'nl'
 		];
+
+		try {
+
+			// only for testing. It speeds up but never use this for production.
+			go()->getDbConnection()->exec("SET GLOBAL innodb_flush_log_at_trx_commit = 2");
+		} catch (\Exception $e) {
+			echo "Could not relax InnoDB flushing: " . $e->getMessage() . "\n";
+		}
 
 		$installer = go()->getInstaller();
 		$installer->install($admin);
@@ -110,24 +129,27 @@ try {
 				continue;
 			}
 			if ($moduleController->autoInstall() && $moduleController->isInstallable()) {
-				Module::install($moduleController->name(), false, $moduleController::getDefaultSortOrder());
+				Module::install($moduleController->name());
 			}
 		}
 
 		GO::$ignoreAclPermissions = false;
 
-		// fake URL
-		go()->getSettings()->URL = "http://localhost";
 		echo "Done\n\n";
 	} else if($installDb == INSTALL_UPGRADE) {
         echo "Running upgrade: ";
-		$importCmd = 'mysql -h ' .  escapeshellarg($config['db_host']) . ' -u '.escapeshellarg($config['db_user']) . ' -p'.escapeshellarg($config['db_pass']).' groupoffice_phpunit < ' . __DIR__ . '/upgradetest/go250.sql';
+		$importCmd = 'mysql --skip-ssl -h ' .  escapeshellarg($config['db_host']) . ' -u '.escapeshellarg($config['db_user']) . ' -p'.escapeshellarg($config['db_pass']).' ' . escapeshellarg($dbName) . ' < ' . __DIR__ . '/upgradetest/go260.sql';
         echo "Running: " . $importCmd . "\n";
 	  system($importCmd);
 
-	  $copyCmd = 'cp -r ' . __DIR__ . '/upgradetest/250data/* ' . $dataFolder->getPath();
+	  $copyCmd = 'cp -r ' . __DIR__ . '/upgradetest/260data/* ' . $dataFolder->getPath();
 	  echo "Running: " . $copyCmd . "\n";
 	  system($copyCmd);
+
+	  // The empty folders of the database dump, which git can't store
+	  foreach (['trash', 'log', 'tmp'] as $folder) {
+		  $dataFolder->getFolder($folder)->create();
+	  }
 
 	  system('chown -R www-data:www-data ' . $dataFolder->getPath());
 
@@ -146,8 +168,22 @@ try {
     }
 
   } else {
-		echo "Using existing database 'groupoffice_phpunit'\n";
+		echo "Using existing database '" . $dbName . "'\n";
 	}
+	// The pwned module checks every new password with an online service, which makes tests slow and dependent on the network
+	$pwned = \go\core\model\Module::findByName('community', 'pwned');
+	if($pwned) {
+		$pwned->enabled = false;
+		if(!$pwned->save()) {
+			throw new Exception("Could not disable the pwned module");
+		}
+	}
+
+	// The install runs in Dutch, so the translated install is tested too, but the tests check English messages. Tests that
+	// act as the admin would otherwise switch the language to Dutch for the tests after them.
+	go()->getDbConnection()->update('core_user', ['language' => 'en'], ['id' => User::ID_SUPER_ADMIN])->execute();
+	go()->getLanguage()->setLanguage('en');
+
 	go()->rebuildCache();
 
 	go()->setAuthState(new State());
@@ -157,7 +193,11 @@ try {
 	go()->getSettings()->smtpHost = 'mailserver';
 	go()->getSettings()->smtpPort = 25;
 	go()->getSettings()->smtpEncryption = null;
+	// Fake URL. Saved, because the CLI has no request to take the host from and rebuildCache() reloads the settings.
+	go()->getSettings()->URL = "http://localhost/";
 	go()->getSettings()->save();
+	// The request caches the host, which it took from the URL setting before it was set
+	core\http\Request::destroy();
 
 } catch (Exception $e) {
 	echo $e;

@@ -1,6 +1,6 @@
 import {btn, combobox, comp, Component, datasourcestore, DataSourceStore, searchbtn, t, tbar} from "@intermesh/goui";
 import {BookmarksGridView} from "./BookmarksGridView.js";
-import {AclLevel, principalDS} from "@intermesh/groupoffice-core";
+import {AclLevel, emptystate, principalDS} from "@intermesh/groupoffice-core";
 import {BookmarksDialog} from "./BookmarksDialog.js";
 import {ManageCategoriesWindow} from "./ManageCategoriesWindow.js";
 import {BookmarksColumnView} from "./BookmarksColumnView.js";
@@ -9,9 +9,13 @@ import {bookmarkDS, bookmarksCategoryDS} from "./Index.js";
 export class Main extends Component {
 	private isGridView: boolean = true;
 	private readonly store: DataSourceStore;
+	private readonly gridView: BookmarksGridView;
+	private readonly columnView: BookmarksColumnView;
 
 	constructor() {
 		super();
+
+		this.stateId = "bookmarks-main";
 
 		this.store = datasourcestore({
 			dataSource: bookmarkDS,
@@ -28,19 +32,29 @@ export class Main extends Component {
 				category: {
 					path: "categoryId",
 					dataSource: bookmarksCategoryDS
-				},
-				creator: {
-					path: "createdBy",
-					dataSource: principalDS
 				}
 			}
 		});
 
 
-		const gridView = new BookmarksGridView(this.store);
+		const gridView = this.gridView = new BookmarksGridView(this.store);
 
-		const columnView = new BookmarksColumnView(this.store);
+		const columnView = this.columnView = new BookmarksColumnView(this.store);
 		columnView.hidden = true;
+
+		const emptyState = emptystate({
+			store: this.store,
+			hidden: true,
+			icon: "bookmarks",
+			heading: t("No bookmarks yet"),
+			description: t("Keep links to the websites you use often in one place, grouped in categories. A bookmark can also open inside GroupOffice as a module."),
+			addText: t("Add bookmark"),
+			onAdd: () => this.addBookmark()
+		});
+
+		this.store.on("load", () => {
+			emptyState.hidden = this.store.count() > 0;
+		});
 
 		void this.store.load();
 
@@ -50,20 +64,14 @@ export class Main extends Component {
 			btn({
 				icon: "add",
 				text: t("Add"),
-				handler: () => {
-					const dlg = new BookmarksDialog();
-
-					dlg.show();
-				}
+				handler: () => this.addBookmark()
 			}),
 			btn({
 				icon: "view_module",
 				text: t("Toggle view"),
 				handler: () => {
-					this.isGridView = !this.isGridView;
-
-					gridView.hidden = !this.isGridView;
-					columnView.hidden = this.isGridView;
+					this.setGridView(!this.isGridView);
+					this.saveState();
 				}
 			}),
 			btn({
@@ -113,5 +121,27 @@ export class Main extends Component {
 		this.items.add(toolbar);
 		this.items.add(gridView);
 		this.items.add(columnView);
+		this.items.add(emptyState);
+	}
+
+	private addBookmark() {
+		const dlg = new BookmarksDialog();
+		dlg.show();
+	}
+
+	private setGridView(isGridView: boolean) {
+		this.isGridView = isGridView;
+		this.gridView.hidden = !isGridView;
+		this.columnView.hidden = isGridView;
+	}
+
+	protected buildState() {
+		return {isGridView: this.isGridView};
+	}
+
+	protected restoreState(state: Record<string, any>) {
+		if (state && "isGridView" in state) {
+			this.setGridView(!!state.isGridView);
+		}
 	}
 }

@@ -21,7 +21,7 @@ use go\core\fs\FileSystemObject;
 use go\core\fs\Folder as GoFolder;
 use go\core\model\Acl;
 use go\core\model\Module;
-use modules\files\model\TrashedItem;
+//use modules\files\model\TrashedItem;
 
 /**
  * The Folder model
@@ -100,27 +100,31 @@ class Folder extends \GO\Base\Db\ActiveRecord {
 	}
 
 
-	protected function getCacheAttributes() {
-
+	protected function getCacheAttributes()
+	{
 		//	Otherwise it would break 3.7 to 4.X upgrade
-		if (\GO::router()->getControllerRoute()=='maintenance/upgrade') {
+		if (\GO::router()->getControllerRoute() == 'maintenance/upgrade') {
 			return false;
 		}
 
-
-
 		// Don't search these folders because it may show too much
-		if($this->parent_id == 0 || $this->visible=0) {
+		// Not $this->visible: it is 0 for most folders, only shared folders are visible.
+		if ($this->parent_id == 0) {
 			return false;
 		}
 
 		$path = $this->path;
 		//Don't cache tickets files because there are permissions issues. Everyone has read access to the types but may not see other peoples files.
-		if(strpos($path, 'tickets/')===0){
+		if (str_starts_with($path, 'tickets/')) {
 			return false;
 		}
 
-		return array('name'=>$this->name, 'description'=>$path);
+		// Trashed items should not be cached either. You should NOT be able to use global search for Trash items.
+		if (str_starts_with($path, 'trash/')) {
+			return false;
+		}
+
+		return array('name' => $this->name, 'description' => $path);
 	}
 
 	/**
@@ -130,15 +134,15 @@ class Folder extends \GO\Base\Db\ActiveRecord {
 		return 'acl_id';
 	}
 
-	public function findAclId() {
-		//folder may have an acl ID if they don't have one we must recurse up the tree
-		//to find the acl.
-		if ($this->acl_id > 0){
+	public function findAclId()
+	{
+		//folder may have an acl ID if they don't have one we must recurse up the tree to find the acl.
+		if ($this->acl_id > 0) {
 			return $this->acl_id;
-		}elseif($this->parent)
+		} elseif($this->parent) {
 			return $this->parent->findAclId();
-		else
-			return false;
+		}
+		return false;
 	}
 
 	public function hasLinks() {
@@ -311,6 +315,11 @@ class Folder extends \GO\Base\Db\ActiveRecord {
 
 		$this->_checkParentId();
 
+		// The name is appended to the parent path on disk, so it must not contain a path separator or be "..".
+		if(($this->getIsNew() || $this->isModified('name')) && !\go\core\fs\FileSystemObject::isValidName((string) $this->name)) {
+			$this->setValidationError('name', \GO::t("Invalid file or folder name", "files"));
+		}
+
 		if($this->parent_id==0 && $this->acl_id==0){
 			//top level folders are readonly to everyone.
 			$this->readonly=1;
@@ -374,12 +383,23 @@ class Folder extends \GO\Base\Db\ActiveRecord {
 
 	protected function beforeDelete()
 	{
+		// Never delete files elsewhere on the server through a link
+		if(!Folder::$deleteInDatabaseOnly) {
+			$this->fsFolder->checkFileStoragePath();
+		}
+
 		FileSystemObject::checkDeleteAllowed(new \go\core\fs\Folder($this->fsFolder->path()));
 
 		return parent::beforeDelete();
 	}
 
 	protected function beforeSave() {
+
+		// Never create, rename or move through a link to a folder elsewhere on the server
+		$this->fsFolder->checkFileStoragePath();
+		if(!$this->isNew && ($this->isModified('name') || $this->isModified('parent_id')) && $this->_getOldFsFolder()) {
+			$this->_getOldFsFolder()->checkFileStoragePath();
+		}
 		
 		//Normalize UTF-8. ONly form D works on MacOS webdav!
 		$this->checkNormalization();
@@ -400,7 +420,7 @@ class Folder extends \GO\Base\Db\ActiveRecord {
 		}
 
 		if(!$this->systemSave && !$this->isNew && $this->readonly){
-			if($this->isModified('name') || $this->isModified('folder_id'))
+			if($this->isModified('name') || $this->isModified('parent_id'))
 				return false;
 		}
 
@@ -571,14 +591,6 @@ class Folder extends \GO\Base\Db\ActiveRecord {
 		if(!Folder::$deleteInDatabaseOnly)
 			$this->fsFolder->delete();
 
-		//Read only flag is set for addressbooks, tasklists etc. They share the same acl so deleting it would make addressbooks inaccessible.
-		if(!$this->readonly){
-			//normally this is done automatically. But we overide $this->joinAclfield to prevent acl management.
-			$acl = \GO\Base\Model\Acl::model()->findByPk($this->{$this->aclField()});
-			if($acl)
-				$acl->delete();
-		}
-
 		if($this->parent){
 			$this->notifyUsers(
 				array($this->id, $this->parent->id),
@@ -613,9 +625,16 @@ class Folder extends \GO\Base\Db\ActiveRecord {
 	public function findByPath($relpath, $autoCreate=false, $autoCreateAttributes=array(), $returnLastFound = false) {
 
 
-		$oldIgnoreAcl = \GO::$ignoreAclPermissions;
-		\GO::$ignoreAclPermissions=true;
+		$oldIgnoreAcl = \GO::setIgnoreAclPermissions(true);
+		try {
+			return $this->internalFindByPath($relpath, $autoCreate, $autoCreateAttributes, $returnLastFound);
+		} finally {
+			// always restore it, also when creating a folder fails. Otherwise permissions are ignored for the rest of the request.
+			\GO::setIgnoreAclPermissions($oldIgnoreAcl);
+		}
+	}
 
+	private function internalFindByPath($relpath, $autoCreate, $autoCreateAttributes, $returnLastFound) {
 		$folder=false;
 		if (substr($relpath, -1) == '/') {
 			$relpath = substr($relpath, 0, -1);
@@ -673,9 +692,36 @@ class Folder extends \GO\Base\Db\ActiveRecord {
 			$parent_id = $folder->id;
 		}
 
-		\GO::$ignoreAclPermissions=$oldIgnoreAcl;
-
 		return $folder;
+	}
+
+	/**
+	 * Find a folder by a path that comes from the client and create it if it doesn't exist.
+	 *
+	 * The current user needs the given permission level on an existing folder. A missing folder is only created when the
+	 * user may create folders in the nearest existing parent folder.
+	 *
+	 * @param string $relpath Relative path from \GO::config()->file_storage_path
+	 * @param int $level Permission level required on the folder if it exists
+	 * @return Folder
+	 * @throws \GO\Base\Exception\AccessDenied
+	 */
+	public function findOrCreateByPathWithPermission(string $relpath, int $level = \GO\Base\Model\Acl::READ_PERMISSION): Folder
+	{
+		$folder = $this->findByPath($relpath);
+		if($folder) {
+			if(!$folder->checkPermissionLevel($level)) {
+				throw new \GO\Base\Exception\AccessDenied();
+			}
+			return $folder;
+		}
+
+		$parent = $this->findByPath($relpath, false, [], true);
+		if(!$parent || !$parent->checkPermissionLevel(\GO\Base\Model\Acl::CREATE_PERMISSION)) {
+			throw new \GO\Base\Exception\AccessDenied();
+		}
+
+		return $this->findByPath($relpath, true);
 	}
 	/**
 	 * Return the home folder of a user.
@@ -786,7 +832,7 @@ class Folder extends \GO\Base\Db\ActiveRecord {
 		$folder = $this->findByPath('tmp/' . $userId, true);
 		if(!$folder->acl_id || Acl::getUserPermissionLevel($folder->acl_id, $userId) != Acl::LEVEL_MANAGE) {
 			$folder->setNewAcl($userId);
-			if(!$folder->save()) {
+			if(!$folder->save(true)) {
 				throw new Exception("Could not create temporary folder");
 			}
 		}
@@ -801,13 +847,17 @@ class Folder extends \GO\Base\Db\ActiveRecord {
 	 * @param \GO\Base\Fs\File $file
 	 * @param boolean $appendNumberToNameIfExists Set if a number needs to be added to the name if the file already exists.
 	 * @return File
+	 * @throws \Exception When the file can't be moved. Then no record is added and the file stays where it was.
 	 */
 	public function addFilesystemFile(\GO\Base\Fs\File $file, $appendNumberToNameIfExists=false, $newFilename = false){
 
 		if(!File::checkQuota($file->size()))
 			throw new \GO\Base\Exception\InsufficientDiskspace();
 
-		$file->move($this->fsFolder, $newFilename, false, $appendNumberToNameIfExists);
+		// Without this check a record would be added for a file that isn't in the folder
+		if(!$file->move($this->fsFolder, $newFilename, false, $appendNumberToNameIfExists)) {
+			throw new \Exception("Could not move file " . $file->name() . " to folder " . $this->path);
+		}
 		$file->setDefaultPermissions();
 		return $this->addFile($file->name());
 	}
@@ -818,9 +868,12 @@ class Folder extends \GO\Base\Db\ActiveRecord {
 	 *
 	 * @param \GO\Base\Fs\File $file
 	 * @return File
+	 * @throws \Exception When the folder can't be moved. Then no record is added.
 	 */
 	public function addFilesystemFolder(\GO\Base\Fs\Folder $folder){
-		$folder->move($this->fsFolder);
+		if(!$folder->move($this->fsFolder)) {
+			throw new \Exception("Could not move folder " . $folder->name() . " to folder " . $this->path);
+		}
 		return $this->addFolder($folder->name(), true);
 	}
 
@@ -829,11 +882,14 @@ class Folder extends \GO\Base\Db\ActiveRecord {
 	 *
 	 * @param array $filesArrayItem Item from the $_FILES array
 	 * @return boolean
+	 * @throws \Exception When the file can't be moved, for example because it wasn't uploaded. Then no record is added.
 	 */
 	public function addUploadedFile($filesArrayItem){
 
 		$fsFile = new \GO\Base\Fs\File($filesArrayItem['tmp_name']);
-		$fsFile->move($this->fsFolder, $filesArrayItem['name'], true, true);
+		if(!$fsFile->move($this->fsFolder, $filesArrayItem['name'], true, true)) {
+			throw new \Exception("Could not move uploaded file " . $filesArrayItem['name'] . " to folder " . $this->path);
+		}
 
 		return $this->addFile($fsFile->name());
 	}
@@ -877,13 +933,35 @@ class Folder extends \GO\Base\Db\ActiveRecord {
 		$oldIgnoreAcl = \GO::setIgnoreAclPermissions(true);
 
 		$oldCache = \GO::$disableModelCache;
+		$oldFileDeleteInDatabaseOnly = File::$deleteInDatabaseOnly;
+		$oldFolderDeleteInDatabaseOnly = Folder::$deleteInDatabaseOnly;
 
 		GO::$disableModelCache=$recurseAll;
+
+		try {
+			$this->internalSyncFilesystem($recurseAll, $recurseOneLevel);
+		} finally {
+			// always restore these, also when the sync fails. Otherwise permissions are ignored for the rest of the request.
+			\GO::$disableModelCache=$oldCache;
+
+			\GO::setIgnoreAclPermissions($oldIgnoreAcl);
+
+			File::$deleteInDatabaseOnly=$oldFileDeleteInDatabaseOnly;
+			Folder::$deleteInDatabaseOnly=$oldFolderDeleteInDatabaseOnly;
+		}
+	}
+
+	private function internalSyncFilesystem(bool $recurseAll, bool $recurseOneLevel): void {
 
 		if ($this->fsFolder->exists()) {
 			$items = $this->fsFolder->ls();
 
 			foreach ($items as $item) {
+				// Links can point anywhere on the server, so they are never added to the file storage
+				if ($item->isLink()) {
+					\GO::debug("syncFilesystem skips symbolic link " . $item->path());
+					continue;
+				}
 				if ($item->isFile()) {
 					$file = $this->hasFile($item->name());
 					if (!$file) {
@@ -918,35 +996,25 @@ class Folder extends \GO\Base\Db\ActiveRecord {
 
 
 		//make sure no filesystem items are deleted. Sometimes folders are stored as files somehow.
-		$oldFileDeleteInDatabaseOnly = File::$deleteInDatabaseOnly;
-		$oldFolderDeleteInDatabaseOnly = Folder::$deleteInDatabaseOnly;
-		
 		File::$deleteInDatabaseOnly=true;
 		Folder::$deleteInDatabaseOnly=true;
 
 		$stmt= $this->folders();
 		while($folder = $stmt->fetch()){
-				if(!$folder->fsFolder->exists() || $folder->fsFolder->isFile()) {
+				if(!$folder->fsFolder->exists() || $folder->fsFolder->isFile() || $folder->fsFolder->isLink()) {
 					$folder->delete(true);
 				}
 		}
 
 		$stmt= $this->files();
 		while($file = $stmt->fetch()){
-				if(!$file->fsFile->exists() || $file->fsFile->isFolder()) {
+				if(!$file->fsFile->exists() || $file->fsFile->isFolder() || $file->fsFile->isLink()) {
 					$file->delete(true);
 				}
 		}
 
 		$this->mtime=$this->fsFolder->mtime();
 		$this->save(true);
-
-		\GO::$disableModelCache=$oldCache;
-
-		\GO::setIgnoreAclPermissions($oldIgnoreAcl);
-		
-		File::$deleteInDatabaseOnly=$oldFileDeleteInDatabaseOnly;
-		Folder::$deleteInDatabaseOnly=$oldFolderDeleteInDatabaseOnly;
 	}
 
 	/**
@@ -1117,7 +1185,7 @@ class Folder extends \GO\Base\Db\ActiveRecord {
 			while($folder = $folders->fetch()){
 				$folder->quota_user_id = $quota_user_id;
 				$folderIds[] = $folder->id;
-				$folder->save();
+				$folder->save(true);
 				$recur($folder->folders(), $quota_user_id); // <- recursion implied
 			}
 		};
@@ -1171,6 +1239,8 @@ class Folder extends \GO\Base\Db\ActiveRecord {
 	 * @return boolean
 	 */
 	public function copy($destinationFolder, $newName=false){
+
+		$this->fsFolder->checkFileStoragePath();
 
 		if(\GO::config()->debug)
 			\GO::debug("Copy folder ".$this->path." to ".$destinationFolder->path);
@@ -1507,6 +1577,36 @@ class Folder extends \GO\Base\Db\ActiveRecord {
 	}
 
 	/**
+	 * The files folder of an entity, for a user who may read the entity
+	 *
+	 * Creating a missing folder saves the entity, so that needs write permission on the entity.
+	 *
+	 * @param \go\core\orm\Entity $entity
+	 * @param bool $mayCreate False to return null instead of creating a missing folder, like for a client that may only
+	 *   read
+	 * @return Folder|null Null when the folder doesn't exist and $mayCreate is false
+	 * @throws \go\core\exception\Forbidden When the user may not read the entity, or may not create its folder
+	 */
+	public function findForEntityWithPermission(\go\core\orm\Entity $entity, bool $mayCreate = true): ?Folder
+	{
+		if(!$entity->hasPermissionLevel(\go\core\model\Acl::LEVEL_READ)) {
+			throw new \go\core\exception\Forbidden();
+		}
+
+		$folderExists = !empty($entity->filesFolderId) && $this->findByPk($entity->filesFolderId, false, true);
+		if(!$folderExists) {
+			if(!$mayCreate) {
+				return null;
+			}
+			if(!$entity->hasPermissionLevel(\go\core\model\Acl::LEVEL_WRITE)) {
+				throw new \go\core\exception\Forbidden();
+			}
+		}
+
+		return $this->findForEntity($entity);
+	}
+
+	/**
 	 *
 	 * @param \go\core\orm\Entity $entity
 	 * @param bool $saveToEntity
@@ -1572,14 +1672,39 @@ class Folder extends \GO\Base\Db\ActiveRecord {
 	 */
 	public function moveToTrash(): void
 	{
-		$trashFolder = Folder::model()->findByPath('trash');
-		\GO\Files\Model\TrashedItem::model()->saveForFolder($this);
-
-		$this->move($trashFolder);
-		if(!$this->fsFolder->move($trashFolder->fsFolder)) {
-			throw new Exception("Unable to move current folder to trash");
+		if($this->readonly) {
+			throw new Exception(\GO::t("You can't delete this system folder", "files"));
 		}
 
+		// Moving to the trash is deleting, so it requires delete permission
+		if(!$this->checkPermissionLevel(\GO\Base\Model\Acl::DELETE_PERMISSION)) {
+			throw new \GO\Base\Exception\AccessDenied();
+		}
 
+		$this->fsFolder->checkFileStoragePath();
+
+		$trashFolder = Folder::model()->findByPath('trash');
+		$originalParent = $this->parent;
+		$originalPath = $this->fsFolder->path();
+
+		// Only create the trash record when the folder was moved
+		go()->getDbConnection()->beginTransaction();
+		try {
+			if (!$this->move($trashFolder, true, true) || !$this->fsFolder->move($trashFolder->fsFolder, false, false)) {
+				throw new Exception("Unable to move current folder to trash");
+			}
+
+			\GO\Files\Model\TrashedItem::model()->saveForFolder($this, $originalParent);
+
+			go()->getDbConnection()->commit();
+		} catch (\Throwable $e) {
+			go()->getDbConnection()->rollBack();
+			// The folder may already have been moved, or renamed when its name exists in the trash
+			\GO\Files\Model\TrashedItem::moveBackOnDisk($originalPath, [
+				$trashFolder->fsFolder->path() . '/' . $this->name,
+				dirname($originalPath) . '/' . $this->name
+			]);
+			throw $e;
+		}
 	}
 }

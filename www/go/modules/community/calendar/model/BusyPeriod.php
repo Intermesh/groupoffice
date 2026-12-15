@@ -3,6 +3,8 @@ namespace go\modules\community\calendar\model;
 
 
 use go\core\db\Criteria;
+use go\core\db\DbException;
+use go\core\exception\Forbidden;
 use go\core\model\Acl;
 use go\core\util\DateTime;
 
@@ -33,9 +35,14 @@ class BusyPeriod {
 	 * The “freeBusyStatus” property of the event is “busy” (or omitted, as this is the default).
 	 * The “status” property of the event is not “cancelled”.
 	 * If the “includeInAvailability” property of the calendar is “attending”, then the principal is a participant of the event, and has a “participationStatus” of “accepted” or “tentative”.
+	 * @param string $id Principal ID
+	 * @param string $start
+	 * @param string $end
 	 * @return BusyPeriod[]
+	 * @throws DbException
+	 * @throws Forbidden
 	 */
-	static function fetch($id, $start, $end) {
+	static function fetch($id, $start, $end, $excludedUid = null) {
 //		$query = CalendarEvent::find();
 //		$aclAlias = CalendarEvent::joinAclEntity($query); // if has ACL should have mayReadFreeBusy?
 		$query = go()->getDbConnection()->select(['cce.eventId', 'start','duration','lastOccurrence','recurrenceRule','e.timeZone',
@@ -44,7 +51,7 @@ class BusyPeriod {
 			->join('calendar_event', 'e', 'cce.eventId = e.eventId')
 			->join('calendar_calendar', 'cal', 'cal.id = cce.calendarId');
 
-		Acl::applyToQuery($query, 'cal.aclId', 5); // read free busy
+		Acl::applyToQuery($query, 'cal.aclId', Calendar::LEVEL_FREEBUSY);
 
 		if(substr($id, 0, 9) == 'Calendar:') {
 			$calendarId = str_replace('Calendar:', '', $id);
@@ -55,6 +62,9 @@ class BusyPeriod {
 			$query->join('calendar_calendar_user', 'calu', 'cal.id = calu.id AND calu.userId = '.(int)$ownerId) // if not found, p not subscribed
 				->andWhere('calu.isSubscribed', '=', 1)
 				->select(['calu.includeInAvailability as includeInAvailability'], true);
+		}
+		if(!empty($excludedUid)) {
+			$query->andWhere('e.uid', '!=', $excludedUid);
 		}
 
 		$query
@@ -78,7 +88,7 @@ class BusyPeriod {
 		$list = [];
 		foreach($stmt as $period) {
 			if((!empty($period->ownerId) && $period->ownerId == $ownerId && empty($period->groupId)) || // my calendar
-				!empty($event->participantId) || // participating
+				!empty($period->participantId) || // participating
 				$calendarId == $period->calendarId // resource
 			) {
 				if(!empty($period->recurrenceRule)) {
@@ -92,10 +102,11 @@ class BusyPeriod {
 		}
 		//ksort($list);
 
-		return [
-			'sql' => (string)$stmt,
-			'list' => array_values($list)
-		];
+		$response = ['list' => array_values($list)];
+		if (go()->getDebugger()->enabled) {
+			$response['sql'] = (string) $stmt;
+		}
+		return $response;
 	}
 
 	static function expand($p, string $from, string $until) {

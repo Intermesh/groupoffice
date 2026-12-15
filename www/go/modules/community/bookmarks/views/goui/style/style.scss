@@ -1,5 +1,5 @@
-@use '../../../../../../../views/goui/goui/style/_util.scss'  as *;
-@use '../../../../../../../views/goui/goui/style/_config.scss' as *;
+@use '@intermesh/goui/style/util'  as *;
+@use '@intermesh/goui/style/config' as *;
 
 
 .goui .bookmark {
@@ -59,4 +59,9 @@
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
+}
+.bookmark-iframe iframe {
+  width: 100%;
+  height: 100%;
+  border: none;
 }

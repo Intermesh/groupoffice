@@ -7,7 +7,6 @@ use Exception;
 use GO\Base\Model\AbstractUserDefaultModel;
 use GO\Base\Model\User as LegacyUser;
 use GO\Base\Util\Http;
-use GO\Calendar\Model\Calendar;
 use go\core\acl\model\AclItemEntity;
 use go\core\App;
 use go\core\auth\Authenticate;
@@ -15,13 +14,10 @@ use go\core\auth\BaseAuthenticator;
 use go\core\auth\DomainProvider;
 use go\core\convert\UserSpreadsheet;
 use go\core\data\Model;
-use go\core\db\Column;
 use go\core\db\Criteria;
-use go\core\db\Expression;
 use go\core\Environment;
 use go\core\exception\ConfigurationException;
 use go\core\exception\NotFound;
-use go\core\Installer;
 use go\core\jmap\Request;
 use go\core\mail\Address;
 use go\core\mail\Message;
@@ -32,10 +28,11 @@ use go\core\orm\Mapping;
 use go\core\orm\PrincipalTrait;
 use go\core\orm\Query;
 use go\core\exception\Forbidden;
-use go\core\jmap\Entity;
 use go\core\orm\CustomFieldsTrait;
+use go\core\orm\Relation;
 use go\core\util\ClassFinder;
 use go\core\util\DateTime;
+use go\core\util\Password;
 use go\core\validate\ErrorCode;
 use GO\Files\Model\Folder;
 use go\modules\community\addressbook\model\AddressBook;
@@ -44,10 +41,8 @@ use go\modules\community\addressbook\model\EmailAddress;
 use go\modules\community\addressbook\model\UserSettings;
 use go\modules\community\notes\model\NoteBook;
 use go\modules\community\notes\model\UserSettings as NotesUserSettings;
-use go\modules\community\tasks\model\Task;
 use go\modules\community\tasks\model\TaskList;
 use go\modules\community\tasks\model\UserSettings as TasksUserSettings;
-use http\Exception\InvalidArgumentException;
 
 
 /**
@@ -62,6 +57,33 @@ class User extends AclItemEntity {
 	use PrincipalTrait;
 
 	const ID_SUPER_ADMIN = 1;
+
+	/**
+	 * The only properties somebody who registers themselves may set
+	 *
+	 * @see filterRegistrationValues()
+	 */
+	const REGISTRATION_PROPERTIES = ['username', 'displayName', 'email', 'password', 'recoveryEmail', 'language', 'timezone'];
+
+	/**
+	 * Properties only admins and users with the "mayChangeUsers" right may change. Users may not change them on their own
+	 * account.
+	 */
+	const MANAGER_PROPERTIES = ['enabled', 'forcePasswordChange', 'disk_quota', 'disk_usage', 'homeDir', 'loginCount', 'lastLogin'];
+
+	/**
+	 * Strip everything that a user who registers themselves may not choose, like "groups" and "enabled".
+	 *
+	 * Saving an entity doesn't check permissions. That's done by the JMAP controller. Registration doesn't use that so
+	 * the input must be limited here.
+	 *
+	 * @param array $values Input as supplied by the client
+	 * @return array
+	 */
+	public static function filterRegistrationValues(array $values): array
+	{
+		return array_intersect_key($values, array_flip(self::REGISTRATION_PROPERTIES));
+	}
 
 	/**
 	 * Fires when the password is verified during login via the web only.
@@ -100,7 +122,11 @@ class User extends AclItemEntity {
 	 */
 	const EVENT_ARCHIVE = 'archive';
 
-	const USERNAME_REGEX = '/[A-Za-z0-9_\-\.@]+/';
+	/**
+	 * The whole username must match. Without the anchors one valid character was enough to accept a name.
+	 * The D modifier makes "$" mean the end of the string, not also before a final new line.
+	 */
+	const USERNAME_REGEX = '/^[A-Za-z0-9_\-\.@]+$/D';
 	
 	private bool $validatePassword = true;
 
@@ -189,6 +215,12 @@ class User extends AclItemEntity {
 	 */
 	public ?\DateTimeInterface $lastLogin = null;
 
+	/**
+	 * The version of which the user saw the changes in the "What's new" window that administrators get after an
+	 * upgrade. Stored on the user, so they don't see the same changes again on another device.
+	 */
+	public ?string $whatsNewVersion = null;
+
 	public ?\DateTimeInterface $modifiedAt;
 
 	public ?\DateTimeInterface $createdAt;
@@ -276,7 +308,6 @@ class User extends AclItemEntity {
 	 * @var ?string eg. europe/amsterdam
 	 */
 	public ?string $timezone;
-	public $start_module;
 	public $language;
 	public $theme;
 	public $themeColorScheme;
@@ -356,8 +387,11 @@ class User extends AclItemEntity {
 		return parent::defineMapping()
 			->addTable('core_user', 'u')
 			->addTable('core_auth_password', 'p', ['id' => 'userId'])
-			->addMap('clients', Client::class, ['id' => 'userId'])
-			->addScalar('groups', 'core_user_group', ['id' => 'userId']);
+			->add('clients', Relation::array(Client::class)
+				->keys(['id' => 'userId'])
+				->orderBy(['createdAt' => 'DESC']))
+			->add('groups', Relation::scalar('core_user_group')
+				->keys(['id' => 'userId']));
 	}
 
 public function historyLog(): bool|array
@@ -423,7 +457,19 @@ public function historyLog(): bool|array
 	/**
 	 * @throws Exception
 	 */
+	/**
+	 * Only admins may change the personal group. Users with the "mayChangeUsers" right may only change who can see the
+	 * user (the ACL). Members of the personal group get access to everything that is shared with the user.
+	 *
+	 * @throws Forbidden
+	 */
 	public function setPersonalGroup($values) {
+		$state = go()->getAuthState();
+		if($state && !$state->isAdmin()) {
+			if(!go()->getModel()->getUserRights()->mayChangeUsers || !empty(array_diff(array_keys($values), ['acl']))) {
+				throw new Forbidden();
+			}
+		}
 		$this->getPersonalGroup()->setValues($values);
 	}
 	
@@ -439,15 +485,69 @@ public function historyLog(): bool|array
 	 */
 	public function setArchive($v)
 	{
-		if(!go()->getAuthState()->isAdmin()) {
-			throw new Forbidden("Only admins can archive");
+		if(!go()->getModel()->getUserRights()->mayChangeUsers) {
+			throw new Forbidden();
 		}
 		$this->archive = $v;
+		if($v) {
+			$this->enabled = false;
+		}
 	}
 
 	protected function canCreate(): bool
 	{
-		return go()->getModel()->getUserRights()->mayChangeUsers;
+		return go()->getModel()->getUserRights()->mayChangeUsers && $this->currentUserMayAssignGroups();
+	}
+
+	/**
+	 * Check if the logged-in user may add this user to the groups that were added to it.
+	 *
+	 * Only administrators may add users to any group. Others, like users with the "mayChangeUsers" right, may only use the
+	 * default groups for new users and group "Everyone". Otherwise they could create an administrator or give users
+	 * permissions they don't have themselves.
+	 *
+	 * Saves without a logged-in user, like the installer, LDAP sync or auto registration on login, are not restricted.
+	 *
+	 * @return bool
+	 */
+	public function currentUserMayAssignGroups(): bool
+	{
+		if(!$this->isModified('groups')) {
+			return true;
+		}
+
+		$state = go()->getAuthState();
+		if(!$state || !$state->isAuthenticated() || $state->isAdmin()) {
+			return true;
+		}
+
+		$oldGroups = $this->isNew() ? [] : ($this->getOldValue('groups') ?? []);
+		$added = array_diff(array_map('intval', $this->groups), array_map('intval', $oldGroups));
+		$allowed = array_map('intval', array_merge(Settings::get()->getDefaultGroups(), [Group::ID_EVERYONE]));
+
+		return empty(array_diff($added, $allowed));
+	}
+
+	/**
+	 * Check if the logged-in user may change this user, like its e-mail address or display name.
+	 *
+	 * Administrators may change all users, users may change themselves and users with the "mayChangeUsers" right may
+	 * change users that are not administrators. Saves without a logged-in user, like the installer, are not restricted.
+	 *
+	 * @return bool
+	 */
+	public function currentUserMayChange(): bool
+	{
+		$state = go()->getAuthState();
+		if(!$state || !$state->isAuthenticated() || $state->isAdmin()) {
+			return true;
+		}
+
+		if($this->id == $state->getUserId()) {
+			return true;
+		}
+
+		return go()->getModel()->getUserRights()->mayChangeUsers && !$this->isAdmin() && $this->hasPermissionLevel(Acl::LEVEL_READ);
 	}
 
 	/** @noinspection PhpCastIsUnnecessaryInspection */
@@ -502,10 +602,8 @@ public function historyLog(): bool|array
 		$auth = new Authenticate();
 		$success = $auth->passwordLogin($this->username, $password);
 
-		if($success) {
-			$this->passwordVerified = true;
-		}
-		return $success !== false;
+		$this->passwordVerified = $success !== false;
+		return $this->passwordVerified;
 	}
 	
 	/**
@@ -568,27 +666,80 @@ public function historyLog(): bool|array
 
 	private function validatePasswordChange(): bool
 	{
-		if ($this->passwordVerified) {
-			// Own user, logged in as themselves -> OK
-			return true;
-		} elseif (!$this->isModified(['password']) || $this->getOldValue('password') == null) {
-			// New password from scratch: OK
-			return true;
-		} elseif (App::get()->getInstaller()->isInProgress()) {
-			// System is still installing: OK
-			return true;
-		} elseif (go()->getAuthState()->isAdmin()) {
-			// Either the logged in user is an admin...
-			return true;
-		} elseif (!$this->isAdmin()) {
-			// ...or the currently editor user is NOT an admin: OK
+
+		// user entered correct password, OK
+		if($this->passwordVerified) {
 			return true;
 		}
-		// Big NOPE
+
+		// User didn't have a password yet, ok
+		if(!$this->isModified(['password']) || $this->getOldValue('password') == null) {
+			return true;
+		}
+
+		// During install we don't verify
+		if(App::get()->getInstaller()->isInProgress()) {
+			return true;
+		}
+
+		// Current user is admin, always OK
+		if(go()->getAuthState() && go()->getAuthState()->isAdmin()) {
+			return true;
+		}
+
+		// current user mayChangeUsers and is not changing itself or an admin
+		if(go()->getAuthState() && go()->getModel()->getUserRights()->mayChangeUsers && $this->id != App::get()->getAuthState()->getUserId() && !$this->isAdmin()) {
+			return true;
+		}
+
 		return false;
 	}
 
+	/**
+	 * Check if the user changes their own e-mail or recovery e-mail address without the current password.
+	 *
+	 * The password reset mail is sent to these addresses, so someone who took over a logged-in session could take over
+	 * the account by changing them. Administrators and user managers who change another user don't need it.
+	 *
+	 * @return bool
+	 * @throws Exception
+	 */
+	private function changesRecoveryAddressWithoutPassword(): bool
+	{
+		if($this->isNew() || $this->passwordVerified) {
+			return false;
+		}
+
+		$changed = false;
+		foreach(['email', 'recoveryEmail'] as $propName) {
+			if(!$this->isModified($propName) || empty($this->$propName)) {
+				continue;
+			}
+			// Setting the recovery e-mail to the unchanged e-mail address is harmless
+			if($propName == 'recoveryEmail' && !$this->isModified('email') && $this->recoveryEmail == $this->email) {
+				continue;
+			}
+			$changed = true;
+		}
+
+		if(!$changed || App::get()->getInstaller()->isInProgress()) {
+			return false;
+		}
+
+		$state = go()->getAuthState();
+		if(!$state || !$state->isAuthenticated() || $state->isAdmin() || $state->getUserId() != $this->id) {
+			return false;
+		}
+
+		return true;
+	}
+
 	protected function internalValidate() {
+
+		// Must be checked before the recovery e-mail is set to the e-mail address below
+		if($this->changesRecoveryAddressWithoutPassword()) {
+			$this->setValidationError('currentPassword', $this->passwordVerified === null ? ErrorCode::REQUIRED : ErrorCode::INVALID_INPUT);
+		}
 
 		if(!isset($this->homeDir) && in_array("homeDir", $this->selectedProperties)) {
 			$this->homeDir = "users/" . $this->username;
@@ -609,7 +760,6 @@ public function historyLog(): bool|array
 
 			if(!in_array(Group::ID_EVERYONE, $this->groups)) {
 				$this->groups[] = Group::ID_EVERYONE;
-				// $this->setValidationError('groups', ErrorCode::INVALID_INPUT, go()->t("You can't remove group everyone"));
 			}
 
 			if(!$this->isNew()) {
@@ -621,6 +771,14 @@ public function historyLog(): bool|array
 			if($this->id == 1 && !in_array(Group::ID_ADMINS, $this->groups)) {
 				$this->setValidationError('groups', ErrorCode::INVALID_INPUT, go()->t("You can't remove group Admins from the primary admin user"));
 			}
+
+			if(!$this->currentUserMayAssignGroups()) {
+				$this->setValidationError('groups', ErrorCode::FORBIDDEN, go()->t("Only administrators may add users to groups other than the default groups"));
+			}
+		}
+
+		if($this->profileForbidden) {
+			$this->setValidationError('profile', ErrorCode::FORBIDDEN, go()->t("Permission denied"));
 		}
 
 		if(!$this->validatePasswordChange()) {
@@ -715,7 +873,13 @@ public function historyLog(): bool|array
 			return Acl::LEVEL_WRITE;
 		}
 
-		return parent::internalGetPermissionLevel();
+		$level = parent::internalGetPermissionLevel();
+		if(!$level) {
+			return false;
+		}
+
+		return go()->getModel()->getUserRights()->mayChangeUsers ? $level : Acl::LEVEL_READ;
+
 	}
 
 	protected static function textFilterColumns(): array
@@ -840,7 +1004,22 @@ public function historyLog(): bool|array
 			$this->authenticators[] = $authenticator;
 		}
 
+		foreach ($auth->getExternalAuthenticatorsForUser($this->username) as $authenticator) {
+			$this->authenticators[] = $authenticator;
+		}
+
 		return $this->authenticators;
+	}
+
+	/**
+	 * Check a password recovery hash from the client against the one of this user
+	 *
+	 * @param mixed $hash The hash from the request. Anything other than a string never matches.
+	 * @return bool
+	 */
+	public function checkRecoveryHash(mixed $hash): bool
+	{
+		return is_string($hash) && !empty($this->recoveryHash) && hash_equals($this->recoveryHash, $hash);
 	}
 
   /**
@@ -936,6 +1115,15 @@ public function historyLog(): bool|array
 			Token::destroyOtherSessons($this->id);
 		}
 
+		if($this->isModified(['enabled']) && !$this->enabled) {
+			Token::destroyAllSessions($this->id);
+		}
+
+		// Applications that were authorized with this account (OAuth2 / OpenID Connect server) must authorize again
+		if($this->isModified(['password']) || ($this->isModified(['enabled']) && !$this->enabled)) {
+			OauthRefreshToken::revokeAllForUser($this->id);
+		}
+
 		return true;
 	}
 
@@ -957,6 +1145,11 @@ public function historyLog(): bool|array
 		$modified = parent::internalGetModified($properties, $forIsModified);
 
 		if($forIsModified && $modified) {
+			return true;
+		}
+
+		// A pending archive must be saved, also when no other property changed
+		if($forIsModified && $this->archive && ($allProps || in_array('archive', $properties))) {
 			return true;
 		}
 
@@ -1008,7 +1201,7 @@ public function historyLog(): bool|array
 	
 	/**
 	 * Hash a password for users
-	 * 
+	 *
 	 * @param string $password
 	 * @return string
 	 */
@@ -1019,7 +1212,7 @@ public function historyLog(): bool|array
 		if($passwordLen > go()->getSettings()->passwordMaxLength) {
 			throw new \InvalidArgumentException("Maximum password length is ".go()->getSettings()->passwordMaxLength." chars");
 		}
-		return password_hash($password, PASSWORD_DEFAULT);
+		return Password::hash($password);
 	}
 
 	/**
@@ -1029,15 +1222,17 @@ public function historyLog(): bool|array
 	{
 		$contact = $this->getProfile();
 
-		if(!$contact) {
+		if (!$contact) {
 			return true;
 		}
 
-		if(!$this->isModified(['displayName', 'email', 'avatarId']) && !$contact->isModified()) {
+		if (!$this->isModified(['displayName', 'email', 'avatarId']) && !$contact->isModified()) {
 			return true;
 		}
 
-		$contact->photoBlobId = $this->avatarId;
+		if (isset($this->avatarId)) {
+			$contact->photoBlobId = $this->avatarId;
+		}
 
 		$compare = $this->isModified('email') ? $this->getOldValue("email") : $this->email;
 		if($this->isModified("email")) {
@@ -1133,7 +1328,13 @@ public function historyLog(): bool|array
 			$model->getDefault($user);
 		}
 	}
-	
+
+	/**
+	 * Get the current client device / browser info
+	 *
+	 * @return Client|null
+	 * @throws Exception
+	 */
 	public function currentClient() : ?Client {
         if(Environment::get()->isCli()) {
             $where = [
@@ -1254,8 +1455,10 @@ public function historyLog(): bool|array
 			//delete all acl records
 			$defaultModels = AbstractUserDefaultModel::getAllUserDefaultModels();
 
-			foreach($defaultModels as $model){
-				$model->deleteByAttribute('user_id',$pk['id']);
+			foreach ($defaultModels as $model) {
+				if ($model->hasAttribute('user_id')) {
+					$model->deleteByAttribute('user_id', $pk['id']);
+				}
 			}
 
 			LegacyUser::model()->fireEvent("delete", [$user, true]);
@@ -1309,9 +1512,14 @@ public function historyLog(): bool|array
 		
 		$this->contact = !$this->isNew() ? Contact::findForUser($this->id) : null;
 		if(!$this->contact) {
+
+			if(!$this->isFetched('email', 'displayName')) {
+				return null;
+			}
+
 			$this->contact = new Contact();
 			$this->contact->addressBookId = go()->getSettings()->userAddressBook()->id;
-			if($this->email) {
+			if(!empty($this->email)) {
 				$this->contact->emailAddresses[0] = (new EmailAddress($this->contact))->setValues(['email' => $this->email]);
 			}
 			$nameParts = explode(" ", $this->displayName);
@@ -1324,6 +1532,11 @@ public function historyLog(): bool|array
 	}
 
 	/**
+	 * Set when the client tried to use a contact as profile that it may not use
+	 */
+	private bool $profileForbidden = false;
+
+	/**
 	 * @throws Exception
 	 */
 	public function setProfile($values) {
@@ -1331,10 +1544,17 @@ public function historyLog(): bool|array
 			throw new Exception("Can't set profile without address book module.");
 		}
 		if(isset($values['id'])) {
+			// Only the user's own profile or a contact that isn't the profile of another user and that the logged-in user
+			// may change can become the profile. Otherwise it would be taken from its user and that user's e-mail address
+			// could be changed through it.
 			$contact = \go\modules\community\addressbook\model\Contact::findById($values['id']);
-			if(!empty($contact)){
-				$this->contact = $contact;
+			$isOwnProfile = !empty($contact) && !$this->isNew() && $contact->goUserId == $this->id;
+			if(empty($contact) ||
+				(!$isOwnProfile && (isset($contact->goUserId) || !$contact->hasPermissionLevel(Acl::LEVEL_WRITE)))) {
+				$this->profileForbidden = true;
+				return;
 			}
+			$this->contact = $contact;
 		} else {
 			$this->contact = $this->getProfile();
 			$this->contact->setValues($values);
@@ -1396,6 +1616,16 @@ public function historyLog(): bool|array
 		// used ArrayObject so it will be passed by reference to event listener
 		$aclIds = new \go\core\util\ArrayObject();
 
+		if(Module::isInstalled("legacy", "email")) {
+			$emailAclIds = go()->getDbConnection()
+				->selectSingleValue("acl_id")
+				->from("em_accounts")
+				->where("user_id", "=", $this->id)
+				->all();
+
+			$aclIds->push(...$emailAclIds);
+		}
+
 		if(Module::isInstalled("community", "addressbook")) {
 
 			$addressBooks = AddressBook::find()->where('createdBy','=', $this->id);
@@ -1452,15 +1682,8 @@ public function historyLog(): bool|array
 		$this->theme = $v;
 	}
 
-	/**
-	 * @throws ConfigurationException
-	 */
 	public function getTheme() {
-		if(!go()->getConfig()['allow_themes']) {
-			return go()->getConfig()['theme'];
-		} else {
-			return $this->theme;
-		}
+		return $this->theme;
 	}
 
 	public function findAclId(): ?int

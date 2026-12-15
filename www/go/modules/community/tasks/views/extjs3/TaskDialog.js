@@ -74,12 +74,6 @@ go.modules.community.tasks.TaskDialog = Ext.extend(go.form.Dialog, {
 			case "board":
 			case "project":
 				break;
-
-			default:
-				if(this.redirectOnSave) {
-					this.entityStore.entity.goto(this.currentId);
-				}
-				break;
 		}
 	},
 
@@ -337,6 +331,7 @@ go.modules.community.tasks.TaskDialog = Ext.extend(go.form.Dialog, {
 								flex: 1,
 								anchor: undefined,
 								role: this.role,
+								value:  this.role != "support" ? go.User.tasksSettings.defaultTasklistId : go.User.supportSettings.defaultTasklistId,
 								listeners: {
 									change: this.onTaskListChange,
 									setvalue: this.onTaskListChange,
@@ -360,6 +355,7 @@ go.modules.community.tasks.TaskDialog = Ext.extend(go.form.Dialog, {
 						entityStore: "TaskCategory",
 						comboStoreConfig: {
 							filters: {
+								role: {role: this.role},
 								tasklistId: {
 									operator: "OR",
 									conditions: [
@@ -456,7 +452,7 @@ go.modules.community.tasks.TaskDialog = Ext.extend(go.form.Dialog, {
 				comp: new GO.comments.CommentEditor(false)
 			});
 
-			items.splice(1,0, this.commentComposer);
+			items.splice(1,0, {xtype: "fieldset",items:this.commentComposer});
 		}
 
 		return items;

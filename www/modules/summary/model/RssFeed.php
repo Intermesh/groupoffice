@@ -18,6 +18,9 @@
 namespace GO\Summary\Model;
 
 
+use go\core\http\Client;
+use go\core\model\Module;
+
 class RssFeed extends \GO\Base\Db\ActiveRecord {
 	
 	public static function model($className=__CLASS__)
@@ -38,30 +41,53 @@ class RssFeed extends \GO\Base\Db\ActiveRecord {
 
 	public function validate(): bool
 	{
-		$parsed = parse_url($this->url, PHP_URL_HOST);
-		$address = gethostbyname($parsed);
+		$client = new Client();
+		$client->globalRangeOnly = true;
+		$client->maxResponseSize = 10 * 1024 * 1024;
+		$response = $client->get($this->url);
 
-		if(!filter_var($address, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
-			$this->setValidationError('url', go()->t("Private URL's are not allowed"));
-			return parent::validate();
-		}
-
-		if (function_exists('curl_init')) {
-			$httpclient = new \GO\Base\Util\HttpClient();
-			$xml = $httpclient->request($this->url);
-		} else {
-			if (!\GO\Base\Fs\File::checkPathInput($this->url))
-				throw new \Exception("Invalid request");
-
-			$xml = @file_get_contents($this->url);
-		}
-
-		if (!$xml || !self::isRSS($xml)){
+		if (!$response['body'] || !self::isRSS($response['body'])) {
 
 			$this->setValidationError('url', go()->t('The supplied URL is not an RSS feed'));
 		}
 
 		return parent::validate();
+	}
+
+	/**
+	 * A feed belongs to a user. Only the owner and administrators may read, change or delete it. Managers of the
+	 * module may also create feeds for other users with the "All users" option.
+	 *
+	 * @param int $level
+	 * @return bool
+	 */
+	public function checkPermissionLevel($level)
+	{
+		if (\GO::$ignoreAclPermissions) {
+			return true;
+		}
+
+		$userId = go()->getAuthState()->getUserId();
+		if (!$userId) {
+			return false;
+		}
+
+		if (go()->getAuthState()->isAdmin() || $this->user_id == $userId) {
+			return true;
+		}
+
+		return $this->isNew() && self::mayManage();
+	}
+
+	/**
+	 * Check if the current user may manage the summary module and so add feeds for all users
+	 *
+	 * @return bool
+	 */
+	public static function mayManage(): bool
+	{
+		$module = Module::findByName(null, 'summary');
+		return $module && !empty($module->getUserRights()->mayManage);
 	}
 
 	public static function isRSS($string): bool

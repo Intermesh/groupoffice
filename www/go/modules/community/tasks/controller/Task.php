@@ -7,13 +7,19 @@
 namespace go\modules\community\tasks\controller;
 
 use Exception;
+use go\core\http\Exception as HttpException;
 use go\core\jmap\Entity;
 use go\core\jmap\EntityController;
 use go\core\jmap\exception\InvalidArguments;
 use go\core\model\Acl;
 use go\core\util\ArrayObject;
+use go\modules\business\registration\Module as RegistrationModule;
 use go\modules\community\tasks\model;
+use go\modules\business\license\model\License;
 
+/**
+ * @extends EntityController<\go\modules\community\tasks\model\Task>
+ */
 class Task extends EntityController {
 
 	protected function entityClass(): string
@@ -89,8 +95,12 @@ class Task extends EntityController {
 	}
 
 	/**
-	 * Used to show counter badge for support.
+	 * Count the open tasks in the default task list of the user that are due today or have no due date. Used for the
+	 * counter badge.
 	 *
+	 * @apiNoParams
+	 * @apiResponse int
+	 * @apiPermission Only the tasks the user may read are counted.
 	 */
 	public function countMine(): int
 	{
@@ -102,7 +112,8 @@ class Task extends EntityController {
 			->filter([
 				"tasklistId" => $defaultListId,
 				"complete" => false,
-				'due' => '< tomorrow'
+				// The default list is a setting of the user, which may point to any list
+				"permissionLevel" => \go\core\model\Acl::LEVEL_READ,
 			])->filter([
 				"operator" => "OR",
 				"conditions" => [
@@ -116,6 +127,32 @@ class Task extends EntityController {
 		$query->groupBy([]);
 
 		return $query->single();
+	}
+
+	/**
+	 * In case that time registration is available to the end user, but the tasks module is not...
+	 *
+	 * @throws HttpException
+	 * @throws Exception
+	 */
+	protected function authenticate()
+	{
+		if (!go()->getAuthState()->isAuthenticated()) {
+			throw new HttpException(401, "Unauthorized");
+		}
+
+		$this->rights = $this->getClassRights();
+		if (!$this->checkModulePermissions()) {
+			$mod = \go\core\model\Module::findByClass(static::class, ['name', 'package']);
+			if (License::has("groupoffice-pro")) {
+				$regClsRights = go()->getAuthState()->getClassRights(RegistrationModule::class);
+				if (!$regClsRights->mayRead) {
+					throw new HttpException(403, str_replace('{module}', ($mod->package ?? "legacy") . "/" . $mod->name, go()->t("Forbidden, you don't have access to module '{module}'.")));
+				}
+			} else {
+				throw new HttpException(403, str_replace('{module}', ($mod->package ?? "legacy") . "/" . $mod->name, go()->t("Forbidden, you don't have access to module '{module}'.")));
+			}
+		}
 	}
 }
 

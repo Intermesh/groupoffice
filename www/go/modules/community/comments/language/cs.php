@@ -4,5 +4,7 @@ return array (
   'Upload file' => 'Nahrát složku',
   'Add Link' => 'Přidat odkaz',
   'Unknown user' => 'Neznámý uživatel',
-  '{author} wrote at {date}' => '{author} napsal v {date}',
+  'Add labels' => 'Přidat štítky',
+  'Attach file' => 'Připojit soubor',
+  'You were mentioned in a comment by {creator}.' => '{creator} Vás zmínil v komentáři.',
 );
