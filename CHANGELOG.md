@@ -1,3 +1,5 @@
+- WOPI: When two users edited a document together in Collabora Online, it could turn read-only with "Readonly session" and stay locked after it was closed #38382
+- WOPI: GetLock returned no lock ID for the own lock and refused a co-editing user, which could break editing together in Office Online #38382
 - Mail domains: Deleting several mailboxes or aliases with the delete button of the selection toolbar failed
 - Core: Selecting a protocol is now mandatory when creating an app password. Without a protocol the app password could not be used #37713
 - Automation: Fix foreign key
