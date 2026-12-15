@@ -318,6 +318,8 @@ class State extends AbstractState {
 			'eventSourceUrl' => $this->getEventSourceUrl(),
 			'userId' => $this->getUserId(),
 			'isAdmin' => $this->isAdmin(),
+			// Shown as a warning after login, debug mode makes GroupOffice slow
+			'debug' => !empty(go()->getConfig()['debug']),
 			'state' => OldState::model()->getFullClientState($this->getUserId()), //todo optimize
 			'CSRFToken' => $this->getToken()->CSRFToken,
 
