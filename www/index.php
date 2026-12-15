@@ -161,6 +161,11 @@ $textDirection = go()->getLanguage()->getTextDirection();
 	// the status bar of an installed app show the light theme first. The server can't read the color scheme: iOS drops
 	// the session cookie when the app is closed. go.User stores it.
 	(function() {
+		// The compact theme makes everything smaller. applyTheme() of groupoffice-core stores the theme.
+		if(localStorage.getItem('theme') === 'Compact') {
+			document.documentElement.classList.add('compact');
+		}
+
 		var scheme = localStorage.getItem('themeColorScheme');
 		if(!scheme) {
 			return;
