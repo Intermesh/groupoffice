@@ -2,6 +2,7 @@
 
 namespace GO\Base\Mail;
 
+use GO\Base\Mail\Exception\ImapConnectionLostException;
 use GO\Base\Mail\Exception\ImapTimeLimitException;
 
 abstract class ImapBase {
@@ -242,6 +243,9 @@ abstract class ImapBase {
 		$c = -1;
 		$n = -1;
 		$deadline = isset($this->responseTimeLimit) ? microtime(true) + $this->responseTimeLimit : null;
+		// The server ends the session with BYE. That's only expected as the answer to LOGOUT.
+		$byeExpected = (bool) preg_match('/^A\d+ LOGOUT\r\n$/', $this->lastCommand);
+		$bye = false;
 		do {
 			$n++;
 			if (!is_resource($this->handle) || feof($this->handle)) {
@@ -260,6 +264,9 @@ abstract class ImapBase {
 			if ($max && $current_size > $max) {
 				$this->max_read = true;
 				break;
+			}
+			if (!$byeExpected && strncasecmp($result[$n], '* BYE', 5) === 0) {
+				$bye = true;
 			}
 			while(substr($result[$n], -2) != "\r\n") {
 				if (!is_resource($this->handle)) {
@@ -308,9 +315,12 @@ abstract class ImapBase {
 					$chunked_result[$c] = $chunks;
 				}
 			}
-        } while (!feof($this->handle) && substr($result[$n], 0, strlen('A'.$this->command_count.' ')) != 'A'.$this->command_count.' ');
+        } while (!$bye && !feof($this->handle) && substr($result[$n], 0, strlen('A'.$this->command_count.' ')) != 'A'.$this->command_count.' ');
 
-		if (isset($deadline) && is_resource($this->handle)) {
+		if ($bye) {
+			// the server closes the connection after BYE, so the next command must not use it
+			$this->closeSocket();
+		} else if (isset($deadline) && is_resource($this->handle)) {
 			stream_set_timeout($this->handle, $this->timeout);
 		}
 
@@ -445,15 +455,16 @@ abstract class ImapBase {
 			$command = 'A'.$this->command_number().' '.$command;
 		}
 		if (!is_resource($this->handle)){
-			throw new \Exception("Lost connection to ".$this->server);
+			throw new ImapConnectionLostException("Lost connection to ".$this->server);
 		}
 		
 		$this->lastCommand=$command;
 
 		stream_set_timeout($this->handle, 30);
 
-		if(!fputs($this->handle, $command)){
-			throw new \Exception("Lost connection to ".$this->server);
+		if(!@fputs($this->handle, $command)){
+			$this->closeSocket();
+			throw new ImapConnectionLostException("Lost connection to ".$this->server);
 		}
 		
 
