@@ -293,7 +293,11 @@ $updates['202612081300'][] = "INSERT IGNORE INTO `addressbook_addressbook_user` 
 								SELECT addressBookId, userId, 1
 								FROM `sync_addressbook_user`;";
 
-// Reference of the customer for its e-invoices, like the Leitweg-ID of German public authorities
+// Again for 26.1 installations: they ran the copy above at the position of the first buyerReference
+// update, so they skip that one. Installations that have the column ignore the duplicate.
 $updates['202612081300'][] = "alter table addressbook_contact
 	add buyerReference varchar(100) null after debtorNumber;";
+
+// Again for 26.1 installations: they ran the copy at the position of the zh_cn update of 202612031200, so they skipped it
+$updates['202612151500'][] = "update addressbook_contact set language = 'zh_cn' where language = 'cn'";
 
