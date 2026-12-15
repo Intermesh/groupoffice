@@ -568,6 +568,27 @@ class AgentServiceTest extends TestCase
 	}
 
 	/**
+	 * The user who locked the file with "Lock" in the menu may let the assistant change it. The lock stays.
+	 */
+	public function testEditKeepsTheMenuLockOfTheUser(): void
+	{
+		$lockId = uniqid('menu');
+		go()->getDbConnection()->update('fs_files', ['locked_user_id' => self::$writer->id, 'lock_id' => $lockId, 'lock_expires_at' => null], ['id' => self::$file->id])->execute();
+
+		$service = $this->service(self::$writer);
+		$service->builder = TestBuilderJob::result(['ok' => true, 'applied' => 1, 'changed' => true], 'changed by the builder');
+		$service->builder->during = fn() => $this->assertSame($lockId, $this->lockId(), 'The lock of the user was replaced');
+
+		$this->assertSame(1, $service->edit($this->file(), self::EDIT)['applied']);
+		$this->assertSame('changed by the builder', $this->content());
+
+		$file = $this->file();
+		$this->assertTrue($file->hasUserLock(), 'The lock of the user must stay after the job');
+		$this->assertSame((int) self::$writer->id, (int) $file->locked_user_id);
+		$this->assertSame($lockId, $file->lock_id);
+	}
+
+	/**
 	 * Euro-Office makes tracked changes without author in the Document Builder. GroupOffice adds it.
 	 */
 	public function testNamesTheAssistantInTrackedChangesWithoutAuthor(): void

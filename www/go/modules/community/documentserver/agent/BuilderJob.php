@@ -338,9 +338,16 @@ class BuilderJob
 
 	/**
 	 * Lock the file for the user, so the editor opens it read-only for others
+	 *
+	 * A lock that the user set with "Lock" in the menu does that already, and stays as it is: it has no expiry time and
+	 * stays after the job. {@see unlock()} only removes the lock of the job.
 	 */
 	private function lock(File $file, int $userId): void
 	{
+		if ($file->hasUserLock() && (int) $file->locked_user_id === $userId) {
+			return;
+		}
+
 		$file->lock(Module::AGENT_LOCK_ID, $userId);
 		if (!$file->save(true)) {
 			throw new AgentError('"' . $file->name . '" couldn\'t be locked, so it can\'t be changed now.');
