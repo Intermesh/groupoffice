@@ -59,19 +59,10 @@ class Module extends core\Module {
 		$category->setAcl([Group::ID_INTERNAL => Acl::LEVEL_READ]);
 		$category->save();
 
-
 		$bookmark = new Bookmark();
 		$bookmark->categoryId =$category->id;
-		$bookmark->name='Group-Office';
+		$bookmark->name='GroupOffice';
 		$bookmark->content='https://www.group-office.com';
-		$bookmark->loadMetaData();
-		$bookmark->save();
-
-
-		$bookmark = new Bookmark();
-		$bookmark->categoryId =$category->id;
-		$bookmark->name='Intermesh';
-		$bookmark->content='https://www.intermesh.nl';
 		$bookmark->loadMetaData();
 		$bookmark->save();
 
