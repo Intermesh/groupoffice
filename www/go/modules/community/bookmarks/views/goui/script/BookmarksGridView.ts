@@ -1,6 +1,7 @@
 import {comp, Component, DataSourceStore} from "@intermesh/goui";
 import {client, img} from "@intermesh/groupoffice-core";
 import {BookmarkContextMenu} from "./BookmarkContextMenu.js";
+import {Bookmark, openBookmark} from "./Index.js";
 
 export class BookmarksGridView extends Component {
 	public store: DataSourceStore;
@@ -35,11 +36,7 @@ export class BookmarksGridView extends Component {
 								target.el.addEventListener("click", ev => {
 									ev.preventDefault();
 
-									if (bookmark.openExtern) {
-										window.open(bookmark.content);
-									} else {
-										window.open(bookmark.content, "_self");
-									}
+									openBookmark(bookmark as Bookmark);
 
 								})
 							},

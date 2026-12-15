@@ -60,3 +60,8 @@
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
 }
+.bookmark-iframe iframe {
+  width: 100%;
+  height: 100%;
+  border: none;
+}

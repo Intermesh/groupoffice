@@ -1,5 +1,5 @@
 import {client, JmapDataSource, main, modules} from "@intermesh/groupoffice-core";
-import {BaseEntity, t} from "@intermesh/goui";
+import {BaseEntity, router, t, win} from "@intermesh/goui";
 import {Main} from "./Main.js";
 import {BookmarkIFrame} from "./BookmarkIFrame.js";
 
@@ -25,17 +25,30 @@ modules.register({
 			if (ids) {
 				const bookmarkModules = await bookmarkDS.get(ids);
 
+				const rules: string[] = [];
+
 				bookmarkModules.list.forEach((b) => {
-					const name = b.name.replace(/\s/g, '-');
+					const cls = "bookmark-launcher-" + b.id;
+					if (b.logo) {
+						rules.push(`.${cls} { background-image: url(${JSON.stringify(client.downloadUrl(b.logo))}); }`);
+					}
 
 					main.addPanel("community", "bookmarks", {
-						id: name,
-						title: name,
+						// The id of the bookmark, so a name like "email" can't take over the panel of a module
+						id: bookmarkPanelId(b),
+						title: b.name,
+						cls: b.logo ? cls : undefined,
 						callback: () => {
 							return new BookmarkIFrame(b);
 						}
 					});
 				});
+
+				if (rules.length) {
+					const style = document.createElement("style");
+					style.textContent = rules.join("\n");
+					document.head.append(style);
+				}
 			}
 
 		})
@@ -48,7 +61,57 @@ export interface Bookmark extends BaseEntity {
 	createdBy: string,
 	name: string,
 	content: string,
-	description: string
+	description: string,
+	logo?: string,
+	openExtern: boolean,
+	behaveAsModule: boolean
+}
+
+/**
+ * The id of the main panel of a bookmark that behaves as a module
+ */
+export function bookmarkPanelId(bookmark: Bookmark): string {
+	return "bookmarks-" + bookmark.id;
+}
+
+/**
+ * The URL of a bookmark when it's a web address, so a "javascript:" URL can't run
+ */
+export function safeBookmarkUrl(url: string): string | undefined {
+	try {
+		const u = new URL(url, window.location.href);
+		return u.protocol === "http:" || u.protocol === "https:" ? u.href : undefined;
+	} catch (e) {
+		return undefined;
+	}
+}
+
+/**
+ * Open a bookmark in a new browser tab, in its main panel or in a window
+ */
+export function openBookmark(bookmark: Bookmark): void {
+	const url = safeBookmarkUrl(bookmark.content);
+	if (!url) {
+		return;
+	}
+
+	if (bookmark.openExtern) {
+		window.open(url, "_blank", "noopener");
+	} else if (bookmark.behaveAsModule && main.hasPanel(bookmarkPanelId(bookmark))) {
+		void router.goto(bookmarkPanelId(bookmark));
+	} else {
+		const w = win({
+				title: bookmark.name,
+				width: 1000,
+				height: 800,
+				maximizable: true,
+				resizable: true
+			},
+			new BookmarkIFrame(bookmark)
+		);
+		w.show();
+		w.maximize();
+	}
 }
 
 export interface BookmarksCategory extends BaseEntity {
