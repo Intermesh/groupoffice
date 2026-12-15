@@ -4,11 +4,14 @@ namespace go\modules\business\newsletters;
 use go\core\auth\TemporaryState;
 use go\core\exception\NotFound;
 use go\core\mail\Mailer;
+use go\core\model\Group;
+use go\core\model\SmtpAccount;
 use go\core\model\User;
 use go\modules\business\ModuleTablesTrait;
 use go\modules\business\newsletters\controller\Subscription;
 use go\modules\business\newsletters\model\AddressList;
 use go\modules\business\newsletters\model\AddressListEntity;
+use go\modules\business\newsletters\model\Newsletter;
 use go\modules\community\addressbook\model\Contact;
 use go\modules\community\addressbook\model\EmailAddress;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -193,6 +196,48 @@ class UnsubscribeTest extends TestCase
 
 		$this->assertStringContainsString('This URL is invalid.', $html);
 		$this->assertSame([(int) $this->contacts[0]->id, (int) $this->contacts[1]->id], $this->subscriberIds());
+	}
+
+	/**
+	 * Mail programs show an unsubscribe button with the List-Unsubscribe header, and the mail provider posts to its URL
+	 * to unsubscribe with one click (RFC 8058)
+	 */
+	public function testNewsletterHasOneClickUnsubscribeHeader(): void
+	{
+		$smtpAccount = new SmtpAccount();
+		$smtpAccount->setModule(['package' => 'business', 'name' => 'newsletters']);
+		$smtpAccount->hostname = 'localhost';
+		$smtpAccount->fromName = 'Newsletter';
+		$smtpAccount->fromEmail = 'newsletter@example.com';
+		$smtpAccount->setAcl([Group::ID_INTERNAL => null, Group::ID_EVERYONE => null]);
+		$this->assertTrue($smtpAccount->save(), $smtpAccount->getValidationErrorsAsString());
+
+		$newsletter = new Newsletter();
+		try {
+			$newsletter->setValues([
+				'addressListId' => $this->addressList->id,
+				'smtpAccountId' => $smtpAccount->id,
+				'subject' => 'Test',
+				'body' => '<a href="{{unsubscribeUrl}}">unsubscribe</a>'
+			]);
+			$this->assertTrue($newsletter->save(), $newsletter->getValidationErrorsAsString());
+
+			$headers = $newsletter->createMessage($this->contacts[0])->getHeaders();
+		} finally {
+			if (isset($newsletter->id)) {
+				Newsletter::delete(['id' => $newsletter->id]);
+			}
+			SmtpAccount::delete(['id' => $smtpAccount->id]);
+		}
+
+		$this->assertSame('List-Unsubscribe=One-Click', $headers['List-Unsubscribe-Post']);
+		$this->assertMatchesRegularExpression('#^<https?://.*/api/page\.php/business/newsletters/unsubscribe/([0-9]+)/([a-f0-9]+)>$#', $headers['List-Unsubscribe']);
+
+		// The mail provider posts to the URL of the header
+		preg_match('#/unsubscribe/([0-9]+)/([a-f0-9]+)>$#', $headers['List-Unsubscribe'], $matches);
+		$this->assertEquals($this->contacts[0]->id, $matches[1]);
+		$this->openPage('POST', $matches[1], $matches[2]);
+		$this->assertSame([(int) $this->contacts[1]->id], $this->subscriberIds());
 	}
 
 	/**
