@@ -118,6 +118,74 @@ class ConnectionSessionTest extends TestCase
 		$this->assertReplayComplete();
 	}
 
+	private static function xoauth2(string $username = 'user@example.com', string $token = 'ya29.token'): string
+	{
+		return 'AUTHENTICATE XOAUTH2 ' . base64_encode("user=$username\x01auth=Bearer $token\x01\x01");
+	}
+
+	public function testXOAuth2(): void
+	{
+		$connection = $this->connect($this->command(self::xoauth2(), '', 'OK [CAPABILITY IMAP4rev1 MOVE X-GM-EXT-1] user@example.com authenticated (Success)'));
+		$this->assertTrue($connection->authenticateXOAuth2('user@example.com', 'ya29.token'));
+		$this->assertTrue($connection->isAuthenticated());
+		$this->assertNull($connection->getLoginError());
+		$this->assertTrue($connection->hasCapability('X-GM-EXT-1'));
+		$this->assertReplayComplete();
+	}
+
+	/**
+	 * The server describes the error in a continuation request and waits for an empty line before it ends the command
+	 */
+	public function testRefusedXOAuth2(): void
+	{
+		$error = base64_encode('{"status":"400","schemes":"Bearer","scope":"https://mail.google.com/"}');
+		$connection = $this->connect([
+			['C', "A1 " . self::xoauth2() . "\r\n"],
+			['S', "+ $error\r\n"],
+			['C', "\r\n"],
+			['S', "A1 NO [AUTHENTICATIONFAILED] Invalid credentials (Failure)\r\n"],
+		]);
+		// without the empty line, the server wouldn't answer
+		$connection->setLoginTimeout(3);
+		$start = microtime(true);
+		$this->assertFalse($connection->authenticateXOAuth2('user@example.com', 'ya29.token'));
+		$this->assertLessThan(2, microtime(true) - $start);
+		$this->assertSame('NO [AUTHENTICATIONFAILED] Invalid credentials (Failure)', $connection->getLoginError());
+		$this->assertReplayComplete();
+	}
+
+	/**
+	 * Microsoft 365 sometimes refuses a valid token once. The login is tried again once, on a new connection.
+	 */
+	public function testXOAuth2IsTriedAgainOnce(): void
+	{
+		$notConnected = 'NO User is authenticated but not connected.';
+		$connection = $this->connect([
+			['C', "A1 " . self::xoauth2() . "\r\n"], ['S', "A1 $notConnected\r\n"],
+			['C', "A2 LOGOUT\r\n"], ['S', "* BYE\r\nA2 OK LOGOUT completed.\r\n"], ['wait'],
+			['accept'], ['S', self::GREETING],
+			['C', "A3 " . self::xoauth2() . "\r\n"], ['S', "A3 $notConnected\r\n"],
+		]);
+		(new \ReflectionProperty(Connection::class, 'retryDelay'))->setValue($connection, 0);
+		$this->assertFalse($connection->authenticateXOAuth2('user@example.com', 'ya29.token'));
+		$this->assertSame($notConnected, $connection->getLoginError());
+		$this->assertReplayComplete();
+	}
+
+	public function testXOAuth2SucceedsTheSecondTime(): void
+	{
+		$connection = $this->connect([
+			['C', "A1 " . self::xoauth2() . "\r\n"], ['S', "A1 NO User is authenticated but not connected.\r\n"],
+			['C', "A2 LOGOUT\r\n"], ['S', "* BYE\r\nA2 OK LOGOUT completed.\r\n"], ['wait'],
+			['accept'], ['S', self::GREETING],
+			['C', "A3 " . self::xoauth2() . "\r\n"], ['S', "A3 OK Authenticated\r\n"],
+		]);
+		(new \ReflectionProperty(Connection::class, 'retryDelay'))->setValue($connection, 0);
+		$this->assertTrue($connection->authenticateXOAuth2('user@example.com', 'ya29.token'));
+		$this->assertTrue($connection->isAuthenticated());
+		$this->assertReplayComplete();
+	}
+
 	/**
 	 * Some servers take an empty password as an anonymous login, so it isn't sent
 	 */

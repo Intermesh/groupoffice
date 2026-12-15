@@ -82,6 +82,23 @@ class Connection {
 	private ?string $loginError = null;
 
 	/**
+	 * The arguments of {@see connect()}, to connect again
+	 */
+	private ?array $connectArguments = null;
+
+	/**
+	 * Seconds to wait before a login is tried again, see {@see authenticateXOAuth2()}
+	 */
+	private float $retryDelay = 2;
+
+	/**
+	 * Answers a continuation request in the middle of a command, like the error of a failed XOAUTH2 login
+	 *
+	 * @var (\Closure(Response): void)|null
+	 */
+	private ?\Closure $continuationHandler = null;
+
+	/**
 	 * Connects to the IMAP server
 	 * 
 	 * @param string $server eg. imap.example.com
@@ -104,6 +121,8 @@ class Connection {
 		$streamContext = stream_context_create($contextOptions);
 
 		$this->server = $server;
+		$this->connectArguments = func_get_args();
+		$this->starttls = false;
 		$remote = ($ssl ? 'ssl://' : '') . $server . ":" . $port;
 
 		go()->debug("Connection to " . $remote);
@@ -282,6 +301,78 @@ class Connection {
 	}
 
 	/**
+	 * Authenticate with an OAuth 2.0 access token, as Gmail and Microsoft 365 need
+	 *
+	 * @link https://developers.google.com/gmail/imap/xoauth2-protocol
+	 * @return bool False when the server refused the login, with the reason in {@see getLoginError()}
+	 * @throws NoResponseException When the server didn't answer the login
+	 * @throws Exception
+	 */
+	public function authenticateXOAuth2(string $username, string $accessToken): bool {
+
+		// \x01 separates the fields, and base64 would hide line breaks from the check in sendCommand()
+		if (strpbrk($username . $accessToken, "\x01\r\n\0") !== false) {
+			throw new Exception("INVALID IMAP INPUT DETECTED: username or token contains control characters");
+		}
+
+		$command = 'AUTHENTICATE XOAUTH2 ' . base64_encode("user=" . $username . "\x01auth=Bearer " . $accessToken . "\x01\x01");
+
+		for ($attempt = 1; ; $attempt++) {
+			$authenticated = $this->login($username, fn() => $this->executeAuthenticate($command));
+
+			// Microsoft 365 sometimes refuses a login that succeeds a moment later:
+			// https://techcommunity.microsoft.com/discussions/outlookgeneral/microsoft-exchange-server-error-user-is-authenticated-but-not-connected-/3747957
+			if ($authenticated || $attempt > 1 || !str_contains((string) $this->loginError, 'User is authenticated but not connected')) {
+				return $authenticated;
+			}
+			go()->debug("IMAP login of " . $username . " is tried again on a new connection");
+			$this->disconnect();
+			usleep((int) ($this->retryDelay * 1000000));
+			if (!$this->reconnect()) {
+				return false;
+			}
+		}
+	}
+
+	/**
+	 * Send an AUTHENTICATE command
+	 *
+	 * When the server refuses it, it describes the error in a continuation request and waits for an empty line.
+	 *
+	 * @throws Exception
+	 */
+	private function executeAuthenticate(string $command): CommandResponse {
+		$challenge = null;
+		$this->continuationHandler = function (Response $response) use (&$challenge): void {
+			// eg. {"status":"400","schemes":"Bearer","scope":"https://mail.google.com/"}
+			$challenge = base64_decode($response->text, true) ?: $response->text;
+			$this->fputs("\r\n");
+		};
+		try {
+			$result = $this->execute($command);
+		} finally {
+			$this->continuationHandler = null;
+		}
+		if (isset($challenge)) {
+			go()->debug("IMAP authentication error: " . $challenge);
+		}
+		return $result;
+	}
+
+	/**
+	 * Connect again with the same arguments, and STARTTLS when it was used
+	 *
+	 * @throws Exception
+	 */
+	private function reconnect(): bool {
+		$starttls = $this->starttls;
+		if (!isset($this->connectArguments) || !$this->connect(...$this->connectArguments)) {
+			return false;
+		}
+		return !$starttls || $this->startTLS();
+	}
+
+	/**
 	 * Why the server refused the last login, eg. "NO [AUTHENTICATIONFAILED] Authentication failed.", or null when it
 	 * succeeded
 	 */
@@ -410,11 +501,12 @@ class Connection {
 	/**
 	 * Hide the password of a LOGIN command, so it's not written to the debug log
 	 *
-	 * @param string $command eg. LOGIN "user" "password"
-	 * @return string eg. LOGIN "user" "***"
+	 * @param string $command eg. LOGIN "user" "password" or AUTHENTICATE XOAUTH2 dXNlcj1...
+	 * @return string eg. LOGIN "user" "***" or AUTHENTICATE XOAUTH2 ***
 	 */
 	public static function maskCommand(string $command): string
 	{
+		$command = preg_replace('/^(AUTHENTICATE\s+\S+\s+)\S+/i', '$1***', $command);
 		return preg_replace('/^(LOGIN\s+"(?:[^"\\\\]|\\\\.)*"\s+)"(?:[^"\\\\]|\\\\.)*"/i', '$1"***"', $command);
 	}
 	
@@ -480,6 +572,10 @@ class Connection {
 				$response = $this->readResponse();
 				if ($response->type === ResponseType::Tagged && $response->tag === $tag) {
 					break;
+				}
+				if ($response->type === ResponseType::Continuation && isset($this->continuationHandler)) {
+					($this->continuationHandler)($response);
+					continue;
 				}
 				if ($response->type !== ResponseType::Untagged) {
 					go()->debug("Unexpected IMAP response while waiting for " . $tag);

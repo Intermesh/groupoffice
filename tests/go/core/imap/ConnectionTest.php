@@ -79,6 +79,7 @@ class ConnectionTest extends TestCase
 			'plain' => ['LOGIN "user" "s3cret"', 'LOGIN "user" "***"'],
 			'escaped quote' => ['LOGIN "us\\"er" "s3c\\"ret\\\\"', 'LOGIN "us\\"er" "***"'],
 			'other command' => ['SELECT "INBOX"', 'SELECT "INBOX"'],
+			'xoauth2' => ['AUTHENTICATE XOAUTH2 dXNlcj11c2VyAWF1dGg9QmVhcmVyIHRva2VuAQE=', 'AUTHENTICATE XOAUTH2 ***'],
 		];
 	}
 
@@ -102,6 +103,42 @@ class ConnectionTest extends TestCase
 		$this->written();
 		$this->assertStringContainsString('LOGIN "user" "***"', $entries);
 		$this->assertStringNotContainsString('s3cret', $entries);
+	}
+
+	public function testTokenIsNotInTheDebugLog(): void
+	{
+		$debugger = go()->getDebugger();
+		$enabled = $debugger->enabled;
+		$debugger->enable(false);
+		$credentials = base64_encode("user=user\x01auth=Bearer s3cret-token\x01\x01");
+		try {
+			$this->connection->authenticateXOAuth2('user', 's3cret-token');
+		} catch (\Exception) {
+			// there is no server that answers
+		} finally {
+			$entries = var_export($debugger->getEntries(), true);
+			$debugger->enabled = $enabled;
+		}
+		$this->assertStringContainsString("A1 AUTHENTICATE XOAUTH2 ***", $entries);
+		$this->assertStringNotContainsString($credentials, $entries);
+		$this->assertStringContainsString($credentials, $this->written(), 'The token is sent');
+	}
+
+	public static function controlCharacters(): array
+	{
+		return [["user\x01auth=Bearer other", "token"], ["user", "token\r\nA2 DELETE INBOX"], ["user", "tok\0en"]];
+	}
+
+	#[DataProvider('controlCharacters')]
+	public function testXOAuth2WithControlCharactersIsRefused(string $username, string $token): void
+	{
+		try {
+			$this->connection->authenticateXOAuth2($username, $token);
+			$this->fail('No exception');
+		} catch (\Exception $e) {
+			$this->assertStringContainsString("INVALID IMAP INPUT DETECTED", $e->getMessage());
+		}
+		$this->assertSame("", $this->written(), "Nothing may be written to the IMAP connection");
 	}
 
 	public function testGetQuota(): void
