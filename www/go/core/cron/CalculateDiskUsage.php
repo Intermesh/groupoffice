@@ -3,6 +3,7 @@
 namespace go\core\cron;
 
 use go\core\db\DbException;
+use go\core\ErrorHandler;
 use go\core\exception\Forbidden;
 use go\core\fs\Folder;
 use go\core\model\CronJob;
@@ -28,32 +29,50 @@ final class CalculateDiskUsage extends CronJob
 			$database_usage += $r['Data_length'] + $r['Index_length'];
 		}
 		go()->getSettings()->databaseUsage = $database_usage;
+		// Save each value when it's known, so a failure further on doesn't lose it
+		go()->getSettings()->save();
 
-		$conn->disconnect(); //
+		$conn->disconnect(); // calculating the file size can take long
 
 		$fileStorageFolder = new Folder(go()->getConfig()['file_storage_path']);
 		$fileStorageSize = $fileStorageFolder->calculateSize();
 		go()->getSettings()->fileStorageUsage = $fileStorageSize;
+		go()->getSettings()->save();
 
+		try {
+			go()->getSettings()->mailboxUsage = $this->mailboxUsage();
+			go()->getSettings()->save();
+		} catch (Exception $e) {
+			// The mail server may be unreachable, keep the last known usage
+			ErrorHandler::logException($e, "Calculating the mailbox usage failed");
+		}
+	}
 
+	/**
+	 * The disk usage of the mailboxes in bytes
+	 *
+	 * @throws Exception
+	 */
+	private function mailboxUsage(): int
+	{
 		if (Module::isInstalled("community", "serverclient", true)) {
 			$domains = \go\modules\community\serverclient\Module::getDomains();
-			if (!empty($domains)) {
-				$d = new MailDomain("");
-				$usage = $d->getUsage($domains);
-				go()->getSettings()->mailboxUsage = $usage;
+			if (empty($domains)) {
+				return 0;
 			}
-		} elseif (Module::isInstalled("community", "maildomains", true)) {
-			$result = go()->getDbConnection()->query("SELECT SUM('bytes') as 'usage' FROM `community_maildomains_mailbox`")->fetch();
-			$usage = $result ? $result['usage'] : 0;
-			go()->getSettings()->mailboxUsage = $usage;
-		} elseif (Module::isInstalled("community", "postfixadmin", true)) {
-			// TODO: Are we still supporting this?
-			$result = go()->getDbConnection()->query("SELECT SUM('usage') as 'usage' FROM `pa_mailboxes`")->fetch();
-			$usage = $result ? $result['usage'] : 0;
-			go()->getSettings()->mailboxUsage = $usage;
+			$d = new MailDomain("");
+			return (int) $d->getUsage($domains);
 		}
 
-		go()->getSettings()->save();
+		if (Module::isInstalled("community", "maildomains", true)) {
+			return (int) go()->getDbConnection()->query("SELECT SUM(`bytes`) FROM `community_maildomains_mailbox`")->fetchColumn();
+		}
+
+		if (Module::isInstalled("legacy", "postfixadmin", true)) {
+			// The usage of postfixadmin is in kilobytes
+			return (int) go()->getDbConnection()->query("SELECT SUM(`usage`) FROM `pa_mailboxes`")->fetchColumn() * 1024;
+		}
+
+		return 0;
 	}
 }
