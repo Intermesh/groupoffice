@@ -65,8 +65,7 @@ class CallbackController extends Controller
 			throw new \go\core\http\Exception(403);
 		}
 
-		$fileRecord->ignoreLockChange = $fileRecord->lock_id == DocumentServerModule::LOCK_ID;
-		$fileRecord->lock(DocumentServerModule::LOCK_ID);
+		$this->lockForEditor($fileRecord);
 
 		$type = Request::get()->getQueryParam('type');
 
@@ -378,10 +377,7 @@ class CallbackController extends Controller
 
 				// After a forcesave people are still editing, so the file stays locked until the document is closed
 				if (!$isForceSave) {
-					go()->debug("ONLYOFFICE: unlock file");
-					$fileRecord->locked_user_id = 0;
-					$fileRecord->lock_id = "";
-					$fileRecord->save();
+					$this->unlockForEditor($fileRecord);
 				}
 
 				break;
@@ -392,10 +388,7 @@ class CallbackController extends Controller
 					$session->setConnectedUsers($data['users']);
 				}
 
-				//lock file to user
-				go()->debug("ONLYOFFICE: lock file");
-				$fileRecord->ignoreLockChange = $fileRecord->lock_id == DocumentServerModule::LOCK_ID;
-				$fileRecord->lock(DocumentServerModule::LOCK_ID);
+				$this->lockForEditor($fileRecord);
 				$fileRecord->save();
 				break;
 
@@ -405,10 +398,7 @@ class CallbackController extends Controller
 				// Closed without changes
 				$session?->close();
 
-				go()->debug("ONLYOFFICE: unlock file");
-				$fileRecord->locked_user_id = 0;
-				$fileRecord->lock_id = "";
-				$fileRecord->save();
+				$this->unlockForEditor($fileRecord);
 
 				break;
 		}
@@ -425,6 +415,39 @@ class CallbackController extends Controller
 	 *
 	 * @return int The number of actions of guests
 	 */
+	/**
+	 * Lock the file while it's open in the editor
+	 *
+	 * A lock that the user set with "Lock" in the menu stays as it is: it has no expiry time, keeps blocking other users
+	 * and stays after editing. The lock of the editor is shared by everyone in the session, so it may pass from one
+	 * user to another.
+	 */
+	private function lockForEditor(\GO\Files\Model\File $fileRecord): void
+	{
+		if ($fileRecord->hasUserLock() && $fileRecord->locked_user_id == go()->getUserId()) {
+			return;
+		}
+
+		go()->debug("ONLYOFFICE: lock file");
+		$fileRecord->ignoreLockChange = $fileRecord->lock_id == DocumentServerModule::LOCK_ID;
+		$fileRecord->lock(DocumentServerModule::LOCK_ID);
+	}
+
+	/**
+	 * Remove the lock of the editor when the document is closed, but not a lock that a user set with "Lock" in the menu
+	 */
+	private function unlockForEditor(\GO\Files\Model\File $fileRecord): void
+	{
+		if ($fileRecord->hasUserLock()) {
+			return;
+		}
+
+		go()->debug("ONLYOFFICE: unlock file");
+		$fileRecord->locked_user_id = 0;
+		$fileRecord->lock_id = "";
+		$fileRecord->save();
+	}
+
 	public static function auditGuestActions(int $fileId, array $data): int
 	{
 		if (!isset($data['actions']) || !is_array($data['actions'])) {
