@@ -9,8 +9,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 /**
- * Sending a package uploads a file of the server with the upload account from config.php. Guests and users may not do
- * that.
+ * Packages have no ACL, so only managers of the licenses module may change them. New packages can't be added.
  */
 class PackageControllerTest extends TestCase
 {
@@ -44,54 +43,11 @@ class PackageControllerTest extends TestCase
 		\GO::session()->setCurrentUser($userId);
 	}
 
-	public function testSendPackageIsNotForGuests(): void
-	{
-		$method = new \ReflectionMethod(PackageController::class, 'allowGuests');
-		$this->assertNotContains('sendpackage', $method->invoke(new PackageController()));
-	}
-
 	public function testDownloadPackageFileIsNotForGuests(): void
 	{
 		// Packages need a license, so only logged in users with access to the licenses module may download them
 		$method = new \ReflectionMethod(PackageController::class, 'allowGuests');
 		$this->assertNotContains('downloadpackagefile', $method->invoke(new PackageController()));
-	}
-
-	public function testSendPackageIsOnlyForAdmins(): void
-	{
-		$this->actAs($this->user->id);
-		ob_start();
-		try {
-			(new PackageController())->actionSendPackage(['f' => '/nonexistent/groupoffice-pro-1.0.0.tar.gz']);
-			$this->fail('A user sent a package');
-		} catch (AccessDenied $e) {
-			$this->assertTrue(true);
-		} finally {
-			ob_end_clean();
-			$this->actAs(User::ID_SUPER_ADMIN);
-		}
-	}
-
-	public function testSendPackageNeedsTheUploadAccountInConfig(): void
-	{
-		$config = go()->getConfig();
-		if (!empty($config['licensesPackageUploadUsername']) || !empty($config['licensesPackageUploadPassword'])) {
-			$this->markTestSkipped('An upload account is configured');
-		}
-
-		$file = \GO::config()->getTempFolder()->path() . '/groupoffice-pro-1.0.0.tar.gz';
-		file_put_contents($file, 'test');
-		$this->actAs(User::ID_SUPER_ADMIN);
-		ob_start();
-		try {
-			(new PackageController())->actionSendPackage(['f' => $file]);
-			$this->fail('The package was sent without an upload account');
-		} catch (\Exception $e) {
-			$this->assertStringContainsString('licensesPackageUploadUsername', $e->getMessage());
-		} finally {
-			ob_end_clean();
-			unlink($file);
-		}
 	}
 
 	public static function manageActions(): array
@@ -100,7 +56,6 @@ class PackageControllerTest extends TestCase
 			['actionSubmitMultiple', [[]]],
 			['actionImport', [[]]],
 			['actionEmailOwners', [['packages' => '[]']]],
-			['actionGetPackageId', [['package_name' => 'test']]],
 		];
 	}
 
@@ -138,6 +93,17 @@ class PackageControllerTest extends TestCase
 		} finally {
 			$this->actAs(User::ID_SUPER_ADMIN);
 		}
+	}
+
+	public function testNewPackagesCantBeAdded(): void
+	{
+		$this->actAs(User::ID_SUPER_ADMIN);
+		$response = [];
+		// The licenses module isn't installed in the tests, so stand in for a new package
+		$model = new class { public bool $isNew = true; };
+		$params = [];
+		$this->expectExceptionMessage("New packages can't be added");
+		(new PackageController())->beforeSubmit($response, $model, $params);
 	}
 
 	public function testAdministratorsMayManagePackages(): void
