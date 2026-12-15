@@ -4,6 +4,7 @@ namespace go\base\mail;
 
 use go\base\mail\imap\ImapScenario;
 use go\base\mail\imap\ReplayServer;
+use GO\Base\Mail\Exception\ImapConnectionLostException;
 use GO\Base\Mail\Imap;
 use PHPUnit\Framework\TestCase;
 
@@ -78,36 +79,60 @@ class ImapErrorTest extends TestCase
 	}
 
 	/**
-	 * Current behaviour, not the wanted one: the client doesn't notice that the server ended the session with BYE. The
-	 * next command fails with a PHP error about the socket instead of an exception of the client.
+	 * The server ends the session with BYE. The client stops reading without waiting for the tagged reply, closes the
+	 * connection, and the next command fails with the client's own exception.
 	 */
 	public function testByeDuringSession(): void
 	{
-		$imap = $this->connect(array_merge(self::login(), [['C', self::SELECT], ['S', "* BYE Server shutting down\r\n"], ['close']]));
+		$imap = $this->connect(array_merge(self::login(), [['C', self::SELECT], ['S', "* BYE Server shutting down\r\n"], ['wait']]));
 		$this->assertFalse($imap->select_mailbox('INBOX'));
 		$this->assertStringContainsString('* BYE Server shutting down', $imap->last_error(false));
+		$this->assertFalse(is_resource($imap->handle));
 		$this->assertReplayComplete();
 
-		try {
-			$imap->get_folders();
-			$this->fail('No exception');
-		} catch (\ErrorException $e) {
-			$this->assertStringContainsString('Broken pipe', $e->getMessage());
-		}
+		$this->expectException(ImapConnectionLostException::class);
+		$imap->get_folders();
 	}
 
 	/**
-	 * Current behaviour, not the wanted one: when the connection breaks off in the middle of a literal, the client
-	 * returns the part it received without an error. The server announced 100 bytes and sent 23.
+	 * When the connection breaks off in the middle of a message part, the part that was received must not be passed on
+	 * as the complete message part. The server announced 100 bytes and sent 23.
 	 */
-	public function testConnectionLostInLiteral(): void
+	public function testConnectionLostInMessagePart(): void
 	{
 		$imap = $this->connect(array_merge(self::login(), [
 			['C', self::SELECT], ['S', self::SELECTED],
 			['C', "A3 UID FETCH 1 BODY.PEEK[1]\r\n"], ['S', "* 1 FETCH (UID 1 BODY[1] {100}\r\nonly part of the body\r\n"], ['close'],
 		]));
 		$imap->select_mailbox('INBOX');
-		$this->assertSame("only part of the body\r\n", $imap->get_message_part(1, '1', true));
+		try {
+			$imap->get_message_part(1, '1', true);
+			$this->fail('No exception');
+		} catch (ImapConnectionLostException $e) {
+			$this->assertStringContainsString('after 23 of 100 bytes', $e->getMessage());
+		}
+		$this->assertFalse(is_resource($imap->handle));
+		$this->assertReplayComplete();
+	}
+
+	/**
+	 * A literal in a response that breaks off, here in the headers of a message. This used to loop forever.
+	 */
+	public function testConnectionLostInLiteral(): void
+	{
+		$imap = $this->connect(array_merge(self::login(), [
+			['C', self::SELECT], ['S', self::SELECTED],
+			['C', "A3 UID FETCH 1 (FLAGS INTERNALDATE RFC822.SIZE BODY.PEEK[HEADER.FIELDS (SUBJECT FROM DATE CONTENT-TYPE X-PRIORITY TO CC)])\r\n"],
+			['S', "* 1 FETCH (UID 1 FLAGS () RFC822.SIZE 335 BODY[HEADER.FIELDS (SUBJECT)] {200}\r\nSubject: only part\r\n"], ['close'],
+		]));
+		$imap->select_mailbox('INBOX');
+		try {
+			$imap->get_message_header(1);
+			$this->fail('No exception');
+		} catch (ImapConnectionLostException $e) {
+			$this->assertStringContainsString('after 20 of 200 bytes', $e->getMessage());
+		}
+		$this->assertFalse(is_resource($imap->handle));
 		$this->assertReplayComplete();
 	}
 }
