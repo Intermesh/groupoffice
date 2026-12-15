@@ -7,7 +7,7 @@ export class ImapAuthServerTable extends Table<DataSourceStore> {
 
 		const store = datasourcestore({
 			dataSource: jmapds("ImapAuthServer"),
-			sort: [{property: "imapHostName", isAscending: true}],
+			sort: [{property: "imapHostname", isAscending: true}],
 		});
 
 		const columns = [

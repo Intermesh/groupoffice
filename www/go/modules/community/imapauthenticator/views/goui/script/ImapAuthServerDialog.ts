@@ -102,6 +102,7 @@ export class ImapAuthServerDialog extends FormWindow {
 					flex: 2,
 					type: "switch",
 					name: "imapValidateCertificate",
+					value: true,
 					label: t("Validate certificate")
 				}),
 
@@ -167,6 +168,7 @@ export class ImapAuthServerDialog extends FormWindow {
 					flex: 2,
 					type: "switch",
 					name: "smtpValidateCertificate",
+					value: true,
 					label: t("Validate certificate")
 				}),
 				numberfield({
@@ -214,6 +216,12 @@ export class ImapAuthServerDialog extends FormWindow {
 
 		this.form.on("beforesave", ({data}) => {
 			const currentId = this.form.currentId;
+
+			// The SMTP server uses the credentials of the user, don't keep old ones
+			if(data.smtpUseUserCredentials) {
+				data.smtpUsername = null;
+				data.smtpPassword = null;
+			}
 
 			if(data.groups) {
 				const arGrp = data.groups;
