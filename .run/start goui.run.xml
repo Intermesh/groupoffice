@@ -1,6 +1,6 @@
 <component name="ProjectRunConfigurationManager">
   <configuration default="false" name="start goui" type="js.build_tools.npm">
-    <package-json value="$PROJECT_DIR$/links/goui/package.json" />
+    <package-json value="$PROJECT_DIR$/www/views/goui/goui/package.json" />
     <command value="run" />
     <scripts>
       <script value="start" />
