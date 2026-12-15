@@ -1,4 +1,5 @@
 - Mail domains: Deleting several mailboxes or aliases with the delete button of the selection toolbar failed
+- Automation: Fix foreign key
 
 14-12-2026: 26.0.68
 - Email: Viewer and composer use a sandboxed iframe so future XSS vulnerabilities can't use any scripts.
