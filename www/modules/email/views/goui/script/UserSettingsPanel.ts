@@ -1,5 +1,5 @@
 import {checkbox, ComboBox, combobox, comp, ContainerField, containerfield, datasourceform, DataSourceForm, fieldset, t} from "@intermesh/goui";
-import {AclLevel, AppSettingsPanel, jmapds, User, userDS} from "@intermesh/groupoffice-core";
+import {AclLevel, AppSettingsPanel, jmapds, modules, User, userDS} from "@intermesh/groupoffice-core";
 
 export class UserSettingsPanel extends AppSettingsPanel {
 	private readonly form: DataSourceForm<User>
@@ -39,6 +39,8 @@ export class UserSettingsPanel extends AppSettingsPanel {
 						}),
 						checkbox({
 							name: "email_show_linked_tasks",
+							// Tasks are linked to e-mails with "Save as"
+							hidden: !modules.isAvailable("legacy", "savemailas"),
 							label: t("Display linked Tasks in messages list")
 						})
 					),
