@@ -112,7 +112,6 @@ go.User = new (Ext.extend(Ext.util.Observable, {
 			,'lastlogin' : user.lastLogin
 			,'max_rows_list' : user.max_rows_list
 			,'timezone' : user.timezone
-			,'start_module' : user.start_module
 			,'theme' : user.theme
 			,'mute_sound' : user.mute_sound
 			,'mute_reminder_sound' : user.mute_reminder_sound

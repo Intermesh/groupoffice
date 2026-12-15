@@ -231,7 +231,6 @@ CREATE TABLE `core_user` (
   `loginCount` int(11) NOT NULL DEFAULT 0,
   `max_rows_list` tinyint(4) NOT NULL DEFAULT 20,
   `timezone` varchar(50) NOT NULL DEFAULT 'Europe/Amsterdam',
-  `start_module` varchar(50) NOT NULL DEFAULT 'summary',
   `language` varchar(20) NOT NULL DEFAULT 'en',
   `theme` varchar(20) NOT NULL DEFAULT 'Paper',
   `themeColorScheme` ENUM('light', 'dark', 'system') NOT NULL DEFAULT 'light',

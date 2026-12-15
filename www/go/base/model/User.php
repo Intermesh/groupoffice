@@ -30,7 +30,6 @@ use go\modules\business\business\model\EmployeeAgreement;
  * @property int $ctime
  * @property int $max_rows_list
  * @property String $timezone
- * @property String $start_module
  * @property String $language
  * @property String $theme
  * @property int $first_weekday

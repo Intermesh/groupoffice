@@ -308,7 +308,6 @@ class User extends AclItemEntity {
 	 * @var ?string eg. europe/amsterdam
 	 */
 	public ?string $timezone;
-	public $start_module;
 	public $language;
 	public $theme;
 	public $themeColorScheme;

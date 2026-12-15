@@ -2000,4 +2000,5 @@ $updates['202612031200'][] = "ALTER TABLE `core_acl_modseq` ADD INDEX `entityTyp
 // The ACL part of the per user JMAP state reads the highest modSeq of each group of the user
 $updates['202612031200'][] = "ALTER TABLE `core_acl_group_changes` ADD INDEX `groupId_modSeq` (`groupId`, `modSeq`)";
 
-
+// "Start in module" was replaced by the first pinned tab
+$updates['202612151600'][] = "ALTER TABLE `core_user` DROP COLUMN `start_module`";
