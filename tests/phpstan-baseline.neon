@@ -2989,21 +2989,9 @@ parameters:
 			path: ../www/go/base/mail/ImapBase.php
 
 		-
-			message: '#^Access to an undefined property GO\\Base\\Mail\\ImapBase\:\:\$handle\.$#'
-			identifier: property.notFound
-			count: 4
-			path: ../www/go/base/mail/ImapBase.php
-
-		-
 			message: '#^Access to an undefined property GO\\Base\\Mail\\ImapBase\:\:\$responses\.$#'
 			identifier: property.notFound
 			count: 1
-			path: ../www/go/base/mail/ImapBase.php
-
-		-
-			message: '#^Access to an undefined property GO\\Base\\Mail\\ImapBase\:\:\$server\.$#'
-			identifier: property.notFound
-			count: 2
 			path: ../www/go/base/mail/ImapBase.php
 
 		-

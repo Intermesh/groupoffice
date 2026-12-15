@@ -24,6 +24,18 @@ abstract class ImapBase {
 	
 	
 	var $errors=array();
+
+	/**
+	 * The socket of the connection, or false when there is none
+	 *
+	 * @var resource|bool
+	 */
+	var $handle=false;
+
+	/**
+	 * The host name of the IMAP server
+	 */
+	var $server='';
 	
 	/*
 	 * If we don't no the encoding of a filename header. Use the last charset found
@@ -51,6 +63,11 @@ abstract class ImapBase {
 	 * would send the rest of the reply as the answer to the next command.
 	 */
 	public ?int $responseTimeLimit = null;
+
+	/**
+	 * The microtime() at which the response that is being read must be complete, see {@see $responseTimeLimit}
+	 */
+	private ?float $responseDeadline = null;
 	
 	
 	public function last_error($clear=true)
@@ -215,10 +232,10 @@ abstract class ImapBase {
 	function read_literal($size, $max, $current, $line_length)
 	{
 		$left_over = false;
-		$literal_data = fgets($this->handle, $line_length);
+		$literal_data = $this->readLiteralLine($line_length, 0, $size);
 		$current += strlen($literal_data);
 		while (strlen($literal_data) < $size) {
-			$chunk = fgets($this->handle, $line_length);
+			$chunk = $this->readLiteralLine($line_length, strlen($literal_data), $size);
 			$current += strlen($chunk);
 			$literal_data .= $chunk;
 			if ($max && $current > $max) {
@@ -243,6 +260,7 @@ abstract class ImapBase {
 		$c = -1;
 		$n = -1;
 		$deadline = isset($this->responseTimeLimit) ? microtime(true) + $this->responseTimeLimit : null;
+		$this->responseDeadline = $deadline;
 		// The server ends the session with BYE. That's only expected as the answer to LOGOUT.
 		$byeExpected = (bool) preg_match('/^A\d+ LOGOUT\r\n$/', $this->lastCommand);
 		$bye = false;
@@ -343,6 +361,25 @@ abstract class ImapBase {
 		// \GO::debug($result); // TODO: Recomment this out!
 		return $result;
 	}
+	/**
+	 * Read a line of a literal in the response
+	 *
+	 * @param int $length See {@see fgets()}
+	 * @param int $read The bytes of the literal that were read already
+	 * @param int $size The size of the literal
+	 * @throws ImapConnectionLostException When nothing could be read, because the rest of the literal didn't come
+	 * @throws ImapTimeLimitException
+	 */
+	private function readLiteralLine(int $length, int $read, int $size): string
+	{
+		$line = is_resource($this->handle) ? $this->readLine($length, $this->responseDeadline) : false;
+		if ($line === false) {
+			$this->closeSocket();
+			throw new ImapConnectionLostException("The connection to " . $this->server . " broke off after " . $read . " of " . $size . " bytes of a literal");
+		}
+		return $line;
+	}
+
 	/**
 	 * Read a line of the response
 	 *

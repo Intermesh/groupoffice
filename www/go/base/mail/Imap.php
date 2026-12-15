@@ -6,6 +6,7 @@ use Exception;
 use GO;
 use GO\Base\Fs\File;
 use GO\Base\Mail\Exception\ImapAuthenticationFailedException;
+use GO\Base\Mail\Exception\ImapConnectionLostException;
 use GO\Base\Mail\Exception\ImapNoResponseException;
 use go\core\ErrorHandler;
 use go\core\util\DateTime;
@@ -21,13 +22,7 @@ class Imap extends ImapBodyStruct
 	const SORT_SUBJECT='SUBJECT';
 	const SORT_SIZE='SIZE';
 
-	/**
-	 * @var resource|bool
-	 */
-	var $handle=false;
-
 	var $ssl=false;
-	var $server='';
 	var $port=143;
 	var $username='';
 	var $password='';
@@ -2646,7 +2641,12 @@ class Imap extends ImapBodyStruct
 			//reading exact length doesn't work if the last char is just one char somehow.
 			//we cut the left over later with substr.
 			$blockSize = 1024;//$leftOver>1024 ? 1024 : $leftOver;
-			$line = fgets($this->handle,$blockSize);
+			$line = is_resource($this->handle) ? fgets($this->handle,$blockSize) : false;
+			if ($line === false) {
+				// returning what was read would pass a cut off message part on as complete
+				$this->closeSocket();
+				throw new ImapConnectionLostException("The connection to " . $this->server . " broke off after " . $this->message_part_read . " of " . $this->message_part_size . " bytes of message part");
+			}
 			$this->message_part_read+=strlen($line);
 		}
 
