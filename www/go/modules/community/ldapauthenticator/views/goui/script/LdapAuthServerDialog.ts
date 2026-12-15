@@ -35,6 +35,7 @@ export class LdapAuthServerDialog extends FormWindow {
 
 		this.ldapUserNameFld = textfield({
 			name: 'username',
+			disabled: true,
 			label: t('Username'),
 			autocomplete: "new-password",
 			ignorePasswordManagers: true,
@@ -49,7 +50,7 @@ export class LdapAuthServerDialog extends FormWindow {
 
 		const imapFs = fieldset({
 				hidden: true,
-				legend: t("LDAP Server", "community", "ldapauthenticator"),
+				legend: t("IMAP Server"),
 			},
 			checkbox({
 				type: "switch",
@@ -320,6 +321,7 @@ export class LdapAuthServerDialog extends FormWindow {
 			}),
 			textfield({
 				name: "peopleDN",
+				label: "peopleDN",
 				required: true,
 				value: "ou=people,dc=example,dc=com",
 				hint: t("For Microsoft ActiveDirectory it's typically 'cn=Users,dc=example,dc=com'."),
