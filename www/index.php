@@ -101,16 +101,6 @@ $textDirection = go()->getLanguage()->getTextDirection();
     $faviconUrl = "views/Extjs3/themes/Paper/img/favicon/";
     ?>
     <meta name="theme-color" content="<?= $primaryColor ?>">
-    <script>
-        // The status bar of an installed app gets the dark color straight away, instead of when go.User has loaded the
-        // user. The server can't read the color scheme: iOS drops the session cookie when the app is closed.
-        (function() {
-            var scheme = localStorage.getItem('themeColorScheme');
-            if(scheme === 'dark' || (scheme === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
-                document.querySelector('meta[name="theme-color"]').content = '#202020';
-            }
-        })();
-    </script>
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="HandheldFriendly" content="true">
     <meta name="apple-mobile-web-app-capable" content="no">
@@ -158,4 +148,19 @@ $textDirection = go()->getLanguage()->getTextDirection();
 <!--    <meta http-equiv="Content-Security-Policy"-->
 <!--          content="default-src 'self' data:; style-src 'unsafe-inline' 'self'; script-src 'self'; child-src 'none'; connect-src 'self'; img-src data: blob: 'self'">-->
 
-<body id="goui" style="height:100%"></body>
+<body id="goui" style="height:100%"><script>
+	// The color scheme of the user straight away, instead of when go.User has loaded the user. Otherwise the page and
+	// the status bar of an installed app show the light theme first. The server can't read the color scheme: iOS drops
+	// the session cookie when the app is closed. go.User stores it.
+	(function() {
+		var scheme = localStorage.getItem('themeColorScheme');
+		if(!scheme) {
+			return;
+		}
+		document.body.classList.add(scheme);
+		if(scheme === 'dark' || (scheme === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
+			document.body.classList.add('dark');
+			document.querySelector('meta[name="theme-color"]').content = '#202020';
+		}
+	})();
+</script></body>
