@@ -76,6 +76,16 @@ class Mailbox extends Model {
 	private const MIME_DECODE_ATTRIBUTES = ['subject'];
 
 	/**
+	 * The sort keys of RFC 5256 that {@see getMessages()} accepts
+	 */
+	private const SORT_KEYS = ['ARRIVAL', 'DATE', 'SUBJECT', 'FROM', 'TO', 'CC', 'SIZE'];
+
+	/**
+	 * The number of UID's per FETCH when the client sorts
+	 */
+	private const SORT_CHUNK_SIZE = 1000;
+
+	/**
 	 * Uid of the first message of each thread, indexed by the uid of each message, see {@see threadSort()}
 	 *
 	 * @var array<int|string, int|string>
@@ -356,13 +366,18 @@ class Mailbox extends Model {
 	 * A4 UID THREAD REFERENCES UTF-8 ALL
 	 * * THREAD (1)(2 3)(4 (5)(6 7))((8)(9))
 	 *
-	 * Messages that the server grouped without a parent, like 8 and 9, are one thread.
+	 * Messages that the server grouped without a parent, like 8 and 9, are one thread. A server without
+	 * THREAD=REFERENCES, like Gmail, has no threads, so the result is empty.
 	 *
 	 * @return array<int|string, string[]> eg [1 => ['1'], 2 => ['3', '2'], 4 => ['7', '6', '5', '4'], 8 => ['9', '8']]:
 	 *   the UIDs of each thread from high to low, with the first UID of the thread as key
 	 * @throws Exception
 	 */
 	public function threadSort(): array {
+		if (!$this->connection->hasCapability('THREAD=REFERENCES')) {
+			return [];
+		}
+
 		$this->select();
 
 		$result = $this->connection->execute('UID THREAD REFERENCES UTF-8 ALL');
@@ -404,7 +419,7 @@ class Mailbox extends Model {
 	/**
 	 * Get messages from this mailbox
 	 *
-	 * @param string $sort 'DATE', 'ARRIVAL', 'SUBJECT', 'FROM'
+	 * @param string $sort 'ARRIVAL', 'DATE', 'SUBJECT', 'FROM', 'TO', 'CC' or 'SIZE'
 	 * @param bool $threaded Return one message of each thread, with the UIDs of the thread in {@see Message::$thread}
 	 * @param int $limit The maximum number of messages, or 0 for all
 	 * @param string $filter IMAP search criteria
@@ -413,7 +428,7 @@ class Mailbox extends Model {
 	 * @throws Exception
 	 */
 	public function getMessages(string $sort = 'DATE', bool $reverse = true, bool $threaded = false, int $limit = 10, int $offset = 0, string $filter = 'ALL', array|string $returnProperties = []): array {
-		$uids = $this->serverSideSort($sort, $reverse, $filter);
+		$uids = $this->sort($sort, $reverse, $filter);
 
 		if (empty($uids)) {
 			return [];
@@ -726,25 +741,131 @@ class Mailbox extends Model {
 	}
 
 	/**
-	 * Get the UIDs sorted by the server.
+	 * Get the UIDs sorted
 	 *
-	 * @param string $sort 'DATE', 'ARRIVAL', 'SUBJECT', 'FROM'
+	 * The server sorts them when it can (SORT capability). Otherwise, like on Gmail, the sort keys are fetched and
+	 * sorted here.
+	 *
+	 * @param string $sort 'ARRIVAL', 'DATE', 'SUBJECT', 'FROM', 'TO', 'CC' or 'SIZE'
+	 * @param string $filter IMAP search criteria
 	 * @return string[]|false UID list ['1','2'], false when the command failed
 	 * @throws Exception
 	 */
-	private function serverSideSort(string $sort = 'DATE', bool $reverse = true, string $filter = "ALL"): array|false {
+	public function sort(string $sort = 'DATE', bool $reverse = true, string $filter = "ALL"): array|false {
+		$sort = strtoupper($sort);
+		if (!in_array($sort, self::SORT_KEYS, true)) {
+			throw new Exception("Invalid sort key: " . $sort);
+		}
+
 		if (!$this->select()) {
 			return false;
 		}
 
-		$result = $this->connection->execute('UID SORT (' . $sort . ') UTF-8 ' . $filter);
-
-		if (!$result->isOk()) {
-			return false;
+		if ($this->connection->hasCapability('SORT')) {
+			$result = $this->connection->execute('UID SORT (' . $sort . ') UTF-8 ' . $filter);
+			if (!$result->isOk()) {
+				return false;
+			}
+			$uids = self::parseUidList($result, 'SORT');
+		} else {
+			$uids = $this->clientSideSort($sort, $filter);
+			if ($uids === false) {
+				return false;
+			}
 		}
 
-		$uids = self::parseUidList($result, 'SORT');
 		return $reverse ? array_reverse($uids) : $uids;
+	}
+
+	/**
+	 * Sort by fetching the sort key of every message, for a server without SORT
+	 *
+	 * @return string[]|false
+	 * @throws Exception
+	 */
+	private function clientSideSort(string $sort, string $filter): array|false {
+		if (trim($filter) === '' || strtoupper(trim($filter)) === 'ALL') {
+			if ($this->messagesCount === 0) {
+				return [];
+			}
+			$sequences = ['1:*'];
+		} else {
+			$uids = $this->search($filter);
+			if ($uids === false) {
+				return false;
+			}
+			$sequences = array_map(fn(array $chunk) => implode(',', $chunk), array_chunk($uids, self::SORT_CHUNK_SIZE));
+		}
+
+		$byDateHeader = $sort === 'DATE' && $this->connection->getClientSortOnDate();
+		$item = match (true) {
+			$sort === 'SIZE' => 'RFC822.SIZE',
+			in_array($sort, ['SUBJECT', 'FROM', 'TO', 'CC']) => 'BODY.PEEK[HEADER.FIELDS (' . $sort . ')]',
+			$byDateHeader => 'INTERNALDATE BODY.PEEK[HEADER.FIELDS (DATE)]',
+			default => 'INTERNALDATE'
+		};
+
+		$keys = [];
+		foreach ($sequences as $sequence) {
+			$result = $this->connection->execute('UID FETCH ' . $sequence . ' (' . $item . ')');
+			if (!$result->isOk()) {
+				return false;
+			}
+			foreach ($result->find('FETCH') as $response) {
+				$items = $response->getFetchItems();
+				if (isset($items['UID'])) {
+					$keys[(int) $items['UID']] = $this->getSortKey($sort, $items);
+				}
+			}
+		}
+
+		$uids = array_keys($keys);
+		usort($uids, function (int $a, int $b) use ($keys) {
+			$order = is_string($keys[$a]) ? strcmp($keys[$a], $keys[$b]) : $keys[$a] <=> $keys[$b];
+			return $order ?: $a <=> $b;
+		});
+		return array_map('strval', $uids);
+	}
+
+	/**
+	 * The value to sort a message on, from the items of its FETCH response
+	 *
+	 * Subjects are compared without "Re:" and "Fwd:" and addresses by their e-mail address, like the server does
+	 * (RFC 5256), both case-insensitive.
+	 */
+	private function getSortKey(string $sort, array $items): int|string {
+		if ($sort === 'SIZE') {
+			return (int) ($items['RFC822.SIZE'] ?? 0);
+		}
+
+		$headers = [];
+		foreach ($items as $name => $value) {
+			if (str_starts_with($name, 'BODY[HEADER') && is_string($value)) {
+				$headers = $this->parseHeaders($value);
+			}
+		}
+
+		switch ($sort) {
+			case 'SUBJECT':
+				$subject = Util::mimeHeaderDecode((string) ($headers['subject'] ?? ''));
+				$subject = preg_replace('/^(\s*(re|fwd?|aw|wg)(\[\d+])?\s*:\s*)+/i', '', $subject);
+				return mb_strtolower(trim($subject));
+
+			case 'FROM':
+			case 'TO':
+			case 'CC':
+				$list = new AddressList((string) ($headers[strtolower($sort)] ?? ''));
+				return isset($list[0]) ? strtolower($list[0]->getEmail()) : '';
+
+			case 'DATE':
+				if (isset($headers['date']) && $headers['date'] instanceof DateTime) {
+					return $headers['date']->getTimestamp();
+				}
+				// no break: without a Date header the arrival time is used
+
+			default:
+				return isset($items['INTERNALDATE']) ? (int) strtotime((string) $items['INTERNALDATE']) : 0;
+		}
 	}
 
 	/**

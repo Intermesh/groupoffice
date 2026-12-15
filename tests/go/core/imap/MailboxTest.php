@@ -302,6 +302,90 @@ class MailboxTest extends TestCase
 		$this->assertReplayComplete();
 	}
 
+	/**
+	 * The capabilities of Gmail after the login: no SORT and no THREAD
+	 */
+	const GMAIL_LOGIN = 'OK [CAPABILITY IMAP4rev1 UNSELECT IDLE NAMESPACE QUOTA ID XLIST CHILDREN X-GM-EXT-1 UIDPLUS COMPRESS=DEFLATE ENABLE MOVE CONDSTORE ESEARCH UTF8=ACCEPT LIST-EXTENDED LIST-STATUS LITERAL- SPECIAL-USE APPENDLIMIT=35651584] user@example.com authenticated (Success)';
+
+	/**
+	 * A literal with its size
+	 */
+	private static function literal(string $data): string
+	{
+		return '{' . strlen($data) . "}\r\n" . $data;
+	}
+
+	public function testSortWithoutSortCommand(): void
+	{
+		$connection = $this->login(fn() => array_merge(
+			$this->command('SELECT "INBOX"', self::SELECTED),
+			$this->command('UID FETCH 1:* (INTERNALDATE)',
+				"* 1 FETCH (UID 1 INTERNALDATE \"02-Jan-2026 10:00:00 +0000\")\r\n" .
+				"* 2 FETCH (UID 2 INTERNALDATE \"01-Jan-2026 10:00:00 +0100\")\r\n" .
+				"* 3 FETCH (UID 3 INTERNALDATE \"03-Jan-2026 10:00:00 +0000\")\r\n" .
+				"* 4 FETCH (UID 4 INTERNALDATE \"02-Jan-2026 10:00:00 +0000\")\r\n"),
+			$this->command('UID FETCH 3,4 (FLAGS)', "* 3 FETCH (UID 3 FLAGS ())\r\n* 4 FETCH (UID 4 FLAGS (\\Seen))\r\n"),
+		), self::GMAIL_LOGIN);
+		// threads aren't asked from a server without THREAD
+		$messages = $this->inbox($connection)->getMessages('DATE', true, true, 2, 0, 'ALL', ['FLAGS']);
+		$this->assertSame([3, 4], array_map(fn(Message $m) => $m->uid, $messages));
+		$this->assertReplayComplete();
+	}
+
+	public function testSortWithoutSortCommandOnHeaders(): void
+	{
+		$connection = $this->login(fn() => array_merge(
+			$this->command('SELECT "INBOX"', self::SELECTED),
+			$this->command('UID SEARCH UNSEEN', "* SEARCH 1 2 3 4\r\n"),
+			$this->command('UID FETCH 1,2,3,4 (BODY.PEEK[HEADER.FIELDS (SUBJECT)])',
+				"* 1 FETCH (UID 1 BODY[HEADER.FIELDS (SUBJECT)] " . self::literal("Subject: Re: Banana\r\n\r\n") . ")\r\n" .
+				"* 2 FETCH (UID 2 BODY[HEADER.FIELDS (SUBJECT)] " . self::literal("Subject: apple\r\n\r\n") . ")\r\n" .
+				"* 3 FETCH (UID 3 BODY[HEADER.FIELDS (SUBJECT)] " . self::literal("Subject: Fwd: cherry\r\n\r\n") . ")\r\n" .
+				"* 4 FETCH (UID 4 BODY[HEADER.FIELDS (SUBJECT)] " . self::literal("Subject: Apple\r\n\r\n") . ")\r\n"),
+			$this->command('UID SEARCH FROM "nobody"', "* SEARCH\r\n"),
+			$this->command('UID FETCH 1:* (RFC822.SIZE)', "* 1 FETCH (UID 1 RFC822.SIZE 500)\r\n* 2 FETCH (UID 2 RFC822.SIZE 100)\r\n* 3 FETCH (UID 3 RFC822.SIZE 500)\r\n"),
+		), self::GMAIL_LOGIN);
+		$inbox = $this->inbox($connection);
+		// without "Re:" and "Fwd:", case-insensitive, and the UID decides between equal keys
+		$this->assertSame(['2', '4', '1', '3'], $inbox->sort('SUBJECT', false, 'UNSEEN'));
+		$this->assertSame([], $inbox->sort('SUBJECT', false, 'FROM "nobody"'));
+		$this->assertSame(['3', '1', '2'], $inbox->sort('size', true));
+		$this->assertReplayComplete();
+	}
+
+	public function testSortOnDateHeaderWithoutSortCommand(): void
+	{
+		$connection = $this->login(fn() => array_merge(
+			$this->command('SELECT "INBOX"', self::SELECTED),
+			$this->command('UID FETCH 1:* (INTERNALDATE BODY.PEEK[HEADER.FIELDS (DATE)])',
+				"* 1 FETCH (UID 1 INTERNALDATE \"02-Jan-2026 10:00:00 +0000\" BODY[HEADER.FIELDS (DATE)] " . self::literal("Date: Mon, 05 Jan 2026 10:00:00 +0000\r\n\r\n") . ")\r\n" .
+				"* 2 FETCH (UID 2 INTERNALDATE \"03-Jan-2026 10:00:00 +0000\" BODY[HEADER.FIELDS (DATE)] " . self::literal("\r\n") . ")\r\n"),
+		), self::GMAIL_LOGIN);
+		$connection->setClientSortOnDate(true);
+		// message 2 has no Date header, so its arrival time is used
+		$this->assertSame(['2', '1'], $this->inbox($connection)->sort('DATE', false));
+		$this->assertReplayComplete();
+	}
+
+	public function testSortEmptyMailboxWithoutSortCommand(): void
+	{
+		$connection = $this->login(fn() => $this->command('SELECT "INBOX"', "* 0 EXISTS\r\n* 0 RECENT\r\n"), self::GMAIL_LOGIN);
+		$this->assertSame([], $this->inbox($connection)->getMessages());
+		$this->assertReplayComplete();
+	}
+
+	public function testInvalidSortKey(): void
+	{
+		$connection = $this->login(fn() => []);
+		try {
+			$this->inbox($connection)->sort('DATE) UTF-8 ALL');
+			$this->fail('No exception');
+		} catch (\Exception $e) {
+			$this->assertStringContainsString('Invalid sort key', $e->getMessage());
+		}
+		$this->assertReplayComplete();
+	}
+
 	public function testAcl(): void
 	{
 		$connection = $this->login(fn() => array_merge(

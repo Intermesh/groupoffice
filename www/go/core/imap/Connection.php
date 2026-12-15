@@ -87,6 +87,11 @@ class Connection {
 	private ?array $connectArguments = null;
 
 	/**
+	 * Sort on the Date header instead of the arrival time when the server can't sort, see {@see setClientSortOnDate()}
+	 */
+	private bool $clientSortOnDate = false;
+
+	/**
 	 * Seconds to wait before a login is tried again, see {@see authenticateXOAuth2()}
 	 */
 	private float $retryDelay = 2;
@@ -212,6 +217,24 @@ class Connection {
 	public function setReadTimeout(float $seconds): void
 	{
 		$this->readTimeout = $seconds;
+	}
+
+	/**
+	 * When the server can't sort (no SORT capability), messages are sorted by fetching the sort key. Sorting on DATE
+	 * then uses the arrival time, because fetching the Date header of every message is slow. Enable this to fetch the
+	 * Date header anyway.
+	 */
+	public function setClientSortOnDate(bool $enabled): void
+	{
+		$this->clientSortOnDate = $enabled;
+	}
+
+	/**
+	 * See {@see setClientSortOnDate()}
+	 */
+	public function getClientSortOnDate(): bool
+	{
+		return $this->clientSortOnDate;
 	}
 
 	/**
