@@ -8,6 +8,14 @@ if (str_starts_with($ua, 'AppleExchangeWebServices')) {
     exit;
 }
 
+// Routes of the old framework moved to legacy.php. Older URLs like "?r=email/message/mailto" of registered mailto
+// handlers, bookmarks and links in e-mails still point here. 307 keeps the method and body of a POST. An empty "r" is
+// part of the external URLs of GO::createExternalUrl(), which the web client handles.
+if(!empty($_REQUEST['r'])) {
+	header('Location: legacy.php?' . $_SERVER['QUERY_STRING'], true, 307);
+	exit;
+}
+
 require_once('vendor/autoload.php');
 use go\core\App;
 use go\core\jmap\State;
