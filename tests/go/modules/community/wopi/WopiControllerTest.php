@@ -273,6 +273,44 @@ class WopiControllerTest extends TestCase
 	}
 
 	/**
+	 * When two users edit a document together, the editor has one lock for the document and sends Lock, RefreshLock
+	 * and Unlock with the token of any of the users. The lock of the first user must not refuse the other user, or the
+	 * document turns read-only and stays locked after it is closed.
+	 */
+	public function testCoEditingUserMayRefreshAndUnlock(): void
+	{
+		$this->lockAs($this->controller($this->writeServiceId, $this->file1), 'shared-session');
+
+		$this->actAs($this->other->id);
+		$controller = $this->controller($this->writeServiceId, $this->file1);
+
+		$this->lockAs($controller, 'shared-session');
+		$this->call($controller, 'refreshLock', $this->file1->id);
+
+		$file = File::model()->findByPk($this->file1->id, false, true);
+		$this->assertEquals('shared-session', $file->lock_id);
+		$this->assertTrue($file->isLocked(true));
+
+		// Another session with a different lock ID is still refused
+		foreach (['lock', 'refreshLock', 'unlock'] as $method) {
+			$this->setRequestHeaders(['x-wopi-lock' => 'different-session']);
+			try {
+				$this->call($controller, $method, $this->file1->id);
+				$this->fail($method . ' with another lock ID was accepted');
+			} catch (Exception $e) {
+				$this->assertEquals(409, $e->code);
+			}
+		}
+		$this->assertEquals('shared-session', File::model()->findByPk($this->file1->id, false, true)->lock_id);
+
+		$this->setRequestHeaders(['x-wopi-lock' => 'shared-session']);
+		$this->call($controller, 'unlock', $this->file1->id);
+		$file = File::model()->findByPk($this->file1->id, false, true);
+		$this->assertFalse($file->isLocked(true), 'The file must be unlocked after the last editor closed it');
+		$this->assertEmpty($file->lock_id);
+	}
+
+	/**
 	 * Saving an unlocked file through WOPI must not lock it, that lock would have no expiry time
 	 */
 	public function testCheckLockDoesNotLockUnlockedFile(): void
