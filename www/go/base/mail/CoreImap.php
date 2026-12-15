@@ -40,10 +40,20 @@ class CoreImap extends Imap
 	 */
 	const AUTH_METHODS = ['plain', 'googleoauth2', 'azure'];
 
+	/**
+	 * Whether this client supports the authentication method
+	 *
+	 * @param string $auth eg. "plain" or "azure", see {@see connect()}
+	 */
+	public static function supports(string $auth): bool
+	{
+		return in_array(strtolower($auth), self::AUTH_METHODS, true);
+	}
+
 	public function connect(string $server, int $port, string $username, string $password, bool $ssl = false, bool $starttls = false, string $auth = 'plain', ?string $token = null): bool
 	{
 		$auth = strtolower($auth);
-		if (!in_array($auth, self::AUTH_METHODS, true)) {
+		if (!self::supports($auth)) {
 			throw new \LogicException("The IMAP authentication method " . $auth . " isn't supported by " . self::class);
 		}
 		if ($this->connection?->isConnected()) {

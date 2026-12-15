@@ -488,6 +488,7 @@ namespace go\core {
 				"product_name" => "GroupOffice",
 				"lockWithFlock" => false,
 				"checkForUpdates" => true,
+				"coreImap" => false, // E-mail accounts connect with GO\Base\Mail\CoreImap, the IMAP client on top of go\core\imap. Accounts with other logins than a password, Google or Microsoft OAuth2 keep the old client.
 
 				"db_host" => "localhost",
 				"db_port" => 3306,

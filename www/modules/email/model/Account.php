@@ -15,6 +15,7 @@
 namespace GO\Email\Model;
 
 use GO;
+use GO\Base\Mail\CoreImap;
 use GO\Base\Mail\Exception\ImapAuthenticationFailedException;
 use GO\Base\Mail\Exception\MailboxNotFound;
 use GO\Base\Mail\Imap;
@@ -528,7 +529,8 @@ class Account extends \GO\Base\Db\ActiveRecord
 		}
 
 		if (empty($this->_imap)) {
-			$this->_imap = new Imap();
+			// the IMAP client on top of go\core\imap, when the installation has it switched on
+			$this->_imap = !empty(go()->getConfig()['coreImap']) && CoreImap::supports($auth) ? new CoreImap() : new Imap();
 			$this->_imap->ignoreInvalidCertificates = $this->imap_allow_self_signed;
 			$useTLS = $this->imap_encryption == 'tls' ? true : false;
 			$useSSL = $this->imap_encryption == 'ssl' ? true : false;
