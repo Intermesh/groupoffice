@@ -59,10 +59,6 @@ go.User = new (Ext.extend(Ext.util.Observable, {
 			// for the color of the status bar when the page starts, see index.php
 			localStorage.setItem('themeColorScheme', user.themeColorScheme);
 			changeTheme(prefersColorQuery);
-			// TODO: GOUI version has no meta theme-color declaration?
-			if(document.body.classList.contains("dark") && document.getElementsByTagName("meta")["theme-color"]) {
-				document.getElementsByTagName("meta")["theme-color"].content = "#202020";
-			}
 
 			go.ActivityWatcher.activity();
 			go.ActivityWatcher.init(GO.settings.config.logoutWhenInactive);

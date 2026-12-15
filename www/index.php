@@ -100,7 +100,7 @@ $textDirection = go()->getLanguage()->getTextDirection();
     $favicon = go()->getConfig()['favicon'] ?? null;
     $faviconUrl = "views/Extjs3/themes/Paper/img/favicon/";
     ?>
-    <meta name="theme-color" content="<?= $primaryColor ?>">
+    <meta name="theme-color" content="<?= $primaryColor ?>" data-light-color="<?= $primaryColor ?>">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="HandheldFriendly" content="true">
     <meta name="apple-mobile-web-app-capable" content="no">
