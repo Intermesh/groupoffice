@@ -1,5 +1,6 @@
 - Mail domains: Deleting several mailboxes or aliases with the delete button of the selection toolbar failed
 - Core: Selecting a protocol is now mandatory when creating an app password. Without a protocol the app password could not be used #37713
+- Automation: Fix foreign key
 
 14-12-2026: 26.0.68
 - Email: Viewer and composer use a sandboxed iframe so future XSS vulnerabilities can't use any scripts.
