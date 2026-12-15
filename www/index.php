@@ -99,24 +99,18 @@ $textDirection = go()->getLanguage()->getTextDirection();
     $primaryColor = htmlspecialchars(!empty(go()->getSettings()->primaryColor) ? '#' . go()->getSettings()->primaryColor : 'rgb(22, 82, 161)');
     $favicon = go()->getConfig()['favicon'] ?? null;
     $faviconUrl = "views/Extjs3/themes/Paper/img/favicon/";
-
-    // The color of the status bar of an installed app follows the color scheme of the user. Otherwise it shows the
-    // primary color until the user has loaded and go.User sets the dark color.
-    try {
-        $colorScheme = go()->getAuthState()->getUser(['themeColorScheme'])?->themeColorScheme ?? 'light';
-    } catch(Throwable $e) {
-        $colorScheme = 'light';
-    }
-    $darkColor = '#202020';
     ?>
-<?php if($colorScheme === 'dark'): ?>
-    <meta name="theme-color" content="<?= $darkColor ?>">
-<?php elseif($colorScheme === 'system'): ?>
-    <meta name="theme-color" media="(prefers-color-scheme: light)" content="<?= $primaryColor ?>">
-    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="<?= $darkColor ?>">
-<?php else: ?>
     <meta name="theme-color" content="<?= $primaryColor ?>">
-<?php endif; ?>
+    <script>
+        // The status bar of an installed app gets the dark color straight away, instead of when go.User has loaded the
+        // user. The server can't read the color scheme: iOS drops the session cookie when the app is closed.
+        (function() {
+            var scheme = localStorage.getItem('themeColorScheme');
+            if(scheme === 'dark' || (scheme === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
+                document.querySelector('meta[name="theme-color"]').content = '#202020';
+            }
+        })();
+    </script>
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="HandheldFriendly" content="true">
     <meta name="apple-mobile-web-app-capable" content="no">
