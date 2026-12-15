@@ -60,7 +60,7 @@ class EnableOTPWindow extends Window {
 		this.closable = false;
 	}
 
-	public async init(username:string, countDown:number = 0, block = false) : Promise<string> {
+	public async init(username:string, countDown:number = 0, block = false, isEnforced = false) : Promise<string> {
 
 		return new Promise(async (resolve, reject) => {
 			const secret = secrets.otp();
@@ -105,6 +105,12 @@ class EnableOTPWindow extends Window {
 
 					comp({flex: 1},
 						fieldset({},
+
+							p({
+								hidden: !isEnforced,
+								cls: "info",
+								text: t("Your system administrator requires you to setup two factor authentication")
+							}),
 
 							p(t("Scan the QR code below with the OTP Authenticator app on your mobile device, after that fill in the field below with the code generated in the app.")),
 
@@ -184,9 +190,15 @@ class EnableOTPWindow extends Window {
 	}
 }
 
-export async function enableOTP (username: string, countDown:number = 0, block = false) {
+/**
+ * Let the user scan a new secret and verify a code
+ *
+ * @param isEnforced Show that the administrator requires 2FA
+ * @return The secret, rejects when the user closes the window
+ */
+export async function enableOTP (username: string, countDown:number = 0, block = false, isEnforced = false) {
 	const win = new EnableOTPWindow();
 
 
-	return win.init(username, countDown, block);
+	return win.init(username, countDown, block, isEnforced);
 }
