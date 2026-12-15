@@ -1,0 +1,27 @@
+From: alice@example.com
+To: bob@example.com
+Subject: Attachments without a name and with an encoded-word name
+Date: Fri, 02 Jan 2026 10:30:00 +0000
+Message-ID: <unnamed-attachments@example.com>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="mixed-boundary"
+
+--mixed-boundary
+Content-Type: text/html; charset=utf-8
+
+<p>Two attachments.</p>
+
+--mixed-boundary
+Content-Type: application/octet-stream
+Content-Transfer-Encoding: base64
+
+AAECAwQFBgcICQ==
+
+--mixed-boundary
+Content-Type: text/plain; charset=utf-8; name="=?UTF-8?B?w5xiZXJzaWNodCAyMDI2LnR4dA==?="
+Content-Disposition: attachment; filename="=?UTF-8?B?w5xiZXJzaWNodCAyMDI2LnR4dA==?="
+Content-Transfer-Encoding: quoted-printable
+
+=C3=9Cbersicht
+
+--mixed-boundary--

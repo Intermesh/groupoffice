@@ -1,0 +1,25 @@
+From: =?UTF-8?Q?J=C3=BCrgen_M=C3=BCller?= <juergen@example.com>
+To: bob@example.com, "Carol, the second" <carol@example.com>
+Cc: dave@example.net
+Subject: =?UTF-8?B?R3LDvMOfZSBhdXMgS8O2bG4g4oKs?=
+Date: Fri, 02 Jan 2026 10:05:00 +0100
+Message-ID: <alternative-utf8@example.com>
+In-Reply-To: <plain-ascii@example.com>
+References: <plain-ascii@example.com>
+MIME-Version: 1.0
+Content-Type: multipart/alternative; boundary="alt-boundary"
+
+--alt-boundary
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+Gr=C3=BC=C3=9Fe aus K=C3=B6ln, it costs 10 =E2=82=AC.
+
+--alt-boundary
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+<html><body><p>Gr=C3=BC=C3=9Fe aus <b>K=C3=B6ln</b>, it costs 10 =E2=82=AC.=
+</p></body></html>
+
+--alt-boundary--

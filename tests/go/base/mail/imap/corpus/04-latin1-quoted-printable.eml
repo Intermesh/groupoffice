@@ -1,0 +1,11 @@
+From: =?ISO-8859-1?Q?Ren=E9_Fran=E7ois?= <rene@example.com>
+To: bob@example.com
+Subject: =?ISO-8859-1?Q?R=E9union_=E0_Paris?=
+Date: Fri, 02 Jan 2026 10:15:00 +0000
+Message-ID: <latin1-qp@example.com>
+MIME-Version: 1.0
+Content-Type: text/plain; charset=iso-8859-1
+Content-Transfer-Encoding: quoted-printable
+
+Bonjour, la r=E9union est d=E9plac=E9e =E0 jeudi. Ceci est une ligne tr=E8s=
+ longue qui est coup=E9e par un saut de ligne doux en quoted-printable.

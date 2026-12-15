@@ -1,0 +1,23 @@
+From: alice@example.com
+To: bob@example.com
+Subject: Newsletter with an inline image
+Date: Fri, 02 Jan 2026 10:25:00 +0000
+Message-ID: <related-inline@example.com>
+MIME-Version: 1.0
+Content-Type: multipart/related; boundary="related-boundary"; type="text/html"
+
+--related-boundary
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: 7bit
+
+<html><body><p>Our logo:</p><img src="cid:logo@example.com"></body></html>
+
+--related-boundary
+Content-Type: image/png
+Content-ID: <logo@example.com>
+Content-Disposition: inline; filename="logo.png"
+Content-Transfer-Encoding: base64
+
+iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==
+
+--related-boundary--
