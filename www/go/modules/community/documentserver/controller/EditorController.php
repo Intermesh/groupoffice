@@ -191,7 +191,7 @@ class EditorController extends Controller
 
 
         ?><!DOCTYPE html>
-      <html lang="<?= htmlspecialchars($userEntity->language, ENT_QUOTES) ?>">
+      <html lang="<?= htmlspecialchars($userEntity->language, ENT_QUOTES) ?>"<?= $userEntity->getTheme() === 'Compact' ? ' class="compact"' : '' ?>>
       <head>
           <meta http-equiv="Content-Type" content="text/html; charset=utf-8"/>
           <meta name="viewport"
@@ -273,7 +273,8 @@ class EditorController extends Controller
 				$jsModifiedTime = $webclient->getLanguageJS()->getModifiedAt()->format("U");
 
 				$cssMtime = filemtime($webclient->getThemePath() . "/style.css");
-				$theme = $userEntity->getTheme();
+				// The Extjs3 theme falls back to Paper. Compact is the "compact" class on the html element, not a theme folder.
+				$theme = $webclient->getTheme();
 
 				echo '<link rel="stylesheet" type="text/css" as="style" href="' . $baseUrl . 'views/Extjs3/themes/' . $theme . '/style.css?v=' . $cssMtime . '" media="print, screen">';
 				echo '<link rel="stylesheet" type="text/css" as="style" href="' . $baseUrl . 'views/Extjs3/css.php?theme=' . $theme . '&amp;v=' . $cssMtime . '">';
