@@ -44,7 +44,6 @@ return array (
   'Total Logins' => 'Összes belépés',
   'Number of logins' => 'Belépések száma',
   'Theme' => 'Téma',
-  'Start in module' => 'Kezdő modul',
   'Maximum number of rows in lists' => 'Sorok maximális száma listákban',
   'Sort names by' => 'Nevek rendezése',
   'Language' => 'Nyelv',

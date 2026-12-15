@@ -45,7 +45,6 @@ return array (
   'Total Logins' => 'Общо вписвания',
   'Number of logins' => 'Брой вписвания',
   'Theme' => 'Тема',
-  'Start in module' => 'Стартов модул',
   'Maximum number of rows in lists' => 'Максимален брой редове на лист',
   'Sort names by' => 'Сортиране на имената по',
   'Language' => 'Език',

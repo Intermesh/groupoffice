@@ -64,7 +64,6 @@ Password: {password}' => '{product_name} บัญชีของคุณถู
   'Total Logins' => 'จำนวนครั้งการล็อคอิน',
   'Number of logins' => 'จำนวนการล็อคอิน',
   'Theme' => 'รูปแบบการแสดงผล',
-  'Start in module' => 'เริ่มต้นแสดงผลหน้าแรก',
   'Maximum number of rows in lists' => 'จำนวนสูงสุดที่แสดง',
   'Sort names by' => 'เรียงชื่อโดย',
   'Language' => 'ภาษา',

@@ -408,7 +408,6 @@ return array (
   'Logout all' => '全員ログアウト',
   'Login enabled' => 'ログイン可能',
   'Global' => 'グローバル',
-  'Start in module' => 'モジュールで開始',
   'Maximum number of rows in lists' => 'リストの最大行数',
   'Sort names by' => '名前の並べ替え',
   'Show smilies' => 'スマイリーを見せる',

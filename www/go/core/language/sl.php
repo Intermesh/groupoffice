@@ -928,7 +928,6 @@ return array (
   'System default' => 'Sistem privzeto',
   'System' => 'Sistem',
   'Global' => 'Globalno',
-  'Start in module' => 'Začetni  modul',
   'Maximum number of rows in lists' => 'Največje število vrstic na seznamih',
   'Sort names by' => 'Razvrsti imena po',
   'Show smilies' => 'Pokaži smeške',

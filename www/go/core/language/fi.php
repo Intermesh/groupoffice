@@ -40,7 +40,6 @@ return array (
   'Total Logins' => 'Kirjautumiset yhteensä',
   'Number of logins' => 'Kirjautumisien lukumäärä',
   'Theme' => 'Teema',
-  'Start in module' => 'Aloita moduulista',
   'Maximum number of rows in lists' => 'Maksimaalinen määrä rivejä raportissa',
   'Sort names by' => 'Sukunimi',
   'Language' => 'Kieli',

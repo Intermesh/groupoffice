@@ -42,7 +42,6 @@ return array (
   'Total Logins' => 'Accessi totali',
   'Number of logins' => 'Numero di accessi',
   'Theme' => 'Tema',
-  'Start in module' => 'Inizio nel modulo',
   'Maximum number of rows in lists' => 'Massimo numero di righe negli elenchi',
   'Sort names by' => 'Cognome',
   'Language' => 'Lingua',

@@ -629,7 +629,6 @@ return array (
   'Login enabled' => 'Хандах эрхийг идэвхжүүлсэн',
   'Global' => 'Глобал',
   'Theme' => 'Загвар',
-  'Start in module' => 'Модуль дээрээс эхлэх',
   'Maximum number of rows in lists' => 'Жагсуултууд дахь мөрүүдийн хамгийн их тоо',
   'Sort names by' => 'Sort names by',
   'Show smilies' => 'Show smilies',

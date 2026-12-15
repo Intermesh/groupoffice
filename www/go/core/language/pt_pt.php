@@ -379,7 +379,6 @@ return array (
   'Space used' => 'Espaço utilizado',
   'Login enabled' => 'Login ativado',
   'Global' => 'Global',
-  'Start in module' => 'Iniciar em módulo',
   'Maximum number of rows in lists' => 'Número máximo de linhas em listas',
   'Sort names by' => 'Ordenar nomes por',
   'Show smilies' => 'Mostrar sorrisos (emoticons)',

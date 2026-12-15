@@ -44,7 +44,6 @@ return array (
   'Total Logins' => 'Logins gesamt',
   'Number of logins' => 'Logins gesamt',
   'Theme' => 'Design',
-  'Start in module' => 'Startmodul',
   'Maximum number of rows in lists' => 'Max. Zeilen in Listen',
   'Sort names by' => 'Kontakte sortieren nach',
   'Language' => 'Sprache',

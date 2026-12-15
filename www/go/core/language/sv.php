@@ -45,7 +45,6 @@ return array (
   'Total Logins' => 'Totalt antal inloggningar',
   'Number of logins' => 'Antal inloggningar',
   'Theme' => 'Tema',
-  'Start in module' => 'Starta i modul',
   'Maximum number of rows in lists' => 'Maximalt antal rader i listor',
   'Sort names by' => 'Sortera namn efter',
   'Language' => 'Språk',

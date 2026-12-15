@@ -50,7 +50,6 @@ return array (
   'Total Logins' => 'Total accesos',
   'Number of logins' => 'Nº accesos',
   'Theme' => 'Tema',
-  'Start in module' => 'Inicio en módulo',
   'Maximum number of rows in lists' => 'Número máximo de filas en las listas',
   'Sort names by' => 'Ordenar nombres por',
   'Language' => 'Idioma',

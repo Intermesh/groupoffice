@@ -530,7 +530,6 @@ return array (
   'The passwords didn\'t match' => 'Kata sandi tidak cocok',
   'Global' => 'Global',
   'Theme' => 'Tema',
-  'Start in module' => 'Mulai dalam modul',
   'Maximum number of rows in lists' => 'Jumlah baris maksimum dalam daftar',
   'Sort names by' => 'Urutkan nama berdasarkan',
   'Show smilies' => 'Tampilkan senyuman',

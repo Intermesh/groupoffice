@@ -43,7 +43,6 @@ return array(
 	'Total Logins' => 'Razem liczba logowań',
 	'Number of logins' => 'Liczba logowań',
 	'Theme' => 'Szablon',
-	'Start in module' => 'Start w module',
 	'Maximum number of rows in lists' => 'Maksymalna liczba wierszy w listach',
 	'Sort names by' => 'Sortuj wpisy wg',
 	'Language' => 'Język',

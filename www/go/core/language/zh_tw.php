@@ -48,7 +48,6 @@ return array (
   'Total Logins' => '登錄合計',
   'Number of logins' => '登錄人數',
   'Theme' => '風格',
-  'Start in module' => '開始的模組',
   'Maximum number of rows in lists' => '最大列表行數',
   'Sort names by' => 'Last name',
   'Language' => '語言',

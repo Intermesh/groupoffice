@@ -61,7 +61,6 @@ Password: {password}' => 'Для Вас была создана учетная �
   'Total Logins' => 'Всего входов',
   'Number of logins' => 'Количество входов',
   'Theme' => 'Тема',
-  'Start in module' => 'Начальный модуль',
   'Maximum number of rows in lists' => 'Максимальное количество строк в списке',
   'Sort names by' => 'Сортировать имена по',
   'Language' => 'Язык',

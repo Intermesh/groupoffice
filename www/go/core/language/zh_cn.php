@@ -39,7 +39,6 @@ return array (
   'Total Logins' => '登录合计',
   'Number of logins' => '登录人数',
   'Theme' => '风格',
-  'Start in module' => '开始的模块',
   'Maximum number of rows in lists' => '最大列表行数',
   'Sort names by' => 'Last name',
   'Language' => '语言',

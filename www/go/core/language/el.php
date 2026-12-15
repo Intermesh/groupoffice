@@ -40,7 +40,6 @@ return array (
   'Total Logins' => 'Σύνολο εισόδων',
   'Number of logins' => 'Αριθμός εισόδων',
   'Theme' => 'Θέμα',
-  'Start in module' => 'Εκκίνηση στο άρθρωμα',
   'Maximum number of rows in lists' => 'Μέγιστος αριθμός στηλών στις λίστες',
   'Sort names by' => 'Επώνυμο',
   'Language' => 'Γλώσσα',

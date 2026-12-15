@@ -39,7 +39,6 @@ return array (
   'Total Logins' => 'Total logins',
   'Number of logins' => 'Antal logins',
   'Theme' => 'Tema',
-  'Start in module' => 'Start i modul',
   'Maximum number of rows in lists' => 'Maksimale antal rækker i liste',
   'Sort names by' => 'Efternavn',
   'Language' => 'Sprog',

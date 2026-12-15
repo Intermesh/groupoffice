@@ -40,7 +40,6 @@ return array (
   'Total Logins' => 'Toplam girişler',
   'Number of logins' => 'Giriş sayısı',
   'Theme' => 'Tema',
-  'Start in module' => 'İçersinde başlanılacak modül',
   'Maximum number of rows in lists' => 'Listelerdeki maksimum satır sayısı',
   'Sort names by' => 'Soyisim',
   'Language' => 'Dil',

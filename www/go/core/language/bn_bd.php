@@ -45,7 +45,6 @@ return array (
   'Total Logins' => 'সর্বমোট প্রবেশ',
   'Number of logins' => 'প্রবেশ সংখ্যা',
   'Theme' => 'থিম',
-  'Start in module' => 'প্রারম্ভিক মডিউল',
   'Maximum number of rows in lists' => 'তালিকায় পংক্তির সর্বোচ্চ সংখ্যা',
   'Sort names by' => 'নাম বিন্যাসের ভিত্তি',
   'Language' => 'ভাষা',

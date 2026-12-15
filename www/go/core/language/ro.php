@@ -48,7 +48,6 @@ return array (
   'Total Logins' => 'Accese totale',
   'Number of logins' => 'Număr de accese',
   'Theme' => 'Temă',
-  'Start in module' => 'Porneste în modul',
   'Maximum number of rows in lists' => 'Numărul maxim de linii in liste',
   'Sort names by' => 'Prenume',
   'Language' => 'Limba',

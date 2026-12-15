@@ -727,7 +727,6 @@ return array (
   'Login enabled' => 'Connexion activée',
   'Global' => 'Global',
   'Theme' => 'Thème',
-  'Start in module' => 'Commencer dans le module',
   'Maximum number of rows in lists' => 'Nombre maximum de lignes dans les listes',
   'Sort names by' => 'Trier les noms par',
   'Show smilies' => 'Montrer les emoticônes',

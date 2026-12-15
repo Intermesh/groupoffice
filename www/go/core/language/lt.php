@@ -1071,7 +1071,6 @@ return array (
   'Compact' => 'Kompaktiškas',
   'System default' => 'Sistemos numatytasis',
   'Global' => 'Globalus',
-  'Start in module' => 'Pradėkite modulyje',
   'Maximum number of rows in lists' => 'Maksimalus eilučių skaičius sąrašuose',
   'Sort names by' => 'Rūšiuokite vardus',
   'Use shortcut to send forms' => 'Norėdami siųsti formas, naudokite nuorodą',
