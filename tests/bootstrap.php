@@ -48,6 +48,8 @@ try {
 	if(!isset($installDb)) {
 		$installDb = !go()->isInstalled() ? INSTALL_NEW : INSTALL_NONE;
 	}
+	// PHPUnit loads the bootstrap in a function, so tests can't read $installDb
+	define('TEST_INSTALL_DB', $installDb);
 
 	if($installDb == INSTALL_NEW || $installDb == INSTALL_UPGRADE) {
 		core\fs\FileSystemObject::allowRootFolderDelete();

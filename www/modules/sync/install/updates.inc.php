@@ -121,7 +121,9 @@ $updates['202205191157'][] = "alter table sync_settings
     add allowDeletes boolean default false null;";
 
 
-$updates['202610291332'][] = "drop table sync_addressbook_user;";
+// Empty by reason: the address book copies this table at 202612081300, so it is dropped at 202612151400.
+// Keep the entry, the module version counts the queries.
+$updates['202610291332'][] = "";
 
 $updates['202610291332'][] = "drop table sync_calendar_user;";
 
@@ -139,3 +141,6 @@ $updates['202611201600'][] = function() {
 		go()->getDbConnection()->exec("alter table sync_settings add allowDeletes boolean default false null;");
 	}
 };
+
+// After the address book copied it to addressbook_addressbook_user at 202612081300
+$updates['202612151400'][] = "drop table if exists sync_addressbook_user;";
