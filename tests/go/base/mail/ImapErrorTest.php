@@ -2,8 +2,7 @@
 
 namespace go\base\mail;
 
-use go\base\mail\imap\ImapScenario;
-use go\base\mail\imap\ReplayServer;
+use go\base\mail\imap\ScriptedServerTrait;
 use GO\Base\Mail\Exception\ImapConnectionLostException;
 use GO\Base\Mail\Imap;
 use PHPUnit\Framework\TestCase;
@@ -16,47 +15,7 @@ use PHPUnit\Framework\TestCase;
  */
 class ImapErrorTest extends TestCase
 {
-	const GREETING = "* OK [CAPABILITY IMAP4rev1] IMAP test server ready\r\n";
-	const LOGIN = "A1 LOGIN \"user\" \"secret\"\r\n";
-
-	private ?ReplayServer $server = null;
-
-	protected function setUp(): void
-	{
-		ImapScenario::reset();
-	}
-
-	protected function tearDown(): void
-	{
-		$this->server?->stop();
-	}
-
-	/**
-	 * Start a server for the transcript and connect a client
-	 *
-	 * @param array $transcript Actions of the server, see imap/replay-server.php
-	 */
-	private function connect(array $transcript): Imap
-	{
-		$this->server = ReplayServer::forTranscript($transcript);
-		$imap = new Imap();
-		$imap->connect('127.0.0.1', $this->server->port, 'user', 'secret');
-		return $imap;
-	}
-
-	/**
-	 * The transcript of a successful login
-	 */
-	private static function login(): array
-	{
-		return [['S', self::GREETING], ['C', self::LOGIN], ['S', "A1 OK Logged in\r\n"]];
-	}
-
-	private function assertReplayComplete(): void
-	{
-		$log = $this->server->finish();
-		$this->assertStringContainsString('replay complete', $log, $log);
-	}
+	use ScriptedServerTrait;
 
 	const SELECT = "A2 SELECT \"INBOX\"\r\n";
 	const SELECTED = "* 1 EXISTS\r\n* 0 RECENT\r\n* OK [UIDVALIDITY 1] UIDs valid\r\n* OK [UIDNEXT 2] Predicted next UID\r\nA2 OK [READ-WRITE] Select completed.\r\n";

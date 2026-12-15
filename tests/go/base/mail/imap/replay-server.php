@@ -135,6 +135,11 @@ foreach ($transcript as $i => [$action, $data]) {
 		case 'C':
 			$received = readBytes($client, strlen($data));
 			if ($received !== $data) {
+				if (!str_ends_with($received, "\n") && !feof($client)) {
+					// show the whole line the client sent
+					stream_set_timeout($client, 1);
+					$received .= (string) fgets($client);
+				}
 				fail("transcript entry $i, the client sent something else\nexpected: " . show($data) . "\nreceived: " . show($received));
 			}
 			break;
@@ -163,10 +168,12 @@ foreach ($transcript as $i => [$action, $data]) {
 }
 
 if (is_resource($client)) {
-	$extra = readUntilClosed($client);
+	// fail at the first command after the end, instead of when the client gives up waiting for the answer
+	$extra = (string) fgets($client);
 	if ($extra !== '') {
 		fail("the transcript has ended, but the client sent " . show($extra));
 	}
+	readUntilClosed($client);
 	fclose($client);
 }
 fwrite($log, "replay complete\n");
