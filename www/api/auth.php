@@ -34,7 +34,11 @@ function output(array $data = [], int $status = 200, string|null $statusMsg = nu
 	Response::get()->sendHeaders();
 
 	go()->getDebugger()->groupEnd();
-	$data['debug'] = go()->getDebugger()->getEntries();
+	// Only when debugging, otherwise it replaces the session's "debug" flag with an empty array, which is true in
+	// JavaScript and shows the debug warning after login
+	if(go()->getDebugger()->enabled) {
+		$data['debug'] = go()->getDebugger()->getEntries();
+	}
 
 	try {
 		$json = JSON::encode($data);
