@@ -349,11 +349,17 @@ abstract class ImapBase {
 
 		$this->assertDeadline($deadline);
 		// don't wait longer for the next line than the time that is left
-		$wait = min($this->timeout, $deadline - microtime(true));
+		$left = $deadline - microtime(true);
+		$wait = min($this->timeout, $left);
 		stream_set_timeout($this->handle, (int) $wait, (int) (fmod($wait, 1) * 1000000));
 
 		$line = fgets($this->handle, $length);
 		if ($line === false) {
+			// The socket timeout can end a moment before the clock reaches the deadline. When the wait was the time
+			// that was left, a timeout means the deadline has passed.
+			if ($wait == $left && stream_get_meta_data($this->handle)['timed_out']) {
+				$this->exceedTimeLimit();
+			}
 			$this->assertDeadline($deadline);
 		}
 		return $line;
@@ -369,6 +375,16 @@ abstract class ImapBase {
 		if (microtime(true) < $deadline) {
 			return;
 		}
+		$this->exceedTimeLimit();
+	}
+
+	/**
+	 * Close the connection, because the response took too long
+	 *
+	 * @throws ImapTimeLimitException
+	 */
+	private function exceedTimeLimit(): never
+	{
 		$this->closeSocket();
 		throw new ImapTimeLimitException("The IMAP server didn't complete its response within " . $this->responseTimeLimit . " seconds");
 	}
