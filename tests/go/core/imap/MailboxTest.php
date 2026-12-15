@@ -1,0 +1,253 @@
+<?php
+
+namespace go\core\imap;
+
+use go\core\mail\Address;
+use go\core\util\DateTime;
+use PHPUnit\Framework\TestCase;
+
+/**
+ * {@see Mailbox} and {@see Message} against a server that follows a transcript written by hand
+ */
+class MailboxTest extends TestCase
+{
+	use ScriptedConnectionTrait;
+
+	const HEADER_FIELDS = 'SUBJECT FROM DATE CONTENT-TYPE X-PRIORITY TO CC BCC REPLY-TO DISPOSITION-NOTIFICATION-TO MESSAGE-ID REFERENCES IN-REPLY-TO';
+
+	const SELECTED = "* 3 EXISTS\r\n* 1 RECENT\r\n* OK [UIDVALIDITY 1700000000] UIDs valid\r\n* OK [UIDNEXT 4] Predicted next UID\r\n* OK [HIGHESTMODSEQ 7] Highest\r\n";
+
+	public function testNotAuthenticated(): void
+	{
+		$this->expectExceptionMessage("isn't authenticated");
+		(new Connection())->getMailboxes();
+	}
+
+	public function testMailboxes(): void
+	{
+		$connection = $this->login(fn() => array_merge(
+			$this->command('LSUB "" "%"', "* LSUB () \"/\" INBOX\r\n* LSUB (\\HasChildren) \"/\" Work\r\n* LSUB (\\Noselect \\HasChildren) \"/\" \"&ANw-n&AO8-c&APg-d&AOk-\"\r\n"),
+			$this->command('LIST "" "Work/%"', "* LIST (\\HasNoChildren) \"/\" \"Work/Projects\"\r\n"),
+		));
+		$mailboxes = $connection->getMailboxes();
+		$this->assertSame(['INBOX', 'Work', 'Ünïcødé'], array_map(fn(Mailbox $m) => $m->getName(), $mailboxes));
+		$this->assertTrue($mailboxes[2]->getNoSelect());
+		$this->assertSame(0, $mailboxes[2]->getMessagesCount());
+
+		$children = $mailboxes[1]->getChildren(false);
+		$this->assertSame(['Work/Projects'], array_map(fn(Mailbox $m) => $m->getName(), $children));
+		$this->assertReplayComplete();
+	}
+
+	public function testCreateRenameAndDelete(): void
+	{
+		$connection = $this->login(fn() => array_merge(
+			$this->command('CREATE "&ANw-n&AO8-/Sub"'),
+			$this->command('LIST "" "&ANw-n&AO8-/Sub"', "* LIST (\\HasNoChildren) \"/\" \"&ANw-n&AO8-/Sub\"\r\n"),
+			$this->command('SUBSCRIBE "&ANw-n&AO8-/Sub"'),
+			$this->command('RENAME "&ANw-n&AO8-/Sub" "&ANw-n&AO8-/Other"'),
+			$this->command('UNSUBSCRIBE "&ANw-n&AO8-/Other"'),
+			$this->command('DELETE "&ANw-n&AO8-/Other"'),
+			$this->command('DELETE "Missing"', '', 'NO [NONEXISTENT] Mailbox doesn\'t exist'),
+		));
+		$mailbox = $connection->createMailbox('Ünï/Sub');
+		$this->assertSame('Ünï/Sub', $mailbox->getName());
+		$this->assertTrue($mailbox->setName('Ünï/Other'));
+		$this->assertSame('Ünï/Other', $mailbox->getName());
+		$this->assertTrue($mailbox->delete());
+
+		$this->expectExceptionMessage("Mailbox doesn't exist");
+		try {
+			$missing = (new \ReflectionClass(Mailbox::class))->newInstance($connection);
+			(new \ReflectionProperty(Mailbox::class, 'name'))->setValue($missing, 'Missing');
+			(new \ReflectionMethod(Mailbox::class, 'mailboxCommand'))->invoke($missing, 'DELETE');
+		} finally {
+			$this->assertReplayComplete();
+		}
+	}
+
+	public function testStatusAndSelect(): void
+	{
+		$connection = $this->login(fn() => array_merge(
+			$this->command('LIST "" "INBOX"', "* LIST (\\HasNoChildren) \"/\" INBOX\r\n"),
+			$this->command('STATUS "INBOX" (MESSAGES)', "* STATUS INBOX (MESSAGES 3)\r\n"),
+			$this->command('STATUS "INBOX" (UNSEEN)', "* STATUS INBOX (UNSEEN 2)\r\n"),
+			$this->command('STATUS "INBOX" (UIDNEXT)', "* STATUS INBOX (UIDNEXT 4)\r\n"),
+			$this->command('SELECT "INBOX"', self::SELECTED, 'OK [READ-WRITE] Select completed'),
+		));
+		$inbox = Mailbox::findByName($connection, 'INBOX');
+		$this->assertSame(3, $inbox->getMessagesCount());
+		$this->assertSame(2, $inbox->getUnseenCount());
+		$this->assertSame(4, $inbox->getUidnext());
+		$this->assertSame(1700000000, $inbox->getUidValidity());
+		$this->assertTrue($inbox->getSelected());
+		$this->assertSame(1, $inbox->getRecent());
+		$this->assertSame(7, $inbox->getHighestModSeq());
+		$this->assertReplayComplete();
+	}
+
+	private function inbox(Connection $connection): Mailbox
+	{
+		$mailbox = new Mailbox($connection);
+		(new \ReflectionProperty(Mailbox::class, 'name'))->setValue($mailbox, 'INBOX');
+		return $mailbox;
+	}
+
+	public function testGetMessages(): void
+	{
+		$headers3 = "Subject: =?UTF-8?Q?Gr=C3=BC=C3=9Fe?=\r\nFrom: \"Alice\" <alice@example.com>\r\nTo: bob@example.com, \"Carol\" <carol@example.com>\r\n" .
+			"Date: Fri, 02 Jan 2026 04:05:06 +0100 (CET)\r\nMessage-ID: <three@example.com>\r\nReferences: <one@example.com>\r\n <two@example.com>\r\n" .
+			"In-Reply-To: <two@example.com>\r\nX-Priority: 1\r\nDisposition-Notification-To: alice@example.com\r\n\r\n";
+		$headers2 = "Subject: Second\r\nFrom: dave@example.com\r\nDate: not a date\r\n\r\n";
+		$fetch = 'UID FETCH 3,2 (FLAGS INTERNALDATE RFC822.SIZE BODYSTRUCTURE BODY.PEEK[HEADER.FIELDS (' . self::HEADER_FIELDS . ')])';
+		$structure = 'BODYSTRUCTURE ("text" "plain" ("charset" "utf-8") NIL NIL "7bit" 5 1 NIL NIL NIL NIL)';
+
+		$connection = $this->login(fn() => array_merge(
+			$this->command('SELECT "INBOX"', self::SELECTED),
+			$this->command('UID SORT (DATE) UTF-8 ALL', "* SORT 1 2 3\r\n"),
+			$this->command($fetch,
+				"* 3 FETCH (UID 3 FLAGS (\\Seen \\Flagged) INTERNALDATE \"02-Jan-2026 03:04:05 +0000\" RFC822.SIZE 335 $structure BODY[HEADER.FIELDS (" . self::HEADER_FIELDS . ")] {" . strlen($headers3) . "}\r\n$headers3)\r\n" .
+				"* 2 FETCH (UID 2 FLAGS () INTERNALDATE \"01-Jan-2026 10:00:00 +0000\" RFC822.SIZE 100 $structure BODY[HEADER.FIELDS (" . self::HEADER_FIELDS . ")] {" . strlen($headers2) . "}\r\n$headers2)\r\n"),
+		));
+		$messages = $this->inbox($connection)->getMessages('DATE', true, false, 2);
+
+		$this->assertSame([0, 1], array_keys($messages));
+		[$three, $two] = $messages;
+
+		$this->assertSame(3, $three->uid);
+		$this->assertSame('Grüße', $three->subject);
+		$this->assertInstanceOf(Address::class, $three->from);
+		$this->assertSame('alice@example.com', $three->from->getEmail());
+		$this->assertSame(['bob@example.com', 'carol@example.com'], array_map(fn(Address $a) => $a->getEmail(), $three->to));
+		$this->assertSame(['\\Seen', '\\Flagged'], $three->flags);
+		$this->assertTrue($three->getSeen());
+		$this->assertTrue($three->getFlagged());
+		$this->assertFalse($three->getAnswered());
+		$this->assertSame(335, $three->size);
+		$this->assertInstanceOf(DateTime::class, $three->date);
+		$this->assertSame('2026-01-02T03:05:06+00:00', $three->date->format('c'));
+		$this->assertSame('2026-01-02T03:04:05+00:00', $three->internaldate->format('c'));
+		$this->assertSame('three@example.com', $three->messageId);
+		$this->assertSame(['one@example.com', 'two@example.com'], $three->references);
+		$this->assertSame('two@example.com', $three->inReplyTo);
+		$this->assertSame(Message::XPRIORITY_HIGH, $three->xPriority);
+		$this->assertSame('alice@example.com', $three->dispositionNotificationTo?->getEmail());
+
+		$this->assertSame(2, $two->uid);
+		$this->assertSame([], $two->flags);
+		$this->assertSame([], $two->references);
+		// a Date header that can't be parsed falls back to the arrival time
+		$this->assertSame('2026-01-01T10:00:00+00:00', $two->date->format('c'));
+		$this->assertReplayComplete();
+	}
+
+	public function testBodyAndAttachments(): void
+	{
+		$html = "<p>Hello <b>world</b></p>";
+		$pdf = "%PDF-1.4 binary \x00\x01\x02 data";
+		$pdfBase64 = chunk_split(base64_encode($pdf), 10, "\r\n");
+		$structure = '(("text" "plain" ("charset" "utf-8") NIL NIL "7bit" 11 1 NIL NIL NIL NIL)("text" "html" ("charset" "utf-8") NIL NIL "quoted-printable" 25 1 NIL NIL NIL NIL) "alternative" ("boundary" "b2") NIL NIL NIL)' .
+			'("application" "pdf" ("name" "report.pdf") NIL NIL "base64" ' . strlen($pdfBase64) . ' NIL ("attachment" ("filename" "report.pdf")) NIL NIL) "mixed" ("boundary" "b1") NIL NIL NIL';
+
+		$connection = $this->login(fn() => array_merge(
+			$this->command('SELECT "INBOX"', self::SELECTED),
+			$this->command('UID FETCH 1 BODYSTRUCTURE', "* 1 FETCH (UID 1 BODYSTRUCTURE ($structure))\r\n"),
+			$this->command('UID FETCH 1 BODY.PEEK[1.2]', "* 1 FETCH (UID 1 BODY[1.2] {" . strlen($html) . "}\r\n$html)\r\n"),
+			$this->command('UID FETCH 1 BODY.PEEK[2]', "* 1 FETCH (UID 1 BODY[2] {" . strlen($pdfBase64) . "}\r\n$pdfBase64)\r\n"),
+		));
+		$message = $this->inbox($connection)->getMessage(1, true);
+
+		$this->assertSame('<div class="part part-1.2">' . $html . '</div>', $message->getBody());
+		$this->assertTrue($message->getStructure()->hasAlternativeBody());
+
+		$attachments = $message->getAttachments();
+		$this->assertCount(1, $attachments);
+		$this->assertSame('report.pdf', $attachments[0]->getFilename());
+		$this->assertSame('2', $attachments[0]->partNumber);
+		$this->assertSame('application/pdf', $attachments[0]->getContentType());
+
+		$fp = fopen('php://memory', 'w+');
+		$attachments[0]->output($fp);
+		rewind($fp);
+		$this->assertSame($pdf, stream_get_contents($fp));
+		$this->assertReplayComplete();
+	}
+
+	public function testSearchFlagsCopyMoveAndDelete(): void
+	{
+		$connection = $this->login(fn() => array_merge(
+			$this->command('SELECT "INBOX"', self::SELECTED),
+			$this->command('UID SEARCH UNSEEN', "* SEARCH 2 3\r\n"),
+			$this->command('UID STORE 1,2 +FLAGS.SILENT (\\Seen $Forwarded)'),
+			$this->command('UID STORE 3 -FLAGS.SILENT (\\Flagged)'),
+			$this->command('UID COPY 1:2 "Archive"', '', 'OK [COPYUID 1700000001 1:2 10:11] Copy completed'),
+			$this->command('UID COPY 3 "Trash"', '', 'OK [COPYUID 1700000002 3 20] Copy completed'),
+			$this->command('UID STORE 3 +FLAGS.SILENT (\\Deleted \\Seen)'),
+			$this->command('EXPUNGE'),
+			$this->command('UID COPY 1 "Missing"', '', 'NO [TRYCREATE] Mailbox doesn\'t exist'),
+		));
+		$inbox = $this->inbox($connection);
+		$this->assertSame(['2', '3'], $inbox->search('UNSEEN'));
+		$this->assertTrue($inbox->setFlags([1, 2], ['\\Seen', '$Forwarded']));
+		$this->assertTrue($inbox->setFlags(3, ['\\Flagged'], true));
+		$this->assertSame([1 => 10, 2 => 11], $inbox->copyMessages('1:2', 'Archive'));
+		$this->assertSame([3 => 20], $inbox->moveMessages([3], 'Trash'));
+		$this->assertFalse($inbox->copyMessages(1, 'Missing'));
+		$this->assertReplayComplete();
+	}
+
+	public function testAcl(): void
+	{
+		$connection = $this->login(fn() => array_merge(
+			$this->command('GETACL "INBOX"', "* ACL \"INBOX\" user lrswipkxtecda \"other user\" lr\r\n"),
+			$this->command('SETACL "INBOX" "colleague@example.com" lrs'),
+			$this->command('DELETEACL "INBOX" "colleague@example.com"'),
+		));
+		$inbox = $this->inbox($connection);
+		$this->assertSame([
+			['identifier' => 'user', 'permissions' => 'lrswipkxtecda'],
+			['identifier' => 'other user', 'permissions' => 'lr'],
+		], $inbox->getAcl());
+		$this->assertTrue($inbox->setAcl('colleague@example.com', 'lrs'));
+		$this->assertTrue($inbox->deleteAcl('colleague@example.com'));
+		$this->assertReplayComplete();
+	}
+
+	public function testAclInputIsValidated(): void
+	{
+		$inbox = $this->inbox(new Connection());
+		$this->expectExceptionMessage('INVALID IMAP INPUT DETECTED');
+		$inbox->setAcl('colleague@example.com', "lrs\r\nA9 DELETE INBOX");
+	}
+
+	public function testAppendMessage(): void
+	{
+		$source = "Subject: Test\r\n\r\nHello\r\n";
+		$connection = $this->login(fn() => array_merge(
+			$this->command('SELECT "INBOX"', self::SELECTED),
+			[['C', "A3 APPEND \"INBOX\" (\\Seen) {" . strlen($source) . "}\r\n"], ['S', "+ Ready for literal data\r\n"],
+				['C', $source . "\r\n"], ['S', "A3 OK [APPENDUID 1700000000 4] Append completed.\r\n"]],
+		));
+		$message = new class($source) extends \go\core\mail\Message {
+			public function __construct(private string $source) {
+				parent::__construct();
+			}
+
+			public function toString(): string {
+				return $this->source;
+			}
+		};
+		$this->assertSame(4, $this->inbox($connection)->appendMessage($message, ['\\Seen']));
+		$this->assertReplayComplete();
+	}
+
+	public function testThreadSort(): void
+	{
+		$connection = $this->login(fn() => array_merge(
+			$this->command('SELECT "INBOX"', self::SELECTED),
+			$this->command('UID THREAD REFERENCES UTF-8 ALL', "* THREAD (1)(2 3)(4 (5)(6 7))\r\n"),
+		));
+		$this->assertSame([1 => ['1'], 2 => ['3', '2'], 4 => ['7', '6', '5', '4']], $this->inbox($connection)->threadSort());
+		$this->assertReplayComplete();
+	}
+}
