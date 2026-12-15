@@ -120,7 +120,6 @@ views/Extjs3/javascript/base/model/BatchEditModelDialog.js
 views/Extjs3/javascript/base/Form.js
 
 
-views/Extjs3/javascript/base/upload/Paster.js
 
 views/Extjs3/javascript/base/model/multiselect/AddDialog.js
 views/Extjs3/javascript/base/model/multiselect/Dialog.js
@@ -128,7 +127,6 @@ views/Extjs3/javascript/base/model/multiselect/Panel.js
 views/Extjs3/javascript/base/ContextMenu.js
 views/Extjs3/javascript/base/tree/TreeLoader.js
 
-views/Extjs3/javascript/windows/ResetPasswordDialog.js
 
 
 views/Extjs3/javascript/base/util/Format.js

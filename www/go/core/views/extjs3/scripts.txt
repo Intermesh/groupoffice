@@ -3,7 +3,6 @@ Element.js
 GOUIWrapper.js
 
 Jmap.js
-Uploader.js
 BrowserStorage.js
 
 
@@ -69,7 +68,6 @@ modules/ModulePanel.js
 SearchField.js
 NavMenu.js
 NavGrid.js
-Notifier.js
 Mail.js
 
 toolbar/SearchButton.js
