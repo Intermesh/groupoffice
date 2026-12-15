@@ -150,9 +150,9 @@ class Message extends Model {
 	private string|false|null $body = null;
 
 	/**
-	 * The structure of the message
+	 * The BODYSTRUCTURE as tokens, see {@see Structure}
 	 */
-	private ?string $bodyStructureStr = null;
+	private ?array $bodyStructure = null;
 
 	public function __construct(public Mailbox $mailbox, int|string $uid) {
 		$this->uid = (int) $uid;
@@ -167,30 +167,36 @@ class Message extends Model {
 	}
 
 	/**
-	 * Set the FETCH response with the BODYSTRUCTURE, so it doesn't have to be fetched again
+	 * Set the BODYSTRUCTURE of a FETCH response, so it doesn't have to be fetched again
 	 */
-	public function setBodyStructureStr(string $str): void {
-		$this->bodyStructureStr = $str;
+	public function setBodyStructure(array $bodyStructure): void {
+		$this->bodyStructure = $bodyStructure;
 	}
 
-	private function getBodyStructureStr(): string|false {
+	/**
+	 * @return array|false The BODYSTRUCTURE as tokens, or false when the server didn't return it
+	 * @throws Exception
+	 */
+	private function getBodyStructure(): array|false {
 
 		// may also have been set by Mailbox when it fetched the message
-		if (!isset($this->bodyStructureStr)) {
+		if (!isset($this->bodyStructure)) {
 			$this->mailbox->select();
 
-			$conn = $this->mailbox->getConnection();
-			$conn->sendCommand("UID FETCH " . $this->uid . " BODYSTRUCTURE");
-			$response = $conn->getResponse();
-
-			if (!isset($response['data'][0][0])) {
-				return false;
+			$result = $this->mailbox->getConnection()->execute("UID FETCH " . $this->uid . " BODYSTRUCTURE");
+			foreach ($result->find('FETCH') as $response) {
+				$items = $response->getFetchItems();
+				if (isset($items['BODYSTRUCTURE']) && is_array($items['BODYSTRUCTURE']) && (int) ($items['UID'] ?? $this->uid) === $this->uid) {
+					$this->bodyStructure = $items['BODYSTRUCTURE'];
+				}
 			}
 
-			$this->bodyStructureStr = $response['data'][0][0];
+			if (!isset($this->bodyStructure)) {
+				return false;
+			}
 		}
 
-		return $this->bodyStructureStr;
+		return $this->bodyStructure;
 	}
 
 	/**
@@ -200,7 +206,7 @@ class Message extends Model {
 	 */
 	public function getStructure(): Structure|false {
 		if (!isset($this->structure)) {
-			$struct = $this->getBodyStructureStr();
+			$struct = $this->getBodyStructure();
 			$this->structure = $struct ? new Structure($this, $struct) : false;
 		}
 
@@ -403,21 +409,24 @@ class Message extends Model {
 
 		$command = "UID FETCH " . $this->uid . " BODY" . ($peek ? '.PEEK' : '') . "[" . $partNumber . "]";
 
-		$conn = $this->mailbox->getConnection();
-		$conn->sendCommand($command);
-		$response = $conn->getResponse($streamer);
+		$result = $this->mailbox->getConnection()->execute($command, $streamer);
 
-		if (!$response['success']) {
-			throw new Exception("Could not fetch data: " . $conn->lastCommandStatus);
+		if (!$result->isOk()) {
+			throw new Exception("Could not fetch data: " . $result->getStatusText());
 		}
 
 		if (isset($streamer)) {
 			return true;
 		}
 
-		if (!isset($response['data'][0][0]) || !preg_match('/BODY\[[^\]]+\] "(.*)"/s', $response['data'][0][0], $matches)) {
-			return null;
+		// eg. * 1 FETCH (UID 1 BODY[1.2] {312}
+		foreach ($result->find('FETCH') as $response) {
+			foreach ($response->getFetchItems() as $name => $value) {
+				if (str_starts_with($name, 'BODY[')) {
+					return is_string($value) ? $value : null;
+				}
+			}
 		}
-		return $matches[1];
+		return null;
 	}
 }

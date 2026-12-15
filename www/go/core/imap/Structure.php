@@ -27,19 +27,10 @@ class Structure extends Model {
 
 	/**
 	 * @param Message $message The IMAP message it belongs to
-	 * @param string $structureString A FETCH response with the BODYSTRUCTURE
+	 * @param array $struct The BODYSTRUCTURE of a FETCH response as tokens, see {@see Tokenizer}
 	 */
-	public function __construct(private Message $message, string $structureString) {
-		$startpos = (int) strpos($structureString, "BODYSTRUCTURE");
-		$endpos = strpos($structureString, ' BODY[');
-		if (!$endpos) {
-			$cutString = substr($structureString, $startpos + 14);
-		} else {
-			$cutString = substr($structureString, $startpos + 14, $endpos - $startpos + 13);
-		}
-		$struct = $this->parseStructure($cutString);
-
-		$this->parts[] = is_array($struct[0])
+	public function __construct(private Message $message, array $struct) {
+		$this->parts[] = is_array($struct[0] ?? null)
 			? new MultiPart($message, "", $struct)
 			: new SinglePart($message, "1", $struct);
 	}
@@ -58,78 +49,6 @@ class Structure extends Model {
 	public function toArray(?array $properties = null): array
 	{
 		return array_map(fn(Part $part) => $part->toArray(), $this->parts);
-	}
-
-	/**
-	 * Parse a parenthesized list of the body structure into nested arrays of strings
-	 */
-	private function parseStructure(string $structStr): array {
-
-		$structStr = trim($structStr);
-
-		//cut off the outer parenthesis
-		$structStr = substr($structStr, 1, -1);
-
-		//makes parsing easier
-		$structStr = str_replace(')(', ') (', $structStr);
-
-		//I encountered ""Textual alternative to HTML part""
-		//so replace these double quotes
-		$structStr = preg_replace('/ ""(\w)/', ' "$1', $structStr);
-		$structStr = preg_replace('/(\w)"" /', '$1" ', $structStr);
-
-		$tokens = [];
-		$inQuotes = false;
-		$subLevel = 0;
-		$buffer = '';
-
-		foreach (str_split($structStr) as $char) {
-			switch ($char) {
-				case '"':
-					$inQuotes = !$inQuotes;
-					if ($subLevel != 0) {
-						$buffer .= $char;
-					}
-					break;
-
-				case '(':
-					if (!$inQuotes) {
-						$subLevel++;
-					}
-					$buffer .= $char;
-					break;
-
-				case ')':
-					if (!$inQuotes) {
-						$subLevel--;
-					}
-					$buffer .= $char;
-					break;
-
-				case ' ':
-					if ($subLevel == 0 && !$inQuotes) {
-						$tokens[] = $buffer;
-						$buffer = "";
-					} else {
-						$buffer .= $char;
-					}
-					break;
-
-				default:
-					$buffer .= $char;
-					break;
-			}
-		}
-
-		$tokens[] = $buffer;
-
-		foreach ($tokens as $i => $token) {
-			if (str_starts_with($token, '(')) {
-				$tokens[$i] = $this->parseStructure($token);
-			}
-		}
-
-		return $tokens;
 	}
 
 	/**

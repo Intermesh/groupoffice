@@ -84,10 +84,10 @@ class IMAPDetector extends Model {
 	public function detect(): bool {
 		foreach ($this->possibleServers() as $server) {
 			$connection = new Connection();
-			if ($response = $connection->connect($server, 143, false, 3)) {
+			if ($connection->connect($server, 143, false, 3)) {
 				$this->port = 143;
 				$this->hostname = $server;
-				if (str_contains($response, 'STARTTLS') && $connection->startTLS()) {
+				if ($connection->hasCapability('STARTTLS') && $connection->startTLS()) {
 					$this->encryption = 'tls';
 					return $this->tryLoginAndDisconnect($connection);
 				} else if ($this->allowInsecure) {

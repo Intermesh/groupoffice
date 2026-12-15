@@ -24,6 +24,10 @@ class Connection {
 	 */
 	private mixed $handle = null;
 
+	private ?StreamReader $reader = null;
+
+	private ?Tokenizer $tokenizer = null;
+
 	private bool $authenticated = false;
 	
 	const DEBUG_TYPE_IMAP = 'imap';
@@ -34,23 +38,16 @@ class Connection {
 	private bool $starttls = false;
 
 	/**
-	 * The capabilities, eg. "CAPABILITY IMAP4rev1 SORT QUOTA"
+	 * The capabilities in capitals, eg. ["IMAP4REV1", "SORT", "QUOTA"], or null when they aren't known yet
+	 *
+	 * @var string[]|null
 	 */
-	private ?string $capability = null;
+	private ?array $capabilities = null;
 
 	/**
 	 * the selected mailbox name
 	 */
 	private ?string $selectedMailbox = null;
-
-	/**
-	 * Set to the last reponse line.
-	 * 
-	 * eg. 
-	 * 
-	 * A3 OK Status completed
-	 */
-	public string|false|null $lastCommandStatus = null;
 
 	public ?string $connectError = null;
 
@@ -59,15 +56,26 @@ class Connection {
 	private int $commandCount = 0;
 
 	/**
+	 * Seconds to wait for data from the server before the connection counts as lost
+	 */
+	private float $readTimeout = 30;
+
+	/**
+	 * Seconds a whole response may take, or null for no limit
+	 */
+	private ?float $responseTimeLimit = null;
+
+	/**
 	 * Connects to the IMAP server
 	 * 
 	 * @param string $server eg. imap.example.com
 	 * @param int $port The port to connect to
 	 * @param bool $ssl Use SSL encryption. Use {@see startTLS()} for TLS encryption
 	 * @param int $timeout The connection timeout
-	 * @return string|false The greeting of the server, or false when the connection failed
+	 * @return Response|false The greeting of the server, or false when the connection failed or the server refused it,
+	 *   with the reason in {@see $connectError}
 	 */
-	public function connect(string $server, int $port = 143, bool $ssl = false, int $timeout = 25, bool $ignoreInvalidCertificates = false): string|false
+	public function connect(string $server, int $port = 143, bool $ssl = false, int $timeout = 25, bool $ignoreInvalidCertificates = false): Response|false
 	{
 		$contextOptions = [];
 		if ($ignoreInvalidCertificates) {
@@ -83,19 +91,90 @@ class Connection {
 
 		go()->debug("Connection to " . $remote);
 
+		$handle = null;
 		try {
-			$this->handle = stream_socket_client($remote, $this->connectErrorNo, $this->connectError, $timeout, STREAM_CLIENT_CONNECT, $streamContext);
+			$handle = stream_socket_client($remote, $this->connectErrorNo, $this->connectError, $timeout, STREAM_CLIENT_CONNECT, $streamContext);
 		} catch (ErrorException $e) {
 			go()->debug($e->getMessage());
 		}
 
-		if (!is_resource($this->handle)) {
-			$this->handle = null;
+		if (!is_resource($handle)) {
 			go()->debug("Connection to " . $remote . " failed " . $this->connectError);
 			return false;
-		}		
-	
-		return fgets($this->handle, 8192);
+		}
+
+		$this->attach($handle);
+
+		try {
+			$greeting = $this->readGreeting($timeout);
+		} catch (ConnectionLostException|TimeLimitException|ParseException $e) {
+			// for example a server that accepts the connection but doesn't speak IMAP
+			$this->connectError = $e->getMessage();
+			go()->debug("Connection to " . $remote . " failed " . $this->connectError);
+			return false;
+		}
+		$this->debugResponse($greeting);
+
+		if ($greeting->status === 'BYE' || !$greeting->isStatus()) {
+			$this->connectError = $greeting->text;
+			$this->closeSocket();
+			return false;
+		}
+
+		$this->authenticated = $greeting->status === 'PREAUTH';
+		$this->captureCapabilities($greeting);
+
+		return $greeting;
+	}
+
+	/**
+	 * Read the greeting, which may not take longer than the connection timeout
+	 *
+	 * @throws ConnectionLostException|TimeLimitException|ParseException
+	 */
+	private function readGreeting(int $timeout): Response
+	{
+		$this->reader->setDeadline(microtime(true) + $timeout);
+		try {
+			return $this->tokenizer->readResponse();
+		} catch (ConnectionLostException|TimeLimitException|ParseException $e) {
+			$this->closeSocket();
+			throw $e;
+		} finally {
+			$this->reader?->setDeadline(null);
+		}
+	}
+
+	/**
+	 * Use a connected socket
+	 *
+	 * @param resource $handle
+	 */
+	private function attach(mixed $handle): void
+	{
+		$this->handle = $handle;
+		$this->reader = new StreamReader($handle, $this->readTimeout);
+		$this->tokenizer = new Tokenizer($this->reader);
+	}
+
+	/**
+	 * Set the seconds to wait for data from the server before the connection counts as lost. Use it before
+	 * {@see connect()}.
+	 */
+	public function setReadTimeout(float $seconds): void
+	{
+		$this->readTimeout = $seconds;
+	}
+
+	/**
+	 * Set the seconds a whole response may take, for example to stop a slow search, or null for no limit
+	 *
+	 * The connection is closed when a response takes longer, because the rest of it would arrive as the answer to the
+	 * next command.
+	 */
+	public function setResponseTimeLimit(?float $seconds): void
+	{
+		$this->responseTimeLimit = $seconds;
 	}
 
 	/**
@@ -105,10 +184,7 @@ class Connection {
 	 */
 	public function startTLS(): bool
 	{
-		$this->sendCommand("STARTTLS");
-		$response = $this->getResponse();
-
-		if (!$response['success']) {
+		if (!$this->execute("STARTTLS")->isOk()) {
 			return false;
 		}
 
@@ -119,7 +195,7 @@ class Connection {
 		go()->debug("TLS Crypto enabled");
 
 		// the server may announce other capabilities on the encrypted connection
-		$this->capability = null;
+		$this->capabilities = null;
 		$this->starttls = true;
 		
 		return true;
@@ -133,14 +209,24 @@ class Connection {
 	 */
 	public function disconnect(): bool
 	{
-		if (!is_resource($this->handle)) {
+		if (!$this->isConnected()) {
 			return false;
 		}
 
-		$this->sendCommand("LOGOUT");
-		$this->authenticated = false;
-		$this->getResponse();
+		try {
+			$this->execute("LOGOUT");
+		} catch (ConnectionLostException) {
+			// the server may close the connection right after its BYE
+		}
+		$this->closeSocket();
 		return true;
+	}
+
+	/**
+	 * Whether there is a connection to the server
+	 */
+	public function isConnected(): bool {
+		return is_resource($this->handle);
 	}
 
 	/**
@@ -159,63 +245,69 @@ class Connection {
 	 */
 	public function authenticate(string $username, string $password): bool {
 
-		$this->sendCommand('LOGIN "' . Utils::escape($username) . '" "' . Utils::escape($password) . '"');
+		$result = $this->execute('LOGIN "' . Utils::escape($username) . '" "' . Utils::escape($password) . '"');
 
-		$response = $this->getResponse();
-		
-		//returns A1 OK lastly on success
-		$this->authenticated = (bool) $response['success'];
-		
-		// eg. A1 OK [CAPABILITY IMAP4rev1 SORT] Logged in
-		if ($this->authenticated && is_string($response['status']) && ($startpos = strpos($response['status'], 'CAPABILITY')) !== false) {
-			$endpos = strpos($response['status'], ']', $startpos);
-			if ($endpos) {
-				$this->capability = substr($response['status'], $startpos, $endpos - $startpos);
-			}
+		$this->authenticated = $result->isOk();
+
+		if ($this->authenticated) {
+			// eg. A1 OK [CAPABILITY IMAP4rev1 SORT] Logged in. Without it, they're asked again when needed.
+			$this->capabilities = null;
+			$this->captureCapabilities($result->status, ...$result->responses);
 		}
 
 		return $this->authenticated;
-	}	
+	}
+
+	/**
+	 * Take the capabilities from a CAPABILITY response or response code
+	 */
+	private function captureCapabilities(Response ...$responses): void {
+		foreach ($responses as $response) {
+			if ($response->getName() === 'CAPABILITY') {
+				$tokens = $response->tokens;
+			} else if ($response->getCodeName() === 'CAPABILITY') {
+				$tokens = $response->code;
+			} else {
+				continue;
+			}
+			$this->capabilities = array_values(array_map('strtoupper', array_filter(array_slice($tokens, 1), 'is_string')));
+		}
+	}
 	
 	/**
-	 * Get the capabilities of the IMAP server. Useful to determine if the
-	 * IMAP server supports server side sorting.
+	 * Get the capabilities of the IMAP server
 	 *
-	 * @return string eg. "CAPABILITY IMAP4rev1 SORT QUOTA"
+	 * @return string[] In capitals, eg. ["IMAP4REV1", "SORT", "QUOTA", "AUTH=PLAIN"]
 	 * @throws Exception
 	 */
-	public function getCapability(): string {
-		if (!isset($this->capability)) {
-			$this->sendCommand("CAPABILITY");
-			$response = $this->getResponse();
-
-			// eg. * CAPABILITY IMAP4rev1 SORT QUOTA
-			$lines = array_merge(...$response['data']);
-			$this->capability = trim(implode(' ', array_map(fn(string $line) => preg_replace('/^\* /', '', $line), $lines)));
-		}		
+	public function getCapabilities(): array {
+		if (!isset($this->capabilities)) {
+			$this->captureCapabilities(...$this->execute("CAPABILITY")->responses);
+		}
 		
-		return $this->capability;
+		return $this->capabilities ?? [];
 	}
 
 	/**
 	 * Check if the IMAP server has a particular capability.
-	 * eg. QUOTA, ACL, LIST-EXTENDED etc.
+	 * eg. QUOTA, ACL, THREAD=REFERENCES
 	 *
 	 * @throws Exception
 	 */
 	public function hasCapability(string $str): bool {
-		return stripos($this->getCapability(), $str) !== false;
+		return in_array(strtoupper($str), $this->getCapabilities(), true);
 	}
 	
 	/**
 	 * Send command to IMAP
 	 * 
-	 * eg. sendCommand("STATUS INBOX");
+	 * Read the answer with {@see getResponse()}, or use {@see execute()} to do both.
 	 * 
-	 * @param string $command The command without tag and CRLF
+	 * @param string $command The command without tag and CRLF, eg. STATUS "INBOX" (MESSAGES)
+	 * @return string The tag of the command, eg. "A3"
 	 * @throws Exception
 	 */
-	public function sendCommand(string $command): bool {
+	public function sendCommand(string $command): string {
 
 		// Values like the username, password and mailbox names are put into commands. A CR, LF or NUL in such a
 		// value would end the command and start a new one (IMAP command injection).
@@ -227,7 +319,21 @@ class Connection {
 
 		go()->debug('> ' . $tag . ' ' . self::maskCommand($command));
 
-		return $this->fputs($tag . ' ' . $command . "\r\n");
+		$this->fputs($tag . ' ' . $command . "\r\n");
+
+		return $tag;
+	}
+
+	/**
+	 * Send a command and read the answer
+	 *
+	 * @param string $command The command without tag and CRLF, eg. STATUS "INBOX" (MESSAGES)
+	 * @param Streamer|null $streamer Stream the body parts of a FETCH response to this, instead of keeping them in memory
+	 * @throws Exception
+	 */
+	public function execute(string $command, ?Streamer $streamer = null): CommandResponse {
+		$this->sendCommand($command);
+		return $this->getResponse($streamer);
 	}
 
 	/**
@@ -244,151 +350,143 @@ class Connection {
 	/**
 	 * Write data to the IMAP stream
 	 * 
-	 * @throws Exception When the connection is lost
+	 * @throws ConnectionLostException When the connection is lost
 	 */
 	public function fputs(string $str): bool {
 		if (!is_resource($this->handle) || !@fputs($this->handle, $str)) {
-			throw new Exception("Lost connection");
+			$this->closeSocket();
+			throw new ConnectionLostException("Lost the connection to the IMAP server");
 		}		
 		return true;
 	}
-	
+
 	/**
-	 * Reads a single line from the IMAP server
+	 * Wait until the server is ready for the data of a literal, after a command that ends with {size}
 	 *
-	 * @param int $length See {@see fgets()}
-	 * @return string|false False when nothing could be read
+	 * @return bool False when the server refused the command; its answer was read
+	 * @throws Exception
 	 */
-	public function readLine(int $length = 8192, bool $debug = true): string|false {
-		if ($length == 0) {
-			return '';
+	public function waitForContinuation(): bool {
+		while (true) {
+			$response = $this->readResponse();
+			if ($response->type === ResponseType::Continuation) {
+				return true;
+			}
+			if ($response->type === ResponseType::Tagged) {
+				return false;
+			}
 		}
-
-		if (!is_resource($this->handle)) {
-			return false;
-		}
-		
-		$line = fgets($this->handle, $length);
-
-		if ($debug) {
-			go()->debug('< ' . $line);	
-		}
-
-		return $line;
 	}
 
 	/**
-	 * Returns text response in array
+	 * Read the answer to the last command
 	 * 
-	 * @param Streamer|null $streamer Optionally a Streamer object can be passed to stream literal data to a file or
-	 *   output for memory efficiency.
-	 * @return array IMAP server response
-	 * 
-	 * ```````````````````````````````````````````````````````````````````````````
-	 * [
-	 *   'success'=>true, //Was the command successful?
-	 *   'status'=>'A3 OK Status completed'
-	 *   'data'=>[] //lines returned by IMAP
-	 * ]
-	 * ```````````````````````````````````````````````````````````````````````````
-	 *
-	 * @throws Exception When the connection breaks off in a literal
+	 * @param Streamer|null $streamer Stream the body parts of a FETCH response to this, instead of keeping them in memory
+	 * @throws ConnectionLostException When the connection broke off or the server ended the session. The socket is closed.
+	 * @throws TimeLimitException When the response took longer than {@see setResponseTimeLimit()}. The socket is closed.
+	 * @throws ParseException When the response isn't valid IMAP. The socket is closed.
 	 */
-	public function getResponse(?Streamer $streamer = null): array {
+	public function getResponse(?Streamer $streamer = null): CommandResponse {
 
-		$response = [];
+		$tag = 'A' . $this->commandCount;
 		$responses = [];
-		
-		$lastCommandTag = 'A' . $this->commandCount . ' ';
+		$bye = null;
 
-		$data = "";
-		$success = null;
-		
-		do {
-			$chunk = $this->readLine();
-			$commandEnd = $chunk === false || str_starts_with($chunk, $lastCommandTag);
-			
-			if ($commandEnd) {
-				if (!empty($data)) {
-					$response[] = trim($data);
+		if (isset($streamer)) {
+			$this->tokenizer?->setLiteralHandler(function (int $size, string $attribute) use ($streamer): ?\Closure {
+				if (!preg_match('/^(BODY|BINARY)\[/i', $attribute)) {
+					return null;
+				}
+				return function (string $data) use ($streamer): void {
+					$streamer->put($data);
+				};
+			});
+		}
+		$this->reader?->setDeadline(isset($this->responseTimeLimit) ? microtime(true) + $this->responseTimeLimit : null);
+
+		try {
+			while (true) {
+				$response = $this->readResponse();
+				if ($response->type === ResponseType::Tagged && $response->tag === $tag) {
+					break;
+				}
+				if ($response->type !== ResponseType::Untagged) {
+					go()->debug("Unexpected IMAP response while waiting for " . $tag);
+					continue;
+				}
+				if ($response->status === 'BYE') {
+					$bye = $response;
 				}
 				$responses[] = $response;
-				$response = [];
-
-				$success = $chunk !== false && stripos($chunk, $lastCommandTag . 'OK') !== false;
-				$this->lastCommandStatus = $chunk;
-			} else {
-				if (str_starts_with($chunk, '*') && !empty($data)) {
-					//untagged response
-					$response[] = trim($data);
-					$responses[] = $response;
-					$response = [];
-					$data = "";
-				}
-
-				//check for literal {<SIZE>}
-				$trimmedData = trim($chunk);
-
-				if (str_ends_with($trimmedData, '}') && ($startpos = strrpos($trimmedData, ' {'))) {
-					$size = substr($trimmedData, $startpos + 2, -1);
-					$chunk = substr(rtrim($chunk), 0, -(strlen($size) + 2));
-					$chunk .= '"' . $this->getLiteralDataResponse((int) $size, $streamer) . '"';
-				}
-				
-				$data .= $chunk;
 			}
-		} while (!$commandEnd);
-
-		return ['success' => $success, 'status' => $this->lastCommandStatus, 'data' => $responses];
-	}
-
-	/**
-	 * Read literal data, like an attachment
-	 * 
-	 * Optionally a Streamer object can be passed to stream it to a file or output for memory efficiency.
-	 * 
-	 * eg.:
-	 * 
-	 * A12 UID FETCH 13 BODY.PEEK[1.2]
-	 * * 13 FETCH (UID 13 BODY[1.2] {312}
-	 * <html>
-	 * .. more data...
-	 * </html>
-	 * )
-	 * 
-	 * @param int $size The size of the literal in bytes
-	 * @return string|true The data, or true when it was streamed
-	 * @throws Exception When the connection breaks off before the end of the literal
-	 */
-	private function getLiteralDataResponse(int $size, ?Streamer $streamer = null): string|true {
-
-		go()->debug('< .. DATA OMITTED FROM LOG ...');	
-
-		$readLength = 0;
-		$data = "";
-
-		while ($readLength < $size) {
-			// fgets() reads length - 1 bytes, so read one more than what is left
-			$line = $this->readLine(min(8192, $size - $readLength) + 1, false);
-			if ($line === false) {
-				$this->closeSocket();
-				throw new Exception("The connection broke off after " . $readLength . " of " . $size . " bytes of a literal");
+		} catch (ConnectionLostException $e) {
+			if (isset($bye)) {
+				throw new ConnectionLostException("The IMAP server ended the session: " . $bye->text, 0, $e);
 			}
-
-			$readLength += strlen($line);
-
-			if (isset($streamer)) {
-				$streamer->put($line);
-			} else {
-				$data .= $line;
-			}
+			throw $e;
+		} finally {
+			$this->tokenizer?->setLiteralHandler(null);
+			$this->reader?->setDeadline(null);
 		}
 
 		if (isset($streamer)) {
+			// some servers send a part as a quoted string instead of a literal
+			foreach ($responses as $fetch) {
+				foreach ($fetch->getFetchItems() as $name => $value) {
+					if (is_string($value) && preg_match('/^(BODY|BINARY)\[/', $name)) {
+						$streamer->put($value);
+					}
+				}
+			}
 			$streamer->finish();
-			return true;
 		}
-		return $data;
+
+		return new CommandResponse($responses, $response);
+	}
+
+	/**
+	 * Read one response
+	 *
+	 * @throws ConnectionLostException|TimeLimitException|ParseException The socket is closed
+	 */
+	private function readResponse(): Response {
+		if (!isset($this->tokenizer)) {
+			throw new ConnectionLostException("There is no connection to the IMAP server");
+		}
+		try {
+			$response = $this->tokenizer->readResponse();
+		} catch (ConnectionLostException|TimeLimitException|ParseException $e) {
+			$this->closeSocket();
+			throw $e;
+		}
+		$this->debugResponse($response);
+		return $response;
+	}
+
+	private function debugResponse(Response $response): void {
+		if (!go()->getDebugger()->enabled) {
+			return;
+		}
+		$line = $response->type === ResponseType::Continuation ? '+' : $response->tag;
+		if ($response->isStatus()) {
+			$line .= ' ' . $response->status . (isset($response->code) ? ' [' . self::formatTokens($response->code) . ']' : '');
+		} else if ($response->tokens) {
+			$line .= ' ' . self::formatTokens($response->tokens);
+		}
+		go()->debug('< ' . $line . ($response->text !== '' ? ' ' . $response->text : ''));
+	}
+
+	/**
+	 * Show tokens for the debug log, without the data of literals
+	 */
+	private static function formatTokens(array $tokens): string {
+		return implode(' ', array_map(fn(mixed $token) => match (true) {
+			is_array($token) => '(' . self::formatTokens($token) . ')',
+			$token === null => 'NIL',
+			$token instanceof StreamedLiteral => '{' . $token->size . ' bytes streamed}',
+			strlen($token) > 200 || str_contains($token, "\n") => '{' . strlen($token) . ' bytes}',
+			default => $token
+		}, $tokens));
 	}
 
 	/**
@@ -396,11 +494,15 @@ class Connection {
 	 */
 	private function closeSocket(): void
 	{
+		$this->reader?->close();
 		if (is_resource($this->handle)) {
 			@fclose($this->handle);
 		}
 		$this->handle = null;
+		$this->reader = null;
+		$this->tokenizer = null;
 		$this->authenticated = false;
+		$this->selectedMailbox = null;
 	}
 
 	private function commandNumber(): int {
@@ -420,19 +522,22 @@ class Connection {
 			return false;
 		}
 
-		$this->sendCommand('GETQUOTAROOT "INBOX"');
-		$res = $this->getResponse();
-		if (!$res['success']) {
+		$result = $this->execute('GETQUOTAROOT "INBOX"');
+		if (!$result->isOk()) {
 			return false;
 		}
 
-		foreach ($res['data'] as $response) {
-			foreach ($response as $line) {
-				// eg. * QUOTA "" (STORAGE 10 512)
-				if (preg_match('/\(.*STORAGE\s+(\d+)\s+(\d+)/i', $line, $matches)) {
+		foreach ($result->find('QUOTA') as $response) {
+			// eg. * QUOTA "" (STORAGE 10 512)
+			$resources = $response->tokens[2] ?? null;
+			if (!is_array($resources)) {
+				continue;
+			}
+			for ($i = 0, $c = count($resources); $i + 2 < $c; $i += 3) {
+				if (is_string($resources[$i]) && strtoupper($resources[$i]) === 'STORAGE') {
 					return [
-						'usage' => (int) $matches[1],
-						'limit' => (int) $matches[2]
+						'usage' => (int) $resources[$i + 1],
+						'limit' => (int) $resources[$i + 2]
 					];
 				}
 			}
@@ -443,19 +548,15 @@ class Connection {
 	/**
 	 * Select a mailbox on the server
 	 * 
-	 * @return array {@see getResponse()}
 	 * @throws Exception
 	 */
-	public function selectMailbox(string $name): array {
-		$this->sendCommand('SELECT "' . Utils::escape(Utils::utf7Encode($name)) . '"');
+	public function selectMailbox(string $name): CommandResponse {
+		$result = $this->execute('SELECT "' . Utils::escape(Utils::utf7Encode($name)) . '"');
 
-		$responses = $this->getResponse();
-
-		if ($responses['success']) {
-			$this->selectedMailbox = $name;
-		}
+		// a failed SELECT closes the mailbox that was selected
+		$this->selectedMailbox = $result->isOk() ? $name : null;
 		
-		return $responses;
+		return $result;
 	}
 
 	/**
@@ -464,15 +565,13 @@ class Connection {
 	 * @throws Exception
 	 */
 	public function unselectMailbox(): bool {
-		$this->sendCommand('UNSELECT');
+		$result = $this->execute('UNSELECT');
 
-		$response = $this->getResponse();
-
-		if ($response['success']) {
+		if ($result->isOk()) {
 			$this->selectedMailbox = null;
 		}
 
-		return (bool) $response['success'];
+		return $result->isOk();
 	}
 
 	/**
@@ -501,12 +600,10 @@ class Connection {
 	 */
 	public function createMailbox(string $name, bool $subscribe = true): Mailbox {
 	
-		$this->sendCommand('CREATE "' . Utils::escape(Utils::utf7Encode($name)) . '"');
-
-		$response = $this->getResponse();
+		$result = $this->execute('CREATE "' . Utils::escape(Utils::utf7Encode($name)) . '"');
 		
-		if (!$response['success']) {
-			throw new Exception((string) $response['status']);
+		if (!$result->isOk()) {
+			throw new Exception($result->getStatusText());
 		}
 		
 		$mailbox = Mailbox::findByName($this, $name);

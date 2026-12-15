@@ -39,6 +39,65 @@ class MailboxTest extends TestCase
 		$this->assertReplayComplete();
 	}
 
+	/**
+	 * Names with quotes, brackets and spaces, and a backslash as delimiter
+	 */
+	public function testMailboxNamesThatNeedQuoting(): void
+	{
+		$connection = $this->login(fn() => array_merge(
+			$this->command('LIST "" "%"', "* LIST (\\HasNoChildren) \"\\\\\" \"Say \\\"hi\\\" (now)\"\r\n* LIST (\\HasChildren \\Noselect) \"\\\\\" \"[Gmail]\"\r\n* LIST () \"\\\\\" {9}\r\nLit\"eral)\r\n"),
+		));
+		$mailboxes = $connection->getMailboxes(false);
+		$this->assertSame(['Say "hi" (now)', '[Gmail]', 'Lit"eral)'], array_map(fn(Mailbox $m) => $m->getName(), $mailboxes));
+		$this->assertTrue($mailboxes[1]->getNoSelect());
+		$this->assertFalse($mailboxes[0]->getNoSelect());
+		$this->assertReplayComplete();
+	}
+
+	/**
+	 * Gmail sends the items in another order and the body structure in capitals
+	 */
+	public function testGmailFetch(): void
+	{
+		$headers = "Subject: \"Quoted\" (subject) BODY[1] \"x\"\r\nFrom: alice@example.com\r\nDate: Fri, 02 Jan 2026 04:05:06 +0000\r\n\r\n";
+		$connection = $this->login(fn() => array_merge(
+			$this->command('SELECT "INBOX"', self::SELECTED),
+			$this->command('UID FETCH 1 (FLAGS INTERNALDATE RFC822.SIZE BODYSTRUCTURE BODY.PEEK[HEADER.FIELDS (' . self::HEADER_FIELDS . ')])',
+				"* 1 FETCH (X-GM-LABELS (\"\\\\Important\") UID 1 RFC822.SIZE 335 INTERNALDATE \"02-Jan-2026 03:04:05 +0000\" FLAGS (\\Seen) " .
+				"BODYSTRUCTURE (\"TEXT\" \"PLAIN\" (\"CHARSET\" \"us-ascii\") NIL NIL \"7BIT\" 54 2 NIL NIL NIL) " .
+				"BODY[HEADER.FIELDS (" . self::HEADER_FIELDS . ")] {" . strlen($headers) . "}\r\n$headers MODSEQ (221095))\r\n"),
+		));
+		$message = $this->inbox($connection)->getMessage(1);
+		$this->assertSame('"Quoted" (subject) BODY[1] "x"', $message->subject);
+		$this->assertSame(['\\Seen'], $message->flags);
+		$this->assertSame(335, $message->size);
+		$this->assertSame('alice@example.com', $message->from->getEmail());
+
+		$part = $message->getStructure()->getParts()[0];
+		$this->assertInstanceOf(SinglePart::class, $part);
+		$this->assertSame(['text', 'plain', 'us-ascii', '7bit', 54], [$part->type, $part->subtype, $part->params['charset'], $part->encoding, $part->size]);
+		$this->assertReplayComplete();
+	}
+
+	/**
+	 * A file named "NIL" or with ")(" in its name
+	 */
+	public function testAttachmentNames(): void
+	{
+		$structure = '("text" "plain" ("charset" "utf-8") NIL NIL "7bit" 5 1 NIL NIL NIL NIL)' .
+			'("application" "pdf" ("name" "NIL") NIL NIL "base64" 10 NIL ("attachment" ("filename" "NIL")) NIL NIL)' .
+			'("application" "pdf" ("name" "a)(b.pdf") NIL "Report \\"2026\\"" "base64" 10 NIL ("attachment" ("filename" "a)(b.pdf")) NIL NIL) "mixed" ("boundary" "b1") NIL NIL NIL';
+		$connection = $this->login(fn() => array_merge(
+			$this->command('SELECT "INBOX"', self::SELECTED),
+			$this->command('UID FETCH 1 BODYSTRUCTURE', "* 1 FETCH (UID 1 BODYSTRUCTURE ($structure))\r\n"),
+		));
+		$attachments = $this->inbox($connection)->getMessage(1, true)->getAttachments();
+		$this->assertSame(['NIL', 'a)(b.pdf'], array_map(fn(Part $part) => $part->getFilename(), $attachments));
+		$this->assertSame(['2', '3'], array_map(fn(Part $part) => $part->partNumber, $attachments));
+		$this->assertSame('Report "2026"', $attachments[1]->description);
+		$this->assertReplayComplete();
+	}
+
 	public function testCreateRenameAndDelete(): void
 	{
 		$connection = $this->login(fn() => array_merge(
@@ -173,6 +232,26 @@ class MailboxTest extends TestCase
 		$this->assertReplayComplete();
 	}
 
+	/**
+	 * Some servers send a part as a quoted string instead of a literal (3f1fb842e)
+	 */
+	public function testQuotedPartIsStreamed(): void
+	{
+		$data = "binary \x00\xff data";
+		$structure = '("text" "plain" ("charset" "utf-8") NIL NIL "7bit" 5 1 NIL NIL NIL NIL)("application" "octet-stream" ("name" "a.bin") NIL NIL "base64" 20 NIL ("attachment" ("filename" "a.bin")) NIL NIL) "mixed" ("boundary" "b1") NIL NIL NIL';
+		$connection = $this->login(fn() => array_merge(
+			$this->command('SELECT "INBOX"', self::SELECTED),
+			$this->command('UID FETCH 1 BODYSTRUCTURE', "* 1 FETCH (UID 1 BODYSTRUCTURE ($structure))\r\n"),
+			$this->command('UID FETCH 1 BODY.PEEK[2]', "* 1 FETCH (UID 1 BODY[2] \"" . base64_encode($data) . "\")\r\n"),
+		));
+		$attachment = $this->inbox($connection)->getMessage(1, true)->getAttachments()[0];
+		$fp = fopen('php://memory', 'w+');
+		$attachment->output($fp);
+		rewind($fp);
+		$this->assertSame($data, stream_get_contents($fp));
+		$this->assertReplayComplete();
+	}
+
 	public function testSearchFlagsCopyMoveAndDelete(): void
 	{
 		$connection = $this->login(fn() => array_merge(
@@ -245,9 +324,10 @@ class MailboxTest extends TestCase
 	{
 		$connection = $this->login(fn() => array_merge(
 			$this->command('SELECT "INBOX"', self::SELECTED),
-			$this->command('UID THREAD REFERENCES UTF-8 ALL', "* THREAD (1)(2 3)(4 (5)(6 7))\r\n"),
+			$this->command('UID THREAD REFERENCES UTF-8 ALL', "* THREAD (1)(2 3)(4 (5)(6 7))((8)(9 10))\r\n"),
 		));
-		$this->assertSame([1 => ['1'], 2 => ['3', '2'], 4 => ['7', '6', '5', '4']], $this->inbox($connection)->threadSort());
+		// 8 and 9 have no parent in the mailbox, but they are one thread
+		$this->assertSame([1 => ['1'], 2 => ['3', '2'], 4 => ['7', '6', '5', '4'], 8 => ['10', '9', '8']], $this->inbox($connection)->threadSort());
 		$this->assertReplayComplete();
 	}
 }

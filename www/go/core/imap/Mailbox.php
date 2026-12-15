@@ -104,11 +104,10 @@ class Mailbox extends Model {
 	public function setName(string $newName): bool {
 		$command = 'RENAME "' . Utils::escape(Utils::utf7Encode($this->name)) . '" "' . Utils::escape(Utils::utf7Encode($newName)) . '"';
 
-		$this->connection->sendCommand($command);
-		$response = $this->connection->getResponse();
+		$result = $this->connection->execute($command);
 
-		if (!$response['success']) {
-			throw new Exception($response['status']);
+		if (!$result->isOk()) {
+			throw new Exception($result->getStatusText());
 		}
 
 		$this->name = $newName;
@@ -179,37 +178,34 @@ class Mailbox extends Model {
 
 		$cmd = 'LIST "' . Utils::escape(Utils::utf7Encode($reference)) . '" "' . Utils::escape(Utils::utf7Encode($name)) . '"';
 
-		$connection->sendCommand($cmd);
-		$response = $connection->getResponse();
+		$result = $connection->execute($cmd);
+		$list = $result->find('LIST');
 
-		if (!$response['success'] || !isset($response['data'][0][0])) {
+		if (!$result->isOk() || !isset($list[0])) {
 			return false;
 		}
 
-		return self::createFromImapListResponse($connection, $response['data'][0][0]);
+		return self::createFromListResponse($connection, $list[0]);
 	}
 
 	/**
-	 * Create a mailbox from a line of a LIST or LSUB response
+	 * Create a mailbox from a LIST or LSUB response
 	 *
-	 * @param string $responseLine eg. * LIST (\HasNoChildren) "/" Trash
+	 * @param Response $response eg. * LIST (\HasNoChildren) "/" Trash
 	 */
-	private static function createFromImapListResponse(Connection $connection, string $responseLine): Mailbox {
+	private static function createFromListResponse(Connection $connection, Response $response): Mailbox {
 
-		$lineParts = str_getcsv($responseLine, ' ', '"', "");
+		// eg. ["LIST", ["\HasNoChildren"], "/", "Trash"]
+		[, $flags, $delimiter, $name] = $response->tokens + [null, [], null, ''];
 
 		$mailbox = new Mailbox($connection);
 
-		$mailbox->name = Utils::utf7Decode(array_pop($lineParts));
-		$mailbox->delimiter = array_pop($lineParts);
+		$mailbox->name = Utils::utf7Decode((string) $name);
+		$mailbox->delimiter = is_string($delimiter) ? $delimiter : null;
 
-		while ($part = array_pop($lineParts)) {
-			$flag = strtolower(trim($part, '\()'));
-			if ($flag == 'list' || $flag == 'lsub') {
-				break;
-			}
-			if (!empty($flag)) {
-				$mailbox->flags[] = $flag;
+		foreach (is_array($flags) ? $flags : [] as $flag) {
+			if (is_string($flag)) {
+				$mailbox->flags[] = strtolower(ltrim($flag, '\\'));
 			}
 		}
 
@@ -236,28 +232,20 @@ class Mailbox extends Model {
 
 		$cmd = 'STATUS "' . Utils::escape(Utils::utf7Encode($this->name)) . '" (' . implode(' ', $props) . ')';
 
-		$this->connection->sendCommand($cmd);
-		$response = $this->connection->getResponse();
+		$result = $this->connection->execute($cmd);
+		$response = $result->find('STATUS')[0] ?? null;
 
-		if (!$response['success'] || !isset($response['data'][0][0])) {
+		if (!$result->isOk() || !isset($response)) {
 			return false;
 		}
 
-		//remove mailbox name
-		$str = str_replace(Utils::escape(Utils::utf7Encode($this->name)), '', $response['data'][0][0]);
-		$parts = explode(' ', $str);
-
-		$status = ['mailbox' => $parts[1]];
-
-		for ($i = 3, $c = count($parts); $i < $c; $i++) {
-			$name = trim($parts[$i], ' ()');
-
-			$i++;
-			if (!isset($parts[$i]) || $parts[$i] === '') {
-				throw new Exception("Expected another part in the array: " . var_export($parts, true));
+		// eg. * STATUS INBOX (MESSAGES 3 UNSEEN 1)
+		$status = ['mailbox' => Utils::utf7Decode((string) ($response->tokens[1] ?? ''))];
+		$items = $response->tokens[2] ?? [];
+		for ($i = 0, $c = is_array($items) ? count($items) : 0; $i + 1 < $c; $i += 2) {
+			if (is_string($items[$i])) {
+				$status[strtolower($items[$i])] = (int) $items[$i + 1];
 			}
-
-			$status[strtolower($name)] = (int) trim($parts[$i], ' ()');
 		}
 
 		return $status;
@@ -357,134 +345,60 @@ class Mailbox extends Model {
 		$pattern = !isset($this->name) ? '%' : Utils::escape(Utils::utf7Encode($this->name . $this->delimiter)) . '%';
 
 		$cmd = $listCmd . ' "' . Utils::escape(Utils::utf7Encode($this->reference)) . '" "' . $pattern . '"';
-		$this->connection->sendCommand($cmd);
-		$response = $this->connection->getResponse();
+		$result = $this->connection->execute($cmd);
 
-		$mailboxes = [];
-		foreach ($response['data'] as $responseLine) {
-			if (isset($responseLine[0])) {
-				$mailboxes[] = self::createFromImapListResponse($this->connection, $responseLine[0]);
-			}
-		}
-
-		return $mailboxes;
+		return array_map(fn(Response $response) => self::createFromListResponse($this->connection, $response), $result->find($listCmd));
 	}
 
 	/**
 	 * Return the UIDs grouped by thread
 	 *
-	 * @return array<int|string, array> eg [1 => [1], 2 => [4, 3, 2]]: the UIDs of each thread, with the UID of the first
-	 *   message of the thread as key
+	 * A4 UID THREAD REFERENCES UTF-8 ALL
+	 * * THREAD (1)(2 3)(4 (5)(6 7))((8)(9))
+	 *
+	 * Messages that the server grouped without a parent, like 8 and 9, are one thread.
+	 *
+	 * @return array<int|string, string[]> eg [1 => ['1'], 2 => ['3', '2'], 4 => ['7', '6', '5', '4'], 8 => ['9', '8']]:
+	 *   the UIDs of each thread from high to low, with the first UID of the thread as key
 	 * @throws Exception
 	 */
 	public function threadSort(): array {
-		// A4 UID THREAD REFERENCES UTF-8 ALL
-		// * THREAD ((3)(9)(13 14)(15))(2)(1)((4)(5)(7))(6)(8)(10)(11)(12)(16 (17 19)(18))
-		// A4 OK Thread completed.
-
 		$this->select();
 
-		$this->connection->sendCommand('UID THREAD REFERENCES UTF-8 ALL');
-		$response = $this->connection->getResponse();
+		$result = $this->connection->execute('UID THREAD REFERENCES UTF-8 ALL');
 
-		$str = substr($response['data'][0][0] ?? '', 9); //Take off THREAD
-
-		return $this->parseThreadResponse($str);
-	}
-
-	/**
-	 * Parses:
-	 *
-	 * (11)(12)(16(17 19)(18))(20)
-	 *
-	 * Into: [11 => ['11'], 12 => ['12'], 16 => ['19', '18', '17', '16'], 20 => ['20']]
-	 *
-	 * With $recursive the threads are nested instead: [16 => [17 => [19 => []], 18 => []]]
-	 *
-	 * @param bool $recursive Nest the replies instead of listing all UIDs of a thread
-	 * @param int|string|false $highestLevelUid Every thread group has the highest level UID as group ID. The index of
-	 *   every uid to this group is set in {@see $threadUidIndex}
-	 */
-	private function parseThreadResponse(string $str, bool $recursive = false, int|string|false $highestLevelUid = false): array {
-
-		$str = str_replace([' )', ' ) ', ')', ' (', ' ( ', '( '], [')', ')', ')', '(', '(', '('], $str);
-
-		$tokens = str_split($str);
 		$threads = [];
-		$level = 0;
-		$closeLevels = 0;
-		$threadUid = "";
-		$subStr = "";
-
-		while (($token = array_shift($tokens)) !== null) {
-			switch ($token) {
-				case ' ':
-					$closeLevels++;
-					// no break: a space opens a level like a parenthesis
-
-				case '(':
-					$level++;
-
-					if ($level == 1) {
-						$threadUid = "";
-						while (($token = array_shift($tokens)) !== null && is_numeric($token)) {
-							$threadUid .= $token;
-						}
-
-						if ($threadUid !== "") {
-							$threads[$threadUid] = [];
-							$this->threadUidIndex[$threadUid] = $highestLevelUid ?: $threadUid;
-						} else {
-							//(11)(12)(16(17(19 22 23)(21))(18))(20)((24)(25))
-							//this happens with 24 and 25. They are grouped without a parent.
-							$level--;
-						}
-
-						if ($token !== null) {
-							array_unshift($tokens, $token);
-						}
-
-						$subStr = "";
-					} else {
-						$subStr .= $token;
-					}
-					break;
-
-				case ')':
-					$level -= $closeLevels;
-					$closeLevels = 0;
-
-					$level--;
-					if ($level == -1) {
-						//happens with extra ()
-						//((1)(9)(10(11)(12))(13)(14))(2)(3)(4)((5)(6(32)(33)))((7)(8))(34)(15 16 17(18 19(21 25 26 27(28)(31))(24))(20))(22)(23)((29)(30))
-						//happens on (2) here.
-						$level = 0;
-					}
-
-					$subStr .= $token;
-					if ($level == 0) {
-						if (!$recursive) {
-							preg_match_all('/\d+/', $subStr, $matches);
-
-							$threads[$threadUid] = array_merge([$threadUid], $matches[0]);
-							foreach ($threads[$threadUid] as $uid) {
-								$this->threadUidIndex[$uid] = $threadUid;
-							}
-
-							rsort($threads[$threadUid]);
-						} else {
-							$threads[$threadUid] = $this->parseThreadResponse($subStr, true, $highestLevelUid ?: $threadUid);
-						}
-					}
-					break;
-
-				default:
-					$subStr .= $token;
-					break;
+		foreach ($result->find('THREAD') as $response) {
+			foreach (array_slice($response->tokens, 1) as $thread) {
+				$uids = is_array($thread) ? self::flattenThread($thread) : [];
+				if (empty($uids)) {
+					continue;
+				}
+				$threadUid = $uids[0];
+				foreach ($uids as $uid) {
+					$this->threadUidIndex[$uid] = $threadUid;
+				}
+				rsort($uids);
+				$threads[$threadUid] = $uids;
 			}
 		}
 		return $threads;
+	}
+
+	/**
+	 * The UIDs of a thread in the order of the response
+	 *
+	 * @param array $thread eg. ["4", ["5"], ["6", "7"]]
+	 * @return string[] eg. ["4", "5", "6", "7"]
+	 */
+	private static function flattenThread(array $thread): array {
+		$uids = [];
+		array_walk_recursive($thread, function (mixed $uid) use (&$uids) {
+			if (is_string($uid)) {
+				$uids[] = $uid;
+			}
+		});
+		return $uids;
 	}
 
 	/**
@@ -563,13 +477,11 @@ class Mailbox extends Model {
 			return [];
 		}
 
-		$responses = $this->getMessageHeaders($this->parseUidSequence($uidSequence), $returnProperties, $changedSinceModSeq);
-
 		$messages = [];
-		foreach ($responses as $response) {
-			//when changedSince is given it may reply with: * OK [HIGHESTMODSEQ 1] Highest
-			if (isset($response[0]) && !str_starts_with($response[0], '* OK')) {
-				$messages[] = $this->createMessageFromImapResponse($response[0]);
+		foreach ($this->getMessageHeaders($this->parseUidSequence($uidSequence), $returnProperties, $changedSinceModSeq) as $response) {
+			$message = $this->createMessageFromFetchResponse($response);
+			if ($message) {
+				$messages[] = $message;
 			}
 		}
 
@@ -580,29 +492,51 @@ class Mailbox extends Model {
 	 * Create a message from a FETCH response
 	 *
 	 * eg. * 5803 FETCH (UID 5803 FLAGS (\Seen) INTERNALDATE "29-Oct-2010 19:35:58 +0200" RFC822.SIZE 160930
-	 * BODYSTRUCTURE (...) BODY[HEADER.FIELDS (SUBJECT FROM DATE)] "Date: Fri, 29 Oct 2010 16:19:22 +0200
+	 * BODYSTRUCTURE (...) BODY[HEADER.FIELDS (SUBJECT FROM DATE)] {67}
+	 * Date: Fri, 29 Oct 2010 16:19:22 +0200
 	 * From: info@example.com
-	 * Subject: Test"
+	 * Subject: Test
+	 * )
 	 *
+	 * @return Message|null Null for a FETCH response without UID, like a flag change that the server reports
 	 * @throws Exception
 	 */
-	private function createMessageFromImapResponse(string $data): Message {
+	private function createMessageFromFetchResponse(Response $response): ?Message {
 
-		//headers will be split off here
-		$start = (int) strpos($data, 'UID');
-		$end = strpos($data, 'BODY['); //match BODY[HEADER.FIELDS or BODYSTRUCTURE because they need different parsing
-		if ($end === false) {
-			$end = strlen($data);
+		$items = $response->getFetchItems();
+		if (!isset($items['UID'])) {
+			return null;
 		}
 
-		$attr = $this->parseFetchResponse(trim(substr($data, $start, $end - $start - 1)));
+		$attr = [];
+		foreach ($items as $name => $value) {
+			switch (true) {
+				case $name === 'FLAGS':
+					$attr['flags'] = is_array($value) ? array_values(array_filter($value, 'is_string')) : [];
+					break;
 
-		if (preg_match('/BODY\[[^\]]+\] "(.*)"/s', $data, $matches)) {
-			$attr = array_merge($attr, $this->parseHeaders(trim($matches[1])));
+				case $name === 'INTERNALDATE':
+					$attr['internaldate'] = new DateTime((string) $value);
+					$attr['internaldate']->setTimezone(new DateTimeZone("UTC"));
+					break;
+
+				case $name === 'RFC822.SIZE':
+					$attr['size'] = (int) $value;
+					break;
+
+				case $name === 'BODYSTRUCTURE':
+					if (is_array($value)) {
+						$attr['bodyStructure'] = $value;
+					}
+					break;
+
+				case str_starts_with($name, 'BODY[HEADER'):
+					$attr = array_merge($attr, $this->parseHeaders((string) $value));
+					break;
+			}
 		}
 
-		$message = new Message($this, $attr['uid']);
-		unset($attr['uid']);
+		$message = new Message($this, $items['UID']);
 
 		foreach ($attr as $prop => $value) {
 			if (in_array($prop, self::MIME_DECODE_ATTRIBUTES)) {
@@ -689,71 +623,6 @@ class Mailbox extends Model {
 	}
 
 	/**
-	 * Parse the part of a FETCH response before the headers
-	 *
-	 * @param string $response eg. UID 1 FLAGS (\Seen) INTERNALDATE "29-Oct-2010 19:35:58 +0200" RFC822.SIZE 160930
-	 * @throws Exception
-	 */
-	private function parseFetchResponse(string $response): array {
-
-		$attr = [];
-
-		$start = (int) strpos($response, 'UID');
-		$end = strpos($response, 'BODY'); //match BODY[HEADER.FIELDS or BODYSTRUCTURE because they need different parsing
-
-		if ($end === false) {
-			$end = strlen($response);
-		} else {
-			$end--; //Not sure about this!
-		}
-
-		if (str_contains($response, 'BODYSTRUCTURE')) {
-			$attr['bodyStructureStr'] = $response;
-		}
-
-		$arr = str_getcsv(trim(substr($response, $start, $end - $start)), ' ', '"', "");
-
-		for ($i = 0, $c = count($arr); $i < $c; $i++) {
-			$name = StringUtil::lowerCamelCasify($arr[$i]);
-
-			if (!isset($arr[$i + 1])) {
-				throw new Exception("Value not found for " . $name);
-			}
-			$value = $arr[$i + 1];
-
-			if ($name == 'rfc822.size') {
-				$name = 'size';
-				$value = (int) $value;
-			}
-
-			if (is_string($value) && str_starts_with($value, '(')) {
-				$values = [];
-				do {
-					$i++;
-					if (!isset($arr[$i])) {
-						go()->debug("Abnormal structure encountered: " . $response);
-						break;
-					}
-					$values[] = trim($arr[$i], '()');
-				} while (!str_ends_with($arr[$i], ')') && $i < $c);
-
-				// an empty list like FLAGS () has no values
-				$attr[$name] = array_values(array_filter($values, fn($v) => $v !== ''));
-			} else {
-				$attr[$name] = $value;
-				$i++;
-			}
-		}
-
-		if (isset($attr['internaldate'])) {
-			$attr['internaldate'] = new DateTime($attr['internaldate']);
-			$attr['internaldate']->setTimezone(new DateTimeZone("UTC"));
-		}
-
-		return $attr;
-	}
-
-	/**
 	 * Parse header fields into an array with the lower camel cased names as keys
 	 */
 	private function parseHeaders(string $headers): array {
@@ -809,12 +678,13 @@ class Mailbox extends Model {
 			return new Message($this, $uid);
 		}
 
-		$responses = $this->getMessageHeaders((string) $uid, $returnProperties);
-		if (empty($responses[0][0])) {
-			return false;
+		foreach ($this->getMessageHeaders((string) $uid, $returnProperties) as $response) {
+			$message = $this->createMessageFromFetchResponse($response);
+			if ($message && $message->uid === $uid) {
+				return $message;
+			}
 		}
-
-		return $this->createMessageFromImapResponse($responses[0][0]);
+		return false;
 	}
 
 	/**
@@ -825,27 +695,34 @@ class Mailbox extends Model {
 			return true;
 		}
 
-		$responses = $this->connection->selectMailbox($this->name);
-		if (!$responses['success']) {
+		$result = $this->connection->selectMailbox($this->name);
+		if (!$result->isOk()) {
 			return false;
 		}
 
-		foreach ($responses['data'] as $response) {
-			$line = $response[0] ?? '';
-			if (preg_match('/\* ([0-9]+) EXISTS/', $line, $matches)) {
-				$this->messagesCount = (int) $matches[1];
-			} elseif (preg_match('/\* ([0-9]+) RECENT/', $line, $matches)) {
-				$this->recent = (int) $matches[1];
-			} elseif (preg_match('/\* OK \[UIDVALIDITY ([0-9]+)\]/', $line, $matches)) {
-				$this->uidValidity = (int) $matches[1];
-			} elseif (preg_match('/\* OK \[UIDNEXT ([0-9]+)\]/', $line, $matches)) {
-				$this->uidNext = (int) $matches[1];
-			} elseif (preg_match('/\* OK \[HIGHESTMODSEQ ([0-9]+)\]/', $line, $matches)) {
-				$this->highestModSeq = (int) $matches[1];
-			}
+		foreach ($result->responses as $response) {
+			// eg. * 3 EXISTS
+			match ($response->getName()) {
+				'EXISTS' => $this->messagesCount = (int) $response->tokens[0],
+				'RECENT' => $this->recent = (int) $response->tokens[0],
+				default => null
+			};
 		}
 
+		// eg. * OK [UIDNEXT 4] Predicted next UID
+		$this->uidValidity = self::codeValue($result, 'UIDVALIDITY') ?? $this->uidValidity;
+		$this->uidNext = self::codeValue($result, 'UIDNEXT') ?? $this->uidNext;
+		$this->highestModSeq = self::codeValue($result, 'HIGHESTMODSEQ') ?? $this->highestModSeq;
+
 		return true;
+	}
+
+	/**
+	 * The number of a response code like [UIDNEXT 4]
+	 */
+	private static function codeValue(CommandResponse $result, string $name): ?int {
+		$code = $result->getCode($name);
+		return isset($code[1]) && is_string($code[1]) ? (int) $code[1] : null;
 	}
 
 	/**
@@ -860,14 +737,13 @@ class Mailbox extends Model {
 			return false;
 		}
 
-		$this->connection->sendCommand('UID SORT (' . $sort . ') UTF-8 ' . $filter);
-		$response = $this->connection->getResponse();
+		$result = $this->connection->execute('UID SORT (' . $sort . ') UTF-8 ' . $filter);
 
-		if (!$response['success']) {
+		if (!$result->isOk()) {
 			return false;
 		}
 
-		$uids = self::parseUidList($response['data'][0] ?? [], '* SORT');
+		$uids = self::parseUidList($result, 'SORT');
 		return $reverse ? array_reverse($uids) : $uids;
 	}
 
@@ -883,29 +759,29 @@ class Mailbox extends Model {
 			return false;
 		}
 
-		$this->connection->sendCommand('UID SEARCH ' . $filter);
-		$response = $this->connection->getResponse();
+		$result = $this->connection->execute('UID SEARCH ' . $filter);
 
-		if (!$response['success']) {
+		if (!$result->isOk()) {
 			return false;
 		}
 
-		return self::parseUidList($response['data'][0] ?? [], '* SEARCH');
+		return self::parseUidList($result, 'SEARCH');
 	}
 
 	/**
 	 * Get the UIDs of a SORT or SEARCH response
 	 *
-	 * @param string[] $lines
-	 * @param string $prefix eg. "* SEARCH"
+	 * @param string $name "SORT" or "SEARCH"
 	 * @return string[]
 	 */
-	private static function parseUidList(array $lines, string $prefix): array {
+	private static function parseUidList(CommandResponse $result, string $name): array {
 		$uids = [];
-		foreach ($lines as $line) {
-			$str = trim(str_replace($prefix, '', $line));
-			if ($str !== '') {
-				$uids = array_merge($uids, explode(" ", $str));
+		foreach ($result->find($name) as $response) {
+			// eg. * SEARCH 1 3 5
+			foreach (array_slice($response->tokens, 1) as $uid) {
+				if (is_string($uid)) {
+					$uids[] = $uid;
+				}
 			}
 		}
 		return $uids;
@@ -956,7 +832,7 @@ class Mailbox extends Model {
 
 	/**
 	 * @param string[]|string $returnProperties See {@see buildFetchProps()}
-	 * @return array The data of the response, see {@see Connection::getResponse()}
+	 * @return Response[] The FETCH responses
 	 * @throws Exception
 	 */
 	private function getMessageHeaders(string $uidSequence, array|string $returnProperties = [], ?int $changedSinceModSeq = null): array {
@@ -969,14 +845,13 @@ class Mailbox extends Model {
 			$command .= ' (CHANGEDSINCE ' . $changedSinceModSeq . ')';
 		}
 
-		$this->connection->sendCommand($command);
-		$res = $this->connection->getResponse();
+		$result = $this->connection->execute($command);
 
-		if (!$res['success']) {
-			throw new Exception((string) $this->connection->lastCommandStatus);
+		if (!$result->isOk()) {
+			throw new Exception($result->getStatusText());
 		}
 
-		return $res['data'];
+		return $result->find('FETCH');
 	}
 
 	/**
@@ -998,23 +873,18 @@ class Mailbox extends Model {
 	 * @throws Exception
 	 */
 	public function getAcl(): array|false {
-		$this->connection->sendCommand('GETACL "' . Utils::escape(Utils::utf7Encode($this->name)) . '"');
-		$response = $this->connection->getResponse();
+		$result = $this->connection->execute('GETACL "' . Utils::escape(Utils::utf7Encode($this->name)) . '"');
 
-		if (!$response['success']) {
+		if (!$result->isOk()) {
 			return false;
 		}
 
 		$acl = [];
-		foreach ($response['data'] as $lines) {
+		foreach ($result->find('ACL') as $response) {
 			// eg. * ACL "INBOX" user lrswipkxtecda "other user" lr
-			$line = $lines[0] ?? '';
-			if (!str_starts_with($line, '* ACL ')) {
-				continue;
-			}
-			$parts = str_getcsv(substr($line, 6), ' ', '"', "\\");
-			for ($i = 1, $c = count($parts); $i + 1 < $c; $i += 2) {
-				$acl[] = ['identifier' => $parts[$i], 'permissions' => $parts[$i + 1]];
+			$tokens = $response->tokens;
+			for ($i = 2, $c = count($tokens); $i + 1 < $c; $i += 2) {
+				$acl[] = ['identifier' => (string) $tokens[$i], 'permissions' => (string) $tokens[$i + 1]];
 			}
 		}
 		return $acl;
@@ -1031,8 +901,7 @@ class Mailbox extends Model {
 			throw new Exception("INVALID IMAP INPUT DETECTED: invalid ACL permissions");
 		}
 
-		$this->connection->sendCommand('SETACL "' . Utils::escape(Utils::utf7Encode($this->name)) . '" ' . self::quoteAclIdentifier($identifier) . ' ' . $permissions);
-		return (bool) $this->connection->getResponse()['success'];
+		return $this->connection->execute('SETACL "' . Utils::escape(Utils::utf7Encode($this->name)) . '" ' . self::quoteAclIdentifier($identifier) . ' ' . $permissions)->isOk();
 	}
 
 	/**
@@ -1041,8 +910,7 @@ class Mailbox extends Model {
 	 * @throws Exception
 	 */
 	public function deleteAcl(string $identifier): bool {
-		$this->connection->sendCommand('DELETEACL "' . Utils::escape(Utils::utf7Encode($this->name)) . '" ' . self::quoteAclIdentifier($identifier));
-		return (bool) $this->connection->getResponse()['success'];
+		return $this->connection->execute('DELETEACL "' . Utils::escape(Utils::utf7Encode($this->name)) . '" ' . self::quoteAclIdentifier($identifier))->isOk();
 	}
 
 	/**
@@ -1067,8 +935,7 @@ class Mailbox extends Model {
 
 		$command = "UID STORE " . $this->parseUidSequence($uidSequence) . " " . ($clear ? '-' : '+') . "FLAGS.SILENT (" . implode(' ', $flags) . ")";
 
-		$this->connection->sendCommand($command);
-		return (bool) $this->connection->getResponse()['success'];
+		return $this->connection->execute($command)->isOk();
 	}
 
 	/**
@@ -1079,8 +946,7 @@ class Mailbox extends Model {
 	 * @throws Exception
 	 */
 	public function expunge(): bool {
-		$this->connection->sendCommand("EXPUNGE");
-		return (bool) $this->connection->getResponse()['success'];
+		return $this->connection->execute("EXPUNGE")->isOk();
 	}
 
 	/**
@@ -1112,10 +978,11 @@ class Mailbox extends Model {
 		$result = $this->connection->getResponse();
 
 		//A96 OK [APPENDUID 1291728129 165] Append completed.
-		if (preg_match('/\[APPENDUID [0-9]+ ([0-9]+)\]/', (string) $result['status'], $matches)) {
-			return (int) $matches[1];
+		$code = $result->isOk() ? $result->status->code : null;
+		if (($code[0] ?? null) === 'APPENDUID' && isset($code[2])) {
+			return (int) $code[2];
 		}
-		return (bool) $result['success'];
+		return $result->isOk();
 	}
 
 	/**
@@ -1141,9 +1008,8 @@ class Mailbox extends Model {
 		$command = 'APPEND "' . Utils::escape(Utils::utf7Encode($this->name)) . '" (' . implode(' ', $flags ?? []) . ') {' . $size . "}";
 
 		$this->connection->sendCommand($command);
-		$result = $this->connection->readLine();
 
-		return is_string($result) && str_starts_with($result, '+');
+		return $this->connection->waitForContinuation();
 	}
 
 	/**
@@ -1184,16 +1050,20 @@ class Mailbox extends Model {
 
 		$this->select();
 
-		$this->connection->sendCommand("UID COPY $uidSequence \"" . Utils::escape(Utils::utf7Encode($targetMailbox)) . "\"");
-		$response = $this->connection->getResponse();
+		$result = $this->connection->execute("UID COPY $uidSequence \"" . Utils::escape(Utils::utf7Encode($targetMailbox)) . "\"");
 
-		if (!$response['success']) {
+		if (!$result->isOk()) {
 			return false;
 		}
 
 		//A4 OK [COPYUID 1407933079 92 60] Copy completed.
-		if (preg_match('/\[COPYUID [0-9]+ ([0-9,:]+) ([0-9,:]+)\]/', (string) $response['status'], $matches)) {
-			return array_combine($this->expandUidSequence($matches[1]), $this->expandUidSequence($matches[2]));
+		$code = $result->status->code;
+		if (($code[0] ?? null) === 'COPYUID' && isset($code[2], $code[3]) && is_string($code[2]) && is_string($code[3])) {
+			$old = $this->expandUidSequence($code[2]);
+			$new = $this->expandUidSequence($code[3]);
+			if (count($old) === count($new)) {
+				return array_combine($old, $new);
+			}
 		}
 
 		return true;
@@ -1240,11 +1110,10 @@ class Mailbox extends Model {
 	 * @throws Exception
 	 */
 	private function mailboxCommand(string $command): bool {
-		$this->connection->sendCommand($command . ' "' . Utils::escape(Utils::utf7Encode($this->name)) . '"');
-		$response = $this->connection->getResponse();
+		$result = $this->connection->execute($command . ' "' . Utils::escape(Utils::utf7Encode($this->name)) . '"');
 
-		if (!$response['success']) {
-			throw new Exception((string) $response['status']);
+		if (!$result->isOk()) {
+			throw new Exception($result->getStatusText());
 		}
 
 		return true;

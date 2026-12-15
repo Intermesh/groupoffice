@@ -40,7 +40,7 @@ class MultiPart extends Part {
 				: new SinglePart($message, $subPartNumber, $part);
 		}
 
-		$this->subtype = isset($part) ? strtolower($part) : null;
+		$this->subtype = is_string($part) ? strtolower($part) : null;
 		$params = array_shift($struct);
 		$this->params = is_array($params) ? self::parseParams($params) : null;
 	}
@@ -52,7 +52,7 @@ class MultiPart extends Part {
 		$params = [];
 		for ($i = 0, $c = count($list); $i + 1 < $c; $i += 2) {
 			if (is_string($list[$i])) {
-				$params[strtolower($list[$i])] = $list[$i + 1] === 'NIL' ? null : $list[$i + 1];
+				$params[strtolower($list[$i])] = $list[$i + 1];
 			}
 		}
 		return $params;

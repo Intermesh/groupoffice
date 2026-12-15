@@ -108,8 +108,8 @@ class ConnectionTest extends TestCase
 	{
 		[$client, $server] = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, STREAM_IPPROTO_IP);
 		fwrite($server, "* QUOTAROOT \"INBOX\" \"\"\r\n* QUOTA \"\" (STORAGE 10 512)\r\nA1 OK Getquotaroot completed\r\n");
-		(new \ReflectionProperty(Connection::class, 'handle'))->setValue($this->connection, $client);
-		(new \ReflectionProperty(Connection::class, 'capability'))->setValue($this->connection, 'IMAP4rev1 QUOTA');
+		(new \ReflectionMethod(Connection::class, 'attach'))->invoke($this->connection, $client);
+		(new \ReflectionProperty(Connection::class, 'capabilities'))->setValue($this->connection, ['IMAP4REV1', 'QUOTA']);
 		fclose($this->handle);
 		$this->handle = $client;
 

@@ -64,7 +64,7 @@ class SinglePart extends Part {
 				case 'type':
 				case 'subtype':
 				case 'encoding':
-					$struct[$i] = strtolower($struct[$i]);
+					$struct[$i] = is_string($struct[$i]) ? strtolower($struct[$i]) : null;
 					break;
 			}
 
@@ -86,11 +86,11 @@ class SinglePart extends Part {
 	}
 
 	/**
-	 * Turn a parameter list like ["charset", "utf-8"] into ['charset' => 'utf-8'] and NIL into null
+	 * Turn a parameter list like ["charset", "utf-8"] into ['charset' => 'utf-8']
 	 */
 	private function parseValue(mixed $v): mixed {
 		if (!is_array($v)) {
-			return $v !== 'NIL' ? $v : null;
+			return $v;
 		}
 
 		$value = [];
@@ -99,7 +99,7 @@ class SinglePart extends Part {
 
 			if (is_array($key)) {
 				$value = array_merge($value, $this->parseValue($key));
-			} else {
+			} else if (is_string($key)) {
 				$value[strtolower($key)] = isset($v[$n]) ? $this->parseValue($v[$n]) : null;
 			}
 		}
