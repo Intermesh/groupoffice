@@ -59,6 +59,7 @@ go.User = new (Ext.extend(Ext.util.Observable, {
 			// for the color of the status bar when the page starts, see index.php
 			localStorage.setItem('themeColorScheme', user.themeColorScheme);
 			changeTheme(prefersColorQuery);
+			window.groupofficeCore.updateThemeColor();
 
 			go.ActivityWatcher.activity();
 			go.ActivityWatcher.init(GO.settings.config.logoutWhenInactive);
