@@ -2594,12 +2594,6 @@ $menuScrollerSize : utils.dp(4);
 	&-maximized {
 		background-color:var(--bg-mid);
 		border-radius: 0;
-
-		// clear of the status bar of an installed iOS app that is over the page. In the header, which ExtJS measures
-		// when it sizes the body of the window.
-		> .x-window-tl {
-			border-top: env(safe-area-inset-top) solid var(--c-header-bg);
-		}
 	}
 }
 .x-window, .x-layer {
