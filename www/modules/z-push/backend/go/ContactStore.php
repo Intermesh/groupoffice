@@ -17,11 +17,6 @@ class ContactStore extends Store implements ISearchProvider {
 	public function DeleteMessage($folderid, $id, $contentParameters) {
 		ZLog::Write(LOGLEVEL_DEBUG, 'goContact->DeleteMessage('.$folderid.','.$id.')');
 
-		if(!go()->getAuthState()->getUser(['syncSettings'])->syncSettings->allowDeletes) {
-			ZLog::Write(LOGLEVEL_DEBUG, 'Deleting by sync is disabled in user settings');
-			throw new StatusException("Access denied", SYNC_ITEMOPERATIONSSTATUS_DL_ACCESSDENIED);
-		}
-
 		$contact = Contact::findById($id);
 		
 		if (!$contact) {

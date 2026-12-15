@@ -225,10 +225,6 @@ class CalendarStore extends Store {
 
 	public function DeleteMessage($folderid, $id, $contentParameters)
 	{
-		if(!go()->getAuthState()->getUser(['syncSettings'])->syncSettings->allowDeletes) {
-			ZLog::Write(LOGLEVEL_INFO, 'Deleting by sync is disabled in user settings');
-			throw new StatusException(SYNC_ITEMOPERATIONSSTATUS_DL_ACCESSDENIED);
-		}
 		$event = CalendarEvent::findById($id);
 
 		if(!$event ||

@@ -11,11 +11,6 @@ class NoteStore extends Store {
 
 	public function DeleteMessage($folderid, $id, $contentparameters) {
 
-		if(!go()->getAuthState()->getUser(['syncSettings'])->syncSettings->allowDeletes) {
-			ZLog::Write(LOGLEVEL_DEBUG, 'Deleting by sync is disabled in user settings');
-			throw new StatusException("Access denied", SYNC_ITEMOPERATIONSSTATUS_DL_ACCESSDENIED);
-		}
-
 		try {
 			ZLog::Write(LOGLEVEL_DEBUG, 'goNote->DeleteMessage(' . $folderid . ',' . $id . ')');
 			$note = Note::findById($id);

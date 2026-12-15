@@ -144,3 +144,6 @@ $updates['202611201600'][] = function() {
 
 // After the address book copied it to addressbook_addressbook_user at 202612081300
 $updates['202612151400'][] = "drop table if exists sync_addressbook_user;";
+
+// Devices may always delete items, the permissions of the items still apply
+$updates['202612151700'][] = "alter table sync_settings drop column allowDeletes;";

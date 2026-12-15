@@ -60,8 +60,7 @@ class CalendarPrivateEventTest extends TestCase
 		try {
 			$name = uniqid('easprivate');
 			self::$viewer = new User();
-			// Deleting by sync is off by default
-			self::$viewer->setValues(['username' => $name, 'displayName' => $name, 'email' => $name . '@example.com', 'password' => 'Pa55word!!xyz', 'syncSettings' => ['allowDeletes' => true]]);
+			self::$viewer->setValues(['username' => $name, 'displayName' => $name, 'email' => $name . '@example.com', 'password' => 'Pa55word!!xyz']);
 			self::assertTrue(self::$viewer->save(), self::$viewer->getValidationErrorsAsString());
 
 			// The admin owns the calendar, like a group calendar. The viewer may change and delete its events.
