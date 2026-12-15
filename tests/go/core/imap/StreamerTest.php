@@ -27,6 +27,28 @@ class StreamerTest extends TestCase
 		$this->assertSame($data, stream_get_contents($fp));
 	}
 
+	/**
+	 * A literal arrives in blocks with line breaks inside them, cut off at any point
+	 */
+	public static function encoded(): array
+	{
+		$data = "Grüße, voilà: = an equals sign and a long line " . str_repeat('ünïcødé ', 20) . "\r\nend\r\n" . chr(0) . chr(255);
+		return [
+			'base64' => ['base64', chunk_split(base64_encode($data), 76, "\r\n"), $data],
+			'quoted-printable' => ['quoted-printable', quoted_printable_encode($data), $data],
+		];
+	}
+
+	#[\PHPUnit\Framework\Attributes\DataProvider('encoded')]
+	public function testBlocksCutOffAnywhere(string $encoding, string $encoded, string $data): void
+	{
+		for ($cut = 1; $cut < strlen($encoded); $cut++) {
+			$streamer = new Streamer(null, $encoding);
+			$decoded = $streamer->put(substr($encoded, 0, $cut)) . $streamer->put(substr($encoded, $cut)) . $streamer->finish();
+			$this->assertSame($data, $decoded, "Cut at " . $cut);
+		}
+	}
+
 	public function testWithoutFilePointerTheDataIsReturned(): void
 	{
 		$streamer = new Streamer(null, 'base64');
