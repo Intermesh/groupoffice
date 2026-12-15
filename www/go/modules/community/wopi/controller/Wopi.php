@@ -370,14 +370,17 @@ class Wopi extends Controller
 
 		go()->debug("WOPI: getLock($fileId) = " . $file->lock_id);
 
-    if(!$file->isLocked()) {
-      Response::get()->setHeader("X-WOPI-Lock", "");   
+    // Also the own lock of the user: the editor needs its lock ID
+    if(!$file->isLocked(true)) {
+      Response::get()->setHeader("X-WOPI-Lock", "");
     } else{
       Response::get()->setHeader("X-WOPI-Lock", $file->lock_id);
-      if($file->locked_user_id != go()->getUserId()) {
+      // A WOPI lock of another user can be of the same editing session when users edit together. Only a lock that
+      // another user set with "Lock" in the menu is a lock of another interface.
+      if($file->hasUserLock() && $file->locked_user_id != go()->getUserId()) {
         throw new Exception(409, "Locked by another user");
       }
-    }     
+    }
   }
 
   /**

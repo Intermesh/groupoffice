@@ -311,6 +311,42 @@ class WopiControllerTest extends TestCase
 	}
 
 	/**
+	 * GetLock returns the lock ID of the own lock and of a co-editing user, and refuses only a lock that another user
+	 * set with "Lock" in the menu
+	 */
+	public function testGetLock(): void
+	{
+		$controller = $this->controller($this->writeServiceId, $this->file1);
+
+		$this->call($controller, 'getLock', $this->file1->id);
+		$this->assertEquals([''], \go\core\http\Response::get()->getHeader('X-WOPI-Lock'));
+
+		$this->lockAs($controller, 'shared-session');
+		$this->call($controller, 'getLock', $this->file1->id);
+		$this->assertEquals(['shared-session'], \go\core\http\Response::get()->getHeader('X-WOPI-Lock'));
+
+		$this->actAs($this->other->id);
+		$controller = $this->controller($this->writeServiceId, $this->file1);
+		$this->call($controller, 'getLock', $this->file1->id);
+		$this->assertEquals(['shared-session'], \go\core\http\Response::get()->getHeader('X-WOPI-Lock'));
+
+		// A lock of the user in the menu
+		$this->actAs($this->user->id);
+		$file = File::model()->findByPk($this->file1->id, false, true);
+		$file->lock_expires_at = null;
+		$this->assertTrue($file->save());
+		$this->assertTrue($file->hasUserLock());
+
+		$this->actAs($this->other->id);
+		try {
+			$this->call($controller, 'getLock', $this->file1->id);
+			$this->fail('GetLock accepted a lock that another user set in the menu');
+		} catch (Exception $e) {
+			$this->assertEquals(409, $e->code);
+		}
+	}
+
+	/**
 	 * Saving an unlocked file through WOPI must not lock it, that lock would have no expiry time
 	 */
 	public function testCheckLockDoesNotLockUnlockedFile(): void
