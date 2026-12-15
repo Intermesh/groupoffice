@@ -398,7 +398,8 @@ export class Main extends Component {
 		// on a phone, switch between the day (portrait) and week (landscape) view when the device is rotated
 		const portrait = window.matchMedia("(orientation: portrait)"),
 			onOrientationChange = () => {
-				if(Main.isPhone()) {
+				// offsetParent is null while the calendar is hidden, like when another module is open
+				if(Main.isPhone() && this.el.offsetParent) {
 					this.routeTo(Main.phoneSpan(), this.date);
 				}
 			};
