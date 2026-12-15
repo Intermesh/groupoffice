@@ -1,5 +1,6 @@
 import {
 	btn,
+	browser,
 	Button,
 	CardContainer,
 	cards,
@@ -382,7 +383,9 @@ export class Main extends Component {
 		});
 		this.on('render', () => {
 			this.cards.cls = client.user.calendarPreferences.multiLine ? 'multiline':'';
-			if(client.user.calendarPreferences?.startView) {
+			if(Main.isPhone()) {
+				this.setSpan(Main.phoneSpan(), 0);
+			} else if(client.user.calendarPreferences?.startView) {
 				const parts = client.user.calendarPreferences?.startView.split('-');
 				this.setSpan(parts[0], parseInt(parts[1] ?? 0));
 			} else {
@@ -391,6 +394,36 @@ export class Main extends Component {
 
 			inviteStore.load();
 		});
+
+		// on a phone, switch between the day (portrait) and week (landscape) view when the device is rotated
+		const portrait = window.matchMedia("(orientation: portrait)"),
+			onOrientationChange = () => {
+				if(Main.isPhone()) {
+					this.routeTo(Main.phoneSpan(), this.date);
+				}
+			};
+		portrait.addEventListener("change", onOrientationChange);
+		this.on('remove', () => portrait.removeEventListener("change", onOrientationChange));
+	}
+
+	/**
+	 * True on a phone, in portrait and in landscape. browser.isSmallDevice() only checks the width, which a phone
+	 * in landscape exceeds, so in landscape the height is checked. The touch screen check keeps a low desktop
+	 * browser window out.
+	 */
+	private static isPhone(): boolean {
+		if(browser.isSmallDevice()) {
+			return true;
+		}
+		const media = browser.smallDeviceMedia().replace("max-width", "max-height");
+		return browser.hasTouchScreen() && window.matchMedia(`(orientation: landscape) and ${media}`).matches;
+	}
+
+	/**
+	 * The default time span on a phone: the day view in portrait and the week view in landscape
+	 */
+	private static phoneSpan(): ValidTimeSpan {
+		return window.matchMedia("(orientation: portrait)").matches ? 'day' : 'week';
 	}
 
 	private applySwipeEvents(cards: CardContainer) {
