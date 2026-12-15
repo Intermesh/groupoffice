@@ -26,4 +26,5 @@ return array (
   'Keep links to the websites you use often in one place, grouped in categories. A bookmark can also open inside GroupOffice as a module.' => 'Bewaar links naar websites die u vaak gebruikt op één plek, gegroepeerd in categorieën. Een favoriet kan ook binnen GroupOffice openen als een module.',
   'Add bookmark' => 'Favoriet toevoegen',
   'mayChangeCategories' => 'Categorieën wijzigen',
+  'Turn off to open the site inside GroupOffice. Some sites don\'t allow that.' => 'Zet dit uit om de site binnen GroupOffice te openen. Sommige sites staan dat niet toe.',
 );

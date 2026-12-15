@@ -39,6 +39,8 @@ export class BookmarksDialog extends FormWindow {
 		this.height = 650;
 		this.width = 500;
 
+		this.form.on("load", ({data}) => this.syncNewTab(!!data.behaveAsModule));
+
 		this.generalTab.items.add(
 			fieldset({},
 				this.urlTextField = textfield({
@@ -127,25 +129,32 @@ export class BookmarksDialog extends FormWindow {
 						}
 					})
 				),
-				this.newTabCheckbox = checkbox({
-					value: true,
-					name: "openExtern",
-					label: t("Open in new browser tab")
-				}),
 				checkbox({
 					name: "behaveAsModule",
 					label: t("Behave as a module (Browser reload required)"),
 					listeners: {
-						change: ({newValue}) => {
-							this.newTabCheckbox.disabled = newValue;
-
-							if (newValue) {
-								this.newTabCheckbox.value = false;
-							}
-						}
+						change: ({newValue}) => this.syncNewTab(newValue)
 					}
+				}),
+				this.newTabCheckbox = checkbox({
+					value: true,
+					disabled: true,
+					name: "openExtern",
+					label: t("Open in new browser tab"),
+					hint: t("Turn off to open the site inside GroupOffice. Some sites don't allow that.", "community", "bookmarks")
 				})
 			)
 		);
+	}
+
+	/**
+	 * Only a bookmark that behaves as a module may open inside GroupOffice. Some sites don't allow that, so it may still
+	 * open in a new browser tab.
+	 */
+	private syncNewTab(behaveAsModule: boolean) {
+		this.newTabCheckbox.disabled = !behaveAsModule;
+		if (!behaveAsModule) {
+			this.newTabCheckbox.value = true;
+		}
 	}
 }

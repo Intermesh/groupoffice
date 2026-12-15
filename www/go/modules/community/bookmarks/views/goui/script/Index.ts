@@ -1,5 +1,5 @@
 import {client, JmapDataSource, main, modules} from "@intermesh/groupoffice-core";
-import {BaseEntity, router, t, win} from "@intermesh/goui";
+import {BaseEntity, router, t} from "@intermesh/goui";
 import {Main} from "./Main.js";
 import {BookmarkIFrame} from "./BookmarkIFrame.js";
 
@@ -38,6 +38,8 @@ modules.register({
 						id: bookmarkPanelId(b),
 						title: b.name,
 						cls: b.logo ? cls : undefined,
+						// Some sites don't allow to be shown in an iframe, then the launcher opens a new browser tab
+						url: b.openExtern ? safeBookmarkUrl(b.content) : undefined,
 						callback: () => {
 							return new BookmarkIFrame(b);
 						}
@@ -87,7 +89,7 @@ export function safeBookmarkUrl(url: string): string | undefined {
 }
 
 /**
- * Open a bookmark in a new browser tab, in its main panel or in a window
+ * Open a bookmark in a new browser tab, or in its main panel when it behaves as a module without opening a new tab
  */
 export function openBookmark(bookmark: Bookmark): void {
 	const url = safeBookmarkUrl(bookmark.content);
@@ -95,22 +97,10 @@ export function openBookmark(bookmark: Bookmark): void {
 		return;
 	}
 
-	if (bookmark.openExtern) {
-		window.open(url, "_blank", "noopener");
-	} else if (bookmark.behaveAsModule && main.hasPanel(bookmarkPanelId(bookmark))) {
+	if (bookmark.behaveAsModule && !bookmark.openExtern && main.hasPanel(bookmarkPanelId(bookmark))) {
 		void router.goto(bookmarkPanelId(bookmark));
 	} else {
-		const w = win({
-				title: bookmark.name,
-				width: 1000,
-				height: 800,
-				maximizable: true,
-				resizable: true
-			},
-			new BookmarkIFrame(bookmark)
-		);
-		w.show();
-		w.maximize();
+		window.open(url, "_blank", "noopener");
 	}
 }
 

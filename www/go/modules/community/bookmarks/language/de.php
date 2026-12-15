@@ -25,4 +25,5 @@ return array (
   'Ok' => 'OK',
   'items' => 'Elemente',
   'item' => 'Element',
+  'Turn off to open the site inside GroupOffice. Some sites don\'t allow that.' => 'Schalten Sie dies aus, um die Website innerhalb von GroupOffice zu öffnen. Manche Websites erlauben das nicht.',
 );
