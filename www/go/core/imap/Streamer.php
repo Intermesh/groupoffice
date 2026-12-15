@@ -3,8 +3,8 @@ namespace go\core\imap;
 
 /**
  * IMAP Data streamer
- * 
- * Can be used to stream attachments straight to the browser or a file in a 
+ *
+ * Can be used to stream attachments straight to the browser or a file in a
  * memory efficient way.
  *
  * @copyright (c) 2014, Intermesh BV http://www.intermesh.nl
@@ -13,86 +13,65 @@ namespace go\core\imap;
  */
 class Streamer {
 
-	private $filePointer;
-	private $encoding;
-	
-	private $leftOver = "";
+	private string $encoding;
 
 	/**
-	 * Constructior
-	 * 
-	 * @param resource $filePointer Writable pointer to a stream
-	 * @param string $encoding
+	 * Base64 data of the last put() that didn't make a complete group of 4 characters
 	 */
-	public function __construct($filePointer, $encoding = null) {
-		$this->filePointer = $filePointer;
-		$this->encoding = strtolower($encoding);
+	private string $leftOver = "";
+
+	/**
+	 * @param resource|null $filePointer Writable stream, or null to return the decoded data from {@see put()}
+	 * @param string|null $encoding "base64", "quoted-printable" or null for data that isn't encoded
+	 */
+	public function __construct(private $filePointer, ?string $encoding = null) {
+		$this->encoding = strtolower((string) $encoding);
 	}
 
 	/**
-	 * Stream data to the file pointer
-	 * 
-	 * @param string $data
+	 * Decode data and write it to the file pointer
+	 *
+	 * @return string The decoded data when there is no file pointer, otherwise an empty string
 	 */
-	public function put($data) {
+	public function put(string $data): string {
+		$decoded = match ($this->encoding) {
+			'base64' => $this->decodeBase64($data),
+			'quoted-printable' => quoted_printable_decode($data),
+			default => $data
+		};
 
-		$str = "";
+		return $this->write($decoded);
+	}
 
-		switch ($this->encoding) {
-			case 'base64':
-				$data = $this->leftOver . $data;
-				
-				$this->leftOver = "";
+	/**
+	 * Decode base64 data, which may be cut off at any point, like in lines of any length
+	 */
+	private function decodeBase64(string $data): string {
+		$data = $this->leftOver . trim($data);
+		$cutPoint = strlen($data) - strlen($data) % 4;
+		$this->leftOver = substr($data, $cutPoint);
+		return base64_decode(substr($data, 0, $cutPoint));
+	}
 
-				if (strlen($data) % 4 == 0) {
-
-					if (!$this->filePointer) {
-						$str .= base64_decode($data);
-					} else {
-						fputs($this->filePointer, base64_decode($data));
-					}
-				} else {
-
-					$buffer = "";
-					while (strlen($data) > 4) {
-						$buffer .= substr($data, 0, 4);
-						$data = substr($data, 4);
-					}
-
-					if (!$this->filePointer) {
-						$str .= base64_decode($buffer);
-					} else {
-						fputs($this->filePointer, base64_decode($buffer));
-					}
-
-					if (strlen($data)) {
-						$this->leftOver = $data;
-					}
-				}
-				break;
-			case 'quoted-printable':
-				if (!$this->filePointer) {
-					$str .= quoted_printable_decode($data);
-				} else {
-					fputs($this->filePointer, quoted_printable_decode($data));
-				}
-				break;
-			default:
-				if (!$this->filePointer) {
-					$str .= $data;
-				} else {
-					fputs($this->filePointer, $data);
-				}
-				break;
+	private function write(string $data): string {
+		if (!$this->filePointer) {
+			return $data;
 		}
-
-		return $str;
+		fputs($this->filePointer, $data);
+		return "";
 	}
-	
-	public function finish(){
-		if (!empty($this->leftOver)) {
-			fputs($this->filePointer, base64_decode($this->leftOver));			
-		}		
-//		fclose($this->filePointer);
+
+	/**
+	 * Write the base64 data that was left over
+	 *
+	 * @return string The decoded data when there is no file pointer, otherwise an empty string
+	 */
+	public function finish(): string {
+		if ($this->leftOver === "") {
+			return "";
+		}
+		$data = base64_decode($this->leftOver);
+		$this->leftOver = "";
+		return $this->write($data);
 	}
 }

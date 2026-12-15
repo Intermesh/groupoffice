@@ -2,33 +2,14 @@
 
 namespace go\core\imap;
 
-use go\core\App;
 use go\core\data\Model;
-
+use go\core\validate\ValidationTrait;
 
 
 /**
- * IMAP Connection
- * 
- * Connects and communicates with an IMAP server
- * 
- * 
- * 
- * 
- * Connected to localhost.
-Escape character is '^]'.
-220 mschering-UX31A ESMTP Postfix (Ubuntu)
-ehlo localhost
-250-mschering-UX31A
-250-PIPELINING
-250-SIZE 20480000
-250-VRFY
-250-ETRN
-250-STARTTLS
-250-ENHANCEDSTATUSCODES
-250-8BITMIME
-250 DSN
-
+ * Detects the IMAP server and login of an e-mail address
+ *
+ * Tries imap.<domain>, mail.<domain> and the MX hosts on port 143 with STARTTLS and on port 993 with SSL.
  *
  * @link https://tools.ietf.org/html/rfc3501
  * 
@@ -38,141 +19,117 @@ ehlo localhost
  */
 class IMAPDetector extends Model {
 	
+	use ValidationTrait;
 	
-	use \go\core\validate\ValidationTrait;
+	public ?string $hostname = null;
 	
-	public $hostname;
+	public ?int $port = null;
 	
-	public $port;
+	/**
+	 * "tls", "ssl" or null for none
+	 */
+	public ?string $encryption = null;
 	
-	public $encryption = null;
+	public ?string $username = null;
 	
-	public $username;
+	public bool $authenticated = false;	
 	
-	public $authenticated = false;	
+	public string $email = "";
 	
-	public $email = "";
+	/**
+	 * Log in without encryption when the server doesn't support STARTTLS
+	 */
+	public bool $allowInsecure = false;
 	
-	public $allowInsecure = false;
+	private ?string $password = null;
 	
-	private $password;	
-	
-	public $smtpAccount;
+	public mixed $smtpAccount = null;
 	
 	public function __construct() {
-		
-		$contact = App::get()->getAuthState()->getUser()->contact;
-		
-		if($contact) {
-			$firstEmailAddress = $contact->emailAddresses->single();
-			if($firstEmailAddress) {
-				$this->email = $firstEmailAddress->email;
-			}
-			
-//			$this->fromName = $contact->name;
-		}
-		
+		// the e-mail address of the logged in user
+		$this->email = (string) go()->getAuthState()?->getUser(['email'])?->email;
 	}
 	
-	public function setPassword($password) { 
+	public function setPassword(string $password): void {
 		$this->password = $password;
 	}
 	
-	private function getDomain() {
-		$parts = explode('@', $this->email);
-		
-		return isset($parts[1]) ? $parts[1] : '';
+	private function getDomain(): string {
+		return explode('@', $this->email)[1] ?? '';
 	}
 	
-	private function getMailbox() {
-		$parts = explode('@', $this->email);
-		
-		return isset($parts[0]) ? $parts[0] : '';
+	private function getMailbox(): string {
+		return explode('@', $this->email)[0];
 	}
 	
-	private function _possibleServers() {
-	
+	/**
+	 * @return string[]
+	 */
+	private function possibleServers(): array {
+		$hosts = ['imap.' . $this->getDomain(), 'mail.' . $this->getDomain()];
 		
-		$hosts[] = 'imap.'.$this->getDomain();
-		$hosts[] = 'mail.'.$this->getDomain();
-		
-		getmxrr($this->getDomain(), $mxhosts);
-		
-		if(!empty($mxhosts)) {
+		if (getmxrr($this->getDomain(), $mxhosts)) {
 			$hosts = array_merge($hosts, $mxhosts);
 		}
 		
 		return array_unique($hosts);
 	}
 	
-	public function detect() {
-		
-
-		
-		$servers = $this->_possibleServers();
-		
-		foreach($servers as $server) {			
+	/**
+	 * Find the server and log in with the e-mail address, or its part before the @, as username
+	 *
+	 * @return bool True when a login succeeded
+	 * @throws \Exception
+	 */
+	public function detect(): bool {
+		foreach ($this->possibleServers() as $server) {
 			$connection = new Connection();
-			if($response = $connection->connect($server, 143, false , 3)){
+			if ($response = $connection->connect($server, 143, false, 3)) {
 				$this->port = 143;
 				$this->hostname = $server;
-				if(strpos($response, 'STARTTLS') && $connection->startTLS()) {
-					$this->encryption = 'tls';					
-					
-					$success = $this->_tryLogin($connection, $this->password);					
-					$connection->disconnect();				
-					
-					return $success;
-				}else if($this->allowInsecure) {
-					$success = $this->_tryLogin($connection, $this->password);					
-					$connection->disconnect();
-					
-					return $success;
+				if (str_contains($response, 'STARTTLS') && $connection->startTLS()) {
+					$this->encryption = 'tls';
+					return $this->tryLoginAndDisconnect($connection);
+				} else if ($this->allowInsecure) {
+					return $this->tryLoginAndDisconnect($connection);
 				}
 			}
 			
 			$connection->disconnect();	
 			
 			//TRY SSL
-			if($response = $connection->connect($server, 993, true, 3)){
+			if ($connection->connect($server, 993, true, 3)) {
 				$this->port = 993;
 				$this->encryption = 'ssl';	
 				$this->hostname = $server;
-				
-				$success = $this->_tryLogin($connection, $this->password);					
-				$connection->disconnect();
-
-				return $success;
+				return $this->tryLoginAndDisconnect($connection);
 			}
-
 		}
 		
 		return false;
 	}
+
+	/**
+	 * @throws \Exception
+	 */
+	private function tryLoginAndDisconnect(Connection $connection): bool {
+		$success = $this->tryLogin($connection);
+		$connection->disconnect();
+		return $success;
+	}
 	
-	private function _tryLogin(Connection $connection, $password) {		
-		
-		$this->username = $this->getMailbox();
-		
-		if($connection->authenticate($this->username, $password)){
-			
-			$this->authenticated = true;
-			return true;
+	/**
+	 * @throws \Exception
+	 */
+	private function tryLogin(Connection $connection): bool {
+		foreach ([$this->getMailbox(), $this->email] as $username) {
+			$this->username = $username;
+			if ($connection->authenticate($username, (string) $this->password)) {
+				$this->authenticated = true;
+				return true;
+			}
 		}
-		
-		
-		$this->username = $this->getMailbox().'@'.$this->getDomain();
-		
-		if($connection->authenticate($this->username, $password)){
-			
-			$this->authenticated = true;
-			
-			return true;
-		}
-		
-		
 		return false;
-		
 	}
 
 	protected function internalValidate() {
