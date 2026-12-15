@@ -5,6 +5,7 @@ use GO\Base\Exception\AccessDenied;
 use GO\Licenses\Controller\PackageController;
 use go\core\auth\TemporaryState;
 use go\core\model\User;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -91,5 +92,59 @@ class PackageControllerTest extends TestCase
 			ob_end_clean();
 			unlink($file);
 		}
+	}
+
+	public static function manageActions(): array
+	{
+		return [
+			['actionSubmitMultiple', [[]]],
+			['actionImport', [[]]],
+			['actionEmailOwners', [['packages' => '[]']]],
+			['actionGetPackageId', [['package_name' => 'test']]],
+		];
+	}
+
+	/**
+	 * Packages have no ACL. Changing them and reading the e-mail addresses of their owners is for managers of the module.
+	 */
+	#[DataProvider('manageActions')]
+	public function testManageActionsAreOnlyForManagers(string $action, array $args): void
+	{
+		$this->actAs($this->user->id);
+		$method = new \ReflectionMethod(PackageController::class, $action);
+		ob_start();
+		try {
+			$method->invokeArgs(new PackageController(), $args);
+			$this->fail($action . ' was allowed for a user');
+		} catch (AccessDenied $e) {
+			$this->assertTrue(true);
+		} finally {
+			ob_end_clean();
+			$this->actAs(User::ID_SUPER_ADMIN);
+		}
+	}
+
+	public function testSavingAPackageIsOnlyForManagers(): void
+	{
+		$this->actAs($this->user->id);
+		$response = [];
+		$model = null;
+		$params = [];
+		try {
+			(new PackageController())->beforeSubmit($response, $model, $params);
+			$this->fail('A user saved a package');
+		} catch (AccessDenied $e) {
+			$this->assertTrue(true);
+		} finally {
+			$this->actAs(User::ID_SUPER_ADMIN);
+		}
+	}
+
+	public function testAdministratorsMayManagePackages(): void
+	{
+		$this->actAs(User::ID_SUPER_ADMIN);
+		$method = new \ReflectionMethod(PackageController::class, 'checkManagePermission');
+		$method->invoke(new PackageController());
+		$this->assertTrue(true);
 	}
 }
