@@ -116,6 +116,11 @@ class Connection {
 	private ?Response $pendingStatus = null;
 
 	/**
+	 * Whether the last command was LOGOUT, the only one the server answers with BYE
+	 */
+	private bool $byeExpected = false;
+
+	/**
 	 * Connects to the IMAP server
 	 * 
 	 * @param string $server eg. imap.example.com
@@ -520,6 +525,7 @@ class Connection {
 		}
 
 		$tag = 'A' . $this->commandNumber();
+		$this->byeExpected = strcasecmp($command, 'LOGOUT') === 0;
 
 		go()->debug('> ' . $tag . ' ' . self::maskCommand($command) . (isset($literal) ? ' {' . strlen($literal) . ' bytes}' : ''));
 
@@ -692,6 +698,11 @@ class Connection {
 					continue;
 				}
 				if ($response->status === 'BYE') {
+					if (!$this->byeExpected) {
+						// the server closes the connection after BYE, so don't wait for the rest of the response
+						$this->closeSocket();
+						throw new ConnectionLostException("The IMAP server ended the session: " . $response->text);
+					}
 					$bye = $response;
 				}
 				$responses[] = $response;

@@ -345,6 +345,24 @@ class ConnectionSessionTest extends TestCase
 		$this->assertReplayComplete();
 	}
 
+	/**
+	 * The client stops reading at the BYE, also when the server doesn't close the connection
+	 */
+	public function testServerEndsTheSessionWithoutClosing(): void
+	{
+		$connection = $this->login(fn() => [['C', "A2 SELECT \"INBOX\"\r\n"], ['S', "* BYE Server shutting down\r\n"], ['wait']]);
+		$start = microtime(true);
+		try {
+			$connection->selectMailbox('INBOX');
+			$this->fail('No exception');
+		} catch (ConnectionLostException $e) {
+			$this->assertSame('The IMAP server ended the session: Server shutting down', $e->getMessage());
+		}
+		$this->assertLessThan(2, microtime(true) - $start);
+		$this->assertFalse($connection->isConnected());
+		$this->assertReplayComplete();
+	}
+
 	public function testResponseTimeLimit(): void
 	{
 		$connection = $this->login(fn() => [['C', "A2 UID SEARCH TEXT \"slow\"\r\n"], ['S', "* SEARCH 1 2"], ['wait']]);
