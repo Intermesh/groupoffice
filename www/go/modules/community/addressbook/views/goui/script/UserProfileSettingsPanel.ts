@@ -1,4 +1,4 @@
-import {AppSettingsPanel, customFields, FormFieldset, User, userDS} from "@intermesh/groupoffice-core";
+import {AppSettingsPanel, customFields, FormFieldset, modules, User, userDS} from "@intermesh/groupoffice-core";
 import {
 	ArrayField,
 	arrayfield,
@@ -19,7 +19,8 @@ import {
 	t,
 	table,
 	textarea,
-	textfield
+	textfield,
+	Window
 } from "@intermesh/goui";
 import {contactDS} from "./Index";
 
@@ -97,6 +98,25 @@ export class UserProfileSettingsPanel extends AppSettingsPanel {
 							contactDS.single(value).then(record => {
 								chip.text = record.name!;
 							});
+						},
+						// Enter on a name that isn't in the list creates the organization in the address book of the
+						// users, like the old panel did
+						textInputToValue: async (text: string) => {
+							const name = text.trim();
+							if(!name) {
+								return false;
+							}
+							try {
+								const organization = await contactDS.create({
+									name,
+									isOrganization: true,
+									addressBookId: modules.get("core", "core")?.settings.userAddressBookId
+								});
+								return organization.id;
+							} catch(e) {
+								void Window.error(e);
+								return false;
+							}
 						},
 						listeners: {
 							autocomplete: ({target, input}) => {

@@ -21,6 +21,8 @@ export interface AddressBook extends AclOwnerEntity {
 
 export interface Contact extends BaseEntity {
 	name?: string;
+	isOrganization?: boolean;
+	addressBookId?: string;
 	photoBlobId?: string | null;
 	jobTitle?: string;
 	department?: string;
