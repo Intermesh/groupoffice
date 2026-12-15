@@ -756,7 +756,7 @@ class Instance extends Entity {
 				->setDbConnection($this->getInstanceDbConnection())
 				->selectSingleValue('value')
 				->from('core_setting')
-				->where('name', '=', "emailUsage")
+				->where('name', '=', "mailboxUsage")
 				->single();
 
 			$this->storageUsage += (int) (new \go\core\db\Query())
