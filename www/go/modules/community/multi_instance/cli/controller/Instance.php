@@ -46,7 +46,8 @@ class Instance extends Controller {
 
 	/**
 	 * Replaces an instance with a new installation. All its data is removed! Use --demo to generate the demo data
-	 * after the installation. The license key, URL, language and e-mail address of the administrator are kept.
+	 * after the installation. --demo also disables the pwned module, so visitors don't have to change the demo
+	 * passwords. The license key, URL, language and e-mail address of the administrator are kept.
 	 *
 	 * Reset the online demo every night with a cron job for www-data on the server manager:
 	 *

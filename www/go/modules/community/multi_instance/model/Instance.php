@@ -853,7 +853,8 @@ class Instance extends Entity {
 	 * configuration file and the database user stay. The license key, URL, language and e-mail address of the
 	 * administrator are taken over. The administrator gets a random password: log in from the server manager.
 	 *
-	 * @param bool $demo Generate the demo data after the installation
+	 * @param bool $demo Generate the demo data after the installation and disable the pwned module, which would
+	 *   make visitors change the public demo passwords
 	 * @throws Exception
 	 */
 	public function reset(bool $demo = false): void
@@ -896,7 +897,26 @@ class Instance extends Entity {
 		$this->onInstall();
 
 		if ($demo) {
+			$this->prepareDemo();
 			$this->runInstanceCli('core/System/demo');
+		}
+	}
+
+	/**
+	 * Disables the pwned module in the instance. The demo passwords are public, so the pwned module would find them
+	 * breached and make every visitor change the password at login.
+	 *
+	 * The demo command rebuilds the cache at the end, so the listeners of the module are removed too.
+	 *
+	 * @throws Exception
+	 */
+	private function prepareDemo(): void
+	{
+		$conn = $this->getInstanceDbConnection();
+		try {
+			$conn->update('core_module', ['enabled' => false], ['package' => 'community', 'name' => 'pwned'])->execute();
+		} finally {
+			$conn->disconnect();
 		}
 	}
 
