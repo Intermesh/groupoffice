@@ -10,11 +10,15 @@
  * <accountId> ID of an e-mail account of the legacy e-mail module. Use a test account: the scenario creates and
  *             removes the folder "GO IMAP scenario" in it. OAuth2 accounts (Google, Microsoft) work as in the app.
  *
+ * With the environment variable IMAP_CLIENT=core it records {@see \GO\Base\Mail\CoreImap} instead of
+ * {@see \GO\Base\Mail\Imap}, for accounts that log in with a password.
+ *
  * The recording starts after the login, so it doesn't contain the password or token. The user name is replaced by a
  * placeholder of the same length, so the byte counts of literals stay right. Everything else the server says, like
  * folder names, quota and server versions, is kept: check the recording before you commit it.
  */
 
+use GO\Base\Mail\CoreImap;
 use go\base\mail\imap\ImapRecorder;
 use go\base\mail\imap\ImapScenario;
 use go\core\App;
@@ -42,14 +46,26 @@ if (!$account) {
 }
 
 ImapScenario::reset();
-$imap = $account->justConnect();
-
 $recorder = new ImapRecorder();
-$imap->handle = $recorder->attach($imap->handle);
+$client = getenv('IMAP_CLIENT') === 'core' ? 'core' : 'legacy';
+if ($client === 'core') {
+	$imap = new CoreImap();
+	$imap->ignoreInvalidCertificates = $account->imap_allow_self_signed;
+	$imap->connect($account->host, $account->port, $account->username, $account->decryptPassword(),
+		$account->imap_encryption == 'ssl', $account->imap_encryption == 'tls');
+	// record the socket of the connection
+	$connection = (fn() => $this->connection)->call($imap);
+	$handle = (fn() => $this->handle)->call($connection);
+	(fn($handle) => $this->attach($handle))->call($connection, $recorder->attach($handle));
+} else {
+	$imap = $account->justConnect();
+	$imap->handle = $recorder->attach($imap->handle);
+}
 
 $username = $imap->username;
 $placeholder = placeholder($username);
 $meta = [
+	'client' => $client,
 	'server' => $imap->server,
 	'username' => $placeholder,
 	'commandCount' => $imap->command_count,

@@ -4,6 +4,7 @@ namespace go\base\mail;
 
 use go\base\mail\imap\ScriptedServerTrait;
 use GO\Base\Mail\Imap;
+use go\base\mail\imap\ImapClient;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -225,7 +226,7 @@ class ImapRegressionTest extends TestCase
 	 */
 	public function testFindBodyPartsWithoutStructure(): void
 	{
-		$imap = new Imap();
+		$imap = ImapClient::create();
 		$this->assertSame(['text_found' => false, 'parts' => []], $imap->find_body_parts([]));
 	}
 }

@@ -18,6 +18,11 @@ final class StreamReader implements Reader
 	private bool $waitUntilDeadline = false;
 
 	/**
+	 * Gets every piece of data that is read, see {@see setTap()}
+	 */
+	private ?\Closure $tap = null;
+
+	/**
 	 * @param resource|null $handle Null after close()
 	 * @param float $timeout Seconds to wait for data
 	 */
@@ -42,6 +47,16 @@ final class StreamReader implements Reader
 		$this->deadline = $deadline;
 	}
 
+	/**
+	 * Pass every piece of data that is read to this function, eg. to keep the raw response
+	 *
+	 * @param \Closure(string): void|null $tap
+	 */
+	public function setTap(?\Closure $tap): void
+	{
+		$this->tap = $tap;
+	}
+
 	public function readLine(): string|false
 	{
 		if (!$this->prepare()) {
@@ -49,6 +64,9 @@ final class StreamReader implements Reader
 		}
 		$line = fgets($this->handle);
 		$this->assertNotTimedOut();
+		if ($line !== false && isset($this->tap)) {
+			($this->tap)($line);
+		}
 		return $line;
 	}
 
@@ -59,6 +77,9 @@ final class StreamReader implements Reader
 		}
 		$data = fread($this->handle, max(1, $length));
 		$this->assertNotTimedOut();
+		if ($data !== false && isset($this->tap)) {
+			($this->tap)($data);
+		}
 		return $data;
 	}
 

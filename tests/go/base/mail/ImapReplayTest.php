@@ -4,6 +4,7 @@ namespace go\base\mail;
 
 use go\base\mail\imap\ImapScenario;
 use go\base\mail\imap\ReplayServer;
+use GO\Base\Mail\CoreImap;
 use GO\Base\Mail\Imap;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -42,7 +43,8 @@ class ImapReplayTest extends TestCase
 		$this->server = new ReplayServer($folder . '/transcript.jsonl');
 
 		ImapScenario::reset();
-		$imap = new Imap();
+		// a recording is replayed with the client it was made with
+		$imap = ($meta['client'] ?? 'legacy') === 'core' ? new CoreImap() : new Imap();
 		$this->assertTrue($imap->connect('127.0.0.1', $this->server->port, 'replay', 'replay'));
 
 		// Continue as the client did after the login in the recording: the host name changes behaviour (Gmail), the

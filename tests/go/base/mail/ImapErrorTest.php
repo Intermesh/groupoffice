@@ -27,6 +27,9 @@ class ImapErrorTest extends TestCase
 	 */
 	public function testAzureNotConnectedLoginIsRetried(): void
 	{
+		if (getenv('IMAP_CLIENT') === 'core') {
+			$this->markTestSkipped("CoreImap retries this answer only after an XOAUTH2 login, because Microsoft 365 refuses IMAP logins with a password: see ConnectionSessionTest::testXOAuth2SucceedsTheSecondTime()");
+		}
 		$imap = $this->connect([
 			['S', self::GREETING], ['C', self::LOGIN], ['S', "A1 NO User is authenticated but not connected.\r\n"],
 			['C', "A2 LOGOUT\r\n"], ['S', sprintf(self::LOGOUT, 'A2')], ['wait'],

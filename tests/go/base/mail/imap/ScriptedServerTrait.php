@@ -35,8 +35,9 @@ trait ScriptedServerTrait
 	protected function tearDown(): void
 	{
 		// the server waits for the client to close the connection, also when a test failed before the end
-		if (is_resource($this->imap?->handle)) {
-			fclose($this->imap->handle);
+		if (isset($this->imap)) {
+			// close the socket without LOGOUT, also the one of a client that doesn't keep it in $handle
+			(fn() => $this->closeSocket())->call($this->imap);
 		}
 		if ($this->server && getenv('IMAP_REPLAY_LOG') && !$this->status()->isSuccess()) {
 			// the log of the server, when a test fails before it checks the log
@@ -53,7 +54,7 @@ trait ScriptedServerTrait
 	private function connect(array $transcript): Imap
 	{
 		$this->server = ReplayServer::forTranscript($transcript);
-		$this->imap = new Imap();
+		$this->imap = ImapClient::create();
 		$this->imap->connect('127.0.0.1', $this->server->port, 'user', 'secret');
 		return $this->imap;
 	}
@@ -94,8 +95,9 @@ trait ScriptedServerTrait
 	 */
 	private function assertReplayComplete(): void
 	{
-		if (is_resource($this->imap?->handle)) {
-			fclose($this->imap->handle);
+		if (isset($this->imap)) {
+			// close the socket without LOGOUT, also the one of a client that doesn't keep it in $handle
+			(fn() => $this->closeSocket())->call($this->imap);
 		}
 		$log = $this->server->finish();
 		$this->assertStringContainsString('replay complete', $log, $log);

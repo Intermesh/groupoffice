@@ -2,6 +2,7 @@
 namespace go\base\mail;
 
 use GO\Base\Mail\Imap;
+use go\base\mail\imap\ImapClient;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -133,7 +134,7 @@ class ImapTest extends TestCase {
 			$port = (int)fgets($pipes[1]);
 			$this->assertGreaterThan(0, $port);
 
-			$imap = new Imap();
+			$imap = ImapClient::create();
 			try {
 				$imap->connect('127.0.0.1', $port, 'user', 'wrong');
 				$this->fail("Login should fail");
@@ -191,7 +192,7 @@ class ImapTest extends TestCase {
 			fwrite($c, "* BYE\r\nA2 OK Logout completed\r\n");
 		');
 		try {
-			$imap = new Imap();
+			$imap = ImapClient::create();
 			$imap->timeout = 1;
 			$imap->loginTimeout = 5;
 			$this->assertTrue($imap->connect('127.0.0.1', $server[2], 'user', 'secret'));
@@ -206,7 +207,7 @@ class ImapTest extends TestCase {
 		$server = $this->startFakeServer('sleep(5);');
 		$log = ini_set('error_log', '/dev/null');
 		try {
-			$imap = new Imap();
+			$imap = ImapClient::create();
 			$imap->loginTimeout = 1;
 			try {
 				$imap->connect('127.0.0.1', $server[2], 'user', 'secret');
@@ -226,7 +227,7 @@ class ImapTest extends TestCase {
 		$server = $this->startFakeServer('fclose($c);');
 		$log = ini_set('error_log', '/dev/null');
 		try {
-			$imap = new Imap();
+			$imap = ImapClient::create();
 			try {
 				$imap->connect('127.0.0.1', $server[2], 'user', 'secret');
 				$this->fail("Login on a closed connection should fail");
@@ -251,7 +252,7 @@ class ImapTest extends TestCase {
 			}
 		');
 		try {
-			$imap = new Imap();
+			$imap = ImapClient::create();
 			$imap->timeout = 5;
 			$this->assertTrue($imap->connect('127.0.0.1', $server[2], 'user', 'secret'));
 			$imap->responseTimeLimit = 1;
@@ -278,7 +279,7 @@ class ImapTest extends TestCase {
 			sleep(10);
 		');
 		try {
-			$imap = new Imap();
+			$imap = ImapClient::create();
 			$imap->timeout = 5;
 			$this->assertTrue($imap->connect('127.0.0.1', $server[2], 'user', 'secret'));
 			$imap->responseTimeLimit = 1;
@@ -306,7 +307,7 @@ class ImapTest extends TestCase {
 			fwrite($c, "* BYE\r\nA3 OK Logout completed\r\n");
 		');
 		try {
-			$imap = new Imap();
+			$imap = ImapClient::create();
 			$this->assertTrue($imap->connect('127.0.0.1', $server[2], 'user', 'secret'));
 			$imap->responseTimeLimit = 5;
 			$imap->send_command("UID SORT (DATE) UTF-8 ALL\r\n");

@@ -2873,7 +2873,7 @@ class Imap extends ImapBodyStruct
 	}
 
 
-	private function addslashes(string $mailbox)
+	protected function addslashes(string $mailbox)
 	{
 		// For mailserver with \ as folder delimiter
 		if($this->delimiter == '\\') {

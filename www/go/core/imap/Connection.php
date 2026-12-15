@@ -116,6 +116,11 @@ class Connection {
 	private ?Response $pendingStatus = null;
 
 	/**
+	 * Gets the raw data of the responses, see {@see setTap()}
+	 */
+	private ?\Closure $tap = null;
+
+	/**
 	 * Whether the last command was LOGOUT, the only one the server answers with BYE
 	 */
 	private bool $byeExpected = false;
@@ -212,6 +217,7 @@ class Connection {
 	{
 		$this->handle = $handle;
 		$this->reader = new StreamReader($handle, $this->readTimeout);
+		$this->reader->setTap($this->tap);
 		$this->tokenizer = new Tokenizer($this->reader);
 	}
 
@@ -795,6 +801,40 @@ class Connection {
 
 	private function commandNumber(): int {
 		return ++$this->commandCount;
+	}
+
+	/**
+	 * Get the number of the last command, which is in its tag: 3 for "A3"
+	 */
+	public function getCommandCount(): int {
+		return $this->commandCount;
+	}
+
+	/**
+	 * Continue numbering the commands after this number, for a client that numbers commands itself as well
+	 */
+	public function setCommandCount(int $count): void {
+		$this->commandCount = $count;
+	}
+
+	/**
+	 * Pass the raw data of everything the server sends to this function, as it's read
+	 *
+	 * The tokenizer reads ahead no further than the end of a response, so the data of a response is complete when
+	 * {@see getResponse()} returns.
+	 *
+	 * @param \Closure(string): void|null $tap Null to stop
+	 */
+	public function setTap(?\Closure $tap): void {
+		$this->tap = $tap;
+		$this->reader?->setTap($tap);
+	}
+
+	/**
+	 * Close the socket without logging out, eg. after a response that can't be used
+	 */
+	public function close(): void {
+		$this->closeSocket();
 	}
 
 	/**
