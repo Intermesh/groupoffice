@@ -9,9 +9,13 @@ import {bookmarkDS, bookmarksCategoryDS} from "./Index.js";
 export class Main extends Component {
 	private isGridView: boolean = true;
 	private readonly store: DataSourceStore;
+	private readonly gridView: BookmarksGridView;
+	private readonly columnView: BookmarksColumnView;
 
 	constructor() {
 		super();
+
+		this.stateId = "bookmarks-main";
 
 		this.store = datasourcestore({
 			dataSource: bookmarkDS,
@@ -33,9 +37,9 @@ export class Main extends Component {
 		});
 
 
-		const gridView = new BookmarksGridView(this.store);
+		const gridView = this.gridView = new BookmarksGridView(this.store);
 
-		const columnView = new BookmarksColumnView(this.store);
+		const columnView = this.columnView = new BookmarksColumnView(this.store);
 		columnView.hidden = true;
 
 		const emptyState = emptystate({
@@ -66,10 +70,8 @@ export class Main extends Component {
 				icon: "view_module",
 				text: t("Toggle view"),
 				handler: () => {
-					this.isGridView = !this.isGridView;
-
-					gridView.hidden = !this.isGridView;
-					columnView.hidden = this.isGridView;
+					this.setGridView(!this.isGridView);
+					this.saveState();
 				}
 			}),
 			btn({
@@ -125,5 +127,21 @@ export class Main extends Component {
 	private addBookmark() {
 		const dlg = new BookmarksDialog();
 		dlg.show();
+	}
+
+	private setGridView(isGridView: boolean) {
+		this.isGridView = isGridView;
+		this.gridView.hidden = !isGridView;
+		this.columnView.hidden = isGridView;
+	}
+
+	protected buildState() {
+		return {isGridView: this.isGridView};
+	}
+
+	protected restoreState(state: Record<string, any>) {
+		if (state && "isGridView" in state) {
+			this.setGridView(!!state.isGridView);
+		}
 	}
 }

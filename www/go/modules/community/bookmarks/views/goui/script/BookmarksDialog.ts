@@ -11,6 +11,8 @@ import {
 	HiddenField,
 	hiddenfield,
 	t,
+	TextAreaField,
+	textarea,
 	TextField,
 	textfield
 } from "@intermesh/goui";
@@ -20,7 +22,7 @@ export class BookmarksDialog extends FormWindow {
 	private readonly newTabCheckbox: CheckboxField
 	private urlTextField: TextField
 	private nameTextField: TextField
-	private descriptionTextField: TextField
+	private descriptionTextField: TextAreaField
 	private logoButton: Button
 	private logoHiddenField: HiddenField
 
@@ -76,7 +78,7 @@ export class BookmarksDialog extends FormWindow {
 					label: t("Title"),
 					required: true
 				}),
-				this.descriptionTextField = textfield({
+				this.descriptionTextField = textarea({
 					name: "description",
 					label: t("Description")
 				}),
@@ -132,7 +134,7 @@ export class BookmarksDialog extends FormWindow {
 				}),
 				checkbox({
 					name: "behaveAsModule",
-					label: t("Behave as a module"),
+					label: t("Behave as a module (Browser reload required)"),
 					listeners: {
 						change: ({newValue}) => {
 							this.newTabCheckbox.disabled = newValue;

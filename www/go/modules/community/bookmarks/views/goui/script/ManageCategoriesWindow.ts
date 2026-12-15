@@ -77,7 +77,7 @@ export class ManageCategoriesWindow extends Window {
 				rowdblclick: ({target, storeIndex}) => {
 					const record = target.store.get(storeIndex)!;
 
-					if (record.permissionLevel > AclLevel.WRITE) {
+					if (record.permissionLevel >= AclLevel.WRITE) {
 						const dlg = new CategoryDialog();
 						dlg.show();
 						void dlg.load(record.id);
