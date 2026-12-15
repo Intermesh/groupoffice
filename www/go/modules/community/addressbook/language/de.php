@@ -171,4 +171,6 @@ return array (
   'vCard importer' => 'vCard-Import',
   'Buyer reference' => 'Käuferreferenz',
   'The reference the customer wants on its invoices, like the Leitweg-ID of a German public authority' => 'Die Referenz, die der Kunde auf seinen Rechnungen wünscht, wie die Leitweg-ID einer deutschen Behörde',
+  'Organization not found' => 'Organisation nicht gefunden',
+  'Press Enter or click the button to create it.' => 'Drücken Sie die Eingabetaste oder klicken Sie auf die Schaltfläche, um die Organisation anzulegen.',
 );
