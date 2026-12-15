@@ -187,6 +187,37 @@ class ConnectionSessionTest extends TestCase
 	}
 
 	/**
+	 * A password with 8-bit characters goes in a literal, and isn't in the debug log
+	 */
+	public function testNonAsciiPassword(): void
+	{
+		$debugger = go()->getDebugger();
+		$enabled = $debugger->enabled;
+		$debugger->enable(false);
+		try {
+			$connection = $this->connect([['C', "A1 LOGIN \"user\" {12}\r\n"], ['S', "+ OK\r\n"], ['C', "pä\"ss\\wörd\r\n"], ['S', "A1 OK Logged in\r\n"]]);
+			$this->assertTrue($connection->authenticate('user', 'pä"ss\\wörd'));
+			$entries = var_export($debugger->getEntries(), true);
+		} finally {
+			$debugger->enabled = $enabled;
+		}
+		$this->assertStringNotContainsString('wörd', $entries);
+		$this->assertStringNotContainsString('w\\xc3\\xb6rd', $entries);
+		$this->assertReplayComplete();
+	}
+
+	public function testLiteralWithNulIsRefused(): void
+	{
+		$connection = $this->connect([]);
+		$this->expectExceptionMessage('INVALID IMAP INPUT DETECTED');
+		try {
+			$connection->sendCommand('APPEND "INBOX"', "a\0b");
+		} finally {
+			$this->assertReplayComplete();
+		}
+	}
+
+	/**
 	 * Some servers take an empty password as an anonymous login, so it isn't sent
 	 */
 	public function testEmptyPasswordIsNotSent(): void

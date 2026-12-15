@@ -99,6 +99,18 @@ class Connection {
 	private ?\Closure $continuationHandler = null;
 
 	/**
+	 * Untagged responses that came while {@see sendCommand()} waited to send a literal
+	 *
+	 * @var Response[]
+	 */
+	private array $pendingResponses = [];
+
+	/**
+	 * The tagged response when the server refused a command before its literal was sent
+	 */
+	private ?Response $pendingStatus = null;
+
+	/**
 	 * Connects to the IMAP server
 	 * 
 	 * @param string $server eg. imap.example.com
@@ -464,26 +476,89 @@ class Connection {
 	 * Send command to IMAP
 	 * 
 	 * Read the answer with {@see getResponse()}, or use {@see execute()} to do both.
+	 *
+	 * A quoted string with 8-bit characters, like "Grüße", is sent as a literal, because quoted strings may only
+	 * contain 7-bit characters.
 	 * 
 	 * @param string $command The command without tag and CRLF, eg. STATUS "INBOX" (MESSAGES)
+	 * @param string|null $literal Data to send as a literal after the command, like the message of an APPEND
 	 * @return string The tag of the command, eg. "A3"
 	 * @throws Exception
 	 */
-	public function sendCommand(string $command): string {
+	public function sendCommand(string $command, ?string $literal = null): string {
 
 		// Values like the username, password and mailbox names are put into commands. A CR, LF or NUL in such a
 		// value would end the command and start a new one (IMAP command injection).
 		if (strpbrk($command, "\r\n\0") !== false) {
 			throw new Exception("INVALID IMAP INPUT DETECTED: command contains line breaks");
 		}
+		if (isset($literal) && str_contains($literal, "\0")) {
+			throw new Exception("INVALID IMAP INPUT DETECTED: literal contains a NUL byte");
+		}
 
 		$tag = 'A' . $this->commandNumber();
 
-		go()->debug('> ' . $tag . ' ' . self::maskCommand($command));
+		go()->debug('> ' . $tag . ' ' . self::maskCommand($command) . (isset($literal) ? ' {' . strlen($literal) . ' bytes}' : ''));
 
-		$this->fputs($tag . ' ' . $command . "\r\n");
+		$this->pendingResponses = [];
+		$this->pendingStatus = null;
+
+		[$texts, $literals] = self::splitLiterals($command);
+		if (isset($literal)) {
+			$texts[count($texts) - 1] .= ' ';
+			$texts[] = '';
+			$literals[] = $literal;
+		}
+
+		$data = $tag . ' ' . $texts[0];
+		foreach ($literals as $i => $value) {
+			$this->fputs($data . '{' . strlen($value) . "}\r\n");
+			if (!$this->waitForContinuation($tag)) {
+				// the server refused the command, see getResponse()
+				return $tag;
+			}
+			$data = $value . $texts[$i + 1];
+		}
+		$this->fputs($data . "\r\n");
 
 		return $tag;
+	}
+
+	/**
+	 * Split a command at the quoted strings with 8-bit characters
+	 *
+	 * @return array{0: string[], 1: string[]} The parts of the command around these strings, and the strings without
+	 *   quotes and escapes
+	 */
+	private static function splitLiterals(string $command): array {
+		$texts = [];
+		$literals = [];
+		$text = '';
+		$pos = 0;
+		$length = strlen($command);
+		while (($start = strpos($command, '"', $pos)) !== false) {
+			$value = '';
+			for ($end = $start + 1; $end < $length && $command[$end] !== '"'; $end++) {
+				if ($command[$end] === '\\' && $end + 1 < $length) {
+					$end++;
+				}
+				$value .= $command[$end];
+			}
+			if ($end >= $length) {
+				// no closing quote
+				break;
+			}
+			if (preg_match('/[\x80-\xff]/', $value)) {
+				$texts[] = $text . substr($command, $pos, $start - $pos);
+				$literals[] = $value;
+				$text = '';
+			} else {
+				$text .= substr($command, $pos, $end + 1 - $pos);
+			}
+			$pos = $end + 1;
+		}
+		$texts[] = $text . substr($command, $pos);
+		return [$texts, $literals];
 	}
 
 	/**
@@ -524,19 +599,23 @@ class Connection {
 	}
 
 	/**
-	 * Wait until the server is ready for the data of a literal, after a command that ends with {size}
+	 * Wait until the server is ready for the data of a literal
 	 *
-	 * @return bool False when the server refused the command; its answer was read
+	 * @return bool False when the server refused the command. Its answer is kept for getResponse().
 	 * @throws Exception
 	 */
-	public function waitForContinuation(): bool {
+	private function waitForContinuation(string $tag): bool {
 		while (true) {
 			$response = $this->readResponse();
 			if ($response->type === ResponseType::Continuation) {
 				return true;
 			}
-			if ($response->type === ResponseType::Tagged) {
+			if ($response->type === ResponseType::Tagged && $response->tag === $tag) {
+				$this->pendingStatus = $response;
 				return false;
+			}
+			if ($response->type === ResponseType::Untagged) {
+				$this->pendingResponses[] = $response;
 			}
 		}
 	}
@@ -552,8 +631,16 @@ class Connection {
 	public function getResponse(?Streamer $streamer = null): CommandResponse {
 
 		$tag = 'A' . $this->commandCount;
-		$responses = [];
+		$responses = $this->pendingResponses;
+		$this->pendingResponses = [];
 		$bye = null;
+
+		if (isset($this->pendingStatus)) {
+			// the server refused the command before its literal was sent
+			$status = $this->pendingStatus;
+			$this->pendingStatus = null;
+			return new CommandResponse($responses, $status);
+		}
 
 		if (isset($streamer)) {
 			$this->tokenizer?->setLiteralHandler(function (int $size, string $attribute) use ($streamer): ?\Closure {

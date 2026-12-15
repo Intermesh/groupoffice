@@ -759,7 +759,9 @@ class Mailbox extends Model {
 			return false;
 		}
 
-		$result = $this->connection->execute('UID SEARCH ' . $filter);
+		// some servers don't accept CHARSET, so it's only sent when needed
+		$charset = preg_match('/[\x80-\xff]/', $filter) ? 'CHARSET UTF-8 ' : '';
+		$result = $this->connection->execute('UID SEARCH ' . $charset . $filter);
 
 		if (!$result->isOk()) {
 			return false;
@@ -957,24 +959,10 @@ class Mailbox extends Model {
 	 * @throws Exception
 	 */
 	public function appendMessage(\go\core\mail\Message $message, ?array $flags = null): int|bool {
-		$data = $message->toString();
+		//Select mailbox first so we can predict the UID.
+		$this->select();
 
-		if (!$this->appendStart(strlen($data), $flags)) {
-			return false;
-		}
-
-		$this->appendFeed($data . "\r\n");
-
-		return $this->appendEnd();
-	}
-
-	/**
-	 * Ends an append operation
-	 *
-	 * @return int|bool The UID of the new message when the server returned it, or whether the append succeeded
-	 * @throws Exception
-	 */
-	private function appendEnd(): int|bool {
+		$this->connection->sendCommand('APPEND "' . Utils::escape(Utils::utf7Encode($this->name)) . '" (' . implode(' ', $flags ?? []) . ')', $message->toString());
 		$result = $this->connection->getResponse();
 
 		//A96 OK [APPENDUID 1291728129 165] Append completed.
@@ -983,33 +971,6 @@ class Mailbox extends Model {
 			return (int) $code[2];
 		}
 		return $result->isOk();
-	}
-
-	/**
-	 * Feed data after {@see appendStart()}
-	 *
-	 * @throws Exception
-	 */
-	private function appendFeed(string $str): bool {
-		return $this->connection->fputs($str);
-	}
-
-	/**
-	 * Start an append operation. Data can be fed with {@see appendFeed()} after this function is called.
-	 *
-	 * @param int $size The size of the message in bytes
-	 * @param string[]|null $flags eg. ["\Seen"]
-	 * @throws Exception
-	 */
-	private function appendStart(int $size, ?array $flags = null): bool {
-		//Select mailbox first so we can predict the UID.
-		$this->select();
-
-		$command = 'APPEND "' . Utils::escape(Utils::utf7Encode($this->name)) . '" (' . implode(' ', $flags ?? []) . ') {' . $size . "}";
-
-		$this->connection->sendCommand($command);
-
-		return $this->connection->waitForContinuation();
 	}
 
 	/**

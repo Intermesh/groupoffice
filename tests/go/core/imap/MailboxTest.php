@@ -292,6 +292,58 @@ class MailboxTest extends TestCase
 		$this->assertReplayComplete();
 	}
 
+	/**
+	 * Gmail refuses 8-bit characters in a quoted string, so they go in a literal
+	 */
+	public function testSearchWithNonAsciiText(): void
+	{
+		$connection = $this->login(fn() => array_merge(
+			$this->command('SELECT "INBOX"', self::SELECTED),
+			[['C', "A3 UID SEARCH CHARSET UTF-8 BODY {7}\r\n"], ['S', "+ go ahead\r\n"], ['C', "Grüße\r\n"], ['S', "* SEARCH 2\r\nA3 OK SEARCH completed (Success)\r\n"]],
+			[['C', "A4 UID SEARCH CHARSET UTF-8 SUBJECT {8}\r\n"], ['S', "+ go ahead\r\n"], ['C', "Grü\"ße FROM {5}\r\n"], ['S', "+ go ahead\r\n"],
+				['C', "Jörg ALL\r\n"], ['S', "* SEARCH\r\nA4 OK SEARCH completed (Success)\r\n"]],
+		));
+		$inbox = $this->inbox($connection);
+		$this->assertSame(['2'], $inbox->search('BODY "Grüße"'));
+		// the escapes of the quoted string are taken off
+		$this->assertSame([], $inbox->search('SUBJECT "Grü\\"ße" FROM "Jörg" ALL'));
+		$this->assertReplayComplete();
+	}
+
+	/**
+	 * A server that refuses the command instead of asking for the literal must not make the client wait
+	 */
+	public function testLiteralRefused(): void
+	{
+		$connection = $this->login(fn() => array_merge(
+			$this->command('SELECT "INBOX"', self::SELECTED),
+			[['C', "A3 UID SEARCH CHARSET UTF-8 BODY {7}\r\n"], ['S', "* 4 EXISTS\r\nA3 NO [BADCHARSET (US-ASCII)] Unsupported charset\r\n"]],
+			[['C', "A4 UID SEARCH ALL\r\n"], ['S', "* SEARCH 1 2 3 4\r\nA4 OK Search completed\r\n"]],
+		));
+		$inbox = $this->inbox($connection);
+		$start = microtime(true);
+		$this->assertFalse($inbox->search('BODY "Grüße"'));
+		$this->assertLessThan(2, microtime(true) - $start);
+		// the next command gets its own answer
+		$this->assertSame(['1', '2', '3', '4'], $inbox->search('ALL'));
+		$this->assertReplayComplete();
+	}
+
+	public function testAppendRefused(): void
+	{
+		$connection = $this->login(fn() => array_merge(
+			$this->command('SELECT "INBOX"', self::SELECTED),
+			[['C', "A3 APPEND \"INBOX\" () {11}\r\n"], ['S', "A3 NO [OVERQUOTA] Quota exceeded\r\n"]],
+		));
+		$message = new class extends \go\core\mail\Message {
+			public function toString(): string {
+				return "Subject: \r\n";
+			}
+		};
+		$this->assertFalse($this->inbox($connection)->appendMessage($message));
+		$this->assertReplayComplete();
+	}
+
 	public function testAclInputIsValidated(): void
 	{
 		$inbox = $this->inbox(new Connection());
