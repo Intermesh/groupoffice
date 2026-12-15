@@ -260,9 +260,9 @@ class MailboxTest extends TestCase
 			$this->command('UID STORE 1,2 +FLAGS.SILENT (\\Seen $Forwarded)'),
 			$this->command('UID STORE 3 -FLAGS.SILENT (\\Flagged)'),
 			$this->command('UID COPY 1:2 "Archive"', '', 'OK [COPYUID 1700000001 1:2 10:11] Copy completed'),
-			$this->command('UID COPY 3 "Trash"', '', 'OK [COPYUID 1700000002 3 20] Copy completed'),
-			$this->command('UID STORE 3 +FLAGS.SILENT (\\Deleted \\Seen)'),
-			$this->command('EXPUNGE'),
+			// Dovecot's answer
+			$this->command('UID MOVE 3 "Trash"', "* OK [COPYUID 1796915873 3 20] Moved UIDs.\r\n* 3 EXPUNGE\r\n", 'OK Move completed (0.002 + 0.000 secs).'),
+			$this->command('UID MOVE 4 "Missing"', '', 'NO [TRYCREATE] Mailbox doesn\'t exist'),
 			$this->command('UID COPY 1 "Missing"', '', 'NO [TRYCREATE] Mailbox doesn\'t exist'),
 		));
 		$inbox = $this->inbox($connection);
@@ -271,7 +271,34 @@ class MailboxTest extends TestCase
 		$this->assertTrue($inbox->setFlags(3, ['\\Flagged'], true));
 		$this->assertSame([1 => 10, 2 => 11], $inbox->copyMessages('1:2', 'Archive'));
 		$this->assertSame([3 => 20], $inbox->moveMessages([3], 'Trash'));
+		$this->assertFalse($inbox->moveMessages(4, 'Missing'));
 		$this->assertFalse($inbox->copyMessages(1, 'Missing'));
+		$this->assertReplayComplete();
+	}
+
+	/**
+	 * Without MOVE, or without expunge, the messages are copied and deleted
+	 */
+	public function testMoveWithoutMoveCommand(): void
+	{
+		$connection = $this->login(fn() => array_merge(
+			$this->command('SELECT "INBOX"', self::SELECTED),
+			$this->command('UID COPY 3 "Trash"', '', 'OK [COPYUID 1700000002 3 20] Copy completed'),
+			$this->command('UID STORE 3 +FLAGS.SILENT (\\Deleted \\Seen)'),
+			$this->command('EXPUNGE'),
+		), 'OK [CAPABILITY IMAP4rev1 UIDPLUS] Logged in');
+		$this->assertSame([3 => 20], $this->inbox($connection)->moveMessages([3], 'Trash'));
+		$this->assertReplayComplete();
+	}
+
+	public function testMoveWithoutExpunge(): void
+	{
+		$connection = $this->login(fn() => array_merge(
+			$this->command('SELECT "INBOX"', self::SELECTED),
+			$this->command('UID COPY 3 "Trash"'),
+			$this->command('UID STORE 3 +FLAGS.SILENT (\\Deleted \\Seen)'),
+		));
+		$this->assertTrue($this->inbox($connection)->moveMessages([3], 'Trash', false));
 		$this->assertReplayComplete();
 	}
 

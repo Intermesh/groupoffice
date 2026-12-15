@@ -1017,27 +1017,49 @@ class Mailbox extends Model {
 			return false;
 		}
 
-		//A4 OK [COPYUID 1407933079 92 60] Copy completed.
-		$code = $result->status->code;
-		if (($code[0] ?? null) === 'COPYUID' && isset($code[2], $code[3]) && is_string($code[2]) && is_string($code[3])) {
-			$old = $this->expandUidSequence($code[2]);
-			$new = $this->expandUidSequence($code[3]);
-			if (count($old) === count($new)) {
-				return array_combine($old, $new);
-			}
-		}
+		return $this->getCopiedUids($result) ?? true;
+	}
 
-		return true;
+	/**
+	 * The new UID's of copied or moved messages
+	 *
+	 * eg. A4 OK [COPYUID 1407933079 92 60] Copy completed. A MOVE has it in an untagged response:
+	 * * OK [COPYUID 1407933079 92 60] Moved UIDs.
+	 *
+	 * @return array<int, int>|null The new UID's with the old UID's as key, or null when the server didn't return them
+	 */
+	private function getCopiedUids(CommandResponse $result): ?array {
+		$code = $result->getCode('COPYUID');
+		if (!isset($code[2], $code[3]) || !is_string($code[2]) || !is_string($code[3])) {
+			return null;
+		}
+		$old = $this->expandUidSequence($code[2]);
+		$new = $this->expandUidSequence($code[3]);
+		return count($old) === count($new) ? array_combine($old, $new) : null;
 	}
 
 	/**
 	 * Move messages from this mailbox to another mailbox
 	 *
+	 * Uses MOVE when the server has it, otherwise the messages are copied and deleted.
+	 *
+	 * @link https://tools.ietf.org/html/rfc6851
 	 * @param int[]|string[]|string|int $uidSequence
+	 * @param bool $expunge Expunge the mailbox after the copy. Without expunge, the messages stay with the \Deleted
+	 *   flag, so MOVE isn't used.
 	 * @return array|bool See {@see copyMessages()}
 	 * @throws Exception
 	 */
 	public function moveMessages(array|string|int $uidSequence, string $targetMailbox, bool $expunge = true): array|bool {
+		if ($expunge && $this->connection->hasCapability('MOVE')) {
+			$this->select();
+			$result = $this->connection->execute("UID MOVE " . $this->parseUidSequence($uidSequence) . " \"" . Utils::escape(Utils::utf7Encode($targetMailbox)) . "\"");
+			if (!$result->isOk()) {
+				return false;
+			}
+			return $this->getCopiedUids($result) ?? true;
+		}
+
 		$newUidSequence = $this->copyMessages($uidSequence, $targetMailbox);
 		if ($newUidSequence === false) {
 			return false;
