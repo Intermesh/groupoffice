@@ -1,28 +1,23 @@
-import {AppSettingsPanel, customFields, FormFieldset, modules, User, userDS} from "@intermesh/groupoffice-core";
+import {AppSettingsPanel, customFields, FormFieldset, User, userDS} from "@intermesh/groupoffice-core";
 import {
 	ArrayField,
 	arrayfield,
-	autocompletechips,
 	btn,
-	column,
 	comp,
 	ContainerField,
 	containerfield,
 	datasourceform,
 	DataSourceForm,
-	datasourcestore,
 	datefield,
 	fieldset,
 	hr,
 	radio,
 	select,
 	t,
-	table,
 	textarea,
-	textfield,
-	Window
+	textfield
 } from "@intermesh/goui";
-import {contactDS} from "./Index";
+import {organizationchips} from "./OrganizationChips";
 
 /**
  * Edits the profile contact of the user (the contact with goUserId = user id) through the "profile" property of the
@@ -75,55 +70,9 @@ export class UserProfileSettingsPanel extends AppSettingsPanel {
 							{text: t("Female"), value: 'F'},
 						]
 					}),
-					autocompletechips({
+					organizationchips({
 						label: t("Organizations"),
-						name: "organizationIds",
-						list: table({
-							headers: false,
-							store: datasourcestore({
-								dataSource: contactDS,
-								filters: {
-									defaults: {
-										isOrganization: true
-									}
-								}
-							}),
-							columns: [
-								column({
-									id: "name"
-								})
-							]
-						}),
-						chipRenderer: async (chip, value) => {
-							contactDS.single(value).then(record => {
-								chip.text = record.name!;
-							});
-						},
-						// Enter on a name that isn't in the list creates the organization in the address book of the
-						// users, like the old panel did
-						textInputToValue: async (text: string) => {
-							const name = text.trim();
-							if(!name) {
-								return false;
-							}
-							try {
-								const organization = await contactDS.create({
-									name,
-									isOrganization: true,
-									addressBookId: modules.get("core", "core")?.settings.userAddressBookId
-								});
-								return organization.id;
-							} catch(e) {
-								void Window.error(e);
-								return false;
-							}
-						},
-						listeners: {
-							autocomplete: ({target, input}) => {
-								target.list.store.setFilter("autocomplete", {text: input});
-								void target.list.store.load();
-							}
-						}
+						name: "organizationIds"
 					})
 				),
 				fieldset({},
