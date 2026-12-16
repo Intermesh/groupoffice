@@ -54,9 +54,17 @@ trait ScriptedServerTrait
 	private function connect(array $transcript): Imap
 	{
 		$this->server = ReplayServer::forTranscript($transcript);
-		$this->imap = ImapClient::create();
+		$this->imap = $this->createClient();
 		$this->imap->connect('127.0.0.1', $this->server->port, 'user', 'secret');
 		return $this->imap;
+	}
+
+	/**
+	 * The client to test, see {@see ImapClient}
+	 */
+	protected function createClient(): Imap
+	{
+		return ImapClient::create();
 	}
 
 	/**

@@ -2845,12 +2845,6 @@ parameters:
 			path: ../www/go/base/mail/Imap.php
 
 		-
-			message: '#^Default value of the parameter \#3 \$filter \(string\) of method GO\\Base\\Mail\\Imap\:\:sort_mailbox\(\) is incompatible with type GO\\Base\\Mail\\filter\.$#'
-			identifier: parameter.defaultValue
-			count: 1
-			path: ../www/go/base/mail/Imap.php
-
-		-
 			message: '#^Default value of the parameter \#4 \$charset \(false\) of method GO\\Base\\Mail\\Imap\:\:get_message_part_decoded\(\) is incompatible with type string\.$#'
 			identifier: parameter.defaultValue
 			count: 1
@@ -2936,12 +2930,6 @@ parameters:
 
 		-
 			message: '#^Parameter \$encoding of method GO\\Base\\Mail\\Imap\:\:get_message_part_decoded\(\) has invalid type GO\\Base\\Mail\\stirng\.$#'
-			identifier: class.notFound
-			count: 1
-			path: ../www/go/base/mail/Imap.php
-
-		-
-			message: '#^Parameter \$filter of method GO\\Base\\Mail\\Imap\:\:sort_mailbox\(\) has invalid type GO\\Base\\Mail\\filter\.$#'
 			identifier: class.notFound
 			count: 1
 			path: ../www/go/base/mail/Imap.php

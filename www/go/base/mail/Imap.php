@@ -1159,7 +1159,7 @@ class Imap extends ImapBodyStruct
 	 *
 	 * @param string $sort
 	 * @param bool $reverse
-	 * @param filter $filter
+	 * @param string $filter
 	 * @return array|false|int[]|string[]|void
 	 * @throws Exception
 	 */

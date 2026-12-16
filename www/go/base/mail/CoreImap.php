@@ -10,6 +10,7 @@ use GO\Base\Mail\Exception\ImapTimeLimitException;
 use go\core\ErrorHandler;
 use go\core\imap\Connection;
 use go\core\imap\ConnectionLostException;
+use go\core\imap\Mailbox;
 use go\core\imap\NoResponseException;
 use go\core\imap\ParseException;
 use go\core\imap\Streamer;
@@ -97,6 +98,8 @@ class CoreImap extends Imap
 			throw $e;
 		}
 		$this->command_count = $connection->getCommandCount();
+		// the capabilities as this client sees them, with the ones turned off in the config
+		$connection->setCapabilityCheck(fn(string $capability): bool => $this->has_capability($capability));
 
 		if (!$authed) {
 			$this->errors[] = (string) $connection->getLoginError();
@@ -167,7 +170,7 @@ class CoreImap extends Imap
 		if (!$this->connection?->isConnected()) {
 			throw new ImapConnectionLostException("Lost connection to " . $this->server);
 		}
-		$this->connection->setCommandCount($this->command_count);
+		$this->connection->setCommandCount(max($this->command_count, $this->connection->getCommandCount()));
 		$this->connection->setResponseTimeLimit($this->responseTimeLimit);
 		try {
 			$tag = $this->connection->sendCommand($command, $literal);
@@ -178,6 +181,148 @@ class CoreImap extends Imap
 			$this->command_count = $this->connection?->getCommandCount() ?? $this->command_count + 1;
 		}
 		$this->lastCommand = $tag . ' ' . $command . "\r\n";
+	}
+
+	/**
+	 * Run a function with the connection, eg. a method of {@see Mailbox}, keeping the tags of both clients the same
+	 *
+	 * @template T
+	 * @param \Closure(): T $fn
+	 * @return T
+	 * @throws ImapConnectionLostException|ImapTimeLimitException
+	 */
+	private function useConnection(\Closure $fn): mixed
+	{
+		if (!$this->connection?->isConnected()) {
+			throw new ImapConnectionLostException("Lost connection to " . $this->server);
+		}
+		$this->connection->setCommandCount(max($this->command_count, $this->connection->getCommandCount()));
+		$this->connection->setResponseTimeLimit($this->responseTimeLimit);
+		try {
+			return $fn();
+		} catch (TimeLimitException $e) {
+			$this->closeSocket();
+			throw new ImapTimeLimitException("The IMAP server didn't complete its response within " . $this->responseTimeLimit . " seconds", 0, $e);
+		} catch (ConnectionLostException|ParseException $e) {
+			$this->closeSocket();
+			throw new ImapConnectionLostException($e->getMessage(), 0, $e);
+		} finally {
+			$this->command_count = max($this->command_count, $this->connection?->getCommandCount() ?? 0);
+		}
+	}
+
+	/**
+	 * Keep the reason the server refused the last command, for {@see last_error()}
+	 */
+	private function addLastError(): void
+	{
+		$response = $this->connection?->getLastResponse();
+		if (isset($response) && !$response->isOk()) {
+			$this->errors[] = $response->getStatusText();
+		}
+	}
+
+	/**
+	 * The selected mailbox
+	 *
+	 * @return Mailbox|null Null when no mailbox is selected
+	 */
+	private function getSelectedMailbox(): ?Mailbox
+	{
+		if (!$this->selected_mailbox || !isset($this->connection)) {
+			return null;
+		}
+		// not the number of messages: it isn't updated when the mailbox was selected already
+		return Mailbox::forName($this->connection, $this->selected_mailbox['name']);
+	}
+
+	public function select_mailbox(string $mailbox_name = 'INBOX')
+	{
+		$result = parent::select_mailbox($mailbox_name);
+		if ($mailbox_name !== '') {
+			// a failed SELECT closes the mailbox that was selected
+			$this->connection?->setSelectedMailbox($result ? $mailbox_name : null);
+			if (!$result) {
+				$this->selected_mailbox = false;
+			}
+		}
+		return $result;
+	}
+
+	/**
+	 * Move messages from the selected mailbox to another mailbox
+	 *
+	 * Uses MOVE when the server has it, otherwise the messages are copied and deleted.
+	 *
+	 * @param array $uids
+	 * @param string $mailbox
+	 * @param bool $expunge Without expunge the messages are copied and keep the \Deleted flag
+	 * @return bool
+	 * @throws \Exception
+	 */
+	public function move(array $uids, $mailbox = 'INBOX', $expunge = true)
+	{
+		$selected = $this->getSelectedMailbox();
+		if (!isset($selected)) {
+			return parent::move($uids, $mailbox, $expunge);
+		}
+		$this->clean($mailbox, 'mailbox');
+		if ($this->useConnection(fn() => $selected->moveMessages($uids, $mailbox, (bool) $expunge)) === false) {
+			$this->addLastError();
+			return false;
+		}
+		return true;
+	}
+
+	/**
+	 * Sort the selected mailbox
+	 *
+	 * The server sorts when it can. Otherwise the client fetches the sort keys, see {@see Mailbox::sort()}.
+	 *
+	 * @param string $sort eg. "ARRIVAL", "SUBJECT" or "THREAD_R"
+	 * @param bool $reverse
+	 * @param string|null $filter IMAP search criteria, "ALL" when empty
+	 * @return array The UIDs, for threads see {@see Imap::sort_mailbox()}
+	 * @throws \Exception
+	 */
+	public function sort_mailbox($sort = 'ARRIVAL', $reverse = false, $filter = 'ALL')
+	{
+		if (empty($filter)) {
+			$filter = 'ALL';
+		}
+		$selected = $this->getSelectedMailbox();
+		if (!isset($selected) || !in_array($sort, Mailbox::SORT_KEYS, true)) {
+			// threads and the old sort keys like R_DATE
+			return parent::sort_mailbox($sort, $reverse, $filter);
+		}
+		$this->clean(trim($filter), 'search_str');
+		// the capabilities are cached before the connection uses them
+		$this->get_capability();
+		$this->connection->setClientSortOnDate(!empty(\GO::config()->imap_sort_on_date));
+
+		$uids = $this->useConnection(fn() => $selected->sort($sort, (bool) $reverse, trim($filter)));
+		if ($uids === false) {
+			$this->addLastError();
+			throw new \Exception("Sort error: " . $this->last_error());
+		}
+		$this->sort_count = count($uids);
+		$this->allUids = $uids;
+		return $uids;
+	}
+
+	public function search($terms): array
+	{
+		$selected = $this->getSelectedMailbox();
+		if (!isset($selected)) {
+			return parent::search($terms);
+		}
+		$this->clean($terms, 'search_str');
+		$uids = $this->useConnection(fn() => $selected->search(trim($terms)));
+		if ($uids === false) {
+			$this->addLastError();
+			return [];
+		}
+		return $uids;
 	}
 
 	/**
