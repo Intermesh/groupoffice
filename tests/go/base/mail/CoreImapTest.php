@@ -159,6 +159,33 @@ class CoreImapTest extends TestCase
 		$this->assertReplayComplete();
 	}
 
+	/**
+	 * A file is sent from disk, not read into memory first
+	 */
+	public function testAppendFile(): void
+	{
+		$source = "Subject: From a file\r\n\r\n" . str_repeat("line of the message\r\n", 1000);
+		$path = tempnam(sys_get_temp_dir(), 'imap');
+		file_put_contents($path, $source);
+		try {
+			$imap = $this->connect(array_merge(self::login(),
+				$this->command('SELECT "Sent"', self::SELECTED),
+				[['C', 'A' . ($this->tag + 1) . " APPEND \"Sent\" (\\Seen) {" . strlen($source) . "}\r\n"], ['S', "+ Ready\r\n"], ['C', $source . "\r\n"]],
+				[['S', 'A' . ++$this->tag . " OK [APPENDUID 1 4] Append completed.\r\n"]],
+			));
+			$file = new class($path) extends \GO\Base\Fs\File {
+				public function getContents()
+				{
+					throw new \LogicException("The file was read into memory");
+				}
+			};
+			$this->assertTrue($imap->append_message('Sent', $file, '\Seen'));
+			$this->assertReplayComplete();
+		} finally {
+			unlink($path);
+		}
+	}
+
 	public function testSortRefused(): void
 	{
 		$imap = $this->connect(array_merge(self::login(),

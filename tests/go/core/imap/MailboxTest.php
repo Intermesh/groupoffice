@@ -538,6 +538,65 @@ class MailboxTest extends TestCase
 		$this->assertReplayComplete();
 	}
 
+	/**
+	 * A stream, like a file, is sent from its position in blocks, without reading it into memory
+	 */
+	public function testAppendFromStream(): void
+	{
+		$source = "Subject: Big\r\n\r\n" . str_repeat("0123456789abcdef\r\n", 1500);
+		$stream = fopen('php://temp', 'w+');
+		fwrite($stream, "skipped" . $source);
+		fseek($stream, strlen("skipped"));
+		$connection = $this->login(fn() => array_merge(
+			$this->command('SELECT "INBOX"', self::SELECTED),
+			[['C', "A3 APPEND \"INBOX\" () \"02-Jan-2026 10:00:00 +0100\" {" . strlen($source) . "}\r\n"], ['S', "+ Ready for literal data\r\n"],
+				['C', $source . "\r\n"], ['S', "A3 OK [APPENDUID 1700000000 5] Append completed.\r\n"]],
+		));
+		$receivedAt = new \DateTimeImmutable('2026-01-02 10:00:00', new \DateTimeZone('+01:00'));
+		$this->assertSame(5, $this->inbox($connection)->appendMessage($stream, [], $receivedAt));
+		$this->assertReplayComplete();
+	}
+
+	/**
+	 * The size of a pipe isn't known, so it can't be announced
+	 */
+	public function testAppendFromPipe(): void
+	{
+		$connection = $this->login(fn() => $this->command('SELECT "INBOX"', self::SELECTED));
+		$pipe = popen('echo Subject: x', 'r');
+		try {
+			$this->inbox($connection)->appendMessage($pipe);
+			$this->fail('No exception');
+		} catch (\InvalidArgumentException $e) {
+			$this->assertStringContainsString("isn't known", $e->getMessage());
+		} finally {
+			pclose($pipe);
+		}
+		$this->assertReplayComplete();
+	}
+
+	/**
+	 * The server waits for the announced number of bytes, so the connection can't be used after a NUL byte
+	 */
+	public function testNulByteInStream(): void
+	{
+		$stream = fopen('php://temp', 'w+');
+		fwrite($stream, str_repeat('a', 10000) . "\0" . str_repeat('b', 100));
+		rewind($stream);
+		$connection = $this->login(fn() => array_merge(
+			$this->command('SELECT "INBOX"', self::SELECTED),
+			[['C', "A3 APPEND \"INBOX\" () {10101}\r\n"], ['S', "+ Ready for literal data\r\n"], ['C', str_repeat('a', 8192)]],
+		));
+		try {
+			$this->inbox($connection)->appendMessage($stream);
+			$this->fail('No exception');
+		} catch (ConnectionLostException $e) {
+			$this->assertStringContainsString('NUL byte', $e->getMessage());
+		}
+		$this->assertFalse($connection->isConnected());
+		$this->assertReplayComplete();
+	}
+
 	public function testThreadSort(): void
 	{
 		$connection = $this->login(fn() => array_merge(

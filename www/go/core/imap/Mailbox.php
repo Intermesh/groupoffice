@@ -1129,16 +1129,23 @@ class Mailbox extends Model {
 	/**
 	 * Append a message to this mailbox
 	 *
+	 * @param \go\core\mail\Message|string|resource $message The message, its MIME source or a stream of the source,
+	 *   like a file. A stream is sent from its current position without reading it into memory.
 	 * @param string[]|null $flags eg. ["\Seen"], see {@see setFlags()}
+	 * @param \DateTimeInterface|null $receivedAt The arrival time (INTERNALDATE), or null for now
 	 * @return int|bool The UID of the new message when the server returned it, or whether the append succeeded
 	 * @throws \InvalidArgumentException When a flag isn't a valid IMAP flag
 	 * @throws Exception
 	 */
-	public function appendMessage(\go\core\mail\Message $message, ?array $flags = null): int|bool {
+	public function appendMessage(mixed $message, ?array $flags = null, ?\DateTimeInterface $receivedAt = null): int|bool {
 		//Select mailbox first so we can predict the UID.
 		$this->select();
 
-		$this->connection->sendCommand('APPEND "' . Utils::escape(Utils::utf7Encode($this->name)) . '" ' . self::flagList($flags ?? []), $message->toString());
+		$command = 'APPEND "' . Utils::escape(Utils::utf7Encode($this->name)) . '" ' . self::flagList($flags ?? []);
+		if (isset($receivedAt)) {
+			$command .= ' "' . $receivedAt->format("d-M-Y H:i:s O") . '"';
+		}
+		$this->connection->sendCommand($command, $message instanceof \go\core\mail\Message ? $message->toString() : $message);
 		$result = $this->connection->getResponse();
 
 		//A96 OK [APPENDUID 1291728129 165] Append completed.

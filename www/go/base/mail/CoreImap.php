@@ -162,10 +162,10 @@ class CoreImap extends Imap
 	 * Send a command through the connection, keeping the tags of both clients the same
 	 *
 	 * @param string $command Without tag and CRLF
-	 * @param string|null $literal Data to send as a literal after the command
+	 * @param string|resource|null $literal Data to send as a literal after the command, see {@see Connection::sendCommand()}
 	 * @throws ImapConnectionLostException
 	 */
-	private function sendCommand(string $command, ?string $literal = null): void
+	private function sendCommand(string $command, mixed $literal = null): void
 	{
 		if (!$this->connection?->isConnected()) {
 			throw new ImapConnectionLostException("Lost connection to " . $this->server);
@@ -541,7 +541,20 @@ class CoreImap extends Imap
 			$command .= ' "' . $internalDate->format("d-M-Y H:i:s O") . '"';
 		}
 
-		$this->sendCommand($command, $data instanceof File ? $data->getContents() : $data);
+		if ($data instanceof File) {
+			// streamed, not read into memory
+			$data = fopen($data->path(), 'rb');
+			if ($data === false) {
+				return false;
+			}
+		}
+		try {
+			$this->sendCommand($command, $data);
+		} finally {
+			if (is_resource($data)) {
+				fclose($data);
+			}
+		}
 		return $this->check_response($this->get_response(false, true), true);
 	}
 

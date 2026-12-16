@@ -539,25 +539,29 @@ class Connection {
 	 * contain 7-bit characters.
 	 * 
 	 * @param string $command The command without tag and CRLF, eg. STATUS "INBOX" (MESSAGES)
-	 * @param string|null $literal Data to send as a literal after the command, like the message of an APPEND
+	 * @param string|resource|null $literal Data to send as a literal after the command, like the message of an APPEND.
+	 *   A stream is sent from its current position to its end, without reading it into memory. It must be seekable.
 	 * @return string The tag of the command, eg. "A3"
 	 * @throws Exception
 	 */
-	public function sendCommand(string $command, ?string $literal = null): string {
+	public function sendCommand(string $command, mixed $literal = null): string {
 
 		// Values like the username, password and mailbox names are put into commands. A CR, LF or NUL in such a
 		// value would end the command and start a new one (IMAP command injection).
 		if (strpbrk($command, "\r\n\0") !== false) {
 			throw new Exception("INVALID IMAP INPUT DETECTED: command contains line breaks");
 		}
-		if (isset($literal) && str_contains($literal, "\0")) {
+		if (is_string($literal) && str_contains($literal, "\0")) {
 			throw new Exception("INVALID IMAP INPUT DETECTED: literal contains a NUL byte");
+		}
+		if (isset($literal) && !is_string($literal) && !is_resource($literal)) {
+			throw new \InvalidArgumentException("A literal is a string or a stream");
 		}
 
 		$tag = 'A' . $this->commandNumber();
 		$this->byeExpected = strcasecmp($command, 'LOGOUT') === 0;
 
-		go()->debug('> ' . $tag . ' ' . self::maskCommand($command) . (isset($literal) ? ' {' . strlen($literal) . ' bytes}' : ''));
+		go()->debug('> ' . $tag . ' ' . self::maskCommand($command) . (isset($literal) ? ' {' . self::literalSize($literal) . ' bytes}' : ''));
 
 		$this->pendingResponses = [];
 		$this->pendingStatus = null;
@@ -571,16 +575,62 @@ class Connection {
 
 		$data = $tag . ' ' . $texts[0];
 		foreach ($literals as $i => $value) {
-			$this->fputs($data . '{' . strlen($value) . "}\r\n");
+			$this->fputs($data . '{' . self::literalSize($value) . "}\r\n");
 			if (!$this->waitForContinuation($tag)) {
 				// the server refused the command, see getResponse()
 				return $tag;
 			}
-			$data = $value . $texts[$i + 1];
+			if (is_string($value)) {
+				$data = $value . $texts[$i + 1];
+			} else {
+				$this->writeStream($value);
+				$data = $texts[$i + 1];
+			}
 		}
 		$this->fputs($data . "\r\n");
 
 		return $tag;
+	}
+
+	/**
+	 * The number of bytes of a literal: of a stream from its position to its end
+	 *
+	 * @param string|resource $literal
+	 * @throws \InvalidArgumentException When the size of the stream isn't known
+	 */
+	private static function literalSize(mixed $literal): int {
+		if (is_string($literal)) {
+			return strlen($literal);
+		}
+		// the size of a pipe or socket isn't known before it's read
+		$size = stream_get_meta_data($literal)['seekable'] ? fstat($literal)['size'] ?? null : null;
+		$position = ftell($literal);
+		if (!isset($size) || $position === false) {
+			throw new \InvalidArgumentException("The size of the stream isn't known, use a stream that can seek, like a file");
+		}
+		return max(0, $size - $position);
+	}
+
+	/**
+	 * Send the data of a stream as the literal announced by {@see literalSize()}
+	 *
+	 * The server waits for exactly that number of bytes, so a stream that turns out to be shorter or to contain a NUL
+	 * byte leaves the connection unusable. It is closed then.
+	 *
+	 * @param resource $stream
+	 * @throws ConnectionLostException When the stream couldn't be sent. The socket is closed.
+	 */
+	private function writeStream(mixed $stream): void {
+		$left = self::literalSize($stream);
+		while ($left > 0) {
+			$data = fread($stream, min(8192, $left));
+			if ($data === false || $data === '' || str_contains($data, "\0")) {
+				$this->closeSocket();
+				throw new ConnectionLostException($data === false || $data === '' ? "The literal stream ended before its size" : "INVALID IMAP INPUT DETECTED: literal contains a NUL byte");
+			}
+			$this->fputs($data);
+			$left -= strlen($data);
+		}
 	}
 
 	/**
