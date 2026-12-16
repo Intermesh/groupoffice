@@ -1364,6 +1364,31 @@ class Mailbox extends Model {
 	}
 
 	/**
+	 * Get the rights of the logged in user on this mailbox (MYRIGHTS)
+	 *
+	 * The rights are letters of RFC 4314, eg. "lrswipkxtecda": l = see the mailbox, r = read, s = keep seen, w = write
+	 * other flags, i = insert, p = post, k = create mailboxes, x = delete the mailbox, t = delete messages, e =
+	 * expunge, a = administer.
+	 *
+	 * @link https://tools.ietf.org/html/rfc4314#section-3.5
+	 * @return string|false False when the server has no ACL, then the user may do everything in their own mailboxes
+	 * @throws Exception
+	 */
+	public function getMyRights(): string|false {
+		if (!$this->connection->hasCapability('ACL')) {
+			return false;
+		}
+
+		$result = $this->connection->execute('MYRIGHTS "' . Utils::escape(Utils::utf7Encode($this->name)) . '"');
+		// eg. * MYRIGHTS INBOX lrswipkxtecda
+		$rights = $result->find('MYRIGHTS')[0]->tokens[2] ?? null;
+		if (!$result->isOk() || !is_string($rights)) {
+			return false;
+		}
+		return $rights;
+	}
+
+	/**
 	 * Get the access control list of this mailbox
 	 *
 	 * @return array{identifier: string, permissions: string}[]|false False when the command failed

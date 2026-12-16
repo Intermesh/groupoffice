@@ -914,6 +914,29 @@ class MailboxTest extends TestCase
 		$this->assertReplayComplete();
 	}
 
+	const ACL_LOGIN = 'OK [CAPABILITY IMAP4rev1 ACL RIGHTS=texk] Logged in';
+
+	public function testMyRights(): void
+	{
+		$connection = $this->login(fn() => array_merge(
+			$this->command('MYRIGHTS "INBOX"', "* MYRIGHTS INBOX lrswipkxtecda\r\n"),
+			$this->command('MYRIGHTS "shared/Sales"', "* MYRIGHTS \"shared/Sales\" lr\r\n"),
+			$this->command('MYRIGHTS "Gone"', '', 'NO Mailbox doesn\'t exist: Gone'),
+		), self::ACL_LOGIN);
+
+		$this->assertSame('lrswipkxtecda', $this->inbox($connection)->getMyRights());
+		$this->assertSame('lr', Mailbox::forName($connection, 'shared/Sales')->getMyRights());
+		$this->assertFalse(Mailbox::forName($connection, 'Gone')->getMyRights());
+		$this->assertReplayComplete();
+	}
+
+	public function testMyRightsWithoutAcl(): void
+	{
+		$connection = $this->login(fn() => [], self::GMAIL_LOGIN);
+		$this->assertFalse($this->inbox($connection)->getMyRights());
+		$this->assertReplayComplete();
+	}
+
 	public function testThreadSort(): void
 	{
 		$connection = $this->login(fn() => array_merge(
