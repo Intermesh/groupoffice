@@ -326,6 +326,31 @@ class CoreImap extends Imap
 	}
 
 	/**
+	 * Get the structure of a message, see {@see StructureArray}
+	 *
+	 * @param int|string $uid
+	 * @return array Empty when the server didn't return it
+	 * @throws \Exception
+	 */
+	public function get_message_structure($uid): array
+	{
+		$this->clean($uid, 'uid');
+		$result = $this->useConnection(fn() => $this->connection->execute("UID FETCH " . $uid . " BODYSTRUCTURE"));
+		if (!$result->isOk()) {
+			$this->addLastError();
+			return [];
+		}
+		foreach ($result->find('FETCH') as $response) {
+			// the server may send other FETCH responses first, like a flags update of another message
+			$items = $response->getFetchItems();
+			if (is_array($items['BODYSTRUCTURE'] ?? null) && (!isset($items['UID']) || (string) $items['UID'] === (string) $uid)) {
+				return StructureArray::fromTokens($items['BODYSTRUCTURE']);
+			}
+		}
+		return [];
+	}
+
+	/**
 	 * Read the response to the last command
 	 *
 	 * The connection reads the response. {@see ImapBase::get_response()} parses its raw data, so the result is the

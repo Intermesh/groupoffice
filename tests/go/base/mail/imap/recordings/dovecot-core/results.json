@@ -1637,10 +1637,10 @@
                 "md5": false,
                 "disposition": "attachment",
                 "filename": "UTF-8''r%C3%A9sum%C3%A9%20final.pdf",
-                "charset": false,
-                "lines": false,
                 "language": false,
-                "location": false
+                "location": false,
+                "charset": false,
+                "lines": false
             },
             "type": "message",
             "subtype": "mixed"
@@ -1711,10 +1711,10 @@
                 "md5": false,
                 "disposition": "attachment",
                 "filename": "UTF-8''r%C3%A9sum%C3%A9%20final.pdf",
-                "charset": false,
-                "lines": false,
                 "language": false,
                 "location": false,
+                "charset": false,
+                "lines": false,
                 "number": 2
             }
         ]
@@ -1954,11 +1954,12 @@
                 "description": false,
                 "encoding": "7bit",
                 "size": "421",
-                "md5": "(",
-                "disposition": "Thu, 01 Jan 2026 09:00:00 +0000",
-                "language": "The original",
-                "location": "(",
-                "name": false,
+                "md5": false,
+                "disposition": "attachment",
+                "filename": "original.eml",
+                "name": "original.eml",
+                "language": false,
+                "location": false,
                 "charset": false,
                 "lines": false
             },
@@ -2027,11 +2028,12 @@
                 "description": false,
                 "encoding": "7bit",
                 "size": "421",
-                "md5": "(",
-                "disposition": "Thu, 01 Jan 2026 09:00:00 +0000",
-                "language": "The original",
-                "location": "(",
-                "name": false,
+                "md5": false,
+                "disposition": "attachment",
+                "filename": "original.eml",
+                "name": "original.eml",
+                "language": false,
+                "location": false,
                 "charset": false,
                 "lines": false,
                 "number": 2
@@ -2141,10 +2143,10 @@
                 "disposition": "inline",
                 "filename": "logo.png",
                 "name": "logo.png",
-                "charset": false,
-                "lines": false,
                 "language": false,
-                "location": false
+                "location": false,
+                "charset": false,
+                "lines": false
             },
             "type": "message",
             "subtype": "related"
@@ -2215,10 +2217,10 @@
                 "disposition": "inline",
                 "filename": "logo.png",
                 "name": "logo.png",
-                "charset": false,
-                "lines": false,
                 "language": false,
                 "location": false,
+                "charset": false,
+                "lines": false,
                 "number": 2
             }
         ]
@@ -2753,7 +2755,7 @@
         "result": {
             "name": "GO IMAP scenario/Ünïcødé € folder",
             "uidnext": "2",
-            "uidvalidity": "1796915876",
+            "uidvalidity": "1796915879",
             "highestmodseq": false,
             "messages": "1",
             "flags": [

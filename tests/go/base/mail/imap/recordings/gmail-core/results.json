@@ -907,79 +907,79 @@
     {
         "call": "sort_mailbox(\"ARRIVAL\", false)",
         "result": [
-            1,
-            2,
-            3,
-            4,
-            5,
-            6,
-            7,
-            8
+            "1",
+            "2",
+            "3",
+            "4",
+            "5",
+            "6",
+            "7",
+            "8"
         ]
     },
     {
         "call": "sort_mailbox(\"DATE\", false)",
         "result": [
-            1,
-            2,
-            3,
-            4,
-            5,
-            6,
-            7,
-            8
+            "1",
+            "2",
+            "3",
+            "4",
+            "5",
+            "6",
+            "7",
+            "8"
         ]
     },
     {
         "call": "sort_mailbox(\"SUBJECT\", false)",
         "result": [
-            4,
-            2,
-            7,
-            5,
-            3,
-            6,
-            8,
-            1
+            "7",
+            "2",
+            "3",
+            "5",
+            "6",
+            "8",
+            "1",
+            "4"
         ]
     },
     {
         "call": "sort_mailbox(\"FROM\", false)",
         "result": [
-            4,
-            2,
-            3,
-            6,
-            7,
-            8,
-            1,
-            5
+            "1",
+            "3",
+            "6",
+            "7",
+            "8",
+            "5",
+            "2",
+            "4"
         ]
     },
     {
         "call": "sort_mailbox(\"SIZE\", false)",
         "result": [
-            1,
-            8,
-            4,
-            3,
-            6,
-            7,
-            2,
-            5
+            "1",
+            "8",
+            "4",
+            "3",
+            "6",
+            "7",
+            "2",
+            "5"
         ]
     },
     {
         "call": "sort_mailbox(\"ARRIVAL\", true)",
         "result": [
-            8,
-            7,
-            6,
-            5,
-            4,
-            3,
-            2,
-            1
+            "8",
+            "7",
+            "6",
+            "5",
+            "4",
+            "3",
+            "2",
+            "1"
         ]
     },
     {
@@ -1252,32 +1252,30 @@
                 "to": "bob@example.com",
                 "cc": "",
                 "bcc": "",
-                "from": "René François <rene@example.com>",
-                "subject": "Réunion à Paris",
-                "uid": "4",
-                "size": "468",
-                "internal_date": "02-Jan-2026 03:07:05 +0000",
-                "date": "Fri, 02 Jan 2026 10:15:00 +0000",
-                "udate": 1767348900,
-                "internal_udate": 1767323225,
+                "from": "alice@example.com",
+                "subject": "Attachments without a name and with an encoded-word name",
+                "uid": "7",
+                "size": "759",
+                "internal_date": "02-Jan-2026 03:10:05 +0000",
+                "date": "Fri, 02 Jan 2026 10:30:00 +0000",
+                "udate": 1767349800,
+                "internal_udate": 1767323405,
                 "x_priority": 3,
                 "reply_to": "",
-                "message_id": "<latin1-qp@example.com>",
+                "message_id": "<unnamed-attachments@example.com>",
                 "references": "",
                 "in_reply_to": "",
                 "auto_submitted": "no",
-                "content_type": "text/plain",
-                "content_type_attributes": {
-                    "charset": "iso-8859-1"
-                },
+                "content_type": "multipart/mixed",
+                "content_type_attributes": [],
                 "disposition_notification_to": "",
-                "content_transfer_encoding": "quoted-printable",
-                "charset": "iso-8859-1",
-                "seen": true,
+                "content_transfer_encoding": "",
+                "charset": "",
+                "seen": 0,
                 "flagged": 0,
                 "answered": 0,
                 "forwarded": 0,
-                "has_attachments": 0,
+                "has_attachments": 1,
                 "labels": [],
                 "deleted": 0
             },
@@ -2093,9 +2091,9 @@
                 "md5": false,
                 "disposition": "ATTACHMENT",
                 "filename": "=?UTF-8?Q?r=C3=A9sum=C3=A9_final.pdf?=",
+                "language": false,
                 "charset": false,
                 "lines": false,
-                "language": false,
                 "location": false
             },
             "type": "message",
@@ -2167,9 +2165,9 @@
                 "md5": false,
                 "disposition": "ATTACHMENT",
                 "filename": "=?UTF-8?Q?r=C3=A9sum=C3=A9_final.pdf?=",
+                "language": false,
                 "charset": false,
                 "lines": false,
-                "language": false,
                 "location": false,
                 "number": 2
             }
@@ -2406,13 +2404,14 @@
                 "description": false,
                 "encoding": "7bit",
                 "size": "421",
-                "md5": "(",
-                "disposition": "Thu, 01 Jan 2026 09:00:00 +0000",
-                "language": "The original",
-                "location": "(",
-                "name": false,
+                "md5": false,
+                "disposition": "ATTACHMENT",
+                "filename": "original.eml",
+                "name": "original.eml",
+                "language": false,
                 "charset": false,
-                "lines": false
+                "lines": false,
+                "location": false
             },
             "type": "message",
             "subtype": "MIXED"
@@ -2479,13 +2478,14 @@
                 "description": false,
                 "encoding": "7bit",
                 "size": "421",
-                "md5": "(",
-                "disposition": "Thu, 01 Jan 2026 09:00:00 +0000",
-                "language": "The original",
-                "location": "(",
-                "name": false,
+                "md5": false,
+                "disposition": "ATTACHMENT",
+                "filename": "original.eml",
+                "name": "original.eml",
+                "language": false,
                 "charset": false,
                 "lines": false,
+                "location": false,
                 "number": 2
             }
         ]
@@ -2591,9 +2591,9 @@
                 "disposition": "INLINE",
                 "filename": "logo.png",
                 "name": "logo.png",
+                "language": false,
                 "charset": false,
                 "lines": false,
-                "language": false,
                 "location": false
             },
             "type": "message",
@@ -2665,9 +2665,9 @@
                 "disposition": "INLINE",
                 "filename": "logo.png",
                 "name": "logo.png",
+                "language": false,
                 "charset": false,
                 "lines": false,
-                "language": false,
                 "location": false,
                 "number": 2
             }
@@ -3195,8 +3195,8 @@
         "result": {
             "name": "GO IMAP scenario/Ünïcødé € folder",
             "uidnext": "2",
-            "uidvalidity": "47",
-            "highestmodseq": "221579",
+            "uidvalidity": "50",
+            "highestmodseq": "221839",
             "messages": "1",
             "flags": [
                 "\\Answered",
@@ -3243,7 +3243,7 @@
             "name": "INBOX",
             "uidnext": "1322",
             "uidvalidity": "2",
-            "highestmodseq": "221598",
+            "highestmodseq": "221858",
             "messages": "816",
             "flags": [
                 "\\Answered",
