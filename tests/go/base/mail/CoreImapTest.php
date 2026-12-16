@@ -90,6 +90,75 @@ class CoreImapTest extends TestCase
 		$this->assertReplayComplete();
 	}
 
+	public function testCopy(): void
+	{
+		$imap = $this->connect(array_merge(self::login(),
+			$this->command('SELECT "INBOX"', self::SELECTED),
+			$this->command('UID COPY 1:3,5 "Archive"', '', 'OK [COPYUID 1 1:3,5 20:23] Copied'),
+		));
+		$imap->select_mailbox('INBOX');
+		$this->assertTrue($imap->copy([5, 3, 2, 1], 'Archive'));
+		$this->assertReplayComplete();
+	}
+
+	/**
+	 * Flags of many messages are set in one command, in ranges
+	 */
+	public function testFlagsOfManyMessages(): void
+	{
+		$imap = $this->connect(array_merge(self::login(),
+			$this->command('SELECT "INBOX"', self::SELECTED),
+			$this->command('UID STORE 1:1000,1200 +FLAGS.SILENT (\Seen)'),
+			$this->command('UID STORE 4 -FLAGS.SILENT (\Flagged $label1)'),
+		));
+		$imap->select_mailbox('INBOX');
+		$this->assertTrue($imap->set_message_flag(array_merge(range(1, 1000), [1200]), '\Seen'));
+		$this->assertTrue($imap->set_message_flag([4], ' \Flagged  $label1 ', true));
+		$this->assertReplayComplete();
+	}
+
+	/**
+	 * The email module passes the flag of the request, so it must not be able to add a command
+	 */
+	public function testInvalidFlagIsRefused(): void
+	{
+		$imap = $this->connect(array_merge(self::login(),
+			$this->command('SELECT "INBOX"', self::SELECTED),
+		));
+		$imap->select_mailbox('INBOX');
+		try {
+			$imap->set_message_flag([1], "\\Seen)\r\nA9 DELETE \"INBOX\"");
+			$this->fail('No exception');
+		} catch (\InvalidArgumentException $e) {
+			$this->assertStringContainsString('Invalid IMAP flag', $e->getMessage());
+		}
+		$this->assertReplayComplete();
+	}
+
+	public function testDeleteWithoutExpunge(): void
+	{
+		$imap = $this->connect(array_merge(self::login(),
+			$this->command('SELECT "INBOX"', self::SELECTED),
+			$this->command('UID STORE 2 +FLAGS.SILENT (\Deleted \Seen)'),
+		));
+		$imap->select_mailbox('INBOX');
+		$this->assertTrue($imap->delete([2], false));
+		$this->assertReplayComplete();
+	}
+
+	public function testExpungeRefused(): void
+	{
+		$imap = $this->connect(array_merge(self::login(),
+			$this->command('SELECT "INBOX"', self::SELECTED),
+			$this->command('UID STORE 2 +FLAGS.SILENT (\Deleted \Seen)'),
+			$this->command('EXPUNGE', '', 'NO Mailbox is read-only'),
+		));
+		$imap->select_mailbox('INBOX');
+		$this->assertFalse($imap->delete([2]));
+		$this->assertStringContainsString('read-only', $imap->last_error());
+		$this->assertReplayComplete();
+	}
+
 	public function testSortRefused(): void
 	{
 		$imap = $this->connect(array_merge(self::login(),

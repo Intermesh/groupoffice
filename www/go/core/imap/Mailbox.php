@@ -1078,19 +1078,39 @@ class Mailbox extends Model {
 	 *
 	 * @param int[]|string[]|string|int $uidSequence UID's eg: 1:* OR 1:5 OR 1,2,3
 	 * @param string[] $flags
+	 * @throws \InvalidArgumentException When a flag isn't a valid IMAP flag
 	 * @throws Exception
 	 */
 	public function setFlags(array|string|int $uidSequence, array $flags, bool $clear = false): bool {
+		$flagList = self::flagList($flags);
 
 		$this->select();
 
 		foreach ($this->uidSequences($uidSequence) as $sequence) {
-			$command = "UID STORE " . $sequence . " " . ($clear ? '-' : '+') . "FLAGS.SILENT (" . implode(' ', $flags) . ")";
+			$command = "UID STORE " . $sequence . " " . ($clear ? '-' : '+') . "FLAGS.SILENT " . $flagList;
 			if (!$this->connection->execute($command)->isOk()) {
 				return false;
 			}
 		}
 		return true;
+	}
+
+	/**
+	 * A parenthesized flag list for a command, eg. (\Seen $label1)
+	 *
+	 * Flags can come from the browser, so they are checked: a system flag like \Seen or a keyword (RFC 3501 flag).
+	 *
+	 * @param string[] $flags
+	 * @throws \InvalidArgumentException When a flag isn't a valid IMAP flag
+	 */
+	private static function flagList(array $flags): string {
+		foreach ($flags as $flag) {
+			// an atom, without the atom-specials ( ) { SP CTL % * " \ ]
+			if (!preg_match('/^\\\\?[^\x00-\x20\x7f-\xff(){%*"\\\\\]]+$/', $flag)) {
+				throw new \InvalidArgumentException("Invalid IMAP flag: " . json_encode($flag));
+			}
+		}
+		return '(' . implode(' ', $flags) . ')';
 	}
 
 	/**
@@ -1109,13 +1129,14 @@ class Mailbox extends Model {
 	 *
 	 * @param string[]|null $flags eg. ["\Seen"], see {@see setFlags()}
 	 * @return int|bool The UID of the new message when the server returned it, or whether the append succeeded
+	 * @throws \InvalidArgumentException When a flag isn't a valid IMAP flag
 	 * @throws Exception
 	 */
 	public function appendMessage(\go\core\mail\Message $message, ?array $flags = null): int|bool {
 		//Select mailbox first so we can predict the UID.
 		$this->select();
 
-		$this->connection->sendCommand('APPEND "' . Utils::escape(Utils::utf7Encode($this->name)) . '" (' . implode(' ', $flags ?? []) . ')', $message->toString());
+		$this->connection->sendCommand('APPEND "' . Utils::escape(Utils::utf7Encode($this->name)) . '" ' . self::flagList($flags ?? []), $message->toString());
 		$result = $this->connection->getResponse();
 
 		//A96 OK [APPENDUID 1291728129 165] Append completed.

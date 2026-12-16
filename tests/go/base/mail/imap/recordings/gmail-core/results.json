@@ -585,8 +585,8 @@
                 "haschildren": false,
                 "hasnochildren": true,
                 "subscribed": true,
-                "messages": 994,
-                "unseen": 138
+                "messages": 995,
+                "unseen": 139
             },
             "[Gmail]/Drafts": {
                 "delimiter": "/",
@@ -702,8 +702,8 @@
                 "haschildren": false,
                 "hasnochildren": true,
                 "subscribed": true,
-                "messages": 816,
-                "unseen": 134
+                "messages": 817,
+                "unseen": 135
             },
             "Prullenbak": {
                 "delimiter": "/",
@@ -3195,8 +3195,8 @@
         "result": {
             "name": "GO IMAP scenario/Ünïcødé € folder",
             "uidnext": "2",
-            "uidvalidity": "50",
-            "highestmodseq": "221839",
+            "uidvalidity": "53",
+            "highestmodseq": "222196",
             "messages": "1",
             "flags": [
                 "\\Answered",
@@ -3241,10 +3241,10 @@
         "call": "select_mailbox(\"INBOX\")",
         "result": {
             "name": "INBOX",
-            "uidnext": "1322",
+            "uidnext": "1323",
             "uidvalidity": "2",
-            "highestmodseq": "221858",
-            "messages": "816",
+            "highestmodseq": "222215",
+            "messages": "817",
             "flags": [
                 "\\Answered",
                 "\\Flagged",

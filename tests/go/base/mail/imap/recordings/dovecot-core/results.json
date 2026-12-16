@@ -2755,7 +2755,7 @@
         "result": {
             "name": "GO IMAP scenario/Ünïcødé € folder",
             "uidnext": "2",
-            "uidvalidity": "1796915879",
+            "uidvalidity": "1796915882",
             "highestmodseq": false,
             "messages": "1",
             "flags": [

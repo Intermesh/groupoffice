@@ -275,6 +275,70 @@ class CoreImap extends Imap
 	}
 
 	/**
+	 * Copy messages from the selected mailbox to another mailbox
+	 *
+	 * @param array $uids
+	 * @param string $mailbox
+	 * @return bool
+	 * @throws \Exception
+	 */
+	public function copy(array $uids, $mailbox = 'INBOX'): bool
+	{
+		$selected = $this->getSelectedMailbox();
+		if (!isset($selected)) {
+			return parent::copy($uids, $mailbox);
+		}
+		$this->clean($mailbox, 'mailbox');
+		if ($this->useConnection(fn() => $selected->copyMessages($uids, $mailbox)) === false) {
+			$this->addLastError();
+			return false;
+		}
+		return true;
+	}
+
+	/**
+	 * Set or clear flags of messages in the selected mailbox, see {@see Imap::set_message_flag()}
+	 *
+	 * @param array $uids
+	 * @param string $flags eg. "\Seen" or "\Deleted \Seen"
+	 * @param bool $clear
+	 * @return bool
+	 * @throws \InvalidArgumentException When a flag isn't a valid IMAP flag
+	 * @throws \Exception
+	 */
+	public function set_message_flag(array $uids, string $flags, $clear = false): bool
+	{
+		$selected = $this->getSelectedMailbox();
+		if (!isset($selected)) {
+			return parent::set_message_flag($uids, $flags, $clear);
+		}
+		$flagList = preg_split('/\s+/', trim($flags), -1, PREG_SPLIT_NO_EMPTY);
+		// like the old client, a refused STORE isn't kept for last_error()
+		return $this->useConnection(fn() => $selected->setFlags($uids, $flagList, (bool) $clear));
+	}
+
+	/**
+	 * Delete messages from the selected mailbox
+	 *
+	 * @param array $uids
+	 * @param bool $expunge
+	 * @return bool
+	 * @throws \Exception
+	 */
+	public function delete(array $uids, $expunge = true)
+	{
+		$selected = $this->getSelectedMailbox();
+		if (!isset($selected)) {
+			return parent::delete($uids, $expunge);
+		}
+		if (!$this->useConnection(fn() => $selected->deleteMessages($uids, (bool) $expunge))) {
+			$this->addLastError();
+			return false;
+		}
+		return true;
+	}
+
+	/**
 	 * Sort the selected mailbox
 	 *
 	 * The server sorts when it can. Otherwise the client fetches the sort keys, see {@see Mailbox::sort()}.
