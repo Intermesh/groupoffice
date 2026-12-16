@@ -619,12 +619,11 @@ class Mailbox extends Model {
 		switch ($prop) {
 			case 'messageId':
 			case 'inReplyTo':
-				//remove non ascii chars. Incredimail sends invalid chars.
-				$value = trim(preg_replace('/[[:^print:]]/', '', $value), '<> ');
+				$value = self::parseMessageIds($value)[0] ?? null;
 				break;
 
 			case 'references':
-				$value = self::parseReferences($value);
+				$value = self::parseMessageIds($value);
 				break;
 
 			case 'size':
@@ -637,7 +636,9 @@ class Mailbox extends Model {
 	}
 
 	/**
-	 * Parse the References header into a list of message ID's without angle brackets
+	 * Parse a Message-ID, In-Reply-To or References header into a list of message ID's without angle brackets
+	 *
+	 * Like the email module, see {@see \GO\Email\Model\Message::parseMessageIds()}.
 	 *
 	 * eg. References: <DUB124-W490C3E1C3A57E495104C6FF34A0@phx.gbl>
 	 *  <,<714ec0acc17243a33f40b25f663b03f5@intermesh.group-office.com> <>>
@@ -645,18 +646,18 @@ class Mailbox extends Model {
 	 *
 	 * @return string[]
 	 */
-	private static function parseReferences(string $references): array {
+	private static function parseMessageIds(string $ids): array {
 		//remove non ascii chars. Incredimail sends invalid chars.
-		$references = preg_replace('/[[:^print:]]/', '', $references);
+		$ids = preg_replace('/[[:^print:]]/', '', $ids);
 
-		//remove whitespaces
-		$references = preg_replace('/[\s,]+/', ',', $references);
-
-		//explode id's
-		$references = trim(str_replace('><', ',', $references), '<> ');
-		$references = str_replace(',,', ',', $references);
-
-		return empty($references) ? [] : array_values(array_unique(explode(',', $references)));
+		$result = [];
+		foreach (preg_split('/[\s,]+/', $ids) as $id) {
+			$id = trim($id, ' <>');
+			if ($id !== '') {
+				$result[] = $id;
+			}
+		}
+		return array_values(array_unique($result));
 	}
 
 	/**
@@ -667,7 +668,8 @@ class Mailbox extends Model {
 		$attr = [];
 
 		$headers = str_replace("\r", "", trim($headers));
-		$headers = preg_replace("/\n[\s]/", "", $headers);
+		// unfold, like the old client: "A long\n subject" is "A long subject"
+		$headers = preg_replace("/\n\s/", " ", $headers);
 
 		if (empty($headers)) {
 			return $attr;
