@@ -997,33 +997,94 @@ class Mailbox extends Model {
 	/**
 	 * The UIDs of the list that aren't in the mailbox anymore
 	 *
+	 * The sets are compared as ranges, so a large mailbox doesn't make a list of all its UIDs. With ESEARCH the server
+	 * returns the UIDs it found as ranges too.
+	 *
 	 * @param string[] $sequences See {@see uidSequences()}
 	 * @return string eg. "3:5,8", empty when all are there
 	 * @throws Exception
 	 */
 	private function findExpunged(array $sequences): string {
+		$esearch = $this->connection->hasCapability('ESEARCH');
 		$present = [];
 		foreach ($sequences as $sequence) {
-			$result = $this->connection->execute('UID SEARCH UID ' . $sequence);
+			if ($esearch) {
+				$result = $this->connection->execute('UID SEARCH RETURN (ALL) UID ' . $sequence);
+				foreach ($result->find('ESEARCH') as $response) {
+					// eg. * ESEARCH (TAG "A5") UID ALL 1:3,5, without ALL when nothing was found
+					foreach ($response->tokens as $i => $token) {
+						if (is_string($token) && strtoupper($token) === 'ALL' && is_string($response->tokens[$i + 1] ?? null)) {
+							$present[] = $response->tokens[$i + 1];
+						}
+					}
+				}
+			} else {
+				$result = $this->connection->execute('UID SEARCH UID ' . $sequence);
+				$present = array_merge($present, $this->uidSequences(array_map('intval', self::parseUidList($result, 'SEARCH'))));
+			}
 			if (!$result->isOk()) {
 				throw new Exception($result->getStatusText());
 			}
-			foreach ($result->find('SEARCH') as $response) {
-				foreach (array_slice($response->tokens, 1) as $uid) {
-					$present[(int) $uid] = true;
-				}
-			}
 		}
 
-		$expunged = [];
-		foreach ($sequences as $sequence) {
-			foreach (self::expandUidSequence($sequence) as $uid) {
-				if (!isset($present[$uid])) {
-					$expunged[] = $uid;
-				}
+		$expunged = self::subtractRanges(self::parseRanges(implode(',', $sequences)), self::parseRanges(implode(',', $present)));
+		return implode(',', array_map(fn(array $range) => $range[0] === $range[1] ? (string) $range[0] : $range[0] . ':' . $range[1], $expunged));
+	}
+
+	/**
+	 * The ranges of a UID set, sorted and merged
+	 *
+	 * @param string $set eg. "5,1:3,4"
+	 * @return array{0: int, 1: int}[] eg. [[1, 5]]
+	 */
+	private static function parseRanges(string $set): array {
+		$ranges = [];
+		foreach ($set === '' ? [] : explode(',', $set) as $part) {
+			$startEnd = explode(':', $part);
+			$start = (int) $startEnd[0];
+			$end = (int) ($startEnd[1] ?? $startEnd[0]);
+			$ranges[] = [min($start, $end), max($start, $end)];
+		}
+		usort($ranges, fn(array $a, array $b) => $a[0] <=> $b[0]);
+
+		$merged = [];
+		foreach ($ranges as $range) {
+			$last = count($merged) - 1;
+			if ($last >= 0 && $range[0] <= $merged[$last][1] + 1) {
+				$merged[$last][1] = max($merged[$last][1], $range[1]);
+			} else {
+				$merged[] = $range;
 			}
 		}
-		return implode(',', $this->uidSequences($expunged));
+		return $merged;
+	}
+
+	/**
+	 * The UIDs of the first ranges that aren't in the second
+	 *
+	 * @param array{0: int, 1: int}[] $ranges Sorted and merged, see {@see parseRanges()}
+	 * @param array{0: int, 1: int}[] $remove Sorted and merged
+	 * @return array{0: int, 1: int}[]
+	 */
+	private static function subtractRanges(array $ranges, array $remove): array {
+		$result = [];
+		$r = 0;
+		foreach ($ranges as [$start, $end]) {
+			// skip the ranges to remove that end before this one
+			while (isset($remove[$r]) && $remove[$r][1] < $start) {
+				$r++;
+			}
+			for ($i = $r; isset($remove[$i]) && $remove[$i][0] <= $end; $i++) {
+				if ($remove[$i][0] > $start) {
+					$result[] = [$start, $remove[$i][0] - 1];
+				}
+				$start = max($start, $remove[$i][1] + 1);
+			}
+			if ($start <= $end) {
+				$result[] = [$start, $end];
+			}
+		}
+		return $result;
 	}
 
 	/**

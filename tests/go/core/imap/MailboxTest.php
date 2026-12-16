@@ -716,7 +716,7 @@ class MailboxTest extends TestCase
 		$connection = $this->login(fn() => array_merge(
 			$this->command('SELECT "INBOX" (CONDSTORE)', "* 3 EXISTS\r\n* OK [UIDVALIDITY 1700000000] UIDs valid\r\n* OK [HIGHESTMODSEQ 120] Highest\r\n"),
 			$this->command('UID FETCH 1:* (FLAGS) (CHANGEDSINCE 100)', "* 2 FETCH (UID 2 FLAGS (\\Flagged) MODSEQ (115))\r\n"),
-			$this->command('UID SEARCH UID 1:4', "* SEARCH 1 2 4\r\n"),
+			$this->command('UID SEARCH RETURN (ALL) UID 1:4', "* ESEARCH (TAG \"A4\") UID ALL 1:2,4\r\n"),
 		), self::GMAIL_LOGIN);
 
 		$this->assertFalse($connection->isEnabled('CONDSTORE'));
@@ -736,12 +736,28 @@ class MailboxTest extends TestCase
 	{
 		$connection = $this->login(fn() => array_merge(
 			$this->command('SELECT "INBOX" (CONDSTORE)', "* 0 EXISTS\r\n* OK [UIDVALIDITY 1700000000] UIDs valid\r\n* OK [HIGHESTMODSEQ 130] Highest\r\n"),
-			$this->command('UID SEARCH UID 1:2', "* SEARCH\r\n"),
+			$this->command('UID SEARCH RETURN (ALL) UID 1:2', "* ESEARCH (TAG \"A3\") UID\r\n"),
 		), self::GMAIL_LOGIN);
 
 		$changes = $this->inbox($connection)->getChanges(1700000000, 100, '1:2');
 		$this->assertSame([], $changes->changed);
 		$this->assertSame('1:2', $changes->vanished);
+		$this->assertReplayComplete();
+	}
+
+	/**
+	 * Without ESEARCH the UIDs that were found come as a list. Large sets are compared as ranges.
+	 */
+	public function testExpungedWithoutEsearch(): void
+	{
+		$connection = $this->login(fn() => array_merge(
+			$this->command('SELECT "INBOX" (CONDSTORE)', "* 5 EXISTS\r\n* OK [UIDVALIDITY 1700000000] UIDs valid\r\n* OK [HIGHESTMODSEQ 100] Highest\r\n"),
+			$this->command('UID FETCH 1:* (FLAGS) (CHANGEDSINCE 100)'),
+			$this->command('UID SEARCH UID 3000000:3000005,1:2000000', "* SEARCH 2 1999999 3000000 3000002 3000003 3000004\r\n"),
+		), 'OK [CAPABILITY IMAP4rev1 CONDSTORE] Logged in');
+
+		$changes = $this->inbox($connection)->getChanges(1700000000, 100, '3000000:3000005,1:2000000');
+		$this->assertSame('1,3:1999998,2000000,3000001,3000005', $changes->vanished);
 		$this->assertReplayComplete();
 	}
 
