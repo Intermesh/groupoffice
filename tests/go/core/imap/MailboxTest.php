@@ -657,6 +657,32 @@ class MailboxTest extends TestCase
 		$this->assertReplayComplete();
 	}
 
+	public function testNamespaces(): void
+	{
+		$connection = $this->login(fn() => $this->command('NAMESPACE',
+			"* NAMESPACE ((\"\" \"/\")) ((\"Other Users/\" \"/\" \"X-PARAM\" (\"x\"))) ((\"Gedeelde &AOk-/\" \"/\")(\"Public/\" NIL))\r\n"), self::GMAIL_LOGIN);
+		$this->assertSame([
+			'personal' => [['prefix' => '', 'delimiter' => '/']],
+			'other' => [['prefix' => 'Other Users/', 'delimiter' => '/']],
+			'shared' => [['prefix' => 'Gedeelde é/', 'delimiter' => '/'], ['prefix' => 'Public/', 'delimiter' => null]],
+		], $connection->getNamespaces());
+		$this->assertReplayComplete();
+	}
+
+	public function testNamespacesNotShared(): void
+	{
+		$connection = $this->login(fn() => $this->command('NAMESPACE', "* NAMESPACE ((\"INBOX.\" \".\")) NIL NIL\r\n"), self::GMAIL_LOGIN);
+		$this->assertSame(['personal' => [['prefix' => 'INBOX.', 'delimiter' => '.']], 'other' => [], 'shared' => []], $connection->getNamespaces());
+		$this->assertReplayComplete();
+	}
+
+	public function testNoNamespaces(): void
+	{
+		$connection = $this->login(fn() => []);
+		$this->assertFalse($connection->getNamespaces());
+		$this->assertReplayComplete();
+	}
+
 	public function testThreadSort(): void
 	{
 		$connection = $this->login(fn() => array_merge(

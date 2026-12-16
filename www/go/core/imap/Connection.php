@@ -1012,6 +1012,44 @@ class Connection {
 	}
 
 	/**
+	 * Get the namespaces: where the personal mailboxes, the mailboxes of other users and the shared mailboxes are
+	 *
+	 * eg. * NAMESPACE (("" "/")) (("Other Users/" "/")) (("Shared/" "/"))
+	 *
+	 * @link https://tools.ietf.org/html/rfc2342
+	 * @return array{personal: array{prefix: string, delimiter: string|null}[], other: array{prefix: string, delimiter: string|null}[], shared: array{prefix: string, delimiter: string|null}[]}|false
+	 *   False when the server has no NAMESPACE, then all mailboxes are personal
+	 * @throws Exception
+	 */
+	public function getNamespaces(): array|false {
+		if (!$this->hasCapability('NAMESPACE')) {
+			return false;
+		}
+
+		$result = $this->execute('NAMESPACE');
+		$response = $result->find('NAMESPACE')[0] ?? null;
+		if (!$result->isOk() || !isset($response)) {
+			return false;
+		}
+
+		$namespaces = [];
+		foreach (['personal', 'other', 'shared'] as $i => $kind) {
+			$namespaces[$kind] = [];
+			// NIL when there are none
+			$group = $response->tokens[$i + 1] ?? null;
+			foreach (is_array($group) ? $group : [] as $namespace) {
+				if (is_array($namespace) && is_string($namespace[0] ?? null)) {
+					$namespaces[$kind][] = [
+						'prefix' => Utils::utf7Decode($namespace[0]),
+						'delimiter' => is_string($namespace[1] ?? null) ? $namespace[1] : null
+					];
+				}
+			}
+		}
+		return $namespaces;
+	}
+
+	/**
 	 * Get all mailboxes, of every level, with their roles and whether they are subscribed
 	 *
 	 * @see Mailbox::listAll()
