@@ -683,6 +683,175 @@ class MailboxTest extends TestCase
 		$this->assertReplayComplete();
 	}
 
+	const QRESYNC_LOGIN = 'OK [CAPABILITY IMAP4rev1 ENABLE CONDSTORE QRESYNC UIDPLUS MOVE] Logged in';
+
+	/**
+	 * With QRESYNC the server tells the changes and the expunged messages when the mailbox is selected
+	 */
+	public function testChangesWithQresync(): void
+	{
+		$connection = $this->login(fn() => array_merge(
+			$this->command('ENABLE QRESYNC', "* ENABLED QRESYNC\r\n"),
+			$this->command('SELECT "INBOX" (QRESYNC (1700000000 100 1:10))',
+				"* 9 EXISTS\r\n* OK [UIDVALIDITY 1700000000] UIDs valid\r\n* OK [HIGHESTMODSEQ 120] Highest\r\n" .
+				"* VANISHED (EARLIER) 3,5:6\r\n* 2 FETCH (UID 4 FLAGS (\\Seen) MODSEQ (110))\r\n* 7 FETCH (UID 11 FLAGS () MODSEQ (120))\r\n"),
+		), self::QRESYNC_LOGIN);
+
+		$this->assertSame(['QRESYNC'], $connection->enable('QRESYNC', 'X-UNKNOWN'));
+		$this->assertTrue($connection->isEnabled('CONDSTORE'));
+		$changes = $this->inbox($connection)->getChanges(1700000000, 100, '1:10');
+		$this->assertFalse($changes->reset);
+		$this->assertSame(120, $changes->highestModSeq);
+		$this->assertSame([4 => ['flags' => ['\\Seen'], 'modseq' => 110], 11 => ['flags' => [], 'modseq' => 120]], $changes->changed);
+		$this->assertSame('3,5:6', $changes->vanished);
+		$this->assertSame([3, 5, 6], $changes->getVanishedUids());
+		$this->assertReplayComplete();
+	}
+
+	/**
+	 * Gmail has CONDSTORE without QRESYNC: the changes are fetched and the expunged messages searched
+	 */
+	public function testChangesWithCondstore(): void
+	{
+		$connection = $this->login(fn() => array_merge(
+			$this->command('SELECT "INBOX" (CONDSTORE)', "* 3 EXISTS\r\n* OK [UIDVALIDITY 1700000000] UIDs valid\r\n* OK [HIGHESTMODSEQ 120] Highest\r\n"),
+			$this->command('UID FETCH 1:* (FLAGS) (CHANGEDSINCE 100)', "* 2 FETCH (UID 2 FLAGS (\\Flagged) MODSEQ (115))\r\n"),
+			$this->command('UID SEARCH UID 1:4', "* SEARCH 1 2 4\r\n"),
+		), self::GMAIL_LOGIN);
+
+		$this->assertFalse($connection->isEnabled('CONDSTORE'));
+		$changes = $this->inbox($connection)->getChanges(1700000000, 100, [4, 1, 2, 3]);
+		// selecting with CONDSTORE turned it on for the session
+		$this->assertTrue($connection->isEnabled('CONDSTORE'));
+		$this->assertFalse($changes->reset);
+		$this->assertSame([2 => ['flags' => ['\\Flagged'], 'modseq' => 115]], $changes->changed);
+		$this->assertSame('3', $changes->vanished);
+		$this->assertReplayComplete();
+	}
+
+	/**
+	 * In an empty mailbox there is nothing to fetch, the known UIDs were all expunged
+	 */
+	public function testChangesInEmptyMailbox(): void
+	{
+		$connection = $this->login(fn() => array_merge(
+			$this->command('SELECT "INBOX" (CONDSTORE)', "* 0 EXISTS\r\n* OK [UIDVALIDITY 1700000000] UIDs valid\r\n* OK [HIGHESTMODSEQ 130] Highest\r\n"),
+			$this->command('UID SEARCH UID 1:2', "* SEARCH\r\n"),
+		), self::GMAIL_LOGIN);
+
+		$changes = $this->inbox($connection)->getChanges(1700000000, 100, '1:2');
+		$this->assertSame([], $changes->changed);
+		$this->assertSame('1:2', $changes->vanished);
+		$this->assertReplayComplete();
+	}
+
+	public function testKnownUidsWithStar(): void
+	{
+		$connection = $this->login(fn() => [], self::GMAIL_LOGIN);
+		$this->expectException(\InvalidArgumentException::class);
+		$this->inbox($connection)->getChanges(1700000000, 100, '1:*');
+	}
+
+	/**
+	 * Without the known UIDs and QRESYNC, the expunged messages aren't known
+	 */
+	public function testChangesWithoutKnownUids(): void
+	{
+		$connection = $this->login(fn() => array_merge(
+			$this->command('SELECT "INBOX" (CONDSTORE)', "* 3 EXISTS\r\n* OK [UIDVALIDITY 1700000000] UIDs valid\r\n* OK [HIGHESTMODSEQ 100] Highest\r\n"),
+			$this->command('UID FETCH 1:* (FLAGS) (CHANGEDSINCE 100)'),
+		), self::GMAIL_LOGIN);
+
+		$changes = $this->inbox($connection)->getChanges(1700000000, 100);
+		$this->assertSame([], $changes->changed);
+		$this->assertNull($changes->vanished);
+		$this->assertNull($changes->getVanishedUids());
+		$this->assertReplayComplete();
+	}
+
+	/**
+	 * After the UID validity changed, the UIDs of the client point to other messages
+	 */
+	public function testChangesAfterUidValidityChanged(): void
+	{
+		$connection = $this->login(fn() => $this->command('SELECT "INBOX" (CONDSTORE)',
+			"* 3 EXISTS\r\n* OK [UIDVALIDITY 1800000000] UIDs valid\r\n* OK [HIGHESTMODSEQ 5] Highest\r\n"), self::GMAIL_LOGIN);
+
+		$changes = $this->inbox($connection)->getChanges(1700000000, 100, '1:3');
+		$this->assertTrue($changes->reset);
+		$this->assertSame(1800000000, $changes->uidValidity);
+		$this->assertReplayComplete();
+	}
+
+	public function testChangesInMailboxWithoutModSeq(): void
+	{
+		$connection = $this->login(fn() => $this->command('SELECT "INBOX" (CONDSTORE)',
+			"* 3 EXISTS\r\n* OK [UIDVALIDITY 1700000000] UIDs valid\r\n* OK [NOMODSEQ] No permanent modsequences\r\n"), self::GMAIL_LOGIN);
+
+		$this->assertTrue($this->inbox($connection)->getChanges(1700000000, 100)->reset);
+		$this->assertReplayComplete();
+	}
+
+	public function testChangesWithoutCondstore(): void
+	{
+		$connection = $this->login(fn() => [], 'OK [CAPABILITY IMAP4rev1] Logged in');
+		$this->assertTrue($this->inbox($connection)->getChanges(1700000000, 100)->reset);
+		$this->assertReplayComplete();
+	}
+
+	public function testInvalidUidSet(): void
+	{
+		$connection = $this->login(fn() => [], self::GMAIL_LOGIN);
+		$this->expectException(\InvalidArgumentException::class);
+		$this->inbox($connection)->getChanges(1700000000, 100, '1:3 UNSEEN');
+	}
+
+	/**
+	 * With CONDSTORE turned on, messages have their mod sequence
+	 */
+	public function testMessageModSeq(): void
+	{
+		$headers = "Subject: x\r\n\r\n";
+		$connection = $this->login(fn() => array_merge(
+			$this->command('ENABLE CONDSTORE', "* ENABLED CONDSTORE\r\n"),
+			$this->command('SELECT "INBOX"', self::SELECTED),
+			$this->command('UID FETCH 1 (FLAGS MODSEQ BODY.PEEK[HEADER.FIELDS (SUBJECT)])',
+				"* 1 FETCH (UID 1 FLAGS () MODSEQ (12345) BODY[HEADER.FIELDS (SUBJECT)] {" . strlen($headers) . "}\r\n$headers)\r\n"),
+		), self::QRESYNC_LOGIN);
+
+		$connection->enable('CONDSTORE');
+		$message = $this->inbox($connection)->getMessage(1, false, ['FLAGS', 'SUBJECT']);
+		$this->assertSame(12345, $message->modSeq);
+		$this->assertReplayComplete();
+	}
+
+	/**
+	 * A server without CONDSTORE answers BAD to HIGHESTMODSEQ
+	 */
+	public function testStatusWithoutCondstore(): void
+	{
+		$connection = $this->login(fn() => $this->command('STATUS "INBOX" (MESSAGES UIDNEXT UNSEEN)', "* STATUS INBOX (MESSAGES 3 UIDNEXT 4 UNSEEN 1)\r\n"),
+			'OK [CAPABILITY IMAP4rev1] Logged in');
+		$this->assertSame(['mailbox' => 'INBOX', 'messages' => 3, 'uidnext' => 4, 'unseen' => 1], $this->inbox($connection)->getStatus());
+		$this->assertReplayComplete();
+	}
+
+	/**
+	 * Another object of the selected mailbox reads its state with a new SELECT
+	 */
+	public function testStateOfMailboxSelectedByAnotherObject(): void
+	{
+		$connection = $this->login(fn() => array_merge(
+			$this->command('SELECT "INBOX"', self::SELECTED),
+			$this->command('SELECT "INBOX"', "* 4 EXISTS\r\n* OK [UIDVALIDITY 1700000000] UIDs valid\r\n* OK [HIGHESTMODSEQ 9] Highest\r\n"),
+		));
+		$this->assertTrue($this->inbox($connection)->select());
+		$inbox = $this->inbox($connection);
+		$this->assertSame(1700000000, $inbox->getUidValidity());
+		$this->assertSame(9, $inbox->getHighestModSeq());
+		$this->assertReplayComplete();
+	}
+
 	public function testThreadSort(): void
 	{
 		$connection = $this->login(fn() => array_merge(

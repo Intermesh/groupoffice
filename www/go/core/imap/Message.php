@@ -49,6 +49,11 @@ class Message extends Model {
 	public ?int $size = null;
 
 	/**
+	 * The mod sequence of the last change, when CONDSTORE is turned on, see {@see Connection::enable()}
+	 */
+	public ?int $modSeq = null;
+
+	/**
 	 * The time from the Date header field.
 	 */
 	public ?DateTime $date = null;

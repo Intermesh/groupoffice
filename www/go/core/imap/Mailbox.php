@@ -261,6 +261,10 @@ class Mailbox extends Model {
 		}
 
 		$props = array_map("strtoupper", $props);
+		if (!$this->connection->hasCapability('CONDSTORE')) {
+			// the server answers BAD to a status item it doesn't know
+			$props = array_values(array_diff($props, ['HIGHESTMODSEQ']));
+		}
 
 		$cmd = 'STATUS "' . Utils::escape(Utils::utf7Encode($this->name)) . '" (' . implode(' ', $props) . ')';
 
@@ -290,7 +294,8 @@ class Mailbox extends Model {
 	 */
 	public function getUidValidity(): ?int {
 		if (!isset($this->uidValidity)) {
-			$this->select();
+			// also when the connection has the mailbox selected already, eg. by another Mailbox object
+			$this->select(true);
 		}
 		return $this->uidValidity;
 	}
@@ -300,7 +305,8 @@ class Mailbox extends Model {
 	 */
 	public function getRecent(): ?int {
 		if (!isset($this->recent)) {
-			$this->select();
+			// also when the connection has the mailbox selected already, eg. by another Mailbox object
+			$this->select(true);
 		}
 		return $this->recent;
 	}
@@ -312,7 +318,8 @@ class Mailbox extends Model {
 	 */
 	public function getHighestModSeq(): ?int {
 		if (!isset($this->highestModSeq)) {
-			$this->select();
+			// also when the connection has the mailbox selected already, eg. by another Mailbox object
+			$this->select(true);
 		}
 		return $this->highestModSeq;
 	}
@@ -644,6 +651,11 @@ class Mailbox extends Model {
 					$attr['size'] = (int) $value;
 					break;
 
+				case $name === 'MODSEQ':
+					// eg. MODSEQ (624140003)
+					$attr['modSeq'] = (int) (is_array($value) ? ($value[0] ?? 0) : $value);
+					break;
+
 				case $name === 'BODYSTRUCTURE':
 					if (is_array($value)) {
 						$attr['bodyStructure'] = $value;
@@ -811,9 +823,11 @@ class Mailbox extends Model {
 
 	/**
 	 * Select this mailbox on the IMAP server
+	 *
+	 * @param bool $refresh Select it again when the connection has it selected already, to read its state
 	 */
-	public function select(): bool {
-		if ($this->getSelected()) {
+	public function select(bool $refresh = false): bool {
+		if (!$refresh && $this->getSelected()) {
 			return true;
 		}
 
@@ -821,7 +835,15 @@ class Mailbox extends Model {
 		if (!$result->isOk()) {
 			return false;
 		}
+		$this->readSelectResponse($result);
 
+		return true;
+	}
+
+	/**
+	 * Take the state of the mailbox from the response to SELECT
+	 */
+	private function readSelectResponse(CommandResponse $result): void {
 		foreach ($result->responses as $response) {
 			// eg. * 3 EXISTS
 			match ($response->getName()) {
@@ -834,9 +856,132 @@ class Mailbox extends Model {
 		// eg. * OK [UIDNEXT 4] Predicted next UID
 		$this->uidValidity = self::codeValue($result, 'UIDVALIDITY') ?? $this->uidValidity;
 		$this->uidNext = self::codeValue($result, 'UIDNEXT') ?? $this->uidNext;
-		$this->highestModSeq = self::codeValue($result, 'HIGHESTMODSEQ') ?? $this->highestModSeq;
+		// a mailbox that doesn't keep mod sequences answers * OK [NOMODSEQ]
+		$this->highestModSeq = $result->getCode('NOMODSEQ') !== null ? null : self::codeValue($result, 'HIGHESTMODSEQ') ?? $this->highestModSeq;
+	}
 
-		return true;
+	/**
+	 * Get what changed since an earlier state of this mailbox: the flags that changed, the new messages and the
+	 * messages that were expunged
+	 *
+	 * Keep {@see getUidValidity()} and {@see getHighestModSeq()} of a full read, or of the result of this function,
+	 * for the next call.
+	 *
+	 * With QRESYNC turned on ({@see Connection::enable()}) the server tells all of it when the mailbox is selected.
+	 * With only CONDSTORE, like Gmail, it tells the changed messages. The expunged ones are then found by searching
+	 * for the known UIDs.
+	 *
+	 * @link https://tools.ietf.org/html/rfc7162
+	 * @param int $uidValidity The UID validity of the earlier state
+	 * @param int $modSeq The highest mod sequence of the earlier state
+	 * @param int[]|string|null $knownUids The UIDs the client has, eg. "1:100,105", to find the expunged ones. Without
+	 *   them, only QRESYNC can tell which messages were expunged.
+	 * @return MailboxChanges See {@see MailboxChanges::$reset} for when the client has to read everything again
+	 * @throws Exception
+	 */
+	public function getChanges(int $uidValidity, int $modSeq, array|string|null $knownUids = null): MailboxChanges {
+		$qresync = $this->connection->isEnabled('QRESYNC');
+		if (!$qresync && !$this->connection->hasCapability('CONDSTORE')) {
+			return new MailboxChanges(true, null, null);
+		}
+
+		if (is_string($knownUids) && str_contains($knownUids, '*')) {
+			throw new \InvalidArgumentException("The known UIDs can't contain *");
+		}
+		$known = isset($knownUids) ? $this->uidSequences($knownUids) : [];
+		if ($qresync) {
+			// the known UIDs are optional, and limited by the length of the command
+			$parameters = 'QRESYNC (' . $uidValidity . ' ' . $modSeq . (count($known) === 1 ? ' ' . $known[0] : '') . ')';
+		} else {
+			$parameters = 'CONDSTORE';
+		}
+		$result = $this->connection->selectMailbox($this->name, $parameters);
+		if (!$result->isOk()) {
+			throw new Exception($result->getStatusText());
+		}
+		$this->readSelectResponse($result);
+
+		if ($this->uidValidity !== $uidValidity || !isset($this->highestModSeq)) {
+			// the UIDs of the earlier state aren't valid anymore, or the server doesn't keep mod sequences here
+			return new MailboxChanges(true, $this->uidValidity, $this->highestModSeq);
+		}
+
+		if ($qresync) {
+			$responses = $result->responses;
+		} else if ($this->messagesCount === 0) {
+			// 1:* is no valid set in an empty mailbox
+			$responses = [];
+		} else {
+			$fetch = $this->connection->execute('UID FETCH 1:* (FLAGS) (CHANGEDSINCE ' . $modSeq . ')');
+			if (!$fetch->isOk()) {
+				throw new Exception($fetch->getStatusText());
+			}
+			$responses = $fetch->responses;
+		}
+
+		$changed = [];
+		$vanished = [];
+		foreach ($responses as $response) {
+			if ($response->getName() === 'VANISHED') {
+				// eg. * VANISHED (EARLIER) 41,43:116
+				$set = $response->tokens[count($response->tokens) - 1];
+				if (is_string($set)) {
+					$vanished[] = $set;
+				}
+				continue;
+			}
+			$items = $response->getFetchItems();
+			if (!isset($items['UID'])) {
+				continue;
+			}
+			$changed[(int) $items['UID']] = [
+				'flags' => is_array($items['FLAGS'] ?? null) ? array_values(array_filter($items['FLAGS'], 'is_string')) : [],
+				// eg. MODSEQ (624140003)
+				'modseq' => (int) (is_array($items['MODSEQ'] ?? null) ? $items['MODSEQ'][0] : ($items['MODSEQ'] ?? 0)),
+			];
+		}
+
+		if ($qresync) {
+			$vanished = $vanished ? implode(',', $vanished) : '';
+		} else if ($known) {
+			$vanished = $this->findExpunged($known);
+		} else {
+			$vanished = null;
+		}
+
+		return new MailboxChanges(false, $this->uidValidity, $this->highestModSeq, $changed, $vanished);
+	}
+
+	/**
+	 * The UIDs of the list that aren't in the mailbox anymore
+	 *
+	 * @param string[] $sequences See {@see uidSequences()}
+	 * @return string eg. "3:5,8", empty when all are there
+	 * @throws Exception
+	 */
+	private function findExpunged(array $sequences): string {
+		$present = [];
+		foreach ($sequences as $sequence) {
+			$result = $this->connection->execute('UID SEARCH UID ' . $sequence);
+			if (!$result->isOk()) {
+				throw new Exception($result->getStatusText());
+			}
+			foreach ($result->find('SEARCH') as $response) {
+				foreach (array_slice($response->tokens, 1) as $uid) {
+					$present[(int) $uid] = true;
+				}
+			}
+		}
+
+		$expunged = [];
+		foreach ($sequences as $sequence) {
+			foreach (self::expandUidSequence($sequence) as $uid) {
+				if (!isset($present[$uid])) {
+					$expunged[] = $uid;
+				}
+			}
+		}
+		return implode(',', $this->uidSequences($expunged));
 	}
 
 	/**
@@ -1059,6 +1204,10 @@ class Mailbox extends Model {
 			}
 		}
 
+		if ($this->connection->isEnabled('CONDSTORE')) {
+			$props[] = 'MODSEQ';
+		}
+
 		if (!empty($bodyProps)) {
 			$props[] = 'BODY.PEEK[HEADER.FIELDS (' . implode(' ', $bodyProps) . ')]';
 		}
@@ -1264,10 +1413,23 @@ class Mailbox extends Model {
 	}
 
 	/**
+	 * Check a UID set before it goes into a command
+	 *
+	 * @param string $uidSet eg. 1:5,7,9:*
+	 * @throws \InvalidArgumentException When it isn't a UID set
+	 */
+	private static function assertUidSet(string $uidSet): string {
+		if (!preg_match('/^(\d+|\*)(:(\d+|\*))?(,(\d+|\*)(:(\d+|\*))?)*$/', $uidSet)) {
+			throw new \InvalidArgumentException("Invalid UID set: " . json_encode($uidSet));
+		}
+		return $uidSet;
+	}
+
+	/**
 	 * @param int[]|string[]|string|int $uidSequence
 	 */
 	private function parseUidSequence(array|string|int $uidSequence): string {
-		return is_array($uidSequence) ? implode(',', $uidSequence) : (string) $uidSequence;
+		return is_array($uidSequence) ? implode(',', array_map('intval', $uidSequence)) : self::assertUidSet((string) $uidSequence);
 	}
 
 	/**
@@ -1280,7 +1442,7 @@ class Mailbox extends Model {
 	 */
 	private function uidSequences(array|string|int $uidSequence): array {
 		if (!is_array($uidSequence)) {
-			return [(string) $uidSequence];
+			return [self::assertUidSet((string) $uidSequence)];
 		}
 
 		$uids = array_unique(array_map('intval', $uidSequence));
@@ -1348,7 +1510,7 @@ class Mailbox extends Model {
 	 *
 	 * @return int[]
 	 */
-	private function expandUidSequence(string $uidSequence): array {
+	public static function expandUidSequence(string $uidSequence): array {
 		$uids = [];
 		foreach (explode(',', $uidSequence) as $part) {
 			$startEnd = explode(':', $part);
@@ -1386,8 +1548,8 @@ class Mailbox extends Model {
 		if (!isset($code[2], $code[3]) || !is_string($code[2]) || !is_string($code[3])) {
 			return null;
 		}
-		$old = $this->expandUidSequence($code[2]);
-		$new = $this->expandUidSequence($code[3]);
+		$old = self::expandUidSequence($code[2]);
+		$new = self::expandUidSequence($code[3]);
 		return count($old) === count($new) ? array_combine($old, $new) : null;
 	}
 

@@ -136,6 +136,13 @@ class Connection {
 	private ?CommandResponse $lastResponse = null;
 
 	/**
+	 * The extensions the server enabled with ENABLE, in capitals, see {@see enable()}
+	 *
+	 * @var string[]
+	 */
+	private array $enabled = [];
+
+	/**
 	 * Connects to the IMAP server
 	 * 
 	 * @param string $server eg. imap.example.com
@@ -871,6 +878,7 @@ class Connection {
 		$this->tokenizer = null;
 		$this->authenticated = false;
 		$this->selectedMailbox = null;
+		$this->enabled = [];
 	}
 
 	private function commandNumber(): int {
@@ -948,15 +956,68 @@ class Connection {
 	}
 
 	/**
-	 * Select a mailbox on the server
-	 * 
+	 * Turn on extensions that change how the server answers for the rest of the session, like QRESYNC
+	 *
+	 * Only a client that understands the changed responses may turn them on. After QRESYNC, the server reports
+	 * expunged messages with VANISHED instead of EXPUNGE, for example.
+	 *
+	 * @link https://tools.ietf.org/html/rfc5161
+	 * @param string ...$extensions eg. "QRESYNC" or "CONDSTORE"
+	 * @return string[] The extensions the server turned on, in capitals. Those it doesn't have are left out.
 	 * @throws Exception
 	 */
-	public function selectMailbox(string $name): CommandResponse {
-		$result = $this->execute('SELECT "' . Utils::escape(Utils::utf7Encode($name)) . '"');
+	public function enable(string ...$extensions): array {
+		$wanted = [];
+		foreach ($extensions as $extension) {
+			if (!preg_match('/^[A-Z0-9=+\-]+$/i', $extension)) {
+				throw new \InvalidArgumentException("Invalid IMAP extension: " . json_encode($extension));
+			}
+			if ($this->hasCapability($extension)) {
+				$wanted[] = strtoupper($extension);
+			}
+		}
+		if (!$wanted || !$this->hasCapability('ENABLE')) {
+			return [];
+		}
+
+		$result = $this->execute('ENABLE ' . implode(' ', $wanted));
+		$enabled = [];
+		foreach ($result->find('ENABLED') as $response) {
+			// eg. * ENABLED CONDSTORE QRESYNC
+			foreach (array_slice($response->tokens, 1) as $token) {
+				if (is_string($token)) {
+					$enabled[] = strtoupper($token);
+				}
+			}
+		}
+		$this->enabled = array_values(array_unique(array_merge($this->enabled, $enabled)));
+		return $enabled;
+	}
+
+	/**
+	 * Whether {@see enable()} turned this extension on. QRESYNC turns on CONDSTORE too.
+	 */
+	public function isEnabled(string $extension): bool {
+		$extension = strtoupper($extension);
+		return in_array($extension, $this->enabled, true) || ($extension === 'CONDSTORE' && in_array('QRESYNC', $this->enabled, true));
+	}
+
+	/**
+	 * Select a mailbox on the server
+	 *
+	 * @param string $parameters Select parameters without the parentheses, eg. "CONDSTORE" or "QRESYNC (67890007 20050715194045000)"
+	 * @throws Exception
+	 */
+	public function selectMailbox(string $name, string $parameters = ''): CommandResponse {
+		$result = $this->execute('SELECT "' . Utils::escape(Utils::utf7Encode($name)) . '"' . ($parameters !== '' ? ' (' . $parameters . ')' : ''));
 
 		// a failed SELECT closes the mailbox that was selected
 		$this->selectedMailbox = $result->isOk() ? $name : null;
+
+		if ($result->isOk() && preg_match('/^(CONDSTORE|QRESYNC)\b/i', $parameters) && !in_array('CONDSTORE', $this->enabled, true)) {
+			// a CONDSTORE enabling command: the server sends the mod sequences for the rest of the session (RFC 7162)
+			$this->enabled[] = 'CONDSTORE';
+		}
 		
 		return $result;
 	}
