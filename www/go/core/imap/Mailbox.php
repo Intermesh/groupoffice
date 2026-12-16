@@ -360,7 +360,90 @@ class Mailbox extends Model {
 	 * Unselectable folders can be namespaces for example.
 	 */
 	public function getNoSelect(): bool {
-		return in_array('noselect', $this->flags);
+		// a mailbox that doesn't exist, like a parent of subscribed mailboxes, can't be selected either (RFC 5258)
+		return in_array('noselect', $this->flags) || in_array('nonexistent', $this->flags);
+	}
+
+	/**
+	 * The special use attributes of RFC 6154 by the role of RFC 8621 (JMAP for Mail)
+	 */
+	private const ROLES = [
+		'all' => 'all',
+		'archive' => 'archive',
+		'drafts' => 'drafts',
+		'flagged' => 'flagged',
+		'important' => 'important',
+		'junk' => 'junk',
+		'sent' => 'sent',
+		'trash' => 'trash',
+	];
+
+	/**
+	 * The role the server gave this mailbox, eg. "sent" for the mailbox with the \Sent attribute
+	 *
+	 * The roles are those of JMAP: "inbox", "all", "archive", "drafts", "flagged", "important", "junk", "sent" and
+	 * "trash". The server gives the attributes in a LIST response when it has SPECIAL-USE, see
+	 * {@see Connection::getAllMailboxes()}. Roles aren't guessed from names, except INBOX, which is always the inbox.
+	 *
+	 * @link https://tools.ietf.org/html/rfc6154
+	 * @return string|null Null when the mailbox has no role, or it isn't known
+	 */
+	public function getRole(): ?string {
+		if (isset($this->name) && strtoupper($this->name) === 'INBOX') {
+			return 'inbox';
+		}
+		foreach ($this->flags as $flag) {
+			if (isset(self::ROLES[$flag])) {
+				return self::ROLES[$flag];
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * Whether the mailbox is subscribed, when it was listed by {@see Connection::getAllMailboxes()}
+	 */
+	public function getSubscribed(): bool {
+		return in_array('subscribed', $this->flags);
+	}
+
+	/**
+	 * List all mailboxes, of every level, with their roles and whether they are subscribed
+	 *
+	 * With LIST-EXTENDED this is one command, otherwise LSUB tells which ones are subscribed.
+	 *
+	 * @link https://tools.ietf.org/html/rfc5258
+	 * @return Mailbox[]
+	 * @throws Exception
+	 */
+	public static function listAll(Connection $connection): array {
+		self::assertAuthenticated($connection);
+
+		if ($connection->hasCapability('LIST-EXTENDED')) {
+			$return = $connection->hasCapability('SPECIAL-USE') ? 'SUBSCRIBED SPECIAL-USE' : 'SUBSCRIBED';
+			$result = $connection->execute('LIST "" "*" RETURN (' . $return . ')');
+			if (!$result->isOk()) {
+				throw new Exception($result->getStatusText());
+			}
+			return array_map(fn(Response $response) => self::createFromListResponse($connection, $response), $result->find('LIST'));
+		}
+
+		$result = $connection->execute('LIST "" "*"');
+		if (!$result->isOk()) {
+			throw new Exception($result->getStatusText());
+		}
+		$mailboxes = array_map(fn(Response $response) => self::createFromListResponse($connection, $response), $result->find('LIST'));
+
+		$subscribed = [];
+		foreach ($connection->execute('LSUB "" "*"')->find('LSUB') as $response) {
+			$subscribed[self::createFromListResponse($connection, $response)->name] = true;
+		}
+		foreach ($mailboxes as $mailbox) {
+			if (isset($subscribed[$mailbox->name]) && !$mailbox->getSubscribed()) {
+				$mailbox->flags[] = 'subscribed';
+			}
+		}
+		return $mailboxes;
 	}
 
 	/**

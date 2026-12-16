@@ -1012,6 +1012,17 @@ class Connection {
 	}
 
 	/**
+	 * Get all mailboxes, of every level, with their roles and whether they are subscribed
+	 *
+	 * @see Mailbox::listAll()
+	 * @return Mailbox[]
+	 * @throws Exception
+	 */
+	public function getAllMailboxes(): array {
+		return Mailbox::listAll($this);
+	}
+
+	/**
 	 * Create a new mailbox
 	 *
 	 * @throws Exception

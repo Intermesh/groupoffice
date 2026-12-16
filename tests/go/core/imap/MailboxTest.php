@@ -620,6 +620,43 @@ class MailboxTest extends TestCase
 		$this->inbox($connection)->expungeMessages([1]);
 	}
 
+	/**
+	 * Gmail gives the roles and the subscriptions in one LIST
+	 */
+	public function testAllMailboxesWithRoles(): void
+	{
+		$connection = $this->login(fn() => $this->command('LIST "" "*" RETURN (SUBSCRIBED SPECIAL-USE)',
+			"* LIST (\\HasNoChildren \\Subscribed) \"/\" \"INBOX\"\r\n" .
+			"* LIST (\\HasChildren \\NonExistent) \"/\" \"[Gmail]\"\r\n" .
+			"* LIST (\\All \\HasNoChildren \\Subscribed) \"/\" \"[Gmail]/All Mail\"\r\n" .
+			"* LIST (\\HasNoChildren \\Sent \\Subscribed) \"/\" \"[Gmail]/Sent Mail\"\r\n" .
+			"* LIST (\\HasNoChildren \\Trash) \"/\" \"[Gmail]/Trash\"\r\n" .
+			"* LIST (\\HasNoChildren \\Subscribed) \"/\" \"Sent\"\r\n"), self::GMAIL_LOGIN);
+
+		$mailboxes = $connection->getAllMailboxes();
+		$this->assertSame(
+			[['INBOX', 'inbox', true, false], ['[Gmail]', null, false, true], ['[Gmail]/All Mail', 'all', true, false],
+				['[Gmail]/Sent Mail', 'sent', true, false], ['[Gmail]/Trash', 'trash', false, false], ['Sent', null, true, false]],
+			array_map(fn(Mailbox $m) => [$m->getName(), $m->getRole(), $m->getSubscribed(), $m->getNoSelect()], $mailboxes));
+		$this->assertReplayComplete();
+	}
+
+	/**
+	 * Without LIST-EXTENDED, LSUB tells which mailboxes are subscribed
+	 */
+	public function testAllMailboxesWithoutListExtended(): void
+	{
+		$connection = $this->login(fn() => array_merge(
+			$this->command('LIST "" "*"', "* LIST (\\HasNoChildren) \".\" INBOX\r\n* LIST (\\HasNoChildren \\Junk) \".\" Spam\r\n* LIST (\\HasNoChildren) \".\" \"INBOX.Old\"\r\n"),
+			$this->command('LSUB "" "*"', "* LSUB () \".\" INBOX\r\n* LSUB (\\Junk) \".\" Spam\r\n"),
+		));
+
+		$mailboxes = $connection->getAllMailboxes();
+		$this->assertSame([['INBOX', 'inbox', true], ['Spam', 'junk', true], ['INBOX.Old', null, false]],
+			array_map(fn(Mailbox $m) => [$m->getName(), $m->getRole(), $m->getSubscribed()], $mailboxes));
+		$this->assertReplayComplete();
+	}
+
 	public function testThreadSort(): void
 	{
 		$connection = $this->login(fn() => array_merge(
