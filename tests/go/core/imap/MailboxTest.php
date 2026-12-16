@@ -836,6 +836,52 @@ class MailboxTest extends TestCase
 		$this->assertReplayComplete();
 	}
 
+	const OBJECTID_LOGIN = 'OK [CAPABILITY IMAP4rev1 OBJECTID] Logged in';
+
+	/**
+	 * IDs that stay the same when a message is moved or a mailbox renamed
+	 */
+	public function testObjectIds(): void
+	{
+		$headers = "Subject: x\r\n\r\n";
+		$connection = $this->login(fn() => array_merge(
+			$this->command('SELECT "INBOX"', self::SELECTED . "* OK [MAILBOXID (F2212ea87-6097)] Ok\r\n"),
+			$this->command('UID FETCH 1 (FLAGS EMAILID THREADID BODY.PEEK[HEADER.FIELDS (SUBJECT)])',
+				"* 1 FETCH (UID 1 FLAGS () EMAILID (M6d99ac3275bb4e) THREADID NIL BODY[HEADER.FIELDS (SUBJECT)] {" . strlen($headers) . "}\r\n$headers)\r\n"),
+		), self::OBJECTID_LOGIN);
+
+		$inbox = $this->inbox($connection);
+		$message = $inbox->getMessage(1, false, ['FLAGS', 'EMAILID', 'SUBJECT']);
+		$this->assertSame('M6d99ac3275bb4e', $message->emailId);
+		// the server has no threads
+		$this->assertNull($message->threadId);
+		$this->assertSame('F2212ea87-6097', $inbox->getId());
+		$this->assertReplayComplete();
+	}
+
+	public function testMailboxIdFromStatus(): void
+	{
+		$connection = $this->login(fn() => $this->command('STATUS "INBOX" (MAILBOXID)', "* STATUS INBOX (MAILBOXID (F2212ea87-6097))\r\n"), self::OBJECTID_LOGIN);
+		$this->assertSame('F2212ea87-6097', $this->inbox($connection)->getId());
+		$this->assertReplayComplete();
+	}
+
+	public function testGmailIds(): void
+	{
+		$headers = "Subject: x\r\n\r\n";
+		$connection = $this->login(fn() => array_merge(
+			$this->command('SELECT "INBOX"', self::SELECTED),
+			$this->command('UID FETCH 1 (FLAGS X-GM-MSGID X-GM-THRID BODY.PEEK[HEADER.FIELDS (SUBJECT)])',
+				"* 1 FETCH (X-GM-THRID 1266894439832287888 X-GM-MSGID 1278455344230334865 UID 1 FLAGS () BODY[HEADER.FIELDS (SUBJECT)] {" . strlen($headers) . "}\r\n$headers)\r\n"),
+		), self::GMAIL_LOGIN);
+
+		$message = $this->inbox($connection)->getMessage(1, false, ['FLAGS', 'THREADID', 'SUBJECT']);
+		$this->assertSame('1278455344230334865', $message->emailId);
+		$this->assertSame('1266894439832287888', $message->threadId);
+		$this->assertNull($this->inbox($connection)->getId());
+		$this->assertReplayComplete();
+	}
+
 	/**
 	 * Another object of the selected mailbox reads its state with a new SELECT
 	 */

@@ -221,6 +221,8 @@ class MessageHeadersTest extends TestCase
 		$sockets = self::sockets($response);
 		(fn() => $this->attach($sockets[0]))->call($connection);
 		$connection->setSelectedMailbox('INBOX');
+		// the socket has only the response to the FETCH, so no CAPABILITY command
+		$connection->setCapabilityCheck(fn(string $capability) => false);
 		try {
 			$messages = Mailbox::forName($connection, 'INBOX')->getMessagesUnsorted($uids);
 		} finally {

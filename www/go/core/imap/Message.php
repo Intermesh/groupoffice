@@ -49,6 +49,20 @@ class Message extends Model {
 	public ?int $size = null;
 
 	/**
+	 * The ID of the message that stays the same when it is moved, or null when the server has none
+	 *
+	 * The EMAILID of OBJECTID (RFC 8474), on Gmail its X-GM-MSGID.
+	 */
+	public ?string $emailId = null;
+
+	/**
+	 * The ID of the thread of the message, or null when the server has none
+	 *
+	 * The THREADID of OBJECTID (RFC 8474), on Gmail its X-GM-THRID.
+	 */
+	public ?string $threadId = null;
+
+	/**
 	 * The mod sequence of the last change, when CONDSTORE is turned on, see {@see Connection::enable()}
 	 */
 	public ?int $modSeq = null;

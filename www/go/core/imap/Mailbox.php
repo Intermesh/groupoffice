@@ -54,6 +54,11 @@ class Mailbox extends Model {
 	private ?int $uidNext = null;
 
 	/**
+	 * The ID that stays the same when the mailbox is renamed, see {@see getId()}
+	 */
+	private ?string $id = null;
+
+	/**
 	 * Name of the mailbox, or null for the root
 	 */
 	private ?string $name = null;
@@ -251,7 +256,7 @@ class Mailbox extends Model {
 	 * @link https://tools.ietf.org/html/rfc4551#section-3.6
 	 *
 	 * @param string[] $props The status items to get
-	 * @return array|false eg. ['messages' => 1, 'unseen' => 1], false when the command failed
+	 * @return array|false eg. ['messages' => 1, 'unseen' => 1, 'mailboxid' => 'F2212ea87'], false when the command failed
 	 * @throws Exception
 	 */
 	public function getStatus(array $props = ['messages', 'uidnext', 'unseen', 'highestmodseq']): array|false {
@@ -280,7 +285,9 @@ class Mailbox extends Model {
 		$items = $response->tokens[2] ?? [];
 		for ($i = 0, $c = is_array($items) ? count($items) : 0; $i + 1 < $c; $i += 2) {
 			if (is_string($items[$i])) {
-				$status[strtolower($items[$i])] = (int) $items[$i + 1];
+				$value = $items[$i + 1];
+				// numbers, and MAILBOXID (F2212ea87-6097-4256-9d51-71338625) as a string
+				$status[strtolower($items[$i])] = is_array($value) ? (string) ($value[0] ?? '') : (int) $value;
 			}
 		}
 
@@ -298,6 +305,21 @@ class Mailbox extends Model {
 			$this->select(true);
 		}
 		return $this->uidValidity;
+	}
+
+	/**
+	 * Get the ID that stays the same when the mailbox is renamed (OBJECTID)
+	 *
+	 * @link https://tools.ietf.org/html/rfc8474
+	 * @return string|null Null when the server has no OBJECTID
+	 * @throws Exception
+	 */
+	public function getId(): ?string {
+		if (!isset($this->id) && $this->connection->hasCapability('OBJECTID')) {
+			$status = $this->getStatus(['MAILBOXID']);
+			$this->id = isset($status['mailboxid']) && $status['mailboxid'] !== '' ? $status['mailboxid'] : null;
+		}
+		return $this->id;
 	}
 
 	/**
@@ -651,6 +673,21 @@ class Mailbox extends Model {
 					$attr['size'] = (int) $value;
 					break;
 
+				case $name === 'EMAILID' || $name === 'THREADID':
+					// eg. EMAILID (M6d99ac3275bb4e) THREADID (T64b478a75b7ea9), THREADID NIL when the server has no threads
+					$value = is_array($value) ? ($value[0] ?? null) : $value;
+					if (is_string($value)) {
+						$attr[$name === 'EMAILID' ? 'emailId' : 'threadId'] = $value;
+					}
+					break;
+
+				case $name === 'X-GM-MSGID' || $name === 'X-GM-THRID':
+					// eg. X-GM-MSGID 1278455344230334865
+					if (is_string($value)) {
+						$attr[$name === 'X-GM-MSGID' ? 'emailId' : 'threadId'] = $value;
+					}
+					break;
+
 				case $name === 'MODSEQ':
 					// eg. MODSEQ (624140003)
 					$attr['modSeq'] = (int) (is_array($value) ? ($value[0] ?? 0) : $value);
@@ -856,6 +893,11 @@ class Mailbox extends Model {
 		// eg. * OK [UIDNEXT 4] Predicted next UID
 		$this->uidValidity = self::codeValue($result, 'UIDVALIDITY') ?? $this->uidValidity;
 		$this->uidNext = self::codeValue($result, 'UIDNEXT') ?? $this->uidNext;
+		// eg. * OK [MAILBOXID (F2212ea87-6097-4256-9d51-71338625)] Ok
+		$id = $result->getCode('MAILBOXID')[1] ?? null;
+		if (is_array($id) && is_string($id[0] ?? null)) {
+			$this->id = $id[0];
+		}
 		// a mailbox that doesn't keep mod sequences answers * OK [NOMODSEQ]
 		$this->highestModSeq = $result->getCode('NOMODSEQ') !== null ? null : self::codeValue($result, 'HIGHESTMODSEQ') ?? $this->highestModSeq;
 	}
@@ -1206,6 +1248,15 @@ class Mailbox extends Model {
 
 		if ($this->connection->isEnabled('CONDSTORE')) {
 			$props[] = 'MODSEQ';
+		}
+
+		if (empty($returnProperties) || array_intersect(['EMAILID', 'THREADID'], $returnProperties)) {
+			// stable IDs, see Message::$emailId
+			if ($this->connection->hasCapability('OBJECTID')) {
+				$props[] = 'EMAILID THREADID';
+			} else if ($this->connection->hasCapability('X-GM-EXT-1')) {
+				$props[] = 'X-GM-MSGID X-GM-THRID';
+			}
 		}
 
 		if (!empty($bodyProps)) {
