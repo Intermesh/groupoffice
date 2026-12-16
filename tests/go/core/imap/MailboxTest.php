@@ -979,6 +979,52 @@ class MailboxTest extends TestCase
 		$connection->getAllMailboxes(['messages) (x']);
 	}
 
+	/**
+	 * All header fields, raw, in their order and with repeated fields
+	 */
+	public function testHeaders(): void
+	{
+		$header = "Received: from mx2.example.com\r\n\tby mx.example.com; Fri, 02 Jan 2026 10:00:01 +0000\r\n" .
+			"Received: from client.example.com\r\nSubject: =?UTF-8?Q?Gr=C3=BC=C3=9Fe?=\r\nList-Unsubscribe: <mailto:leave@example.com>\r\n\r\n";
+		$partHeader = "Content-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: 7bit\r\n\r\n";
+		$connection = $this->login(fn() => array_merge(
+			$this->command('SELECT "INBOX"', self::SELECTED),
+			$this->command('UID FETCH 1 BODY.PEEK[HEADER]', "* 1 FETCH (UID 1 BODY[HEADER] {" . strlen($header) . "}\r\n$header)\r\n"),
+			$this->command('UID FETCH 1 BODY.PEEK[1.MIME]', "* 1 FETCH (UID 1 BODY[1.MIME] {" . strlen($partHeader) . "}\r\n$partHeader)\r\n"),
+		));
+
+		$message = $this->inbox($connection)->getMessage(1, true);
+		$this->assertSame([
+			['name' => 'Received', 'value' => " from mx2.example.com\r\n\tby mx.example.com; Fri, 02 Jan 2026 10:00:01 +0000"],
+			['name' => 'Received', 'value' => ' from client.example.com'],
+			['name' => 'Subject', 'value' => ' =?UTF-8?Q?Gr=C3=BC=C3=9Fe?='],
+			['name' => 'List-Unsubscribe', 'value' => ' <mailto:leave@example.com>'],
+		], $message->getHeaders());
+		// read once
+		$this->assertSame([' <mailto:leave@example.com>'], $message->getHeaderValues('list-unsubscribe'));
+		$this->assertCount(2, $message->getHeaderValues('Received'));
+		$this->assertSame([], $message->getHeaderValues('X-Missing'));
+		$this->assertSame([' 7bit'], $message->getHeaderValues('Content-Transfer-Encoding', '1.mime'));
+		$this->assertReplayComplete();
+	}
+
+	public function testHeaderFieldsThatAreBroken(): void
+	{
+		$this->assertSame([
+			['name' => 'Subject', 'value' => ' only LF'],
+			['name' => 'X-Empty', 'value' => ''],
+			['name' => 'Name With Space', 'value' => ' value: with colon'],
+		], Message::parseHeaderFields("  folded before any field\nSubject: only LF\nno colon here\nX-Empty:\nName With Space : value: with colon\n\nBody: not a header\n"));
+	}
+
+	public function testInvalidHeaderSection(): void
+	{
+		$connection = $this->login(fn() => $this->command('SELECT "INBOX"', self::SELECTED));
+		$message = $this->inbox($connection)->getMessage(1, true);
+		$this->expectException(\InvalidArgumentException::class);
+		$message->getHeaders('1]<0.10>');
+	}
+
 	public function testThreadSort(): void
 	{
 		$connection = $this->login(fn() => array_merge(

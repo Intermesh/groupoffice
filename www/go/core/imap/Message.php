@@ -417,6 +417,82 @@ class Message extends Model {
 
 
 	/**
+	 * The header fields read by {@see getHeaders()}, by section
+	 *
+	 * @var array<string, array{name: string, value: string}[]>
+	 */
+	private array $headers = [];
+
+	/**
+	 * Get all header fields, in their order and with the fields that occur more than once
+	 *
+	 * The values are raw, as in the message: not decoded and with the line breaks of folded lines, like the "Raw" form
+	 * of JMAP (RFC 8621). Decode them with {@see \go\core\mail\Util::mimeHeaderDecode()} or parse addresses with
+	 * {@see \go\core\mail\AddressList}.
+	 *
+	 * @param string $section "HEADER" for the message, "1.2.MIME" for the headers of a part, "2.HEADER" for those of
+	 *   an attached message
+	 * @return array{name: string, value: string}[] eg. [['name' => 'Received', 'value' => ' from mx.example.com'], ...]
+	 * @throws \InvalidArgumentException When the section isn't a header section
+	 * @throws Exception
+	 */
+	public function getHeaders(string $section = 'HEADER'): array {
+		$section = strtoupper($section);
+		if (!preg_match('/^(\d+(\.\d+)*\.MIME|(\d+(\.\d+)*\.)?HEADER)$/', $section)) {
+			throw new \InvalidArgumentException("Invalid header section: " . json_encode($section));
+		}
+		if (!isset($this->headers[$section])) {
+			$this->headers[$section] = self::parseHeaderFields((string) $this->fetchPartData($section));
+		}
+		return $this->headers[$section];
+	}
+
+	/**
+	 * The raw values of a header field, see {@see getHeaders()}
+	 *
+	 * @param string $name eg. "List-Unsubscribe", not case sensitive
+	 * @return string[] Empty when the message doesn't have it
+	 * @throws Exception
+	 */
+	public function getHeaderValues(string $name, string $section = 'HEADER'): array {
+		$values = [];
+		foreach ($this->getHeaders($section) as $field) {
+			if (strcasecmp($field['name'], $name) === 0) {
+				$values[] = $field['value'];
+			}
+		}
+		return $values;
+	}
+
+	/**
+	 * Split a header block into its fields
+	 *
+	 * @param string $block eg. "Subject: Hello\r\n world\r\nFrom: alice@example.com\r\n\r\n"
+	 * @return array{name: string, value: string}[]
+	 */
+	public static function parseHeaderFields(string $block): array {
+		$fields = [];
+		foreach (preg_split('/\r?\n/', $block) as $line) {
+			if ($line === '') {
+				// the end of the header
+				break;
+			}
+			if (($line[0] === ' ' || $line[0] === "\t") && $fields) {
+				// a folded line continues the field before it
+				$fields[count($fields) - 1]['value'] .= "\r\n" . $line;
+				continue;
+			}
+			$colon = strpos($line, ':');
+			if ($colon === false || $colon === 0) {
+				// not a header field
+				continue;
+			}
+			$fields[] = ['name' => rtrim(substr($line, 0, $colon)), 'value' => substr($line, $colon + 1)];
+		}
+		return $fields;
+	}
+
+	/**
 	 * Get the data of a body part
 	 *
 	 * @param string $partNumber eg. "1.2", "HEADER" or "TEXT"
