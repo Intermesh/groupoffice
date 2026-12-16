@@ -1003,6 +1003,83 @@ class Connection {
 	}
 
 	/**
+	 * Wait for the server to report changes in the selected mailbox, like new messages (IDLE)
+	 *
+	 * The function gets every response the server sends, like "* 4 EXISTS" or "* 2 EXPUNGE", and returns false to stop
+	 * waiting. Servers end an IDLE after 30 minutes, so wait at most 29 minutes and call this again.
+	 *
+	 * ```
+	 * $connection->selectMailbox('INBOX');
+	 * $connection->idle(function (Response $response): bool {
+	 *   return $response->getName() !== 'EXISTS'; // stop at new mail
+	 * }, 25 * 60);
+	 * ```
+	 *
+	 * @link https://tools.ietf.org/html/rfc2177
+	 * @param \Closure(Response): (bool|null) $onResponse Return false to stop
+	 * @param float $timeout Seconds to wait
+	 * @return bool False when the server refused to IDLE
+	 * @throws Exception When the server has no IDLE
+	 * @throws ConnectionLostException When the connection broke off or the server ended the session. The socket is closed.
+	 */
+	public function idle(\Closure $onResponse, float $timeout): bool {
+		if (!$this->hasCapability('IDLE')) {
+			throw new Exception("The IMAP server has no IDLE");
+		}
+
+		$tag = $this->sendCommand('IDLE');
+		while (true) {
+			$response = $this->readResponse();
+			if ($response->type === ResponseType::Continuation) {
+				break;
+			}
+			if ($response->type === ResponseType::Tagged && $response->tag === $tag) {
+				$this->lastResponse = new CommandResponse([], $response);
+				return false;
+			}
+			$this->handleIdleResponse($response, $onResponse);
+		}
+
+		$end = microtime(true) + $timeout;
+		while (($left = $end - microtime(true)) > 0 && $this->reader?->waitForData($left)) {
+			$response = $this->readResponse();
+			if ($response->type === ResponseType::Tagged && $response->tag === $tag) {
+				// the server ended the IDLE itself
+				$this->lastResponse = new CommandResponse([], $response);
+				return $response->isOk();
+			}
+			if ($this->handleIdleResponse($response, $onResponse) === false) {
+				break;
+			}
+		}
+
+		// DONE ends the IDLE command, it has no tag of its own
+		$this->fputs("DONE\r\n");
+		$result = $this->getResponse();
+		foreach ($result->responses as $response) {
+			$this->handleIdleResponse($response, $onResponse);
+		}
+		return $result->isOk();
+	}
+
+	/**
+	 * Pass an untagged response during IDLE to the function of the caller
+	 *
+	 * @return bool|null False when the caller wants to stop
+	 * @throws ConnectionLostException When the server ended the session
+	 */
+	private function handleIdleResponse(Response $response, \Closure $onResponse): ?bool {
+		if ($response->type !== ResponseType::Untagged) {
+			return null;
+		}
+		if ($response->status === 'BYE') {
+			$this->closeSocket();
+			throw new ConnectionLostException("The IMAP server ended the session: " . $response->text);
+		}
+		return $onResponse($response);
+	}
+
+	/**
 	 * Select a mailbox on the server
 	 *
 	 * @param string $parameters Select parameters without the parentheses, eg. "CONDSTORE" or "QRESYNC (67890007 20050715194045000)"

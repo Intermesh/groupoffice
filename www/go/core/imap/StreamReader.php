@@ -83,6 +83,24 @@ final class StreamReader implements Reader
 		return $data;
 	}
 
+	/**
+	 * Wait until the server sends something, without closing the socket when it doesn't
+	 *
+	 * @param float $seconds The longest wait
+	 * @return bool Whether there is data to read
+	 */
+	public function waitForData(float $seconds): bool
+	{
+		if (!is_resource($this->handle)) {
+			return false;
+		}
+		// a stream with data in the buffer of PHP counts as readable too
+		$read = [$this->handle];
+		$write = $except = null;
+		$seconds = max(0, $seconds);
+		return @stream_select($read, $write, $except, (int) $seconds, (int) (fmod($seconds, 1) * 1000000)) > 0;
+	}
+
 	public function close(): void
 	{
 		if (is_resource($this->handle)) {

@@ -389,4 +389,73 @@ class ConnectionSessionTest extends TestCase
 		$this->assertSame(['4', 'EXISTS'], $result->find('EXISTS')[0]->tokens);
 		$this->assertReplayComplete();
 	}
+
+	const IDLE_LOGIN = 'OK [CAPABILITY IMAP4rev1 IDLE] Logged in';
+
+	/**
+	 * The responses that came in the same packet as the continuation, which PHP has in its buffer already, aren't
+	 * missed
+	 */
+	public function testIdleUntilNewMail(): void
+	{
+		$connection = $this->login(fn() => [
+			['C', "A2 IDLE\r\n"], ['S', "+ idling\r\n* 1 RECENT\r\n* 4 EXISTS\r\n"],
+			['C', "DONE\r\n"], ['S', "* 2 FETCH (FLAGS (\\Seen))\r\nA2 OK Idle completed\r\n"],
+		], self::IDLE_LOGIN);
+
+		$names = [];
+		$this->assertTrue($connection->idle(function (Response $response) use (&$names): bool {
+			$names[] = $response->getName();
+			return $response->getName() !== 'EXISTS';
+		}, 10));
+		$this->assertSame(['RECENT', 'EXISTS', 'FETCH'], $names);
+		$this->assertTrue($connection->isConnected());
+		$this->assertReplayComplete();
+	}
+
+	/**
+	 * After the timeout the client ends the IDLE, the connection stays usable
+	 */
+	public function testIdleTimeout(): void
+	{
+		$connection = $this->login(fn() => [
+			['C', "A2 IDLE\r\n"], ['S', "+ idling\r\n"],
+			['C', "DONE\r\n"], ['S', "A2 OK Idle completed\r\n"],
+			['C', "A3 NOOP\r\n"], ['S', "A3 OK NOOP completed\r\n"],
+		], self::IDLE_LOGIN);
+
+		$start = microtime(true);
+		$this->assertTrue($connection->idle(fn(Response $response) => $this->fail('No response expected'), 0.3));
+		$this->assertGreaterThanOrEqual(0.3, microtime(true) - $start);
+		$this->assertTrue($connection->execute('NOOP')->isOk());
+		$this->assertReplayComplete();
+	}
+
+	public function testIdleRefused(): void
+	{
+		$connection = $this->login(fn() => [['C', "A2 IDLE\r\n"], ['S', "A2 BAD No mailbox selected\r\n"]], self::IDLE_LOGIN);
+		$this->assertFalse($connection->idle(fn(Response $response) => true, 10));
+		$this->assertSame('BAD No mailbox selected', $connection->getLastResponse()->getStatusText());
+		$this->assertReplayComplete();
+	}
+
+	public function testServerEndsSessionDuringIdle(): void
+	{
+		$connection = $this->login(fn() => [['C', "A2 IDLE\r\n"], ['S', "+ idling\r\n* BYE Shutting down\r\n"]], self::IDLE_LOGIN);
+		try {
+			$connection->idle(fn(Response $response) => true, 10);
+			$this->fail('No exception');
+		} catch (ConnectionLostException $e) {
+			$this->assertStringContainsString('Shutting down', $e->getMessage());
+		}
+		$this->assertFalse($connection->isConnected());
+		$this->assertReplayComplete();
+	}
+
+	public function testIdleWithoutCapability(): void
+	{
+		$connection = $this->login(fn() => []);
+		$this->expectExceptionMessage('no IDLE');
+		$connection->idle(fn(Response $response) => true, 1);
+	}
 }
