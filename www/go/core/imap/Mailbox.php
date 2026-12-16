@@ -78,12 +78,21 @@ class Mailbox extends Model {
 	/**
 	 * The sort keys of RFC 5256 that {@see getMessages()} accepts
 	 */
-	private const SORT_KEYS = ['ARRIVAL', 'DATE', 'SUBJECT', 'FROM', 'TO', 'CC', 'SIZE'];
+	/**
+	 * The keys {@see sort()} can sort on
+	 */
+	public const SORT_KEYS = ['ARRIVAL', 'DATE', 'SUBJECT', 'FROM', 'TO', 'CC', 'SIZE'];
 
 	/**
 	 * The number of UID's per FETCH when the client sorts
 	 */
 	private const SORT_CHUNK_SIZE = 1000;
+
+	/**
+	 * The longest list of UIDs in one command. Servers limit the length of a command line, RFC 7162 advises clients to
+	 * stay below 8192 bytes.
+	 */
+	private const MAX_UID_SEQUENCE_LENGTH = 4000;
 
 	/**
 	 * Uid of the first message of each thread, indexed by the uid of each message, see {@see threadSort()}
@@ -93,6 +102,19 @@ class Mailbox extends Model {
 	private array $threadUidIndex = [];
 
 	public function __construct(private Connection $connection) {
+	}
+
+	/**
+	 * A mailbox of which the name is known, without asking the server
+	 *
+	 * @param string $name eg. "INBOX" or "Archive/2026"
+	 * @param int|null $messagesCount The number of messages, when it's known from selecting the mailbox
+	 */
+	public static function forName(Connection $connection, string $name, ?int $messagesCount = null): Mailbox {
+		$mailbox = new Mailbox($connection);
+		$mailbox->name = $name;
+		$mailbox->messagesCount = $messagesCount;
+		return $mailbox;
 	}
 
 	public function getConnection(): Connection {
@@ -762,7 +784,13 @@ class Mailbox extends Model {
 		}
 
 		if ($this->connection->hasCapability('SORT')) {
-			$result = $this->connection->execute('UID SORT (' . $sort . ') UTF-8 ' . $filter);
+			// a filter without 8-bit characters is sent as US-ASCII, which every server supports
+			$charset = preg_match('/[\x80-\xff]/', $filter) && mb_check_encoding($filter, 'UTF-8') ? 'UTF-8' : 'US-ASCII';
+			$result = $this->connection->execute('UID SORT (' . $sort . ') ' . $charset . ' ' . $filter);
+			if (!$result->isOk() && $charset === 'UTF-8' && stripos($result->getStatusText(), 'utf') !== false) {
+				// some servers can't sort with UTF-8
+				$result = $this->connection->execute('UID SORT (' . $sort . ') US-ASCII ' . $filter);
+			}
 			if (!$result->isOk()) {
 				return false;
 			}
@@ -1056,9 +1084,13 @@ class Mailbox extends Model {
 
 		$this->select();
 
-		$command = "UID STORE " . $this->parseUidSequence($uidSequence) . " " . ($clear ? '-' : '+') . "FLAGS.SILENT (" . implode(' ', $flags) . ")";
-
-		return $this->connection->execute($command)->isOk();
+		foreach ($this->uidSequences($uidSequence) as $sequence) {
+			$command = "UID STORE " . $sequence . " " . ($clear ? '-' : '+') . "FLAGS.SILENT (" . implode(' ', $flags) . ")";
+			if (!$this->connection->execute($command)->isOk()) {
+				return false;
+			}
+		}
+		return true;
 	}
 
 	/**
@@ -1102,6 +1134,77 @@ class Mailbox extends Model {
 	}
 
 	/**
+	 * Turn UIDs into UID sequences that fit in a command
+	 *
+	 * An array of UIDs is written with ranges: [1, 2, 3, 5] becomes "1:3,5". When that is too long, it's split up.
+	 *
+	 * @param int[]|string[]|string|int $uidSequence
+	 * @return string[] eg. ["1:3,5"]. Empty for an empty array.
+	 */
+	private function uidSequences(array|string|int $uidSequence): array {
+		if (!is_array($uidSequence)) {
+			return [(string) $uidSequence];
+		}
+
+		$uids = array_unique(array_map('intval', $uidSequence));
+		sort($uids);
+
+		$ranges = [];
+		$start = $end = null;
+		foreach ($uids as $uid) {
+			if (isset($end) && $uid === $end + 1) {
+				$end = $uid;
+				continue;
+			}
+			if (isset($start)) {
+				$ranges[] = $start === $end ? (string) $start : $start . ':' . $end;
+			}
+			$start = $end = $uid;
+		}
+		if (isset($start)) {
+			$ranges[] = $start === $end ? (string) $start : $start . ':' . $end;
+		}
+
+		$sequences = [];
+		$sequence = '';
+		foreach ($ranges as $range) {
+			if ($sequence !== '' && strlen($sequence) + strlen($range) + 1 > self::MAX_UID_SEQUENCE_LENGTH) {
+				$sequences[] = $sequence;
+				$sequence = '';
+			}
+			$sequence .= ($sequence === '' ? '' : ',') . $range;
+		}
+		if ($sequence !== '') {
+			$sequences[] = $sequence;
+		}
+		return $sequences;
+	}
+
+	/**
+	 * Run a COPY or MOVE command for every UID sequence
+	 *
+	 * @param string $command "COPY" or "MOVE"
+	 * @return array|bool See {@see copyMessages()}
+	 */
+	private function transferMessages(string $command, array|string|int $uidSequence, string $targetMailbox): array|bool {
+		$copied = [];
+		$complete = true;
+		foreach ($this->uidSequences($uidSequence) as $sequence) {
+			$result = $this->connection->execute("UID " . $command . " " . $sequence . " \"" . Utils::escape(Utils::utf7Encode($targetMailbox)) . "\"");
+			if (!$result->isOk()) {
+				return false;
+			}
+			$uids = $this->getCopiedUids($result);
+			if (isset($uids)) {
+				$copied += $uids;
+			} else {
+				$complete = false;
+			}
+		}
+		return $complete && $copied ? $copied : true;
+	}
+
+	/**
 	 * Converts an uid sequence string to an array of single UID's
 	 *
 	 * eg. 1,2:4,6 becomes [1,2,3,4,6]
@@ -1128,17 +1231,9 @@ class Mailbox extends Model {
 	 * @throws Exception
 	 */
 	public function copyMessages(array|string|int $uidSequence, string $targetMailbox): array|bool {
-		$uidSequence = $this->parseUidSequence($uidSequence);
-
 		$this->select();
 
-		$result = $this->connection->execute("UID COPY $uidSequence \"" . Utils::escape(Utils::utf7Encode($targetMailbox)) . "\"");
-
-		if (!$result->isOk()) {
-			return false;
-		}
-
-		return $this->getCopiedUids($result) ?? true;
+		return $this->transferMessages('COPY', $uidSequence, $targetMailbox);
 	}
 
 	/**
@@ -1174,11 +1269,7 @@ class Mailbox extends Model {
 	public function moveMessages(array|string|int $uidSequence, string $targetMailbox, bool $expunge = true): array|bool {
 		if ($expunge && $this->connection->hasCapability('MOVE')) {
 			$this->select();
-			$result = $this->connection->execute("UID MOVE " . $this->parseUidSequence($uidSequence) . " \"" . Utils::escape(Utils::utf7Encode($targetMailbox)) . "\"");
-			if (!$result->isOk()) {
-				return false;
-			}
-			return $this->getCopiedUids($result) ?? true;
+			return $this->transferMessages('MOVE', $uidSequence, $targetMailbox);
 		}
 
 		$newUidSequence = $this->copyMessages($uidSequence, $targetMailbox);

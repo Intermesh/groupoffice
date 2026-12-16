@@ -126,6 +126,16 @@ class Connection {
 	private bool $byeExpected = false;
 
 	/**
+	 * Decides which capabilities the server has, see {@see setCapabilityCheck()}
+	 */
+	private ?\Closure $capabilityCheck = null;
+
+	/**
+	 * The response to the last command, see {@see getLastResponse()}
+	 */
+	private ?CommandResponse $lastResponse = null;
+
+	/**
 	 * Connects to the IMAP server
 	 * 
 	 * @param string $server eg. imap.example.com
@@ -503,7 +513,21 @@ class Connection {
 	 * @throws Exception
 	 */
 	public function hasCapability(string $str): bool {
+		if (isset($this->capabilityCheck)) {
+			return ($this->capabilityCheck)($str);
+		}
 		return in_array(strtoupper($str), $this->getCapabilities(), true);
+	}
+
+	/**
+	 * Let a function decide which capabilities the server has, eg. for a client that knows them already or turns
+	 * some off
+	 *
+	 * @param \Closure(string): bool|null $check Gets the capability, like "SORT". Null to use the capabilities of the
+	 *   server.
+	 */
+	public function setCapabilityCheck(?\Closure $check): void {
+		$this->capabilityCheck = $check;
 	}
 	
 	/**
@@ -674,7 +698,7 @@ class Connection {
 			// the server refused the command before its literal was sent
 			$status = $this->pendingStatus;
 			$this->pendingStatus = null;
-			return new CommandResponse($responses, $status);
+			return $this->lastResponse = new CommandResponse($responses, $status);
 		}
 
 		if (isset($streamer)) {
@@ -735,7 +759,7 @@ class Connection {
 			$streamer->finish();
 		}
 
-		return new CommandResponse($responses, $response);
+		return $this->lastResponse = new CommandResponse($responses, $response);
 	}
 
 	/**
@@ -900,6 +924,22 @@ class Connection {
 		}
 
 		return $result->isOk();
+	}
+
+	/**
+	 * The response to the last command, eg. for the reason the server refused it
+	 */
+	public function getLastResponse(): ?CommandResponse {
+		return $this->lastResponse;
+	}
+
+	/**
+	 * Set the selected mailbox, for a client that selects mailboxes with {@see sendCommand()}
+	 *
+	 * @param string|null $name The name of the mailbox, null when none is selected
+	 */
+	public function setSelectedMailbox(?string $name): void {
+		$this->selectedMailbox = $name;
 	}
 
 	/**

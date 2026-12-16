@@ -163,7 +163,7 @@ class MailboxTest extends TestCase
 
 		$connection = $this->login(fn() => array_merge(
 			$this->command('SELECT "INBOX"', self::SELECTED),
-			$this->command('UID SORT (DATE) UTF-8 ALL', "* SORT 1 2 3\r\n"),
+			$this->command('UID SORT (DATE) US-ASCII ALL', "* SORT 1 2 3\r\n"),
 			$this->command($fetch,
 				"* 3 FETCH (UID 3 FLAGS (\\Seen \\Flagged) INTERNALDATE \"02-Jan-2026 03:04:05 +0000\" RFC822.SIZE 335 $structure BODY[HEADER.FIELDS (" . self::HEADER_FIELDS . ")] {" . strlen($headers3) . "}\r\n$headers3)\r\n" .
 				"* 2 FETCH (UID 2 FLAGS () INTERNALDATE \"01-Jan-2026 10:00:00 +0000\" RFC822.SIZE 100 $structure BODY[HEADER.FIELDS (" . self::HEADER_FIELDS . ")] {" . strlen($headers2) . "}\r\n$headers2)\r\n"),
@@ -257,7 +257,7 @@ class MailboxTest extends TestCase
 		$connection = $this->login(fn() => array_merge(
 			$this->command('SELECT "INBOX"', self::SELECTED),
 			$this->command('UID SEARCH UNSEEN', "* SEARCH 2 3\r\n"),
-			$this->command('UID STORE 1,2 +FLAGS.SILENT (\\Seen $Forwarded)'),
+			$this->command('UID STORE 1:2 +FLAGS.SILENT (\\Seen $Forwarded)'),
 			$this->command('UID STORE 3 -FLAGS.SILENT (\\Flagged)'),
 			$this->command('UID COPY 1:2 "Archive"', '', 'OK [COPYUID 1700000001 1:2 10:11] Copy completed'),
 			// Dovecot's answer
@@ -418,6 +418,61 @@ class MailboxTest extends TestCase
 		$this->assertSame(['2'], $inbox->search('BODY "Grüße"'));
 		// the escapes of the quoted string are taken off
 		$this->assertSame([], $inbox->search('SUBJECT "Grü\\"ße" FROM "Jörg" ALL'));
+		$this->assertReplayComplete();
+	}
+
+	/**
+	 * A filter with 8-bit characters is sorted as UTF-8. A server that can't sort UTF-8 gets the filter again as
+	 * US-ASCII.
+	 */
+	public function testSortWithNonAsciiText(): void
+	{
+		$connection = $this->login(fn() => array_merge(
+			$this->command('SELECT "INBOX"', self::SELECTED),
+			[['C', "A3 UID SORT (DATE) UTF-8 SUBJECT {7}\r\n"], ['S', "+ go ahead\r\n"], ['C', "Grüße\r\n"], ['S', "* SORT 2 1\r\nA3 OK Sort completed\r\n"]],
+			[['C', "A4 UID SORT (DATE) UTF-8 SUBJECT {7}\r\n"], ['S', "+ go ahead\r\n"], ['C', "Grüße\r\n"], ['S', "A4 NO [BADCHARSET (US-ASCII)] UTF-8 isn't supported\r\n"]],
+			[['C', "A5 UID SORT (DATE) US-ASCII SUBJECT {7}\r\n"], ['S', "+ go ahead\r\n"], ['C', "Grüße\r\n"], ['S', "* SORT 1\r\nA5 OK Sort completed\r\n"]],
+		));
+		$inbox = $this->inbox($connection);
+		$this->assertSame(['2', '1'], $inbox->sort('DATE', false, 'SUBJECT "Grüße"'));
+		$this->assertSame(['1'], $inbox->sort('DATE', false, 'SUBJECT "Grüße"'));
+		$this->assertReplayComplete();
+	}
+
+	/**
+	 * A list of UIDs is sent with ranges, and split up when it would make the command too long
+	 */
+	public function testLongUidListsAreSplit(): void
+	{
+		// every other UID, so there are no ranges
+		$uids = range(2, 3000, 2);
+		$sequences = [];
+		$sequence = '';
+		foreach ($uids as $uid) {
+			if ($sequence !== '' && strlen($sequence . ',' . $uid) > 4000) {
+				$sequences[] = $sequence;
+				$sequence = '';
+			}
+			$sequence .= ($sequence === '' ? '' : ',') . $uid;
+		}
+		$sequences[] = $sequence;
+		$this->assertCount(2, $sequences);
+
+		$connection = $this->login(function () use ($sequences) {
+			$transcript = $this->command('SELECT "INBOX"', self::SELECTED);
+			$transcript = array_merge($transcript, $this->command('UID MOVE ' . $sequences[0] . ' "Trash"', '', 'OK [COPYUID 1700000001 2 10] Moved'));
+			$transcript = array_merge($transcript, $this->command('UID MOVE ' . $sequences[1] . ' "Trash"', '', 'OK [COPYUID 1700000001 3000 11] Moved'));
+			return array_merge($transcript,
+				$this->command('UID STORE 1:3000,3005 +FLAGS.SILENT (\\Seen)'),
+				$this->command('UID STORE 7 +FLAGS.SILENT (\\Seen)'),
+			);
+		});
+		$inbox = $this->inbox($connection);
+		// the new UIDs of all commands
+		$this->assertSame([2 => 10, 3000 => 11], $inbox->moveMessages(array_reverse($uids), 'Trash'));
+		$this->assertTrue($inbox->setFlags(array_merge([3005], range(1, 3000), [3000]), ['\\Seen']));
+		$this->assertTrue($inbox->setFlags(['7'], ['\\Seen']));
+		$this->assertTrue($inbox->setFlags([], ['\\Seen']));
 		$this->assertReplayComplete();
 	}
 
