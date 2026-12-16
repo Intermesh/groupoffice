@@ -1127,6 +1127,30 @@ class Mailbox extends Model {
 	}
 
 	/**
+	 * Expunge only these messages, when they have the \Deleted flag (UID EXPUNGE)
+	 *
+	 * Unlike {@see expunge()}, messages that another client marked as deleted stay.
+	 *
+	 * @link https://tools.ietf.org/html/rfc4315#section-2.1
+	 * @param int[]|string[]|string|int $uidSequence
+	 * @throws Exception When the server can't expunge single messages (no UIDPLUS)
+	 */
+	public function expungeMessages(array|string|int $uidSequence): bool {
+		if (!$this->connection->hasCapability('UIDPLUS')) {
+			throw new Exception("The IMAP server can't expunge single messages (UIDPLUS)");
+		}
+
+		$this->select();
+
+		foreach ($this->uidSequences($uidSequence) as $sequence) {
+			if (!$this->connection->execute("UID EXPUNGE " . $sequence)->isOk()) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/**
 	 * Append a message to this mailbox
 	 *
 	 * @param \go\core\mail\Message|string|resource $message The message, its MIME source or a stream of the source,

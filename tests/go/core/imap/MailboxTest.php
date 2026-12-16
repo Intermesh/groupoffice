@@ -597,6 +597,29 @@ class MailboxTest extends TestCase
 		$this->assertReplayComplete();
 	}
 
+	/**
+	 * Only the messages of the client are expunged, in ranges
+	 */
+	public function testExpungeMessages(): void
+	{
+		$connection = $this->login(fn() => array_merge(
+			$this->command('SELECT "INBOX"', self::SELECTED),
+			$this->command('UID EXPUNGE 1:3,7', "* 1 EXPUNGE\r\n* 1 EXPUNGE\r\n* 1 EXPUNGE\r\n* 4 EXPUNGE\r\n"),
+		));
+		$this->assertTrue($this->inbox($connection)->expungeMessages([7, 3, 2, 1]));
+		$this->assertReplayComplete();
+	}
+
+	/**
+	 * Without UIDPLUS the client could only expunge everything, also what other clients marked as deleted
+	 */
+	public function testExpungeMessagesWithoutUidplus(): void
+	{
+		$connection = $this->login(fn() => [], 'OK [CAPABILITY IMAP4rev1] Logged in');
+		$this->expectExceptionMessage('UIDPLUS');
+		$this->inbox($connection)->expungeMessages([1]);
+	}
+
 	public function testThreadSort(): void
 	{
 		$connection = $this->login(fn() => array_merge(
