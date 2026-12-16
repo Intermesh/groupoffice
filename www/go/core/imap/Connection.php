@@ -1191,11 +1191,12 @@ class Connection {
 	 * Get all mailboxes, of every level, with their roles and whether they are subscribed
 	 *
 	 * @see Mailbox::listAll()
+	 * @param string[] $status Status items to get too, eg. ['messages', 'unseen']
 	 * @return Mailbox[]
 	 * @throws Exception
 	 */
-	public function getAllMailboxes(): array {
-		return Mailbox::listAll($this);
+	public function getAllMailboxes(array $status = []): array {
+		return Mailbox::listAll($this, $status);
 	}
 
 	/**

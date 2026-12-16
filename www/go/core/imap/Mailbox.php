@@ -265,13 +265,7 @@ class Mailbox extends Model {
 			$this->connection->unselectMailbox();
 		}
 
-		$props = array_map("strtoupper", $props);
-		if (!$this->connection->hasCapability('CONDSTORE')) {
-			// the server answers BAD to a status item it doesn't know
-			$props = array_values(array_diff($props, ['HIGHESTMODSEQ']));
-		}
-
-		$cmd = 'STATUS "' . Utils::escape(Utils::utf7Encode($this->name)) . '" (' . implode(' ', $props) . ')';
+		$cmd = 'STATUS "' . Utils::escape(Utils::utf7Encode($this->name)) . '" (' . implode(' ', self::statusItems($this->connection, $props)) . ')';
 
 		$result = $this->connection->execute($cmd);
 		$response = $result->find('STATUS')[0] ?? null;
@@ -280,6 +274,37 @@ class Mailbox extends Model {
 			return false;
 		}
 
+		return self::parseStatus($response);
+	}
+
+	/**
+	 * The status items for a command, in capitals
+	 *
+	 * @param string[] $props eg. ['messages', 'unseen']
+	 * @return string[]
+	 * @throws \InvalidArgumentException When an item isn't a status item
+	 */
+	private static function statusItems(Connection $connection, array $props): array {
+		$items = [];
+		foreach ($props as $prop) {
+			$prop = strtoupper($prop);
+			if (!preg_match('/^[A-Z0-9-]+$/', $prop)) {
+				throw new \InvalidArgumentException("Invalid status item: " . json_encode($prop));
+			}
+			// the server answers BAD to a status item it doesn't know
+			if ($prop !== 'HIGHESTMODSEQ' || $connection->hasCapability('CONDSTORE')) {
+				$items[] = $prop;
+			}
+		}
+		return $items;
+	}
+
+	/**
+	 * Read a STATUS response
+	 *
+	 * @return array eg. ['mailbox' => 'INBOX', 'messages' => 3, 'unseen' => 1]
+	 */
+	private static function parseStatus(Response $response): array {
 		// eg. * STATUS INBOX (MESSAGES 3 UNSEEN 1)
 		$status = ['mailbox' => Utils::utf7Decode((string) ($response->tokens[1] ?? ''))];
 		$items = $response->tokens[2] ?? [];
@@ -290,8 +315,22 @@ class Mailbox extends Model {
 				$status[strtolower($items[$i])] = is_array($value) ? (string) ($value[0] ?? '') : (int) $value;
 			}
 		}
-
 		return $status;
+	}
+
+	/**
+	 * Keep the values of a status, so the getters like {@see getUnseenCount()} don't ask again
+	 */
+	private function applyStatus(array $status): void {
+		$this->messagesCount = $status['messages'] ?? $this->messagesCount;
+		$this->unseenCount = $status['unseen'] ?? $this->unseenCount;
+		$this->uidNext = $status['uidnext'] ?? $this->uidNext;
+		$this->uidValidity = $status['uidvalidity'] ?? $this->uidValidity;
+		$this->recent = $status['recent'] ?? $this->recent;
+		$this->highestModSeq = $status['highestmodseq'] ?? $this->highestModSeq;
+		if (isset($status['mailboxid']) && $status['mailboxid'] !== '') {
+			$this->id = $status['mailboxid'];
+		}
 	}
 
 	/**
@@ -439,37 +478,73 @@ class Mailbox extends Model {
 	/**
 	 * List all mailboxes, of every level, with their roles and whether they are subscribed
 	 *
-	 * With LIST-EXTENDED this is one command, otherwise LSUB tells which ones are subscribed.
+	 * With LIST-EXTENDED this is one command, otherwise LSUB tells which ones are subscribed. With LIST-STATUS the
+	 * status of every mailbox comes with it, otherwise it takes a STATUS command per mailbox.
 	 *
 	 * @link https://tools.ietf.org/html/rfc5258
+	 * @link https://tools.ietf.org/html/rfc5819
+	 * @param string[] $status Status items to get too, eg. ['messages', 'unseen'], see {@see getStatus()}. The getters,
+	 *   like {@see getMessagesCount()}, return them without asking again.
 	 * @return Mailbox[]
 	 * @throws Exception
 	 */
-	public static function listAll(Connection $connection): array {
+	public static function listAll(Connection $connection, array $status = []): array {
 		self::assertAuthenticated($connection);
 
+		$items = self::statusItems($connection, $status);
+		$withStatus = $items && $connection->hasCapability('LIST-STATUS') && $connection->hasCapability('LIST-EXTENDED');
+
 		if ($connection->hasCapability('LIST-EXTENDED')) {
-			$return = $connection->hasCapability('SPECIAL-USE') ? 'SUBSCRIBED SPECIAL-USE' : 'SUBSCRIBED';
-			$result = $connection->execute('LIST "" "*" RETURN (' . $return . ')');
+			$return = ['SUBSCRIBED'];
+			if ($connection->hasCapability('SPECIAL-USE')) {
+				$return[] = 'SPECIAL-USE';
+			}
+			if ($withStatus) {
+				$return[] = 'STATUS (' . implode(' ', $items) . ')';
+			}
+			$result = $connection->execute('LIST "" "*" RETURN (' . implode(' ', $return) . ')');
 			if (!$result->isOk()) {
 				throw new Exception($result->getStatusText());
 			}
-			return array_map(fn(Response $response) => self::createFromListResponse($connection, $response), $result->find('LIST'));
+			$mailboxes = array_map(fn(Response $response) => self::createFromListResponse($connection, $response), $result->find('LIST'));
+		} else {
+			$result = $connection->execute('LIST "" "*"');
+			if (!$result->isOk()) {
+				throw new Exception($result->getStatusText());
+			}
+			$mailboxes = array_map(fn(Response $response) => self::createFromListResponse($connection, $response), $result->find('LIST'));
+
+			$subscribed = [];
+			foreach ($connection->execute('LSUB "" "*"')->find('LSUB') as $response) {
+				$subscribed[self::createFromListResponse($connection, $response)->name] = true;
+			}
+			foreach ($mailboxes as $mailbox) {
+				if (isset($subscribed[$mailbox->name]) && !$mailbox->getSubscribed()) {
+					$mailbox->flags[] = 'subscribed';
+				}
+			}
 		}
 
-		$result = $connection->execute('LIST "" "*"');
-		if (!$result->isOk()) {
-			throw new Exception($result->getStatusText());
-		}
-		$mailboxes = array_map(fn(Response $response) => self::createFromListResponse($connection, $response), $result->find('LIST'));
-
-		$subscribed = [];
-		foreach ($connection->execute('LSUB "" "*"')->find('LSUB') as $response) {
-			$subscribed[self::createFromListResponse($connection, $response)->name] = true;
-		}
-		foreach ($mailboxes as $mailbox) {
-			if (isset($subscribed[$mailbox->name]) && !$mailbox->getSubscribed()) {
-				$mailbox->flags[] = 'subscribed';
+		if ($withStatus) {
+			// eg. * STATUS INBOX (MESSAGES 3 UNSEEN 1) after the LIST of each mailbox
+			$statuses = [];
+			foreach ($result->find('STATUS') as $response) {
+				$parsed = self::parseStatus($response);
+				$statuses[$parsed['mailbox']] = $parsed;
+			}
+			foreach ($mailboxes as $mailbox) {
+				if (isset($statuses[$mailbox->name])) {
+					$mailbox->applyStatus($statuses[$mailbox->name]);
+				}
+			}
+		} else if ($items) {
+			foreach ($mailboxes as $mailbox) {
+				if (!$mailbox->getNoSelect()) {
+					$parsed = $mailbox->getStatus($items);
+					if ($parsed) {
+						$mailbox->applyStatus($parsed);
+					}
+				}
 			}
 		}
 		return $mailboxes;

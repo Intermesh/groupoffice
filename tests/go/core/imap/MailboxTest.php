@@ -937,6 +937,48 @@ class MailboxTest extends TestCase
 		$this->assertReplayComplete();
 	}
 
+	/**
+	 * With LIST-STATUS the counts of all mailboxes come with the list
+	 */
+	public function testAllMailboxesWithStatus(): void
+	{
+		$connection = $this->login(fn() => $this->command('LIST "" "*" RETURN (SUBSCRIBED SPECIAL-USE STATUS (MESSAGES UNSEEN HIGHESTMODSEQ))',
+			"* LIST (\\HasNoChildren \\Subscribed) \"/\" \"INBOX\"\r\n* STATUS \"INBOX\" (MESSAGES 818 UNSEEN 3 HIGHESTMODSEQ 222404)\r\n" .
+			"* LIST (\\HasChildren \\Noselect) \"/\" \"[Gmail]\"\r\n" .
+			"* LIST (\\HasNoChildren \\Subscribed) \"/\" \"Gr&APw-&AN8-e\"\r\n* STATUS \"Gr&APw-&AN8-e\" (MESSAGES 2 UNSEEN 0 HIGHESTMODSEQ 10)\r\n"),
+			self::GMAIL_LOGIN);
+
+		$mailboxes = $connection->getAllMailboxes(['messages', 'unseen', 'highestmodseq']);
+		$this->assertSame([['INBOX', 818, 3, 222404], ['[Gmail]', 0, null, null], ['Grüße', 2, 0, 10]],
+			array_map(fn(Mailbox $m) => [$m->getName(), $m->getMessagesCount(), $m->getNoSelect() ? null : $m->getUnseenCount(), $m->getNoSelect() ? null : $m->getHighestModSeq()], $mailboxes));
+		// no more commands: the counts were kept
+		$this->assertReplayComplete();
+	}
+
+	/**
+	 * Without LIST-STATUS every mailbox that can be selected gets a STATUS command
+	 */
+	public function testAllMailboxesWithStatusCommands(): void
+	{
+		$connection = $this->login(fn() => array_merge(
+			$this->command('LIST "" "*" RETURN (SUBSCRIBED)', "* LIST (\\Subscribed) \"/\" INBOX\r\n* LIST (\\Noselect) \"/\" Archive\r\n* LIST () \"/\" \"Archive/2026\"\r\n"),
+			$this->command('STATUS "INBOX" (MESSAGES UNSEEN)', "* STATUS INBOX (MESSAGES 3 UNSEEN 1)\r\n"),
+			$this->command('STATUS "Archive/2026" (MESSAGES UNSEEN)', "* STATUS \"Archive/2026\" (MESSAGES 7 UNSEEN 0)\r\n"),
+		), 'OK [CAPABILITY IMAP4rev1 LIST-EXTENDED] Logged in');
+
+		$mailboxes = $connection->getAllMailboxes(['messages', 'unseen']);
+		$this->assertSame([['INBOX', 3, 1], ['Archive', 0, null], ['Archive/2026', 7, 0]],
+			array_map(fn(Mailbox $m) => [$m->getName(), $m->getMessagesCount(), $m->getNoSelect() ? null : $m->getUnseenCount()], $mailboxes));
+		$this->assertReplayComplete();
+	}
+
+	public function testInvalidStatusItem(): void
+	{
+		$connection = $this->login(fn() => [], self::GMAIL_LOGIN);
+		$this->expectException(\InvalidArgumentException::class);
+		$connection->getAllMailboxes(['messages) (x']);
+	}
+
 	public function testThreadSort(): void
 	{
 		$connection = $this->login(fn() => array_merge(
