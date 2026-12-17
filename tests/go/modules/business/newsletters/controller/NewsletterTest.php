@@ -146,6 +146,43 @@ class NewsletterTest extends TestCase
 		$this->test();
 	}
 
+	/**
+	 * The test message isn't saved, so the check of blob references on save doesn't protect it
+	 */
+	public function testAttachmentOfUnreadableBlob(): void
+	{
+		$this->grant($this->addressList, Acl::LEVEL_READ);
+		$this->grant($this->smtpAccount, Acl::LEVEL_READ);
+
+		// A blob of the administrator, without a reference the user may read
+		$blob = \go\core\fs\Blob::fromString(uniqid('newsletter test', true));
+		$blob->name = 'secret.txt';
+		$blob->type = 'text/plain';
+		$this->assertTrue($blob->save());
+
+		try {
+			foreach ([
+				['body' => 'Test', 'attachments' => [['blobId' => $blob->id, 'name' => 'secret.txt', 'attachment' => true]]],
+				['body' => '<img src="' . \go\core\fs\Blob::url($blob->id) . '">']
+			] as $values) {
+				$this->actAs($this->user->id);
+				try {
+					$this->controller()->test([
+						'addressListId' => $this->addressList->id,
+						'smtpAccountId' => $this->smtpAccount->id,
+						'subject' => 'Test'
+					] + $values);
+					$this->fail('The test message was sent with a blob the user may not read');
+				} catch (\go\core\exception\NotFound) {
+					$this->addToAssertionCount(1);
+				}
+			}
+		} finally {
+			$this->actAs(User::ID_SUPER_ADMIN);
+			\go\core\fs\Blob::delete(['id' => $blob->id]);
+		}
+	}
+
 	private function saveNewsletter(): \go\modules\business\newsletters\model\Newsletter
 	{
 		$this->actAs($this->user->id);

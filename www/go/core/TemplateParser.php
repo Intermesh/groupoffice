@@ -14,7 +14,7 @@ use go\core\orm\Entity;
 use go\core\orm\EntityType;
 use go\core\util\DateTime;
 use go\core\util\Markdown;
-use GO\Files\Model\Folder;
+use go\modules\community\files\service\FilesService;
 use go\modules\community\comments\model\Comment;
 use Throwable;
 use Traversable;
@@ -310,7 +310,7 @@ class TemplateParser {
 
 	private function filterBlobPath(string $blobId): string
 	{
-		$b = Blob::findById($blobId);
+		$b = Blob::findReadable($blobId);
 		if($b) {
 			return "file://" . $b->getFile()->getPath();
 		}
@@ -319,22 +319,33 @@ class TemplateParser {
 
 
 	/**
+	 * The files in the folder of an entity, as blobs the user may read
+	 *
 	 * @param Entity $entity
-	 * @return void
+	 * @return array{blobId: string, name: string, type: string}[] Empty when the user may not read the folder
 	 */
-	private function filterEntityFiles($entity) {
-		if(!$entity->filesFolderId) {
+	private function filterEntityFiles($entity): array {
+		if(empty($entity->filesFolderId) || !FilesService::isAvailable()) {
 			return [];
 		}
-		$folder = Folder::model()->findForEntity($entity);
-		return array_map(function($file) {
-			$blob = $file->getBlob();
-			return [
-				'blobId' => $blob->id,
-				'name' => $blob->name,
-				'type' => $blob->type
+		// Without a user, like in a cron job, the server renders the template itself
+		$files = go()->getUserId() ? FilesService::get() : FilesService::system();
+		try {
+			$folder = $files->entityFolder($entity, false);
+			if (!$folder) {
+				return [];
+			}
+			return array_map(function($file) use ($files) {
+				$blob = $files->blob($file->id);
+				return [
+					'blobId' => $blob->id,
+					'name' => $file->name,
+					'type' => $file->mediaType
 				];
-		}, $folder->files->fetchAll());
+			}, $files->listFiles($folder->id));
+		} catch (\go\core\exception\Forbidden) {
+			return [];
+		}
 	}
 
 	/** @noinspection PhpSameParameterValueInspection */

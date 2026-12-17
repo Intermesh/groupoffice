@@ -3,6 +3,7 @@ namespace go\modules\business\mcp;
 
 use go\core\auth\TemporaryState;
 use go\core\fs\Blob;
+use go\core\model\User;
 use go\modules\business\mcp\model\DownloadToken;
 use go\modules\business\mcp\model\McpKey;
 use go\modules\business\mcp\tool\CreateBlob;
@@ -45,7 +46,10 @@ class DownloadTest extends TestCase
 		$this->authState = go()->getAuthState();
 		// Binary, so a conversion to text would show
 		$this->content = "%PDF-1.4\n" . random_bytes(2048) . "\0\r\n%%EOF";
+		// Uploaded by the user of the key, who may read it from then on
+		go()->setAuthState(new TemporaryState(self::$mcpUser->id));
 		$this->blobId = CreateBlob::save($this->content, 'artwork.pdf', 'application/pdf')['blobId'];
+		go()->setAuthState($this->authState);
 	}
 
 	protected function tearDown(): void
@@ -191,6 +195,7 @@ class DownloadTest extends TestCase
 			'unknown blob' => [['blobId' => str_repeat('0', 40)], 'File not found'],
 			'not a blob ID' => [['blobId' => '../../etc/passwd'], 'File not found'],
 			'name with path' => [['blobId' => 'BLOB', 'name' => '../x.pdf'], '"name" must be a file name'],
+			'blob of another user' => [['blobId' => 'OTHER'], 'File not found'],
 		];
 	}
 
@@ -200,7 +205,25 @@ class DownloadTest extends TestCase
 		if (($arguments['blobId'] ?? null) === 'BLOB') {
 			$arguments['blobId'] = $this->blobId;
 		}
-		$result = $this->callTool($arguments);
+		$other = null;
+		if (($arguments['blobId'] ?? null) === 'OTHER') {
+			// Created by the administrator, without a reference the user of the key may read
+			go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
+			$other = Blob::fromString(uniqid('secret', true));
+			$other->name = 'secret.pdf';
+			$other->type = 'application/pdf';
+			$this->assertTrue($other->save());
+			go()->setAuthState($this->authState);
+			$arguments['blobId'] = $other->id;
+		}
+		try {
+			$result = $this->callTool($arguments);
+		} finally {
+			if ($other) {
+				go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
+				Blob::delete(['id' => $other->id]);
+			}
+		}
 		$this->assertTrue($result['isError']);
 		$this->assertStringContainsString($error, $result['structuredContent']['error']);
 	}

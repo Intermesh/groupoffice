@@ -435,7 +435,7 @@ class Message extends \go\core\mail\Message {
 		
 		$blobIds = Blob::parse($body);
 		foreach($blobIds as $blobId) {
-			$blob = Blob::findById($blobId);
+			$blob = Blob::findReadable($blobId);
 			
 			if($blob) {
 				$img = Attachment::fromBlob($blob);
@@ -591,7 +591,10 @@ class Message extends \go\core\mail\Message {
 			foreach ($attachments as $att) {
 				if (!empty($att->blobId)) {
 					// fetch blob to get correct mime type
-					$blob = Blob::findById($att->blobId);
+					$blob = Blob::findReadable($att->blobId);
+					if (!$blob) {
+						throw new \go\core\exception\NotFound("Attachment not found");
+					}
 					$file = Attachment::fromblob($blob);
 					$file->setFilename($att->fileName);
 					$this->attach($file);

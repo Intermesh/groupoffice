@@ -273,6 +273,28 @@ class EmailToolsTest extends TestCase
 		}
 	}
 
+	public function testDraftAttachmentOfBlobOfOtherUser(): void
+	{
+		$this->mayCreate();
+		$key = $this->key([[$this->account->id, true]]);
+
+		// Created by the administrator, without a reference the user of the key may read
+		$this->actAs(User::ID_SUPER_ADMIN);
+		$blob = \go\core\fs\Blob::fromString(uniqid('secret', true));
+		$blob->name = 'secret.txt';
+		$blob->type = 'text/plain';
+		$this->assertTrue($blob->save());
+		$this->actAs($this->other->id);
+
+		try {
+			$result = $this->call($key, 'email_draft', ['accountId' => (string) $this->account->id, 'text' => 'Hi', 'attachments' => [$blob->id]]);
+			$this->assertTrue($result['isError']);
+			$this->assertStringContainsString('Unknown blobId', $result['structuredContent']['error']);
+		} finally {
+			\go\core\fs\Blob::delete(['id' => $blob->id]);
+		}
+	}
+
 	public function testDraftNeedsTextOrHtml(): void
 	{
 		$this->mayCreate();

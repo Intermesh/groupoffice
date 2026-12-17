@@ -486,4 +486,5 @@ All rights reserved.',
   'Restore unsaved changes' => 'Restore unsaved changes',
   'Changes from {date} were not saved. Do you want to restore them?' => 'Changes from {date} were not saved. Do you want to restore them?',
   'This item was changed after that.' => 'This item was changed after that.',
+  'Attachment not found' => 'Attachment not found',
 );

@@ -192,7 +192,7 @@ class FieldSet extends EntityController {
 			throw new Forbidden();
 		}
 
-		$blob = Blob::findById($params['blobId'] ?? '');
+		$blob = Blob::findReadable($params['blobId'] ?? '');
 		if(!$blob) {
 			throw new \go\core\exception\NotFound();
 		}

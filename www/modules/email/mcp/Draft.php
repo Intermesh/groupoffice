@@ -512,7 +512,7 @@ class Draft extends EmailTool
 			$size += strlen($attachment->getString());
 		}
 		foreach ($blobIds as $blobId) {
-			$blob = is_string($blobId) && Blob::isValidId($blobId) ? Blob::findById($blobId) : null;
+			$blob = is_string($blobId) ? Blob::findReadable($blobId) : null;
 			if (!$blob) {
 				throw new ToolError('Unknown blobId in "attachments": ' . (is_string($blobId) ? $blobId : ''));
 			}

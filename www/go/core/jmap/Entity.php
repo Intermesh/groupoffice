@@ -4,12 +4,10 @@ namespace go\core\jmap;
 
 use DateTimeInterface;
 use Exception;
-use GO\Base\Exception\AccessDenied;
 use go\core\App;
 use go\core\ErrorHandler;
 use go\core\http\PostResponseProcessor;
 use go\core\model\Alert;
-use go\core\model\Module;
 use go\core\orm\Property;
 use go\core\orm\Query;
 use go\core\jmap\exception\CannotCalculateChanges;
@@ -19,7 +17,9 @@ use go\core\acl\model\AclOwnerEntity;
 use go\core\acl\model\AclItemEntity;
 use go\core\orm\Relation as GoRelation;
 use go\core\util\ClassFinder;
-use GO\Files\Model\Folder;
+use go\modules\community\files\service\FilesService;
+use go\modules\community\files\service\FolderInfo;
+use go\modules\community\files\service\OnExists;
 
 /**
  * Entity model
@@ -217,14 +217,13 @@ abstract class Entity  extends OrmEntity {
 			return;
 		}
 
-		$folder = Folder::model()->findForEntity($this);
+		$files = FilesService::system();
+		$folder = $files->entityFolder($this);
 		while ($f = array_shift($this->tmpFiles)) {
 			if (!empty($f['tmpFile'])) {
 				$file = go()->getTmpFolder()->getFolder(go()->getAuthState()->getUserId())->getFile($f['tmpFile']);
-				$dest = go()->getDataFolder()->getFile($folder->path . '/' . $f['name']);
-				$dest->appendNumberToNameIfExists();
-				$file->move($dest);
-				$folder->addFile($dest->getName());
+				$files->add($folder->id, $file, $f['name'], OnExists::Rename);
+				$file->delete();
 			}
 		}
 	}
@@ -238,7 +237,6 @@ abstract class Entity  extends OrmEntity {
 	/**
 	 * @param bool $force Used in database check to force a check
 	 * @return bool
-	 * @throws AccessDenied
 	 * @noinspection PhpReturnValueOfMethodIsNeverUsedInspection
 	 */
 	private function checkFilesFolder(bool $force = false): bool
@@ -248,24 +246,8 @@ abstract class Entity  extends OrmEntity {
 		}
 
 		$filesPathProperties = static::filesPathProperties();
-		if(!empty($filesPathProperties)) {
-
-			if($force || $this->isModified($filesPathProperties)) {
-				$oldFilesFolderId = $this->filesFolderId;
-				$folder = Folder::model()->findForEntity($this, false);
-
-				if($folder->id != $oldFilesFolderId) {
-					$this->filesFolderId = $folder->id;
-					if(!go()->getDbConnection()
-							->update($this->getMapping()->getPrimaryTable()->getName(), 
-											['filesFolderId' => $this->filesFolderId], 
-											['id' => $this->id])
-							->execute()) {
-						return false;
-					}
-				}
-				$folder->syncFilesystem();
-			}
+		if(!empty($filesPathProperties) && ($force || $this->isModified($filesPathProperties))) {
+			FilesService::system()->checkEntityFolder($this);
 		}
 		return true;
 	}
@@ -273,11 +255,10 @@ abstract class Entity  extends OrmEntity {
 	/**
 	 * Create a folder for the files of this entity.
 	 *
-	 * @return Folder
-	 * @throws AccessDenied
+	 * @return FolderInfo
 	 */
-	public function createFilesFolder() : Folder {
-		return Folder::model()->findForEntity($this, true);
+	public function createFilesFolder() : FolderInfo {
+		return FilesService::system()->entityFolder($this);
 	}
 
 	public static function check()
@@ -287,9 +268,6 @@ abstract class Entity  extends OrmEntity {
 		static::checkFiles();
 	}
 
-	/**
-	 * @throws AccessDenied
-	 */
 	protected static function checkFiles() {
 		if(static::supportsFiles()) {
 
@@ -303,17 +281,8 @@ abstract class Entity  extends OrmEntity {
 
 			foreach($entities as $e) {
 				if($e->filesFolderId == null) {
-
-					// if filesFolderId is null then pickup from disk if it exists in the right way
-					$filesPath = $e->buildFilesPath();
-					go()->debug("Finding ". $filesPath);
-					if(go()->getDataFolder()->getFolder($filesPath)->exists()) {
-						go()->debug("FOUND");
-						$folder = Folder::model()->findForEntity($e);
-						$folder->syncFilesystem();
-					} else {
-						go()->debug("NOT FOUND");
-					}
+					// pick up a folder that exists at the entity's path
+					FilesService::system()->checkEntityFolder($e, true);
 				} else {
 					go()->debug("CHecking existing files folder");
 					$e->checkFilesFolder(true);
@@ -329,7 +298,7 @@ abstract class Entity  extends OrmEntity {
 	 */
 	private static function supportsFiles(): bool
 	{
-		return property_exists(static::class, 'filesFolderId') && Module::isInstalled("legacy", "files", true);
+		return property_exists(static::class, 'filesFolderId') && FilesService::isAvailable();
 	}
 
 	/**
@@ -528,12 +497,7 @@ abstract class Entity  extends OrmEntity {
 		if(empty($folderIds)) {
 			return true;
 		}
-		$folders = Folder::model()->findByAttribute('id', $folderIds);
-		foreach($folders as $folder) {
-			if(!$folder->delete(true)) {
-				return false;
-			}
-		}
+		FilesService::system()->deleteFolders($folderIds);
 		return true;
 	}
 
@@ -878,41 +842,40 @@ abstract class Entity  extends OrmEntity {
   /**
    * Find's JMAP entities that have the given table name mapped
    *
+   * The entity class it's called on is left out.
+   *
    * @param string $tableName
    * @return array[] [['cls'=>'jmap\Entity', 'paths' => 'contactId']]
    */
-	protected static function findEntitiesByTable(string $tableName): array
+	public static function findEntitiesByTable(string $tableName): array
 	{
-		$cacheKey = "findEntitiesByTable-" . $tableName;
-		$cached = go()->getCache()->get($cacheKey);
-		if(isset($cached)) {
-			return $cached;
+		// The cache holds every entity, because the result depends on the class it's called on
+		$cacheKey = "findEntitiesByTable-all-" . $tableName;
+		$result = go()->getCache()->get($cacheKey);
+		if(!isset($result)) {
+			$cf = new ClassFinder();
+			$allEntities = $cf->findByParent(Entity::class);
+
+			$mapped = array_map(function($e) use ($tableName) {
+				$paths = $e::getMapping()->hasTable($tableName);
+				return [
+					'cls' => $e,
+					'paths' => $paths
+				];
+
+			}, $allEntities);
+
+			$result = array_filter($mapped, function($m) {
+				return !empty($m['paths']);
+			});
+
+			go()->getCache()->set($cacheKey, $result);
 		}
 
-		$cf = new ClassFinder();
-		$allEntities = $cf->findByParent(Entity::class);
-
 		//don't find the entity itself
-    $allEntities = array_filter($allEntities, function($e) {
-			return $e != static::class;
+		return array_filter($result, function($m) {
+			return $m['cls'] != static::class;
 		});
-
-		$mapped = array_map(function($e) use ($tableName) {
-			$paths = $e::getMapping()->hasTable($tableName);
-			return [
-				'cls' => $e,
-				'paths' => $paths
-			];
-
-		}, $allEntities);
-
-		$result = array_filter($mapped, function($m) {
-			return !empty($m['paths']);
-		});
-
-		go()->getCache()->set($cacheKey, $result);
-
-		return $result;
 	}
 
 	public function jsonSerialize() : mixed

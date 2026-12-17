@@ -52,16 +52,27 @@ class GetBlobTest extends TestCase
 		$this->blobIds = [];
 	}
 
+	/**
+	 * A blob created by the user of the key, who may read it from then on
+	 */
 	private function createBlob(string $data, string $name, string $type = 'application/octet-stream'): string
 	{
-		$blob = Blob::fromString($data);
-		if ($blob->isNew()) {
-			$blob->name = $name;
-			$blob->type = $type;
-			$this->assertTrue($blob->save());
-			$this->blobIds[] = $blob->id;
+		$authState = go()->getAuthState();
+		go()->setAuthState(new TemporaryState(self::$mcpUser->id));
+		try {
+			$blob = Blob::fromString($data);
+			if ($blob->isNew()) {
+				$blob->name = $name;
+				$blob->type = $type;
+				$this->assertTrue($blob->save());
+				$this->blobIds[] = $blob->id;
+			} else {
+				$blob->grantCurrentUser();
+			}
+			return $blob->id;
+		} finally {
+			go()->setAuthState($authState);
 		}
-		return $blob->id;
 	}
 
 	private function callTool(array $arguments): array
@@ -315,6 +326,26 @@ class GetBlobTest extends TestCase
 			$this->assertTrue($result['isError']);
 			$this->assertEquals('File not found', $result['structuredContent']['error']);
 		}
+	}
+
+	public function testBlobOfOtherUser(): void
+	{
+		// Created by the administrator, without a reference the user of the key may read
+		$authState = go()->getAuthState();
+		go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
+		try {
+			$blob = Blob::fromString(uniqid('secret', true));
+			$blob->name = 'secret.txt';
+			$blob->type = 'text/plain';
+			$this->assertTrue($blob->save());
+			$this->blobIds[] = $id = $blob->id;
+		} finally {
+			go()->setAuthState($authState);
+		}
+
+		$result = $this->callTool(['blobId' => $id]);
+		$this->assertTrue($result['isError']);
+		$this->assertEquals('File not found', $result['structuredContent']['error']);
 	}
 
 	public function testInvalidLength(): void

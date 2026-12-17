@@ -124,8 +124,12 @@ class EntityAttachmentsTest extends TestCase
 		date_default_timezone_set($timezone);
 	}
 
-	private function createBlob(string $name, string $content): Blob
+	/**
+	 * Upload a blob as the given user. Only that user may attach it, see Blob::mayRead().
+	 */
+	private function createBlob(string $name, string $content, int $userId): Blob
 	{
+		self::actAs($userId);
 		$blob = Blob::fromString($content);
 		$blob->name = $name;
 		$blob->type = 'text/markdown';
@@ -160,7 +164,7 @@ class EntityAttachmentsTest extends TestCase
 	public function testWriterAddsAFileWithADatabaseRecord(): void
 	{
 		$content = uniqid('# Functional design ');
-		$blob = $this->createBlob('design.md', $content);
+		$blob = $this->createBlob('design.md', $content, self::$writer->id);
 
 		$contact = $this->saveWithAttachments(self::$writer->id, [['blobId' => $blob->id]]);
 		$this->assertFalse($contact->hasValidationErrors(), $contact->getValidationErrorsAsString());
@@ -180,7 +184,7 @@ class EntityAttachmentsTest extends TestCase
 
 	public function testReaderMayNotAddAFile(): void
 	{
-		$blob = $this->createBlob('design.md', uniqid('reader '));
+		$blob = $this->createBlob('design.md', uniqid('reader '), self::$reader->id);
 
 		$contact = $this->saveWithAttachments(self::$reader->id, [['blobId' => $blob->id]]);
 
@@ -190,7 +194,7 @@ class EntityAttachmentsTest extends TestCase
 
 	public function testNoFileIsAddedWhenALaterAttachmentFails(): void
 	{
-		$blob = $this->createBlob('first.md', uniqid('first '));
+		$blob = $this->createBlob('first.md', uniqid('first '), self::$writer->id);
 
 		$contact = $this->saveWithAttachments(self::$writer->id, [
 			['blobId' => $blob->id],
@@ -204,7 +208,7 @@ class EntityAttachmentsTest extends TestCase
 	public function testCreateWithAttachments(): void
 	{
 		$content = uniqid('# Created ');
-		$blob = $this->createBlob('created.md', $content);
+		$blob = $this->createBlob('created.md', $content, self::$writer->id);
 
 		self::actAs(self::$writer->id);
 		$contact = new Contact();
@@ -250,7 +254,7 @@ class EntityAttachmentsTest extends TestCase
 
 	public function testInvalidNameIsRefused(): void
 	{
-		$blob = $this->createBlob('../escape.md', uniqid('escape '));
+		$blob = $this->createBlob('../escape.md', uniqid('escape '), self::$writer->id);
 
 		$contact = $this->saveWithAttachments(self::$writer->id, [['blobId' => $blob->id]]);
 
@@ -271,7 +275,7 @@ class EntityAttachmentsTest extends TestCase
 			// The files module checks the quota of the legacy user model, which is cached for the whole test run
 			\GO::modelCache()->remove(\GO\Base\Model\User::class);
 
-			$blob = $this->createBlob('design.md', uniqid('quota '));
+			$blob = $this->createBlob('design.md', uniqid('quota '), self::$writer->id);
 			$contact = $this->saveWithAttachments(self::$writer->id, [['blobId' => $blob->id]]);
 
 			$this->assertEquals(ErrorCode::INVALID_INPUT, $contact->getValidationError('attachments')['code'] ?? null);
@@ -284,6 +288,19 @@ class EntityAttachmentsTest extends TestCase
 			$writer->save();
 			\GO::modelCache()->remove(\GO\Base\Model\User::class);
 		}
+	}
+
+	/**
+	 * Knowing the ID of a blob someone else uploaded isn't enough to attach it
+	 */
+	public function testBlobOfOtherUserIsRefused(): void
+	{
+		$blob = $this->createBlob('secret.md', uniqid('secret '), self::$reader->id);
+
+		$contact = $this->saveWithAttachments(self::$writer->id, [['blobId' => $blob->id]]);
+
+		$this->assertEquals(ErrorCode::NOT_FOUND, $contact->getValidationError('attachments')['code'] ?? null);
+		$this->assertNotOnDiskOrRecorded('secret.md');
 	}
 
 	public function testUnknownBlobIsRefused(): void

@@ -371,7 +371,7 @@ class ICalendarHelper {
 	{
 		$groups = []; // uid => [vevent strings]
 		// Find the blob so the ID can't be used to read another file
-		$blob = Blob::findById($blobId);
+		$blob = Blob::findReadable($blobId);
 		if(!$blob) {
 			throw new NotFound("Blob not found");
 		}

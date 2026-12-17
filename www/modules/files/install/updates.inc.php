@@ -462,3 +462,15 @@ $updates['202612171600'][] = function() {
 $updates['202612171600'][] = function() {
 	\GO\Files\Cron\PrehashJob::install("*/15 * * * *");
 };
+
+// The module community/files offers the files service that other modules use, and this module depends on it. It copies
+// the permissions of this module.
+$updates['202612171800'][] = function() {
+	if (go()->getDbConnection()->selectSingleValue('id')->from('core_module')->where(['package' => 'community', 'name' => 'files'])->single()) {
+		return;
+	}
+	echo "Installing module community/files\n";
+	if (!\go\modules\community\files\Module::get()->install()) {
+		throw new \Exception("Could not install the module community/files");
+	}
+};

@@ -129,13 +129,14 @@ class CalendarEventImportTest extends TestCase
 
 	private function importAsUser(string $ics, string $uid): object
 	{
+		// Uploaded by the user, who may read it from then on
+		go()->setAuthState(new TemporaryState($this->user->id));
 		$blob = Blob::fromString($ics);
 		$blob->name = 'invite.ics';
 		$blob->type = 'text/calendar';
 		$blob->staleAt = new DateTime('+1 hour');
 		$this->assertTrue($blob->save(), var_export($blob->getValidationErrors(), true));
 
-		go()->setAuthState(new TemporaryState($this->user->id));
 		$result = $this->controller()->import(['blobIds' => [$blob->id], 'calendarId' => Calendar::fetchPersonal($this->user->id)]);
 
 		go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));

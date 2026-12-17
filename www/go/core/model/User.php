@@ -34,7 +34,7 @@ use go\core\util\ClassFinder;
 use go\core\util\DateTime;
 use go\core\util\Password;
 use go\core\validate\ErrorCode;
-use GO\Files\Model\Folder;
+use go\modules\community\files\service\FilesService;
 use go\modules\community\addressbook\model\AddressBook;
 use go\modules\community\addressbook\model\Contact;
 use go\modules\community\addressbook\model\EmailAddress;
@@ -1169,7 +1169,7 @@ public function historyLog(): bool|array
 	 * @throws Exception
 	 */
 	private function changeHomeDir() {
-		if(!$this->isModified("homeDir") || !Module::isInstalled('legacy', 'files')) {
+		if(!$this->isModified("homeDir") || !FilesService::isAvailable()) {
 			return;
 		}
 
@@ -1178,25 +1178,7 @@ public function historyLog(): bool|array
 			return;
 		}
 
-		$folder = Folder::model()->findByPath($oldDir);
-		if(!$folder) {
-			return;
-		}
-
-		$parent = dirname($this->homeDir);
-		if(empty($parent)) {
-			throw new Exception("Invalid home directory. It must be a parent directory like users/username");
-		}
-
-		$dest = Folder::model()->findByPath($parent, true);
-
-		$folder->name = basename($this->homeDir);
-		$folder->parent_id=$dest->id;
-		$folder->systemSave = true;
-
-		if(!$folder->save(true)) {
-			throw new Exception("Failed to move home dir from " . $oldDir . "  to " .$this->homeDir);
-		}
+		FilesService::system()->moveHomeFolder($oldDir, $this->homeDir);
 	}
 	
 	/**

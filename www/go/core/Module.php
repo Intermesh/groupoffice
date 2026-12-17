@@ -969,6 +969,13 @@ abstract class Module extends Singleton implements ArrayableInterface {
 
 		$allowedModules[] = 'core/core';
 
+		// Old modules that depend on the new module with the same name
+		foreach (['files' => 'community/files'] as $legacy => $new) {
+			if (in_array($legacy, $allowedModules) || in_array('legacy/' . $legacy, $allowedModules)) {
+				$allowedModules[] = $new;
+			}
+		}
+
 		return $allowedModules;
 	}
 	
