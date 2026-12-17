@@ -1549,15 +1549,9 @@ parameters:
 			path: ../www/go/base/db/ActiveRecord.php
 
 		-
-			message: '#^Access to an undefined property GO\\Base\\Db\\ActiveRecord\:\:\$filesFolder\.$#'
-			identifier: property.notFound
-			count: 2
-			path: ../www/go/base/db/ActiveRecord.php
-
-		-
 			message: '#^Access to an undefined property GO\\Base\\Db\\ActiveRecord\:\:\$files_folder_id\.$#'
 			identifier: property.notFound
-			count: 7
+			count: 2
 			path: ../www/go/base/db/ActiveRecord.php
 
 		-
@@ -3954,18 +3948,6 @@ parameters:
 
 		-
 			message: '#^Access to an undefined property GO\\Base\\Model\\User\:\:\$timeFormat\.$#'
-			identifier: property.notFound
-			count: 1
-			path: ../www/go/base/model/User.php
-
-		-
-			message: '#^Access to an undefined property GO\\Files\\Model\\File\:\:\$total_size\.$#'
-			identifier: property.notFound
-			count: 1
-			path: ../www/go/base/model/User.php
-
-		-
-			message: '#^Access to an undefined property GO\\files\\Model\\Template\:\:\$total_size\.$#'
 			identifier: property.notFound
 			count: 1
 			path: ../www/go/base/model/User.php

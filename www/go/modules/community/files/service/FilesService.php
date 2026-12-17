@@ -6,6 +6,7 @@ use go\core\exception\Forbidden;
 use go\core\exception\NotFound;
 use go\core\fs\Blob;
 use go\core\fs\File;
+use GO\Base\Db\ActiveRecord;
 use go\core\jmap\Entity;
 
 /**
@@ -57,14 +58,15 @@ abstract class FilesService
 	/**
 	 * Get the folder of an entity, and create it when it doesn't exist
 	 *
-	 * The folder ID is stored in the entity's filesFolderId, also in the database, without saving the entity. As the
-	 * current user, reading the folder needs read permission on the entity and creating it write permission.
+	 * The folder ID is stored in the entity's filesFolderId, also in the database, without saving the entity. A model
+	 * of the old framework is saved with its new files_folder_id. As the current user, reading the folder needs read
+	 * permission on the entity and creating it write permission.
 	 *
-	 * @param Entity $entity An entity with filesFolderId
+	 * @param Entity|ActiveRecord $entity An entity with filesFolderId, or a model with files
 	 * @param bool $create False to return null instead of creating a missing folder
 	 * @return FolderInfo|null Null when the folder doesn't exist and $create is false
 	 */
-	abstract public function entityFolder(Entity $entity, bool $create = true): ?FolderInfo;
+	abstract public function entityFolder(Entity|ActiveRecord $entity, bool $create = true): ?FolderInfo;
 
 	/**
 	 * Move the folder of an entity when the properties that make up its path changed, see
@@ -72,10 +74,13 @@ abstract class FilesService
 	 *
 	 * In a database check ($repair), an entity without a folder also gets the folder that exists at its path.
 	 *
-	 * @param Entity $entity
+	 * A model of the old framework is checked while it's saved: its files_folder_id is set, also when it gets a new
+	 * folder, and saved with the model. Models that should always have a folder get one.
+	 *
+	 * @param Entity|ActiveRecord $entity
 	 * @param bool $repair True in a database check
 	 */
-	abstract public function checkEntityFolder(Entity $entity, bool $repair = false): void;
+	abstract public function checkEntityFolder(Entity|ActiveRecord $entity, bool $repair = false): void;
 
 	/**
 	 * Delete folders with everything in them, like the folders of deleted entities. No permission checks.
@@ -99,6 +104,24 @@ abstract class FilesService
 	 * @return FolderInfo
 	 */
 	abstract public function getFolder(int $folderId): FolderInfo;
+
+	/**
+	 * Find a file by its path in the files module, like "users/john/report.pdf"
+	 *
+	 * This is a path in the tree of folders, not on disk. As the current user, the user must be able to read the file.
+	 *
+	 * @param string $path
+	 * @return FileInfo
+	 */
+	abstract public function findFileByPath(string $path): FileInfo;
+
+	/**
+	 * The path of a file in the files module, as findFileByPath() takes it
+	 *
+	 * @param int $fileId
+	 * @return string
+	 */
+	abstract public function path(int $fileId): string;
 
 	/**
 	 * The files in a folder, without the subfolders, sorted by name
@@ -142,6 +165,26 @@ abstract class FilesService
 	 * @param int $toFolderId
 	 */
 	abstract public function moveContents(int $fromFolderId, int $toFolderId): void;
+
+	/**
+	 * Copy the files and folders of one folder into another, like when an entity is duplicated or created from a
+	 * template
+	 *
+	 * Folders with a name that exists in the destination are merged, files get a number. As the current user, this
+	 * needs read permission on the source and create permission on the destination.
+	 *
+	 * @param int $fromFolderId
+	 * @param int $toFolderId
+	 */
+	abstract public function copyContents(int $fromFolderId, int $toFolderId): void;
+
+	/**
+	 * The disk space that a user uses, in bytes: the files and versions in the folders that count for the user's quota
+	 *
+	 * @param int $userId
+	 * @return int
+	 */
+	abstract public function usage(int $userId): int;
 
 	/**
 	 * Check if the current user has enough disk space for more bytes

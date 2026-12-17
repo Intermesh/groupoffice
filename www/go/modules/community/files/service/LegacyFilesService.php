@@ -8,9 +8,11 @@ use go\core\exception\NotFound;
 use go\core\fs\Blob;
 use go\core\fs\File;
 use go\core\model\Acl;
+use GO\Base\Db\ActiveRecord;
 use go\core\jmap\Entity;
 use go\core\util\DateTime;
 use GO\Files\Model\File as LegacyFile;
+use GO\Files\Controller\FolderController;
 use GO\Files\Model\Folder as LegacyFolder;
 
 /**
@@ -121,8 +123,49 @@ class LegacyFilesService extends FilesService
 		$entity->change(true);
 	}
 
-	public function entityFolder(Entity $entity, bool $create = true): ?FolderInfo
+	/**
+	 * Throw Forbidden when the current user has a lower level on a model of the old framework
+	 */
+	private function checkModelLevel(ActiveRecord $model, int $level): void
 	{
+		if (!$this->checkPermissions) {
+			return;
+		}
+
+		$aclId = self::withoutAcl(fn() => $model->findAclId());
+		if (!$aclId || Acl::getUserPermissionLevel((int) $aclId, go()->getUserId()) < $level) {
+			throw new Forbidden();
+		}
+	}
+
+	private function modelFolder(ActiveRecord $model, bool $create): ?FolderInfo
+	{
+		if (!$model->hasFiles()) {
+			throw new \InvalidArgumentException(get_class($model) . " has no files");
+		}
+
+		$this->checkModelLevel($model, Acl::LEVEL_READ);
+
+		$folderId = (int) $model->getAttribute('files_folder_id');
+		$exists = $folderId > 0 && self::withoutAcl(fn() => LegacyFolder::model()->findByPk($folderId, false, true));
+		if (!$exists) {
+			if (!$create) {
+				return null;
+			}
+			$this->checkModelLevel($model, Acl::LEVEL_WRITE);
+		}
+
+		$folderId = self::withoutAcl(fn() => (new FolderController())->checkModelFolder($model, true, true));
+
+		return self::folderInfo(self::withoutAcl(fn() => LegacyFolder::model()->findByPk($folderId, false, true)));
+	}
+
+	public function entityFolder(Entity|ActiveRecord $entity, bool $create = true): ?FolderInfo
+	{
+		if ($entity instanceof ActiveRecord) {
+			return $this->modelFolder($entity, $create);
+		}
+
 		if ($this->checkPermissions && !$entity->hasPermissionLevel(Acl::LEVEL_READ)) {
 			throw new Forbidden();
 		}
@@ -144,8 +187,14 @@ class LegacyFilesService extends FilesService
 		return self::folderInfo($folder);
 	}
 
-	public function checkEntityFolder(Entity $entity, bool $repair = false): void
+	public function checkEntityFolder(Entity|ActiveRecord $entity, bool $repair = false): void
 	{
+		if ($entity instanceof ActiveRecord) {
+			// Sets files_folder_id, which is saved with the model
+			self::withoutAcl(fn() => (new FolderController())->checkModelFolder($entity));
+			return;
+		}
+
 		if (empty($entity->filesFolderId)) {
 			// Pick up a folder at the entity's path, like after a restore of the database without the folder IDs
 			if ($repair && go()->getDataFolder()->getFolder($entity->buildFilesPath())->exists()) {
@@ -187,6 +236,24 @@ class LegacyFilesService extends FilesService
 	public function getFolder(int $folderId): FolderInfo
 	{
 		return self::folderInfo($this->findFolder($folderId, Acl::LEVEL_READ));
+	}
+
+	public function findFileByPath(string $path): FileInfo
+	{
+		$file = $path === '' ? false : self::withoutAcl(fn() => LegacyFile::model()->findByPath($path));
+		if (!$file) {
+			throw new NotFound("File not found");
+		}
+		$this->checkLevel(self::withoutAcl(fn() => $file->folder), Acl::LEVEL_READ);
+
+		return self::fileInfo($file);
+	}
+
+	public function path(int $fileId): string
+	{
+		$file = $this->findFile($fileId, Acl::LEVEL_READ);
+
+		return self::withoutAcl(fn() => $file->path);
 	}
 
 	public function listFiles(int $folderId): array
@@ -309,6 +376,34 @@ class LegacyFilesService extends FilesService
 		$to = $this->findFolder($toFolderId, Acl::LEVEL_CREATE);
 
 		self::withoutAcl(fn() => $to->moveContentsFrom($from));
+	}
+
+	public function copyContents(int $fromFolderId, int $toFolderId): void
+	{
+		$from = $this->findFolder($fromFolderId, Acl::LEVEL_READ);
+		$to = $this->findFolder($toFolderId, Acl::LEVEL_CREATE);
+
+		self::withoutAcl(fn() => $to->copyContentsFrom($from, true));
+	}
+
+	public function usage(int $userId): int
+	{
+		$files = (new \go\core\db\Query())
+			->selectSingleValue('COALESCE(SUM(f.size), 0)')
+			->from('fs_files', 'f')
+			->join('fs_folders', 'd', 'd.id = f.folder_id')
+			->where(['d.quota_user_id' => $userId])
+			->single();
+
+		$versions = (new \go\core\db\Query())
+			->selectSingleValue('COALESCE(SUM(v.size_bytes), 0)')
+			->from('fs_versions', 'v')
+			->join('fs_files', 'f', 'f.id = v.file_id')
+			->join('fs_folders', 'd', 'd.id = f.folder_id')
+			->where(['d.quota_user_id' => $userId])
+			->single();
+
+		return (int) $files + (int) $versions;
 	}
 
 	public function checkQuota(int $bytes): bool
