@@ -4,9 +4,11 @@ namespace go\modules\community\email;
 
 use Exception;
 use go\core;
+use go\core\model\CronJobSchedule;
 use go\core\model\Group;
 use go\core\model\Module as ModuleModel;
 use go\core\model\Permission;
+use go\core\orm\exception\SaveException;
 use go\modules\community\email\model\EmailAccount;
 
 /**
@@ -106,6 +108,33 @@ class Module extends core\Module
 		}
 
 		return parent::beforeInstall($model);
+	}
+
+	protected function afterInstall(ModuleModel $model): bool
+	{
+		self::createSyncCronJob($model->id);
+		return parent::afterInstall($model);
+	}
+
+	/**
+	 * Schedule {@see cron\Sync} every minute, unless it's scheduled already
+	 *
+	 * @throws Exception
+	 */
+	public static function createSyncCronJob(int $moduleId): void
+	{
+		if (CronJobSchedule::find()->where(['moduleId' => $moduleId, 'name' => 'Sync'])->single()) {
+			return;
+		}
+
+		$cron = new CronJobSchedule();
+		$cron->moduleId = $moduleId;
+		$cron->name = "Sync";
+		$cron->expression = "* * * * *";
+		$cron->description = "Sync e-mail accounts";
+		if (!$cron->save()) {
+			throw new SaveException($cron);
+		}
 	}
 
 	/**

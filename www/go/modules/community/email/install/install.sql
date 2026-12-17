@@ -101,6 +101,7 @@ CREATE TABLE IF NOT EXISTS `email_mailbox` (
   `uidValidity` int(10) unsigned DEFAULT NULL,
   `uidNext` int(10) unsigned DEFAULT NULL,
   `highestModSeq` bigint(20) unsigned DEFAULT NULL,
+  `fillUid` int(10) unsigned DEFAULT NULL,
   `syncedAt` datetime DEFAULT NULL,
   PRIMARY KEY (`id`),
   UNIQUE KEY `emailAccountId_imapName` (`emailAccountId`, `imapName`),
@@ -198,6 +199,7 @@ CREATE TABLE IF NOT EXISTS `email_account_sync` (
   `nextAttemptAt` datetime DEFAULT NULL,
   `lastSyncAt` datetime DEFAULT NULL,
   `failingSince` datetime DEFAULT NULL,
+  `alertSent` tinyint(1) NOT NULL DEFAULT 0,
   PRIMARY KEY (`emailAccountId`),
   KEY `nextAttemptAt` (`nextAttemptAt`),
   CONSTRAINT `email_account_sync_account` FOREIGN KEY (`emailAccountId`) REFERENCES `em_accounts` (`id`) ON DELETE CASCADE

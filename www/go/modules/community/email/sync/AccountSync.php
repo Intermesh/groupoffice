@@ -1,0 +1,567 @@
+<?php
+
+namespace go\modules\community\email\sync;
+
+use Exception;
+use go\core\db\Criteria;
+use go\core\db\Query;
+use go\core\ErrorHandler;
+use go\core\http\PostResponseProcessor;
+use go\core\imap\Connection;
+use go\core\imap\ConnectionLostException;
+use go\core\imap\LoginRefusedException;
+use go\core\imap\Mailbox as ImapMailbox;
+use go\core\model\Alert;
+use go\core\orm\exception\SaveException;
+use go\core\util\DateTime;
+use go\core\util\Lock;
+use go\modules\community\email\model\EmailAccount;
+use Throwable;
+
+/**
+ * Brings the index of an e-mail account in step with its IMAP server
+ *
+ * One sync reads the list of mailboxes with their status (LIST-STATUS when the server has it) and syncs only the
+ * mailboxes whose status changed, see {@see MailboxSync}. It stops at a time limit and continues in the next run.
+ * Only one process syncs an account at a time.
+ *
+ * The state is in email_account_sync. Only accounts with a row there are synced by the cron job: {@see enable()} adds
+ * it. When the sync fails, it tells a refused login from a temporary problem. A refused login stops the sync of the
+ * account until the account is saved again ({@see reset()}): many mail servers block an IP address after a few failed
+ * logins, and all syncs come from the same GroupOffice server. A temporary problem is retried after 1, 2, 4 and up to
+ * 60 minutes. The owner of the account gets one alert, at once for a refused login and after a day for temporary ones.
+ */
+final class AccountSync
+{
+	const STATUS_OK = 'ok';
+	const STATUS_RETRYING = 'retrying';
+	const STATUS_NEEDS_ATTENTION = 'needsAttention';
+
+	/**
+	 * The longest wait before a temporary failure is tried again
+	 */
+	const MAX_RETRY_MINUTES = 60;
+
+	/**
+	 * Temporary failures that last this long are reported to the owner
+	 */
+	const ALERT_AFTER_HOURS = 24;
+
+	/**
+	 * Without CONDSTORE a changed flag doesn't change the status of a mailbox. Its flags are compared this often.
+	 */
+	const FLAGS_CHECK_SECONDS = 900;
+
+	/**
+	 * The tag of the alert to the owner, see {@see \go\core\jmap\Entity::createAlert()}
+	 */
+	const ALERT_TAG = 'syncFailed';
+
+	/**
+	 * The sort order of mailboxes with a role. Others come after them, by name.
+	 */
+	const ROLE_SORT_ORDER = ['inbox' => 1, 'drafts' => 2, 'sent' => 3, 'archive' => 4, 'junk' => 5, 'trash' => 6];
+
+	/**
+	 * The roles the account sets, by its property, see {@see accountRoles()}
+	 */
+	private const ACCOUNT_ROLES = ['sent' => 'sent', 'drafts' => 'drafts', 'trash' => 'trash', 'spam' => 'junk'];
+
+	private ?Connection $connection = null;
+
+	private EmailIndex $index;
+
+	private readonly int $accountId;
+
+	public function __construct(private readonly EmailAccount $account)
+	{
+		$this->accountId = (int) $account->id;
+		$this->index = new EmailIndex($this->accountId, (int) $account->getAclId());
+	}
+
+	/**
+	 * How long one run of {@see syncDue()} may take: a new one starts every minute
+	 */
+	const DUE_TIME_LIMIT = 55;
+
+	/**
+	 * Sync the accounts that are due, the one that synced longest ago first, until the time is up
+	 *
+	 * Only one process does this at a time. An account that is synced on demand at the same time is skipped.
+	 *
+	 * @return int The number of accounts that were synced
+	 */
+	public static function syncDue(float $timeLimit = self::DUE_TIME_LIMIT): int
+	{
+		$lock = new Lock('email-sync-due', false);
+		if (!$lock->lock()) {
+			go()->debug("The e-mail accounts are synced by another process already");
+			return 0;
+		}
+
+		$deadline = microtime(true) + $timeLimit;
+		$ids = (new Query())
+			->selectSingleValue('emailAccountId')
+			->from('email_account_sync')
+			->where('status', '!=', self::STATUS_NEEDS_ATTENTION)
+			->andWhere((new Criteria())
+				->where('nextAttemptAt', 'IS', null)
+				->orWhere('nextAttemptAt', '<=', new DateTime()))
+			// NULL, never synced, comes first
+			->orderBy(['lastSyncAt' => 'ASC'])
+			->all();
+
+		$count = 0;
+		foreach ($ids as $id) {
+			$remaining = $deadline - microtime(true);
+			if ($remaining < 1) {
+				break;
+			}
+			$account = EmailAccount::findById($id);
+			if (!$account) {
+				continue;
+			}
+			(new self($account))->run($remaining);
+			$count++;
+		}
+
+		$lock->unlock();
+		return $count;
+	}
+
+	/**
+	 * Let the cron job sync the account
+	 */
+	public static function enable(int $accountId): void
+	{
+		go()->getDbConnection()->insertIgnore('email_account_sync', ['emailAccountId' => $accountId])->execute();
+	}
+
+	/**
+	 * Try a failing account again in the next run, eg. after its settings were changed
+	 */
+	public static function reset(int $accountId): void
+	{
+		go()->getDbConnection()->update('email_account_sync', [
+			'status' => self::STATUS_OK,
+			'failCount' => 0,
+			'nextAttemptAt' => null,
+		], ['emailAccountId' => $accountId])->execute();
+	}
+
+	/**
+	 * The sync state of an account
+	 *
+	 * @return array|null The record of email_account_sync, null when the account isn't synced
+	 */
+	public static function findState(int $accountId): ?array
+	{
+		return (new Query())->select('*')->from('email_account_sync')->where('emailAccountId', '=', $accountId)->single() ?: null;
+	}
+
+	/**
+	 * Whether the account may be synced now: it's enabled, it doesn't need attention and it's not waiting for a retry
+	 */
+	public static function isDue(?array $state): bool
+	{
+		return isset($state)
+			&& $state['status'] !== self::STATUS_NEEDS_ATTENTION
+			&& (!isset($state['nextAttemptAt']) || new DateTime($state['nextAttemptAt'], new \DateTimeZone('UTC')) <= new DateTime());
+	}
+
+	/**
+	 * Sync the account after the response is sent, eg. when a client opens a mailbox
+	 *
+	 * Nothing happens when it synced less than $minSeconds ago, or when it isn't due ({@see isDue()}).
+	 */
+	public static function requestSync(EmailAccount $account, int $minSeconds = 30, float $timeLimit = 25): void
+	{
+		$state = self::findState((int) $account->id);
+		if (!self::isDue($state)) {
+			return;
+		}
+		if (isset($state['lastSyncAt']) && strtotime($state['lastSyncAt'] . ' UTC') > time() - $minSeconds) {
+			return;
+		}
+		PostResponseProcessor::get()->addTask(fn() => (new self($account))->run($timeLimit));
+	}
+
+	/**
+	 * Sync the account
+	 *
+	 * @param float $timeLimit Seconds. The sync stops after the batch of messages that passes it.
+	 * @return bool True when the index is complete, false when the time was up, it failed, or another process syncs
+	 *   the account
+	 */
+	public function run(float $timeLimit = 50): bool
+	{
+		$lock = new Lock('email-sync-' . $this->accountId, false);
+		if (!$lock->lock()) {
+			return false;
+		}
+
+		$deadline = microtime(true) + $timeLimit;
+		self::enable($this->accountId);
+		$state = self::findState($this->accountId);
+
+		try {
+			$this->connection = $this->account->getImapConnectionSettings()->connect();
+			// QRESYNC reports expunged messages too, CONDSTORE only changed ones
+			$this->connection->enable('QRESYNC', 'CONDSTORE');
+
+			$complete = $this->syncMailboxes($deadline, !isset($state['lastSyncAt']));
+			$this->index->flush();
+			$this->succeeded($state);
+			return $complete;
+		} catch (Throwable $e) {
+			$this->failed($state, $e);
+			return false;
+		} finally {
+			$this->connection?->close();
+			$this->connection = null;
+			$lock->unlock();
+		}
+	}
+
+	/**
+	 * Sync the list of mailboxes, then the messages of the ones that changed
+	 *
+	 * @throws Exception
+	 */
+	private function syncMailboxes(float $deadline, bool $firstSync): bool
+	{
+		$condStore = $this->connection->isEnabled('CONDSTORE');
+		$items = ['messages', 'unseen', 'uidnext', 'uidvalidity'];
+		if ($condStore) {
+			$items[] = 'highestmodseq';
+		}
+		if ($this->connection->hasCapability('OBJECTID')) {
+			$items[] = 'mailboxid';
+		}
+		$list = ImapMailbox::listAll($this->connection, $items);
+		// parents before their children
+		usort($list, fn(ImapMailbox $a, ImapMailbox $b) => strcmp((string) $a->getName(), (string) $b->getName()));
+
+		if ($firstSync) {
+			$this->adoptServerRoles($list);
+		}
+
+		$rows = $this->updateMailboxes($list);
+		$this->index->flush();
+
+		$complete = true;
+		// the inbox first
+		uasort($rows, fn(array $a, array $b) => ($a['row']['role'] === 'inbox' ? 0 : 1) <=> ($b['row']['role'] === 'inbox' ? 0 : 1));
+		foreach ($rows as ['row' => $row, 'imap' => $imap]) {
+			if ($row['noSelect'] || !$this->needsSync($row, $imap, $condStore)) {
+				continue;
+			}
+			if (microtime(true) > $deadline) {
+				return false;
+			}
+
+			try {
+				$sync = new MailboxSync($this->connection, $this->index, $row, $deadline);
+				if (!$sync->run()) {
+					$complete = false;
+				}
+				$this->updateStatus($sync->getRow(), $imap);
+			} catch (ConnectionLostException $e) {
+				throw $e;
+			} catch (Exception $e) {
+				// eg. a mailbox that was deleted by another client in the meantime. The others can still be synced.
+				ErrorHandler::logException($e, "Sync of mailbox " . $row['imapName'] . " of e-mail account " . $this->accountId . " failed");
+				$complete = false;
+			}
+			$this->index->flush();
+		}
+
+		return $complete;
+	}
+
+	/**
+	 * Whether the messages of a mailbox have to be synced, by its status
+	 */
+	private function needsSync(array $row, ImapMailbox $imap, bool $condStore): bool
+	{
+		if (isset($row['fillUid']) || !isset($row['uidValidity']) || !isset($row['syncedAt'])) {
+			return true;
+		}
+		// eg. a mailbox that was deleted and created again
+		if ($imap->getUidValidity() !== (int) $row['uidValidity']) {
+			return true;
+		}
+		if ($condStore && isset($row['highestModSeq'])) {
+			return $imap->getHighestModSeq() !== (int) $row['highestModSeq'];
+		}
+		return $imap->getMessagesCount() !== (int) $row['totalEmails']
+			|| (int) $imap->getUnseenCount() !== (int) $row['unreadEmails']
+			|| $imap->getUidnext() !== (isset($row['uidNext']) ? (int) $row['uidNext'] : null)
+			|| strtotime($row['syncedAt'] . ' UTC') < time() - self::FLAGS_CHECK_SECONDS;
+	}
+
+	/**
+	 * Save the status the mailbox had before its messages were synced, to compare with the next time
+	 *
+	 * The counts are those of the server: the index may not be complete yet.
+	 */
+	private function updateStatus(array $row, ImapMailbox $imap): void
+	{
+		$values = [
+			'totalEmails' => $imap->getMessagesCount(),
+			'unreadEmails' => (int) $imap->getUnseenCount(),
+			'uidNext' => $imap->getUidnext(),
+			'syncedAt' => new DateTime(),
+		];
+		if ((int) $row['totalEmails'] !== $values['totalEmails'] || (int) $row['unreadEmails'] !== $values['unreadEmails']) {
+			$this->index->mailboxChanged((int) $row['id']);
+		}
+		go()->getDbConnection()->update('email_mailbox', $values, ['id' => (int) $row['id']])->execute();
+	}
+
+	/**
+	 * Insert, update and delete the records of the mailboxes
+	 *
+	 * A mailbox is found by its MAILBOXID when the server has OBJECTID, so a renamed mailbox keeps its messages.
+	 *
+	 * @param ImapMailbox[] $list Parents first
+	 * @return array<int, array{row: array, imap: ImapMailbox}> By mailbox ID
+	 * @throws Exception
+	 */
+	private function updateMailboxes(array $list): array
+	{
+		$db = go()->getDbConnection();
+		$existing = (new Query())->select('*')->from('email_mailbox')->where('emailAccountId', '=', $this->accountId)
+			->fetchMode(\PDO::FETCH_ASSOC)->all();
+		$byName = array_column($existing, null, 'imapName');
+		$byServerId = array_column(array_filter($existing, fn(array $row) => isset($row['serverId'])), null, 'serverId');
+
+		$accountRoles = $this->accountRoles();
+		$usedRoles = [];
+		$idByName = [];
+		$result = [];
+
+		foreach ($list as $imap) {
+			$name = (string) $imap->getName();
+			$serverId = $imap->getId();
+			$row = (isset($serverId) ? $byServerId[$serverId] ?? null : null) ?? $byName[$name] ?? null;
+
+			$delimiter = $imap->getDelimiter();
+			$parentName = null;
+			$displayName = $name;
+			if (isset($delimiter) && $delimiter !== '' && ($pos = strrpos($name, $delimiter)) !== false) {
+				$parentName = substr($name, 0, $pos);
+				$displayName = substr($name, $pos + strlen($delimiter));
+			}
+
+			// the account sets the roles of sent, drafts, trash and junk, the server the others
+			$role = $accountRoles[$name] ?? $imap->getRole();
+			if (isset($role) && (isset($usedRoles[$role]) || (!isset($accountRoles[$name]) && in_array($role, self::ACCOUNT_ROLES)))) {
+				$role = null;
+			}
+			if (isset($role)) {
+				$usedRoles[$role] = true;
+			}
+
+			$values = [
+				'parentId' => isset($parentName) ? $idByName[$parentName] ?? null : null,
+				'name' => mb_substr($displayName, 0, 255),
+				'imapName' => $name,
+				'delimiter' => $delimiter,
+				'serverId' => $serverId,
+				'role' => $role,
+				'sortOrder' => self::ROLE_SORT_ORDER[$role] ?? 10,
+				'isSubscribed' => (int) $imap->getSubscribed(),
+				'noSelect' => (int) $imap->getNoSelect(),
+			];
+
+			if (!isset($row)) {
+				$db->insert('email_mailbox', $values + ['emailAccountId' => $this->accountId])->execute();
+				$id = (int) $db->getPDO()->lastInsertId();
+				$this->index->mailboxChanged($id);
+				$row = $values + ['id' => $id, 'emailAccountId' => $this->accountId, 'uidValidity' => null, 'uidNext' => null,
+						'highestModSeq' => null, 'fillUid' => null, 'syncedAt' => null, 'totalEmails' => 0, 'unreadEmails' => 0];
+			} else {
+				$id = (int) $row['id'];
+				$changed = array_filter($values, fn($value, $key) => (string) $value !== (string) $row[$key], ARRAY_FILTER_USE_BOTH);
+				if ($changed) {
+					$db->update('email_mailbox', $changed, ['id' => $id])->execute();
+					$this->index->mailboxChanged($id);
+					$row = array_merge($row, $values);
+				}
+			}
+
+			$idByName[$name] = $id;
+			$result[$id] = ['row' => $row, 'imap' => $imap];
+		}
+
+		foreach ($existing as $row) {
+			if (!isset($result[(int) $row['id']])) {
+				// deleted on the server, or by another client
+				$this->index->clearMailbox((int) $row['id']);
+				$db->delete('email_mailbox', ['id' => (int) $row['id']])->execute();
+				$this->index->mailboxChanged((int) $row['id'], true);
+			}
+		}
+
+		return $result;
+	}
+
+	/**
+	 * The roles of the mailboxes the account sets
+	 *
+	 * @return array<string, string> Role by IMAP name, eg. ["Sent" => "sent", "Spam" => "junk"]
+	 */
+	private function accountRoles(): array
+	{
+		$roles = ['INBOX' => 'inbox'];
+		foreach ($this->findAccountMailboxes() as $column => $name) {
+			if ($name !== '') {
+				$roles[$name] ??= self::ACCOUNT_ROLES[$column];
+			}
+		}
+		return $roles;
+	}
+
+	/**
+	 * @return array<string, string> eg. ["sent" => "Sent", "drafts" => "Drafts", "trash" => "Trash", "spam" => "Spam"]
+	 */
+	private function findAccountMailboxes(): array
+	{
+		$row = (new Query())->select('sent, drafts, trash, spam')->from('em_accounts')->where('id', '=', $this->accountId)
+			->fetchMode(\PDO::FETCH_ASSOC)->single();
+		return array_map(fn($name) => (string) $name, $row ?: []);
+	}
+
+	/**
+	 * Copy the roles the server gives (SPECIAL-USE) into the account, at the first sync
+	 *
+	 * Only for the mailboxes the account names that don't exist on the server, like the default "Sent" on a server that
+	 * calls it "Sent Items". The account is the source of these roles after this: the user can change them.
+	 *
+	 * @param ImapMailbox[] $list
+	 */
+	private function adoptServerRoles(array $list): void
+	{
+		$names = [];
+		$serverRoles = [];
+		foreach ($list as $imap) {
+			$names[(string) $imap->getName()] = true;
+			$role = $imap->getRole();
+			if (isset($role) && !isset($serverRoles[$role])) {
+				$serverRoles[$role] = (string) $imap->getName();
+			}
+		}
+
+		$values = [];
+		foreach ($this->findAccountMailboxes() as $column => $name) {
+			$role = self::ACCOUNT_ROLES[$column];
+			if (!isset($names[$name]) && isset($serverRoles[$role])) {
+				$values[$column] = $serverRoles[$role];
+			}
+		}
+
+		if ($values) {
+			go()->getDbConnection()->update('em_accounts', $values, ['id' => $this->accountId])->execute();
+			EmailAccount::entityType()->changes([[$this->accountId, (int) $this->account->getAclId(), false]]);
+		}
+	}
+
+	/**
+	 * Save a successful sync and remove the alert of an earlier failure
+	 *
+	 * @throws Exception
+	 */
+	private function succeeded(array $state): void
+	{
+		go()->getDbConnection()->update('email_account_sync', [
+			'status' => self::STATUS_OK,
+			'lastError' => null,
+			'failCount' => 0,
+			'nextAttemptAt' => null,
+			'failingSince' => null,
+			'alertSent' => false,
+			'lastSyncAt' => new DateTime(),
+		], ['emailAccountId' => $this->accountId])->execute();
+
+		if (!empty($state['alertSent']) && ($userId = $this->account->getUserId())) {
+			$this->account->deleteAlert(self::ALERT_TAG, $userId);
+		}
+	}
+
+	/**
+	 * Save a failed sync: stop for a refused login, otherwise try again later
+	 */
+	private function failed(array $state, Throwable $e): void
+	{
+		$permanent = $this->isPermanent($e);
+		if (!$permanent && !$e instanceof ConnectionLostException && !str_starts_with($e->getMessage(), 'Could not connect')) {
+			// not a problem of the account or its server, eg. a bug or the database
+			ErrorHandler::logException($e, "Sync of e-mail account " . $this->accountId . " failed");
+		}
+
+		$now = new DateTime();
+		$failCount = (int) $state['failCount'] + 1;
+		$failingSince = isset($state['failingSince']) ? new DateTime($state['failingSince'], new \DateTimeZone('UTC')) : $now;
+		$alert = empty($state['alertSent'])
+			&& ($permanent || $failingSince <= (clone $now)->modify('-' . self::ALERT_AFTER_HOURS . ' hours'));
+
+		go()->getDbConnection()->update('email_account_sync', [
+			'status' => $permanent ? self::STATUS_NEEDS_ATTENTION : self::STATUS_RETRYING,
+			'lastError' => mb_substr($e->getMessage(), 0, 1000),
+			'failCount' => $failCount,
+			'nextAttemptAt' => $permanent ? null : (clone $now)->modify('+' . self::retryMinutes($failCount) . ' minutes'),
+			'failingSince' => $failingSince,
+			'alertSent' => $alert || !empty($state['alertSent']),
+		], ['emailAccountId' => $this->accountId])->execute();
+
+		if ($alert) {
+			try {
+				$this->sendAlert($e);
+			} catch (Throwable $alertError) {
+				ErrorHandler::logException($alertError, "Alert for the failing sync of e-mail account " . $this->accountId);
+			}
+		}
+	}
+
+	/**
+	 * Minutes until the next attempt after a number of failures: 1, 2, 4, 8, 16, 32, 60, 60...
+	 */
+	public static function retryMinutes(int $failCount): int
+	{
+		return (int) min(2 ** min(max($failCount - 1, 0), 6), self::MAX_RETRY_MINUTES);
+	}
+
+	/**
+	 * Whether trying again with the same settings is useless: the login was refused, or the certificate is invalid
+	 */
+	private function isPermanent(Throwable $e): bool
+	{
+		if ($e instanceof LoginRefusedException) {
+			return !$e->isTemporary();
+		}
+		// connecting failed, eg. "certificate verify failed"
+		return !isset($this->connection) && stripos($e->getMessage(), 'certificate') !== false;
+	}
+
+	/**
+	 * Tell the owner of the account that the sync fails
+	 *
+	 * @throws SaveException
+	 */
+	private function sendAlert(Throwable $e): void
+	{
+		$userId = $this->account->getUserId();
+		if (!$userId || !Alert::$enabled) {
+			return;
+		}
+		$alert = $this->account->createAlert(new DateTime(), self::ALERT_TAG, $userId)
+			->setData([
+				'type' => self::ALERT_TAG,
+				'error' => mb_substr($e->getMessage(), 0, 500),
+			]);
+		if (!$alert->save()) {
+			throw new SaveException($alert);
+		}
+	}
+}

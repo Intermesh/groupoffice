@@ -6,6 +6,7 @@ use Exception;
 use go\core\acl\model\AclOwnerEntity;
 use go\core\db\Criteria;
 use go\core\imap\ConnectionSettings;
+use go\core\imap\LoginRefusedException;
 use go\core\model\Acl;
 use go\core\model\Module as ModuleModel;
 use go\core\model\User;
@@ -14,6 +15,7 @@ use go\core\orm\Mapping;
 use go\core\orm\Query;
 use go\core\util\Crypt;
 use go\core\validate\ErrorCode;
+use go\modules\community\email\sync\AccountSync;
 use go\modules\community\oauth2client\model\DefaultClient;
 use go\modules\community\oauth2client\model\Oauth2Client;
 
@@ -48,7 +50,17 @@ class EmailAccount extends AclOwnerEntity
 		'smtp_username', 'smtp_password', 'force_smtp_login'
 	];
 
+	/**
+	 * The columns that the sync of the index uses to log in
+	 */
+	private const IMAP_COLUMNS = ['host', 'port', 'username', 'password', 'imap_encryption', 'imap_allow_self_signed'];
+
 	public static string $aclColumnName = 'acl_id';
+
+	/**
+	 * The record of email_account_sync, false when the account isn't synced, null when not read yet
+	 */
+	private array|false|null $syncState = null;
 
 	public ?string $id;
 
@@ -214,7 +226,18 @@ class EmailAccount extends AclOwnerEntity
 			$this->smtp_password = Crypt::encrypt($this->smtp_password);
 		}
 
-		return parent::internalSave();
+		// new IMAP settings may fix a sync that stopped, eg. after a refused login
+		$resetSync = !$this->isNew() && $this->isModified(self::IMAP_COLUMNS);
+
+		if (!parent::internalSave()) {
+			return false;
+		}
+
+		if ($resetSync) {
+			AccountSync::reset((int) $this->id);
+			$this->syncState = null;
+		}
+		return true;
 	}
 
 	private static function findPersonalGroupId(int $userId): ?int
@@ -238,6 +261,31 @@ class EmailAccount extends AclOwnerEntity
 		}
 
 		return parent::internalDelete($query);
+	}
+
+	private function findSyncState(): ?array
+	{
+		if (!isset($this->syncState)) {
+			$this->syncState = $this->isNew() ? false : (AccountSync::findState((int) $this->id) ?? false);
+		}
+		return $this->syncState ?: null;
+	}
+
+	/**
+	 * The state of the sync of the index: "ok", "retrying" after a temporary failure, "needsAttention" when the server
+	 * refused the login, or null when the account isn't synced. GroupOffice extension.
+	 */
+	public function getSyncStatus(): ?string
+	{
+		return $this->findSyncState()['status'] ?? null;
+	}
+
+	/**
+	 * Why the last sync failed, or null when it succeeded. GroupOffice extension.
+	 */
+	public function getSyncError(): ?string
+	{
+		return $this->findSyncState()['lastError'] ?? null;
 	}
 
 	public function title(): string
@@ -670,14 +718,15 @@ class EmailAccount extends AclOwnerEntity
 	 * password. "tls" encryption means STARTTLS. Invalid certificates are accepted when "imapAllowSelfSigned" is set,
 	 * like in the old module.
 	 *
-	 * @throws Exception When the account uses OAuth but has no access token
+	 * @throws LoginRefusedException When the account uses OAuth but has no access token: it must be authorized again
 	 */
 	public function getImapConnectionSettings(): ConnectionSettings
 	{
 		$oauth = $this->findOAuth2AccessToken();
 		if (isset($oauth)) {
 			if (!isset($oauth['token'])) {
-				throw new Exception('OAuth2: Error retrieving token. Please update your refresh token.');
+				// the user must authorize the account again, so the sync stops like for a wrong password
+				throw new LoginRefusedException('OAuth2: Error retrieving token. Please update your refresh token.');
 			}
 			$authMethod = ConnectionSettings::AUTH_XOAUTH2;
 			$secret = $oauth['token'];

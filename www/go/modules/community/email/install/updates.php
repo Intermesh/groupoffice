@@ -120,3 +120,13 @@ $updates['202612171700'][] = "CREATE TABLE IF NOT EXISTS `email_account_sync` (
   KEY `nextAttemptAt` (`nextAttemptAt`),
   CONSTRAINT `email_account_sync_account` FOREIGN KEY (`emailAccountId`) REFERENCES `em_accounts` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci";
+
+// The UIDs below fillUid still have to be indexed: the first sync of a large mailbox continues in the next run
+$updates['202612171800'][] = "ALTER TABLE `email_mailbox` ADD `fillUid` int(10) unsigned DEFAULT NULL AFTER `highestModSeq`";
+// The owner was told once that the sync of the account fails
+$updates['202612171800'][] = "ALTER TABLE `email_account_sync` ADD `alertSent` tinyint(1) NOT NULL DEFAULT 0 AFTER `failingSince`";
+
+// The cron job that syncs the index
+$updates['202612171900'][] = function () {
+	\go\modules\community\email\Module::createSyncCronJob(\go\modules\community\email\Module::get()->getModel(['id'])->id);
+};
