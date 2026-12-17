@@ -2294,4 +2294,7 @@ Als u niet om een nieuw wachtwoord heeft gevraagd verwijder dan deze e-mail.',
   'The IMAP server {server} closed the connection during the login of {username}. Please try again later.' => 'De IMAP-server {server} heeft de verbinding verbroken tijdens het inloggen van {username}. Probeer het later opnieuw.',
   'You must change your password before you can continue.' => 'U moet uw wachtwoord wijzigen voordat u verder kunt gaan.',
   'Select at least one protocol' => 'Selecteer ten minste één protocol',
+  'Restore unsaved changes' => 'Niet-opgeslagen wijzigingen herstellen',
+  'Changes from {date} were not saved. Do you want to restore them?' => 'Wijzigingen van {date} zijn niet opgeslagen. Wilt u ze herstellen?',
+  'This item was changed after that.' => 'Dit item is daarna gewijzigd.',
 );

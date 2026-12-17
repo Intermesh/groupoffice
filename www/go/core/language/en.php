@@ -483,4 +483,7 @@ All rights reserved.',
   'The IMAP server {server} closed the connection during the login of {username}. Please try again later.' => 'The IMAP server {server} closed the connection during the login of {username}. Please try again later.',
   'You must change your password before you can continue.' => 'You must change your password before you can continue.',
   'Select at least one protocol' => 'Select at least one protocol',
+  'Restore unsaved changes' => 'Restore unsaved changes',
+  'Changes from {date} were not saved. Do you want to restore them?' => 'Changes from {date} were not saved. Do you want to restore them?',
+  'This item was changed after that.' => 'This item was changed after that.',
 );
