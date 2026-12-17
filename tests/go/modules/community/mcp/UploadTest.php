@@ -1,11 +1,11 @@
 <?php
-namespace go\modules\business\mcp;
+namespace go\modules\community\mcp;
 
 use go\core\fs\Blob;
 use go\core\http\Request;
-use go\modules\business\mcp\model\McpKey;
-use go\modules\business\mcp\model\UploadToken;
-use go\modules\business\mcp\tool\CreateBlob;
+use go\modules\community\mcp\model\McpKey;
+use go\modules\community\mcp\model\UploadToken;
+use go\modules\community\mcp\tool\CreateBlob;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -54,16 +54,11 @@ class UploadTest extends TestCase
 		}
 	}
 
-	private function endpoint(bool $licensed = true, bool $mayUseModule = true): Endpoint
+	private function endpoint(bool $mayUseModule = true): Endpoint
 	{
-		return new class($licensed, $mayUseModule) extends Endpoint {
-			public function __construct(private bool $licensed, private bool $mayUse)
+		return new class($mayUseModule) extends Endpoint {
+			public function __construct(private bool $mayUse)
 			{
-			}
-
-			protected function isLicensed(): bool
-			{
-				return $this->licensed;
 			}
 
 			protected function mayUseModule(int $userId): bool
@@ -133,8 +128,7 @@ class UploadTest extends TestCase
 	{
 		$token = fn() => UploadToken::create(self::$writeKey, 'a.txt', 'text/plain')['token'];
 
-		$this->assertSame(403, $this->upload($token(), 'x', $this->endpoint(false))['status'], 'Not licensed');
-		$this->assertSame(403, $this->upload($token(), 'x', $this->endpoint(true, false))['status'], 'No access to the module');
+		$this->assertSame(403, $this->upload($token(), 'x', $this->endpoint(false))['status'], 'No access to the module');
 		$this->assertSame(403, $this->upload($token(), 'x', null, ['origin' => 'https://evil.example.com'])['status'], 'Other web pages');
 
 		$input = fopen('php://memory', 'r');
@@ -206,7 +200,7 @@ class UploadTest extends TestCase
 		}
 		$this->assertFalse($result['isError'], json_encode($result));
 		$url = $result['structuredContent']['url'];
-		$this->assertMatchesRegularExpression('~/api/page\.php/business/mcp/upload/[a-f0-9]{64}$~', $url);
+		$this->assertMatchesRegularExpression('~/api/page\.php/community/mcp/upload/[a-f0-9]{64}$~', $url);
 		$this->assertStringContainsString($url, $result['structuredContent']['command']);
 
 		// The URL works

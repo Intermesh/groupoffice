@@ -69,14 +69,11 @@ class AgentService
 	/**
 	 * Whether the AI assistant of the current user can work in documents: the MCP module is available, the user may use
 	 * it, and the editor allows plugins
-	 *
-	 * The MCP module is checked through its Module class only, because its other classes are encoded.
 	 */
 	public static function isAvailable(): bool
 	{
-		return class_exists(\go\modules\business\mcp\Module::class)
-			&& \go\modules\business\mcp\Module::get()->isAvailable()
-			&& \go\core\model\Module::isAvailableFor('business', 'mcp')
+		return \go\modules\community\mcp\Module::get()->isAvailable()
+			&& \go\core\model\Module::isAvailableFor('community', 'mcp')
 			&& Settings::get()->customizationPlugins;
 	}
 

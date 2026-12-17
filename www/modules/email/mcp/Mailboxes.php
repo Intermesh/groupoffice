@@ -2,7 +2,7 @@
 
 namespace GO\Email\Mcp;
 
-use go\modules\business\mcp\tool\ToolError;
+use go\modules\community\mcp\tool\ToolError;
 
 /**
  * The picked e-mail accounts with their folders and aliases

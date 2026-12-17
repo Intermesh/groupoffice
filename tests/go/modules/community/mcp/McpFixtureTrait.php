@@ -1,13 +1,13 @@
 <?php
-namespace go\modules\business\mcp;
+namespace go\modules\community\mcp;
 
 use go\core\auth\TemporaryState;
 use go\core\model\User;
 use go\core\orm\EntityType;
-use go\modules\business\mcp\model\McpKey;
+use go\modules\community\mcp\model\McpKey;
 use go\modules\business\ModuleTablesTrait;
 
-require_once __DIR__ . '/../fixtures/ModuleTablesTrait.php';
+require_once __DIR__ . '/../../business/fixtures/ModuleTablesTrait.php';
 
 /**
  * Module tables, a user and keys for the MCP tests
@@ -28,7 +28,7 @@ trait McpFixtureTrait
 		$authState = go()->getAuthState();
 		go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
 		try {
-			self::installModuleTables('business', 'mcp', go()->getEnvironment()->getInstallPath() . '/go/modules/business/mcp/install/install.sql');
+			self::installModuleTables('community', 'mcp', go()->getEnvironment()->getInstallPath() . '/go/modules/community/mcp/install/install.sql');
 			self::$mcpUser = self::createMcpUser('mcpuser');
 		} catch (\Throwable $e) {
 			self::tearDownMcp();

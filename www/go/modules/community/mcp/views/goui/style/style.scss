@@ -1,0 +1,38 @@
+@use '@intermesh/goui/style/util';
+
+// The item picker in the MCP key dialog and on the OAuth consent screen takes the full width
+.mcp-entity-picker {
+	width: 100%;
+
+	> .wrap, .control {
+		flex: 1;
+		min-width: 0;
+	}
+}
+
+// The checkboxes of the item picker
+.mcp-entity-list {
+	padding: util.dp(12) util.dp(16);
+}
+
+// An entity with its read checkbox on the left and its write checkbox on the right
+.mcp-entity-row {
+	display: flex;
+	align-items: center;
+	gap: util.dp(24);
+
+	> :first-child {
+		flex: 1;
+		min-width: 0;
+	}
+
+	> :last-child {
+		flex: 0 0 util.dp(160);
+	}
+}
+
+// "Select all" and "Change all" above the columns
+.mcp-entity-header {
+	border-bottom: 1px solid var(--fg-line);
+	margin-bottom: util.dp(8);
+}

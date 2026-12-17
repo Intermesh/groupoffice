@@ -6,10 +6,10 @@ use GO\Base\Db\FindParams;
 use GO\Base\Model\Acl;
 use GO\Email\Model\Account;
 use go\core\orm\EntityType;
-use go\modules\business\mcp\ActiveItemProvider;
-use go\modules\business\mcp\KeyToolProvider;
-use go\modules\business\mcp\model\McpKey;
-use go\modules\business\mcp\ToolProvider;
+use go\modules\community\mcp\ActiveItemProvider;
+use go\modules\community\mcp\KeyToolProvider;
+use go\modules\community\mcp\model\McpKey;
+use go\modules\community\mcp\ToolProvider;
 
 /**
  * E-mail tools for AI assistants, until e-mail has a JMAP API

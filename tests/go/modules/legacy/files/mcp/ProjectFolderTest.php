@@ -10,13 +10,13 @@ use GO\Files\Mcp\FilesToolProvider;
 use GO\Files\Model\Folder;
 use GO\Projects2\Model\Project;
 use GO\Projects2\Model\Type;
-use go\modules\business\mcp\model\McpKey;
-use go\modules\business\mcp\model\McpKeyEntity;
-use go\modules\business\mcp\Server;
+use go\modules\community\mcp\model\McpKey;
+use go\modules\community\mcp\model\McpKeyEntity;
+use go\modules\community\mcp\Server;
 use go\modules\legacy\projects2\ProjectsTrait;
 use PHPUnit\Framework\TestCase;
 
-require_once __DIR__ . '/../../../business/mcp/McpFixtureTrait.php';
+require_once __DIR__ . '/../../../community/mcp/McpFixtureTrait.php';
 require_once __DIR__ . '/../../projects2/fixtures/ProjectsTrait.php';
 
 /**
@@ -25,7 +25,7 @@ require_once __DIR__ . '/../../projects2/fixtures/ProjectsTrait.php';
  */
 class ProjectFolderTest extends TestCase
 {
-	use \go\modules\business\mcp\McpFixtureTrait;
+	use \go\modules\community\mcp\McpFixtureTrait;
 	use ProjectsTrait;
 
 	/** @var Folder[] Folders of projects, removed after the test */

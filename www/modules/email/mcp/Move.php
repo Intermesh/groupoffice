@@ -3,7 +3,7 @@
 namespace GO\Email\Mcp;
 
 use GO\Base\Model\Acl;
-use go\modules\business\mcp\tool\ToolError;
+use go\modules\community\mcp\tool\ToolError;
 
 /**
  * Move messages to another folder of the same account

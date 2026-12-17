@@ -5,8 +5,8 @@ namespace GO\Files\Mcp;
 use GO\Files\Model\Folder;
 use go\core\model\Module;
 use go\core\orm\EntityType;
-use go\modules\business\mcp\model\McpKey;
-use go\modules\business\mcp\ToolProvider;
+use go\modules\community\mcp\model\McpKey;
+use go\modules\community\mcp\ToolProvider;
 
 /**
  * Files tools for AI assistants, until files have a JMAP API

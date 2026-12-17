@@ -7,7 +7,7 @@ use go\modules\community\documentserver\agent\AgentError;
 use go\modules\community\documentserver\agent\AgentService;
 use go\modules\community\documentserver\agent\Operations;
 use go\modules\community\documentserver\agent\SpreadsheetOperations;
-use go\modules\business\mcp\tool\ToolError;
+use go\modules\community\mcp\tool\ToolError;
 
 /**
  * Comment on cells of a spreadsheet. Spreadsheets have no tracked changes, so the assistant doesn't change cells.

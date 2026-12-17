@@ -3,7 +3,7 @@
 namespace GO\Email\Mcp;
 
 use GO\Email\Model\ImapMessage;
-use go\modules\business\mcp\tool\ToolError;
+use go\modules\community\mcp\tool\ToolError;
 
 /**
  * Save an attachment of a message as a blob, so it can be read with get_blob, downloaded with create_download_url or

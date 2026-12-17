@@ -6,7 +6,7 @@ use GO;
 use GO\Base\Db\FindParams;
 use GO\Files\Model\Folder;
 use GO\Files\Model\SharedRootFolder;
-use go\modules\business\mcp\tool\ToolError;
+use go\modules\community\mcp\tool\ToolError;
 
 /**
  * List the folders the user starts from, or the folders and files in a folder

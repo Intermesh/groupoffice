@@ -4,7 +4,7 @@ namespace GO\Email\Mcp;
 
 use go\core\fs\Blob;
 use go\core\fs\File;
-use go\modules\business\mcp\tool\ToolError;
+use go\modules\community\mcp\tool\ToolError;
 
 /**
  * Save an attachment of a linked e-mail as a blob, so it can be read with get_blob, downloaded with

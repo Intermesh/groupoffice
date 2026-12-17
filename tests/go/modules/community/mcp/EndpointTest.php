@@ -1,5 +1,5 @@
 <?php
-namespace go\modules\business\mcp;
+namespace go\modules\community\mcp;
 
 use go\core\auth\TemporaryState;
 use go\core\model\User;
@@ -9,7 +9,7 @@ use PHPUnit\Framework\TestCase;
 require_once __DIR__ . '/McpFixtureTrait.php';
 
 /**
- * The endpoint only serves licensed installations, valid keys of enabled users with access to the module, and no
+ * The endpoint only serves valid keys of enabled users with access to the module, and no
  * requests from other web pages.
  */
 class EndpointTest extends TestCase
@@ -47,19 +47,13 @@ class EndpointTest extends TestCase
 	}
 
 	/**
-	 * An endpoint that is licensed and lets the user use the module, unless told otherwise. Without a license nobody
-	 * may use the module in the tests.
+	 * An endpoint that lets the user use the module, unless told otherwise
 	 */
-	private function endpoint(bool $licensed = true, bool $mayUseModule = true): Endpoint
+	private function endpoint(bool $mayUseModule = true): Endpoint
 	{
-		return new class($licensed, $mayUseModule) extends Endpoint {
-			public function __construct(private bool $licensed, private bool $mayUse)
+		return new class($mayUseModule) extends Endpoint {
+			public function __construct(private bool $mayUse)
 			{
-			}
-
-			protected function isLicensed(): bool
-			{
-				return $this->licensed;
 			}
 
 			protected function mayUseModule(int $userId): bool
@@ -90,17 +84,6 @@ class EndpointTest extends TestCase
 		$this->assertEquals('2025-11-25', $response['body']['result']['protocolVersion']);
 		$this->assertEquals(self::$mcpUser->id, go()->getAuthState()->getUserId());
 		$this->assertNotNull(\go\core\mail\Mailer::$sendingDisabled, 'an AI assistant may not send e-mail');
-	}
-
-	public function testUnlicensedModuleIsRefused(): void
-	{
-		// The real check: there is no license in the tests
-		$response = $this->initialize(new Endpoint(), self::$token);
-		$this->assertEquals(403, $response['status']);
-
-		$response = $this->initialize($this->endpoint(false), self::$token);
-		$this->assertEquals(403, $response['status']);
-		$this->assertNotEquals(self::$mcpUser->id, go()->getAuthState()->getUserId());
 	}
 
 	public function testMissingOrInvalidKeyIsUnauthorized(): void
@@ -139,7 +122,7 @@ class EndpointTest extends TestCase
 
 	public function testUserWithoutModuleAccessIsRefused(): void
 	{
-		$response = $this->initialize($this->endpoint(true, false), self::$token);
+		$response = $this->initialize($this->endpoint(false), self::$token);
 
 		$this->assertEquals(403, $response['status']);
 		$this->assertNotEquals(self::$mcpUser->id, go()->getAuthState()->getUserId());

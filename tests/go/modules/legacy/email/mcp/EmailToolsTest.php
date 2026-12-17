@@ -17,14 +17,14 @@ use GO\Email\Mcp\Link;
 use GO\Email\Mcp\Query;
 use GO\Email\Model\Account;
 use GO\Email\Util\AutoLinkTags;
-use go\modules\business\mcp\model\McpKey;
-use go\modules\business\mcp\model\McpKeyEntity;
-use go\modules\business\mcp\Server;
-use go\modules\business\mcp\tool\ToolError;
+use go\modules\community\mcp\model\McpKey;
+use go\modules\community\mcp\model\McpKeyEntity;
+use go\modules\community\mcp\Server;
+use go\modules\community\mcp\tool\ToolError;
 use PHPUnit\Framework\TestCase;
 
 require_once __DIR__ . '/../fixtures/SharedAccountTrait.php';
-require_once __DIR__ . '/../../../business/mcp/McpFixtureTrait.php';
+require_once __DIR__ . '/../../../community/mcp/McpFixtureTrait.php';
 require_once __DIR__ . '/../../../business/fixtures/ModuleTablesTrait.php';
 
 /**
@@ -35,7 +35,7 @@ require_once __DIR__ . '/../../../business/fixtures/ModuleTablesTrait.php';
 class EmailToolsTest extends TestCase
 {
 	use SharedAccountTrait;
-	use \go\modules\business\mcp\McpFixtureTrait;
+	use \go\modules\community\mcp\McpFixtureTrait;
 	use \go\modules\business\ModuleTablesTrait;
 
 	public static function setUpBeforeClass(): void

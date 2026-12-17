@@ -1,12 +1,12 @@
 <?php
-namespace go\modules\business\mcp\tool;
+namespace go\modules\community\mcp\tool;
 
 use go\core\auth\TemporaryState;
 use go\core\fs\Blob;
 use go\core\model\User;
-use go\modules\business\mcp\McpFixtureTrait;
-use go\modules\business\mcp\model\McpKey;
-use go\modules\business\mcp\Server;
+use go\modules\community\mcp\McpFixtureTrait;
+use go\modules\community\mcp\model\McpKey;
+use go\modules\community\mcp\Server;
 use PHPUnit\Framework\TestCase;
 
 require_once __DIR__ . '/../McpFixtureTrait.php';

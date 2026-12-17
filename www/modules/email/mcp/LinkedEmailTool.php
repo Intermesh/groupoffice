@@ -7,8 +7,8 @@ use GO\Email\Model\SavedMessage;
 use go\core\model\Link as CoreLink;
 use GO\Savemailas\Model\LinkedEmail;
 use GO\Savemailas\SavemailasModule;
-use go\modules\business\mcp\model\McpKey;
-use go\modules\business\mcp\tool\ToolError;
+use go\modules\community\mcp\model\McpKey;
+use go\modules\community\mcp\tool\ToolError;
 
 /**
  * Base of the tools that read a linked e-mail: a copy of a message that is stored with an item, like a task or contact

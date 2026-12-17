@@ -21,9 +21,9 @@ use go\modules\community\documentserver\model\EditSession;
 use go\modules\community\documentserver\model\Settings;
 use go\modules\community\documentserver\model\VersionAuthor;
 use go\modules\community\documentserver\Module;
-use go\modules\business\mcp\model\McpKey;
-use go\modules\business\mcp\model\McpKeyEntity;
-use go\modules\business\mcp\tool\ToolError;
+use go\modules\community\mcp\model\McpKey;
+use go\modules\community\mcp\model\McpKeyEntity;
+use go\modules\community\mcp\tool\ToolError;
 use go\modules\business\ModuleTablesTrait;
 use PHPUnit\Framework\TestCase;
 
@@ -249,10 +249,10 @@ class AgentServiceTest extends TestCase
 			self::$plugins = (bool) Settings::get()->customizationPlugins;
 
 			// For the tools, which use keys of the MCP module
-			$mcpSql = go()->getEnvironment()->getInstallPath() . '/go/modules/business/mcp/install/install.sql';
+			$mcpSql = go()->getEnvironment()->getInstallPath() . '/go/modules/community/mcp/install/install.sql';
 			if (is_file($mcpSql)) {
 				self::actAs(User::ID_SUPER_ADMIN);
-				self::installModuleTables('business', 'mcp', $mcpSql);
+				self::installModuleTables('community', 'mcp', $mcpSql);
 			}
 		} catch (\Throwable $e) {
 			self::tearDownAfterClass();
@@ -959,9 +959,20 @@ class AgentServiceTest extends TestCase
 	 */
 	public function testNotAvailableWithoutTheMcpModule(): void
 	{
-		self::actAs((int) self::$writer->id);
-		$this->assertFalse(\go\core\model\Module::isAvailableFor('business', 'mcp'));
-		$this->assertFalse(AgentService::isAvailable());
+		// After the installation only the group "Internal" may use the MCP module
+		self::actAs(User::ID_SUPER_ADMIN);
+		$user = self::createUser('dsanomcp');
+		$user->groups = [\go\core\model\Group::ID_EVERYONE, $user->getPersonalGroup()->id];
+		$this->assertTrue($user->save(), $user->getValidationErrorsAsString());
+
+		try {
+			self::actAs((int) $user->id);
+			$this->assertFalse(\go\core\model\Module::isAvailableFor('community', 'mcp'));
+			$this->assertFalse(AgentService::isAvailable());
+		} finally {
+			self::actAs(User::ID_SUPER_ADMIN);
+			User::delete(['id' => $user->id]);
+		}
 	}
 
 	public function testLabelIsCleaned(): void

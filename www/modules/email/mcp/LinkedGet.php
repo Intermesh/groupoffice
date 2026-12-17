@@ -2,7 +2,7 @@
 
 namespace GO\Email\Mcp;
 
-use go\modules\business\mcp\tool\ToolError;
+use go\modules\community\mcp\tool\ToolError;
 
 /**
  * Read a linked e-mail as plain text: a copy of a message that is stored with an item, like a task or contact

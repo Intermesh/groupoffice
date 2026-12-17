@@ -6,7 +6,7 @@ use GO\Base\Model\Acl;
 use go\modules\community\documentserver\agent\AgentError;
 use go\modules\community\documentserver\agent\Images;
 use go\modules\community\documentserver\agent\Operations;
-use go\modules\business\mcp\tool\ToolError;
+use go\modules\community\mcp\tool\ToolError;
 
 /**
  * Change a text document and comment on it, as tracked changes by the assistant

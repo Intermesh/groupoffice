@@ -1,13 +1,13 @@
 <?php
-namespace go\modules\business\mcp\tool;
+namespace go\modules\community\mcp\tool;
 
 use go\core\auth\TemporaryState;
 use go\core\model\Acl;
 use go\core\model\AppPassword;
 use go\core\model\User;
-use go\modules\business\mcp\McpFixtureTrait;
-use go\modules\business\mcp\model\McpKey;
-use go\modules\business\mcp\Server;
+use go\modules\community\mcp\McpFixtureTrait;
+use go\modules\community\mcp\model\McpKey;
+use go\modules\community\mcp\Server;
 use go\modules\community\notes\model\Note;
 use go\modules\community\notes\model\NoteBook;
 use PHPUnit\Framework\TestCase;
@@ -162,7 +162,7 @@ class ToolsTest extends TestCase
 		$describe = \Closure::bind(function (array $defs) {
 			$defs['Doc'] = self::withoutReadOnlyRefs($defs['Doc']);
 			return self::reachableDefs($defs, ['Doc'], []);
-		}, null, \go\modules\business\mcp\tool\DescribeEntity::class);
+		}, null, \go\modules\community\mcp\tool\DescribeEntity::class);
 		$result = $describe($defs);
 
 		$this->assertEqualsCanonicalizing(['Doc', 'Item', 'Article'], array_keys($result));

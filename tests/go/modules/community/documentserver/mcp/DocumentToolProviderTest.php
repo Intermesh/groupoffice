@@ -8,13 +8,13 @@ use go\core\util\ActiveItem;
 use GO\Files\FilesModule;
 use GO\Files\Mcp\FilesToolProvider;
 use GO\Files\Model\Folder;
-use go\modules\business\mcp\model\McpKey;
-use go\modules\business\mcp\Server;
+use go\modules\community\mcp\model\McpKey;
+use go\modules\community\mcp\Server;
 use go\modules\community\documentserver\agent\AgentService;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
-require_once __DIR__ . '/../../../business/mcp/McpFixtureTrait.php';
+require_once __DIR__ . '/../../../community/mcp/McpFixtureTrait.php';
 
 /**
  * The document tools share the "All files" item with the files tools. Whichever module adds its provider first, the
@@ -22,7 +22,7 @@ require_once __DIR__ . '/../../../business/mcp/McpFixtureTrait.php';
  */
 class DocumentToolProviderTest extends TestCase
 {
-	use \go\modules\business\mcp\McpFixtureTrait;
+	use \go\modules\community\mcp\McpFixtureTrait;
 
 	private $authState;
 
@@ -57,7 +57,7 @@ class DocumentToolProviderTest extends TestCase
 	}
 
 	/**
-	 * The documentserver module only adds its provider with a license, which the tests don't have
+	 * The documentserver module only adds its provider when it's available, which it isn't in the tests
 	 */
 	public static function onMcpToolProviders(\go\core\util\ArrayObject $providers): void
 	{
@@ -75,6 +75,8 @@ class DocumentToolProviderTest extends TestCase
 	#[DataProvider('orders')]
 	public function testBothProvidersShareAllFiles(bool $filesFirst): void
 	{
+		// Only the listeners of this test, in its order, not those of the installed modules
+		(new \ReflectionProperty(Listeners::class, 'listeners'))->setValue(Listeners::get(), []);
 		$listeners = [[FilesModule::class, 'onMcpToolProviders'], [self::class, 'onMcpToolProviders']];
 		foreach ($filesFirst ? $listeners : array_reverse($listeners) as [$class, $method]) {
 			Server::on(Server::EVENT_TOOL_PROVIDERS, $class, $method);

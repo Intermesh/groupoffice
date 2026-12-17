@@ -6,7 +6,7 @@ use GO\Base\Model\Acl;
 use go\modules\community\documentserver\agent\AgentError;
 use go\modules\community\documentserver\agent\AgentService;
 use go\modules\community\documentserver\agent\Operations;
-use go\modules\business\mcp\tool\ToolError;
+use go\modules\community\mcp\tool\ToolError;
 
 /**
  * Comment on slides of a presentation. Presentations have no tracked changes, so the assistant doesn't change slides.

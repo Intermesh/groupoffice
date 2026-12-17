@@ -33,7 +33,7 @@ class BlobFindByIdTest extends TestCase
 		'go/modules/community/tasks/convert/VCalendar.php' => [1, 'Stored column of the task'],
 		'go/modules/community/calendar/model/CalendarEvent.php' => [1, 'Stored column of the event'],
 		'go/modules/business/finance/controller/FinanceDocument.php' => [1, 'Stored attachments of the document'],
-		'go/modules/business/mcp/Endpoint.php' => [1, 'Download token, created by CreateDownloadUrl'],
+		'go/modules/community/mcp/Endpoint.php' => [1, 'Download token, created by CreateDownloadUrl'],
 		'promodules/documenttemplates/controller/DocumentController.php' => [1, 'Stored photo of the contact'],
 		'promodules/tickets/controller/SiteController.php' => [1, 'Avatar, readable by every user'],
 		'go/modules/community/files/service/LegacyFilesService.php' => [1, 'Pre-hashed blob of a file, after the read check on the file'],

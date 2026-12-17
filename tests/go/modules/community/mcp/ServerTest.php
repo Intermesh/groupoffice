@@ -1,8 +1,8 @@
 <?php
-namespace go\modules\business\mcp;
+namespace go\modules\community\mcp;
 
 use go\core\auth\TemporaryState;
-use go\modules\business\mcp\model\McpKey;
+use go\modules\community\mcp\model\McpKey;
 use PHPUnit\Framework\TestCase;
 
 require_once __DIR__ . '/McpFixtureTrait.php';

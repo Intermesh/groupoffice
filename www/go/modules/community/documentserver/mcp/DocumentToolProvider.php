@@ -7,9 +7,9 @@ use GO\Files\Mcp\FilesToolProvider;
 use GO\Files\Model\File;
 use GO\Files\Model\Folder;
 use go\core\orm\EntityType;
-use go\modules\business\mcp\ActiveItemProvider;
-use go\modules\business\mcp\model\McpKey;
-use go\modules\business\mcp\ToolProvider;
+use go\modules\community\mcp\ActiveItemProvider;
+use go\modules\community\mcp\model\McpKey;
+use go\modules\community\mcp\ToolProvider;
 use go\modules\community\documentserver\agent\AgentService;
 
 /**

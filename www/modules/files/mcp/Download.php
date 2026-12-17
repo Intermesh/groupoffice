@@ -2,7 +2,7 @@
 
 namespace GO\Files\Mcp;
 
-use go\modules\business\mcp\tool\ToolError;
+use go\modules\community\mcp\tool\ToolError;
 
 /**
  * Download a file: it's stored as a blob, which get_blob reads

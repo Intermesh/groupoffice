@@ -5,7 +5,7 @@ namespace GO\Email\Mcp;
 use GO\Base\Mail\Exception\ImapTimeLimitException;
 use GO\Base\Mail\Imap;
 use GO\Email\Model\ImapMessage;
-use go\modules\business\mcp\tool\ToolError;
+use go\modules\community\mcp\tool\ToolError;
 
 /**
  * Search the messages of a folder

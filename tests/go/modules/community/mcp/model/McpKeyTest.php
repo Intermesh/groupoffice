@@ -1,5 +1,5 @@
 <?php
-namespace go\modules\business\mcp\model;
+namespace go\modules\community\mcp\model;
 
 use go\core\auth\TemporaryState;
 use go\core\model\AppPassword;
@@ -9,12 +9,12 @@ use go\core\model\User;
 use go\core\orm\EntityType;
 use go\core\util\DateTime;
 use go\core\validate\ErrorCode;
-use go\modules\business\mcp\controller\McpKey as McpKeyController;
+use go\modules\community\mcp\controller\McpKey as McpKeyController;
 use go\modules\business\ModuleTablesTrait;
 use go\modules\community\notes\model\Note;
 use PHPUnit\Framework\TestCase;
 
-require_once __DIR__ . '/../../fixtures/ModuleTablesTrait.php';
+require_once __DIR__ . '/../../../business/fixtures/ModuleTablesTrait.php';
 
 /**
  * An MCP key gives an AI client access to the picked entities of its owner. The token is shown once, isn't a core
@@ -33,7 +33,7 @@ class McpKeyTest extends TestCase
 		$authState = go()->getAuthState();
 		go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
 		try {
-			self::installModuleTables('business', 'mcp', go()->getEnvironment()->getInstallPath() . '/go/modules/business/mcp/install/install.sql');
+			self::installModuleTables('community', 'mcp', go()->getEnvironment()->getInstallPath() . '/go/modules/community/mcp/install/install.sql');
 			self::$owner = self::createUser('mcpowner');
 			self::$other = self::createUser('mcpother');
 		} catch (\Throwable $e) {
@@ -88,7 +88,7 @@ class McpKeyTest extends TestCase
 	}
 
 	/**
-	 * Without a license the module is only available to administrators, so the constructor is skipped as if the user may
+	 * The constructor checks the module permission of the logged-in user. It is skipped as if the user may
 	 * use the module.
 	 */
 	private function controller(): McpKeyController

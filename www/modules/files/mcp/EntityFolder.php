@@ -9,7 +9,7 @@ use GO\Files\Model\Folder;
 use go\core\exception\Forbidden;
 use go\core\orm\Entity;
 use go\core\orm\EntityType;
-use go\modules\business\mcp\tool\ToolError;
+use go\modules\community\mcp\tool\ToolError;
 
 /**
  * The files folder of an item, like a project or contact

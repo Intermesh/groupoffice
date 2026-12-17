@@ -6,7 +6,7 @@ use GO\Files\Model\File;
 use GO\Files\Model\Folder;
 use go\core\model\Acl;
 use go\core\util\StringUtil;
-use go\modules\business\mcp\tool\ToolError;
+use go\modules\community\mcp\tool\ToolError;
 
 /**
  * Search files and folders by the words in their name and path

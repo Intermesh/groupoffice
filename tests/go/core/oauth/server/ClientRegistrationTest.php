@@ -66,8 +66,18 @@ class ClientRegistrationTest extends TestCase
 		];
 	}
 
+	/**
+	 * Remove all listeners, also those of installed modules like the "mcp" scope of the MCP module. tearDown() loads
+	 * them again.
+	 */
+	private static function withoutModuleListeners(): void
+	{
+		(new \ReflectionProperty(Listeners::class, 'listeners'))->setValue(Listeners::get(), []);
+	}
+
 	public function testNotAllowedWithoutModuleScope(): void
 	{
+		self::withoutModuleListeners();
 		$this->serveDocument($this->validDocument());
 
 		$this->assertFalse(ClientRegistration::isAllowed());
@@ -248,7 +258,7 @@ class ClientRegistrationTest extends TestCase
 		$response = ClientRegistration::register(['redirect_uris' => ['https://assistant.example.com/callback']]);
 
 		// The module is uninstalled or its license expired
-		Listeners::get()->clear();
+		self::withoutModuleListeners();
 
 		$this->assertNull((new ClientRepository())->getClientEntity($response['client_id']));
 	}

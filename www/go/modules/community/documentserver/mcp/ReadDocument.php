@@ -3,7 +3,7 @@
 namespace go\modules\community\documentserver\mcp;
 
 use go\modules\community\documentserver\agent\AgentError;
-use go\modules\business\mcp\tool\ToolError;
+use go\modules\community\mcp\tool\ToolError;
 
 /**
  * Read a text document like the editor shows it, with the changes that aren't saved yet

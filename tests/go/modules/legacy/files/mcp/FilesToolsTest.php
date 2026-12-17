@@ -12,15 +12,15 @@ use GO\Files\Mcp\FileContent;
 use GO\Files\Mcp\FilesToolProvider;
 use GO\Files\Model\File;
 use GO\Files\Model\Folder;
-use go\modules\business\mcp\model\McpKey;
-use go\modules\business\mcp\model\McpKeyEntity;
-use go\modules\business\mcp\Server;
-use go\modules\business\mcp\tool\ToolError;
+use go\modules\community\mcp\model\McpKey;
+use go\modules\community\mcp\model\McpKeyEntity;
+use go\modules\community\mcp\Server;
+use go\modules\community\mcp\tool\ToolError;
 use go\modules\community\addressbook\model\AddressBook;
 use go\modules\community\addressbook\model\Contact;
 use PHPUnit\Framework\TestCase;
 
-require_once __DIR__ . '/../../../business/mcp/McpFixtureTrait.php';
+require_once __DIR__ . '/../../../community/mcp/McpFixtureTrait.php';
 
 /**
  * The files tools of the MCP server only work when files are picked for the key, and only with the permissions of the
@@ -28,7 +28,7 @@ require_once __DIR__ . '/../../../business/mcp/McpFixtureTrait.php';
  */
 class FilesToolsTest extends TestCase
 {
-	use \go\modules\business\mcp\McpFixtureTrait;
+	use \go\modules\community\mcp\McpFixtureTrait;
 
 	private static User $owner;
 

@@ -5,7 +5,7 @@ namespace GO\Files\Mcp;
 use GO\Base\Model\Acl;
 use GO\Files\Model\File;
 use go\core\fs\Blob;
-use go\modules\business\mcp\tool\ToolError;
+use go\modules\community\mcp\tool\ToolError;
 
 /**
  * Save a blob, like one of create_blob or get_blob, as a file in a folder

@@ -1,5 +1,5 @@
 <?php
-namespace go\modules\business\mcp;
+namespace go\modules\community\mcp;
 
 use go\core\auth\TemporaryState;
 use go\core\event\Listeners;
@@ -9,7 +9,7 @@ use go\core\model\User;
 use go\core\oauth\server\ClientRegistration;
 use go\core\oauth\server\OAuthServer;
 use go\core\util\ArrayObject;
-use go\modules\business\mcp\model\McpKey;
+use go\modules\community\mcp\model\McpKey;
 use go\modules\community\notes\model\Note;
 use GuzzleHttp\Psr7\Response;
 use GuzzleHttp\Psr7\ServerRequest;
@@ -36,7 +36,7 @@ class OAuthTest extends TestCase
 	private static OauthClient $client;
 
 	/**
-	 * Offers the "mcp" scope. The real listener only does that with a license, which the tests don't have.
+	 * Offers the "mcp" scope, also when the module isn't installed in the test database
 	 */
 	public static function addScope(ArrayObject $scopes): void
 	{
@@ -136,18 +136,13 @@ class OAuthTest extends TestCase
 	}
 
 	/**
-	 * A licensed endpoint that lets the user use the module and validates tokens with the test key
+	 * An endpoint that lets the user use the module and validates tokens with the test key
 	 */
 	private function endpoint(): Endpoint
 	{
 		return new class(self::$publicKeyPath) extends Endpoint {
 			public function __construct(private string $publicKeyPath)
 			{
-			}
-
-			protected function isLicensed(): bool
-			{
-				return true;
 			}
 
 			protected function mayUseModule(int $userId): bool
@@ -173,17 +168,45 @@ class OAuthTest extends TestCase
 	{
 		$metadata = OAuth::protectedResourceMetadata();
 
-		$this->assertStringEndsWith('/api/page.php/business/mcp/mcp', $metadata['resource']);
+		$this->assertStringEndsWith('/api/page.php/community/mcp/mcp', $metadata['resource']);
 		$this->assertSame([\go\core\oauth\server\IdTokenResponse::issuer()], $metadata['authorization_servers']);
 		$this->assertSame(['mcp'], $metadata['scopes_supported']);
 	}
 
-	public function testScopeIsOnlyOfferedWithLicense(): void
+	public function testScopeIsOfferedWhenTheModuleIsAvailable(): void
 	{
 		Listeners::get()->clear(); // only the listeners of the installed modules
 
-		// A fresh install has no license, but the upgrade test database has one for "groupoffice-pro"
-		$this->assertSame(Module::get()->isLicensed(), array_key_exists(OAuth::SCOPE, OAuthServer::moduleScopes()));
+		$this->assertSame(Module::get()->isAvailable(), array_key_exists(OAuth::SCOPE, OAuthServer::moduleScopes()));
+	}
+
+	/**
+	 * Assistants that were connected before the module moved from business to community keep using the old URLs
+	 */
+	public function testOldUrlsOfTheBusinessModuleStillWork(): void
+	{
+		$this->assertSame(Module::class, \go\core\Module::findClassForRequest('business', 'mcp'));
+
+		// Tokens may be requested for the old URL
+		OAuthServer::validateResource(OAuth::resource());
+		OAuthServer::validateResource(str_replace('/community/mcp/', '/business/mcp/', OAuth::resource()));
+
+		// The metadata of the old URL names the old URL as the resource (RFC 9728)
+		$pathInfo = $_SERVER['PATH_INFO'] ?? null;
+		$_SERVER['PATH_INFO'] = '/business/mcp/protectedResource';
+		try {
+			$this->assertStringEndsWith('/api/page.php/business/mcp/mcp', OAuth::protectedResourceMetadata()['resource']);
+			$this->assertStringEndsWith('/api/page.php/business/mcp/protectedResource', OAuth::metadataUrl());
+		} finally {
+			if (isset($pathInfo)) {
+				$_SERVER['PATH_INFO'] = $pathInfo;
+			} else {
+				unset($_SERVER['PATH_INFO']);
+			}
+		}
+
+		$this->expectException(OAuthServerException::class);
+		OAuthServer::validateResource(str_replace('/community/mcp/', '/business/other/', OAuth::resource()));
 	}
 
 	public function testUnauthorizedResponseLinksToTheMetadata(): void
@@ -273,9 +296,22 @@ class OAuthTest extends TestCase
 		$server = OAuthServer::authorizationServer(self::$privateKeyPath);
 		$authRequest = OAuthServer::validateAuthorizationRequest($server, $this->authorizationRequest(OAuth::SCOPE));
 
-		// Without a license only administrators may use the module
-		$this->expectException(OAuthServerException::class);
-		OAuth::onConsent($authRequest, (int) self::$mcpUser->id, ['mcp' => ['entities' => [(string) Note::entityType()->getId()]]]);
+		// Only the group "Internal" may use the module after the installation
+		$authState = go()->getAuthState();
+		go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
+		$user = self::createMcpUser('noaccess');
+		$user->groups = [\go\core\model\Group::ID_EVERYONE, $user->getPersonalGroup()->id];
+		$this->assertTrue($user->save(), $user->getValidationErrorsAsString());
+		go()->setAuthState($authState);
+
+		try {
+			$this->expectException(OAuthServerException::class);
+			OAuth::onConsent($authRequest, (int) $user->id, ['mcp' => ['entities' => [(string) Note::entityType()->getId()]]]);
+		} finally {
+			go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
+			User::delete(['id' => $user->id]);
+			go()->setAuthState($authState);
+		}
 	}
 
 	public function testApprovingAgainUpdatesTheKey(): void

@@ -5,7 +5,7 @@ namespace go\modules\community\documentserver\mcp;
 use go\modules\community\documentserver\agent\AgentError;
 use go\modules\community\documentserver\agent\AgentService;
 use go\modules\community\documentserver\agent\SpreadsheetOperations;
-use go\modules\business\mcp\tool\ToolError;
+use go\modules\community\mcp\tool\ToolError;
 
 /**
  * Read the cells and comments of a spreadsheet like the editor shows it, with the changes that aren't saved yet

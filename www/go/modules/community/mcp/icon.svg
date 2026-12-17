@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="336" height="336" viewBox="0 0 336 336" xmlns="http://www.w3.org/2000/svg">
+	<title>MCP server</title>
+	<!-- Antenna -->
+	<rect x="160" y="34" width="16" height="54" rx="8" fill="#545B6E"/>
+	<circle cx="168" cy="34" r="22" fill="#F25366"/>
+	<!-- Ears -->
+	<rect x="10" y="150" width="40" height="76" rx="16" fill="#545B6E"/>
+	<rect x="286" y="150" width="40" height="76" rx="16" fill="#545B6E"/>
+	<!-- Head with face -->
+	<rect x="34" y="84" width="268" height="212" rx="52" fill="#F25366"/>
+	<rect x="62" y="112" width="212" height="156" rx="34" fill="#EEEEEE"/>
+	<!-- Eyes and mouth -->
+	<circle cx="126" cy="176" r="22" fill="#545B6E"/>
+	<circle cx="210" cy="176" r="22" fill="#545B6E"/>
+	<rect x="128" y="226" width="80" height="14" rx="7" fill="#545B6E"/>
+	<!-- Plug badge: connected to GroupOffice -->
+	<circle cx="268" cy="268" r="64" fill="#45C3A1"/>
+	<rect x="250" y="226" width="12" height="28" rx="6" fill="#EEEEEE"/>
+	<rect x="274" y="226" width="12" height="28" rx="6" fill="#EEEEEE"/>
+	<path d="M236 248 h64 v16 a32 32 0 0 1 -32 32 a32 32 0 0 1 -32 -32 z" fill="#EEEEEE"/>
+	<rect x="262" y="290" width="12" height="22" rx="6" fill="#EEEEEE"/>
+</svg>

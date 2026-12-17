@@ -7,17 +7,17 @@ use PHPUnit\Framework\TestCase;
 class ClassFinderTest extends TestCase
 {
 	/**
-	 * The documentserver module is a community module with tools for the MCP server, which is a business module. Its
-	 * tools extend encoded classes, which end PHP when they're loaded without a SourceGuardian loader.
+	 * The documentserver module has tools for the MCP server. They extend classes of the MCP module, so they're skipped
+	 * when that module isn't available.
 	 *
-	 * Runs in another process, because this one already loaded the business classes.
+	 * Runs in another process, because this one already loaded the MCP classes.
 	 */
 	public function testSkipsNamespacesOfUnavailableModules(): void
 	{
-		$script = __DIR__ . '/fixtures/findClassesWithoutBusiness.php';
+		$script = __DIR__ . '/fixtures/findClassesWithoutMcp.php';
 		$output = (string) shell_exec(escapeshellarg(PHP_BINARY) . ' -d xdebug.mode=off ' . escapeshellarg($script) . ' 2>&1');
 
-		$this->assertStringNotContainsString('Loaded encoded class', $output);
+		$this->assertStringNotContainsString('Loaded class', $output);
 		$classes = explode("\n", $output);
 		$this->assertContains('go\\modules\\community\\documentserver\\Module', $classes);
 		$this->assertContains('go\\modules\\community\\documentserver\\agent\\AgentService', $classes);
@@ -26,7 +26,7 @@ class ClassFinderTest extends TestCase
 
 	public function testFindsNamespacesOfAvailableModules(): void
 	{
-		if (!class_exists(\go\modules\business\mcp\Module::class) || !\go\modules\business\mcp\Module::get()->isAvailable()) {
+		if (!\go\modules\community\mcp\Module::get()->isAvailable()) {
 			$this->markTestSkipped('The MCP server module isn\'t available');
 		}
 

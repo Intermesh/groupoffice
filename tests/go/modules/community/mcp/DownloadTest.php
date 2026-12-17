@@ -1,12 +1,12 @@
 <?php
-namespace go\modules\business\mcp;
+namespace go\modules\community\mcp;
 
 use go\core\auth\TemporaryState;
 use go\core\fs\Blob;
 use go\core\model\User;
-use go\modules\business\mcp\model\DownloadToken;
-use go\modules\business\mcp\model\McpKey;
-use go\modules\business\mcp\tool\CreateBlob;
+use go\modules\community\mcp\model\DownloadToken;
+use go\modules\community\mcp\model\McpKey;
+use go\modules\community\mcp\tool\CreateBlob;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -58,16 +58,11 @@ class DownloadTest extends TestCase
 		Blob::delete(['id' => $this->blobId]);
 	}
 
-	private function endpoint(bool $licensed = true, bool $mayUseModule = true): Endpoint
+	private function endpoint(bool $mayUseModule = true): Endpoint
 	{
-		return new class($licensed, $mayUseModule) extends Endpoint {
-			public function __construct(private bool $licensed, private bool $mayUse)
+		return new class($mayUseModule) extends Endpoint {
+			public function __construct(private bool $mayUse)
 			{
-			}
-
-			protected function isLicensed(): bool
-			{
-				return $this->licensed;
 			}
 
 			protected function mayUseModule(int $userId): bool
@@ -124,8 +119,7 @@ class DownloadTest extends TestCase
 
 	public function testGuardsOfTheEndpoint(): void
 	{
-		$this->assertSame(403, $this->download($this->token(), $this->endpoint(false))['status'], 'Not licensed');
-		$this->assertSame(403, $this->download($this->token(), $this->endpoint(true, false))['status'], 'No access to the module');
+		$this->assertSame(403, $this->download($this->token(), $this->endpoint(false))['status'], 'No access to the module');
 		$this->assertSame(403, $this->download($this->token(), null, ['origin' => 'https://evil.example.com'])['status'], 'Other web pages');
 		$this->assertSame(405, $this->endpoint()->download('POST', $this->token(), [])['status']);
 	}
@@ -180,7 +174,7 @@ class DownloadTest extends TestCase
 		$this->assertSame('application/pdf', $data['type']);
 		$this->assertSame(strlen($this->content), $data['size']);
 		$this->assertSame(hash('sha256', $this->content), $data['sha256']);
-		$this->assertMatchesRegularExpression('~/api/page\.php/business/mcp/download/[a-f0-9]{64}$~', $data['url']);
+		$this->assertMatchesRegularExpression('~/api/page\.php/community/mcp/download/[a-f0-9]{64}$~', $data['url']);
 		$this->assertStringContainsString($data['url'], $data['command']);
 
 		$download = $this->download(basename($data['url']));
