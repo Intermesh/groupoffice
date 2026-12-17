@@ -247,13 +247,20 @@ abstract class AclItemEntity extends AclEntity {
 		} else
 		{
 			//otherwise this must hold the aclId column
-			$aclColumn = $cls::getMapping()->getColumn('aclId');
+			$aclColumn = $cls::getMapping()->getColumn($cls::$aclColumnName);
 			if(!$aclColumn) {
 				throw new Exception("Column 'aclId' is required for AclEntity '$cls'");
 			}
 			
 			return $aclColumn->table->getAlias();
 		}
+	}
+
+	public static function getAclEntityColumnName(): string
+	{
+		/** @var class-string<AclEntity> $cls */
+		$cls = static::aclEntityClass();
+		return $cls::getAclEntityColumnName();
 	}
 
 	private static $aclEntityCache = [];

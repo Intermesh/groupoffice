@@ -135,7 +135,7 @@ abstract class AclOwnerEntity extends AclEntity {
 
 		$tableAlias = $query->getTableAlias();
 
-		$records = $changes->select(static::buildPrimaryKeySelect($query, static::class) .' as entityId, '.$tableAlias.'.aclId, "1" as destroyed');
+		$records = $changes->select(static::buildPrimaryKeySelect($query, static::class) .' as entityId, '.$tableAlias.'.' . static::$aclColumnName . ' AS aclId, "1" as destroyed');
 		return static::entityType()->changes($records);
 	}
 
@@ -229,6 +229,11 @@ abstract class AclOwnerEntity extends AclEntity {
 	public static function getAclEntityTableAlias() {
 		/** @noinspection PhpPossiblePolymorphicInvocationInspection */
 		return static::getMapping()->getColumn(static::$aclColumnName)->table->getAlias();
+	}
+
+	public static function getAclEntityColumnName(): string
+	{
+		return static::$aclColumnName;
 	}
 
 	/**

@@ -133,9 +133,9 @@ abstract class AclEntity extends Entity {
 		$query = static::find()
 						->calcFoundRows()
 						->fetchMode(PDO::FETCH_ASSOC)
-						->select($aclTableAlias . '.aclId')
+						->select($aclTableAlias . '.' . static::getAclEntityColumnName() . ' AS aclId')
 						->select(static::getPrimaryKey(true), true)
-						->where($aclTableAlias . '.aclId', 'in', $changedAcls)
+						->where($aclTableAlias . '.' . static::getAclEntityColumnName(), 'in', $changedAcls)
 						->offset($states[2]['offset'])
 						->limit($maxChanges + 1);
 
@@ -208,5 +208,15 @@ abstract class AclEntity extends Entity {
 	 * Get the table alias holding the aclId
 	 */
 	abstract public static function getAclEntityTableAlias();
+
+	/**
+	 * Get the name of the ACL column in the table of {@see getAclEntityTableAlias()}
+	 *
+	 * @return string
+	 */
+	public static function getAclEntityColumnName(): string
+	{
+		return 'aclId';
+	}
 	
 }
