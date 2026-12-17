@@ -511,6 +511,18 @@ class PHPMailer extends \PHPMailer\PHPMailer\PHPMailer {
 	}
 
 	/**
+	 * Remove a header field, with its folded lines, from a MIME header
+	 *
+	 * @param string $header The header of a message, without the empty line after it
+	 * @param string $name eg. "Bcc"
+	 */
+	public static function removeHeader(string $header, string $name): string
+	{
+		// a field continues on lines that start with a space or tab (RFC 5322 folding)
+		return preg_replace('/^' . preg_quote($name, '/') . ':.*(?:\r?\n[ \t].*)*(?:\r?\n|\z)/mi', '', $header);
+	}
+
+	/**
 	 * Send raw mime message
 	 *
 	 * @param string $mime
@@ -524,7 +536,8 @@ class PHPMailer extends \PHPMailer\PHPMailer\PHPMailer {
 			throw new \Exception("Can't find headers");
 		}
 
-		$this->MIMEHeader = substr($mime, 0, $headerEndPos);
+		// the Bcc recipients are added below, but the header must not reach the other recipients
+		$this->MIMEHeader = self::removeHeader(substr($mime, 0, $headerEndPos), 'Bcc');
 		$this->MIMEBody = trim(substr($mime, $headerEndPos));
 
 
