@@ -267,13 +267,15 @@ final class AccountSync
 		$this->index->flush();
 
 		$complete = true;
+		$synced = 0;
 		// the inbox first
 		uasort($rows, fn(array $a, array $b) => ($a['row']['role'] === 'inbox' ? 0 : 1) <=> ($b['row']['role'] === 'inbox' ? 0 : 1));
 		foreach ($rows as ['row' => $row, 'imap' => $imap]) {
 			if ($row['noSelect'] || !$this->needsSync($row, $imap, $condStore)) {
 				continue;
 			}
-			if (microtime(true) > $deadline) {
+			// at least one mailbox per run, so every run makes progress
+			if ($synced++ > 0 && microtime(true) > $deadline) {
 				return false;
 			}
 
