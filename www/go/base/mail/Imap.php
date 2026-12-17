@@ -153,13 +153,23 @@ class Imap extends ImapBodyStruct
 		$remote = $this->ssl ? 'ssl://' : '';
 		$remote .= $this->server . ":" . $this->port;
 
-		$this->handle = stream_socket_client($remote, $errorno, $errorstr, 10, STREAM_CLIENT_CONNECT, $streamContext);
+		$connectTimeout = 10;
+		$start = microtime(true);
+		// suppress the warning, the error handler would turn it into an exception with an unclear PHP message
+		$this->handle = @stream_socket_client($remote, $errorno, $errorstr, $connectTimeout, STREAM_CLIENT_CONNECT, $streamContext);
 		if (!is_resource($this->handle)) {
-			throw new \Exception('Failed to open socket #' . $errorno . '. ' . $errorstr);
+			$this->handle = false;
+			$this->throwConnectError($errorno, $errorstr, microtime(true) - $start >= $connectTimeout, $connectTimeout);
 		}
 		stream_set_timeout($this->handle, $this->timeout);
 //		$this->metadata = stream_get_meta_data($this->handle); // for debugging purposes
-		$greeting = trim(fgets($this->handle, 8192));
+		$greeting = fgets($this->handle, 8192);
+		if ($greeting === false) {
+			$timedOut = stream_get_meta_data($this->handle)['timed_out'];
+			$this->closeSocket();
+			$this->throwNoGreeting($timedOut);
+		}
+		$greeting = trim($greeting);
 //		$this->handleGreeting($greeting);
 		if (self::$debug && $greeting) {
 			go()->debug('S: ' . $greeting);
@@ -176,6 +186,57 @@ class Imap extends ImapBodyStruct
 			$this->closeSocket();
 		}
 		return $authed;
+	}
+
+	/**
+	 * Throw a clear error when the connection to the IMAP server could not be opened
+	 *
+	 * @param int $errorNo The error number of stream_socket_client()
+	 * @param string $error The error message of stream_socket_client()
+	 * @param bool $timedOut The connection attempt took the full timeout
+	 * @param int $timeout The seconds that were waited
+	 * @throws ImapNoResponseException
+	 */
+	private function throwConnectError(int $errorNo, string $error, bool $timedOut, int $timeout): never
+	{
+		ErrorHandler::log("IMAP CONNECT FAILED to " . $this->server . ':' . $this->port . ($this->ssl ? ' (SSL)' : '') . ': #' . $errorNo . ' ' . $error);
+
+		if ($timedOut) {
+			throw new ImapNoResponseException(strtr(
+				go()->t("Couldn't connect to the IMAP server {server} on port {port} within {seconds} seconds. Check the host name and port of the e-mail account or try again later."),
+				['{server}' => $this->server, '{port}' => $this->port, '{seconds}' => $timeout]
+			));
+		}
+
+		throw new ImapNoResponseException(strtr(
+			go()->t("Couldn't connect to the IMAP server {server} on port {port}: {error}. Check the host name, port and encryption of the e-mail account."),
+			['{server}' => $this->server, '{port}' => $this->port, '{error}' => $error !== '' ? $error : '#' . $errorNo]
+		));
+	}
+
+	/**
+	 * Throw a clear error when the IMAP server accepted the connection but didn't send its greeting
+	 *
+	 * This often means the encryption doesn't match the port, for example no SSL on port 993.
+	 *
+	 * @param bool $timedOut The read timed out
+	 * @throws ImapNoResponseException
+	 */
+	private function throwNoGreeting(bool $timedOut): never
+	{
+		ErrorHandler::log("IMAP NO GREETING from " . $this->server . ':' . $this->port . ($timedOut ? ': timed out after ' . $this->timeout . ' seconds' : ': connection closed'));
+
+		if ($timedOut) {
+			throw new ImapNoResponseException(strtr(
+				go()->t("The IMAP server {server} on port {port} didn't respond within {seconds} seconds. Check the port and encryption of the e-mail account or try again later."),
+				['{server}' => $this->server, '{port}' => $this->port, '{seconds}' => $this->timeout]
+			));
+		}
+
+		throw new ImapNoResponseException(strtr(
+			go()->t("The IMAP server {server} on port {port} closed the connection without a response. Check the port and encryption of the e-mail account or try again later."),
+			['{server}' => $this->server, '{port}' => $this->port]
+		));
 	}
 
 	/**

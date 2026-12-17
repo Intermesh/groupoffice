@@ -240,6 +240,55 @@ class ImapTest extends TestCase {
 		}
 	}
 
+	public function testRefusedConnectionHasClearError()
+	{
+		// take a free port and close it again, so nothing listens on it
+		$srv = stream_socket_server("tcp://127.0.0.1:0");
+		$port = (int) explode(":", stream_socket_get_name($srv, false))[1];
+		fclose($srv);
+
+		$log = ini_set('error_log', '/dev/null');
+		try {
+			$imap = new Imap();
+			try {
+				$imap->connect('127.0.0.1', $port, 'user', 'secret');
+				$this->fail("Connecting to a closed port should fail");
+			} catch (\GO\Base\Mail\Exception\ImapNoResponseException $e) {
+				$this->assertStringContainsString("IMAP server 127.0.0.1 on port " . $port, $e->getMessage());
+				$this->assertStringNotContainsString("stream_socket_client", $e->getMessage());
+			}
+			$this->assertFalse($imap->handle);
+		} finally {
+			ini_set('error_log', $log);
+		}
+	}
+
+	public function testMissingGreetingHasClearError()
+	{
+		// the kernel accepts the connection, but the server never sends a greeting, like plain IMAP on an SSL port
+		$srv = stream_socket_server("tcp://127.0.0.1:0");
+		$port = (int) explode(":", stream_socket_get_name($srv, false))[1];
+
+		$log = ini_set('error_log', '/dev/null');
+		try {
+			$imap = new Imap();
+			$imap->timeout = 1;
+			$imap->loginTimeout = 30;
+			$start = microtime(true);
+			try {
+				$imap->connect('127.0.0.1', $port, 'user', 'secret');
+				$this->fail("Connecting to a server without a greeting should fail");
+			} catch (\GO\Base\Mail\Exception\ImapNoResponseException $e) {
+				$this->assertStringContainsString("didn't respond within 1 seconds", $e->getMessage());
+			}
+			$this->assertLessThan(5, microtime(true) - $start, "It must not wait for the login timeout");
+			$this->assertFalse($imap->handle);
+		} finally {
+			ini_set('error_log', $log);
+			fclose($srv);
+		}
+	}
+
 	public function testResponseTimeLimitStopsSlowCommand()
 	{
 		// Dovecot keeps a slow search going with progress lines, so the stream timeout never passes
