@@ -7,6 +7,7 @@ use go\core\acl\model\AclOwnerEntity;
 use go\core\db\Criteria;
 use go\core\imap\ConnectionSettings;
 use go\core\imap\LoginRefusedException;
+use go\core\mail\SendingAccount;
 use go\core\model\Acl;
 use go\core\model\Module as ModuleModel;
 use go\core\model\User;
@@ -30,7 +31,7 @@ use go\modules\community\oauth2client\model\Oauth2Client;
  *
  * @property \go\modules\community\oauth2client\model\Oauth2Account|null $oauth2_account Added by the oauth2client module
  */
-class EmailAccount extends AclOwnerEntity
+class EmailAccount extends AclOwnerEntity implements SendingAccount
 {
 	/**
 	 * "Delegated" of the old e-mail module: may flag messages and mark them as read
@@ -677,6 +678,11 @@ class EmailAccount extends AclOwnerEntity
 			throw new \go\core\exception\InvalidPropertyValue($property, static::class);
 		}
 		return $encryption;
+	}
+
+	public function getSendingAccountId(): int
+	{
+		return (int) $this->id;
 	}
 
 	/**
