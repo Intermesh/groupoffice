@@ -270,3 +270,15 @@ $updates['202408051549'][] = "alter table em_accounts
 // permissions, so only administrators keep it.
 $updates['202612031200'][] = "UPDATE core_permission SET rights = (rights & ~1) | 2 WHERE rights & 1 AND moduleId = (SELECT id FROM core_module WHERE name = 'email' AND package IS NULL);";
 $updates['202612031200'][] = "UPDATE core_acl_group SET level = 10 WHERE level > 10 AND aclId = (SELECT shadowAclId FROM core_module WHERE name = 'email' AND package IS NULL);";
+
+// The module community/email owns the tables of the accounts and identities now, and this module depends on it. It
+// takes over the entity type "Account" as "EmailAccount" and copies the permissions of this module.
+$updates['202612171200'][] = function() {
+	if (go()->getDbConnection()->selectSingleValue('id')->from('core_module')->where(['package' => 'community', 'name' => 'email'])->single()) {
+		return;
+	}
+	echo "Installing module community/email\n";
+	if (!\go\modules\community\email\Module::get()->install()) {
+		throw new \Exception("Could not install the module community/email");
+	}
+};

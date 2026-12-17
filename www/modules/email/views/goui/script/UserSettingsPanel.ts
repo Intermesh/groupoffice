@@ -82,7 +82,7 @@ export class UserSettingsPanel extends AppSettingsPanel {
 						flex: 1,
 						name: "account_id",
 						displayProperty: "username",
-						dataSource: jmapds("Account")
+						dataSource: jmapds("EmailAccount")
 					})
 				)
 

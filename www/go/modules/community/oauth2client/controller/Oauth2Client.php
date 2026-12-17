@@ -11,7 +11,7 @@ use go\core\http\Exception;
 use go\core\jmap\EntityController;
 use go\core\model\Acl;
 use go\core\webclient\Extjs3;
-use go\modules\community\email\model\Account;
+use go\modules\community\email\model\EmailAccount;
 use go\modules\community\oauth2client\model;
 use go\modules\community\oauth2client\provider\Azure;
 use League\OAuth2\Client\Provider\AbstractProvider;
@@ -199,7 +199,7 @@ final class Oauth2Client extends EntityController
 			}
 		}
 
-		$acct = Account::findById($account->id);
+		$acct = EmailAccount::findById($account->id);
 		if(empty($acct->oauth2_account)) {
 			$acct->oauth2_account = new model\Oauth2Account($acct);
 			$acct->oauth2_account->oauth2ClientId = $client->id;
@@ -226,7 +226,7 @@ final class Oauth2Client extends EntityController
 	private function callbackEmailAccount() {
 		$accountId = $_SESSION['accountId'];
 
-		$acct = Account::findById($accountId);
+		$acct = EmailAccount::findById($accountId);
 		if(!$acct || !$acct->hasPermissionLevel(Acl::LEVEL_WRITE)) {
 			throw new Forbidden();
 		}
@@ -239,7 +239,7 @@ final class Oauth2Client extends EntityController
 		]);
 
 		try {
-			$acct = Account::findById($accountId);
+			$acct = EmailAccount::findById($accountId);
 
 			$acct->oauth2_account->token = $token->getToken();
 			$acct->oauth2_account->expires = $token->getExpires();
@@ -306,7 +306,7 @@ final class Oauth2Client extends EntityController
 	 */
 	public function auth(int $accountId)
 	{
-		$acct = Account::findById($accountId);
+		$acct = EmailAccount::findById($accountId);
 		if(!$acct || !$acct->hasPermissionLevel(Acl::LEVEL_WRITE)) {
 			throw new Forbidden();
 		}
@@ -317,10 +317,10 @@ final class Oauth2Client extends EntityController
 	/**
 	 * Redirect to the OAuth2 provider to authorize the account. The callback stores the token in this account.
 	 *
-	 * @param Account $acct
+	 * @param EmailAccount $acct
 	 * @throws Exception
 	 */
-	private function redirectToProvider(Account $acct): void
+	private function redirectToProvider(EmailAccount $acct): void
 	{
 		// Only set after the permission check because the callback saves the token in this account
 		$_SESSION['accountId'] = $acct->id;
@@ -341,7 +341,7 @@ final class Oauth2Client extends EntityController
 		}
 
 		$authOpts = [
-			"login_hint" => $acct->username
+			"login_hint" => $acct->getUsername()
 		];
 
 		if(!empty($_GET['prompt'])) {
@@ -371,7 +371,7 @@ final class Oauth2Client extends EntityController
 	 */
 	private function getProvider(int $accountId): ?AbstractProvider
 	{
-		$acct = Account::findById($accountId);
+		$acct = EmailAccount::findById($accountId);
 		if ($acctSettings = $acct->oauth2_account) {
 			$client = model\Oauth2Client::findById($acctSettings->oauth2ClientId);
 

@@ -241,8 +241,6 @@ class Router
 				} else {
 					return 'GO\\Projects2\\Controller\\ProjectEntityController';
 				}
-			case "Account":
-				return "go\\modules\\community\\email\\controller\\Account";
 			case "Income":
 				return 'GO\\Projects2\\Controller\\IncomeEntityController';
 			case "TimeEntry":

@@ -19,8 +19,7 @@ use GO\Base\Mail\CoreImap;
 use GO\Base\Mail\Exception\ImapAuthenticationFailedException;
 use GO\Base\Mail\Exception\MailboxNotFound;
 use GO\Base\Mail\Imap;
-use go\modules\community\oauth2client\model\DefaultClient;
-use go\modules\community\oauth2client\model\Oauth2Client;
+use go\modules\community\email\model\EmailAccount;
 use go\modules\community\oauth2client\model\Oauth2Account;
 use League\OAuth2\Client\Grant\RefreshToken;
 
@@ -114,6 +113,34 @@ class Account extends \GO\Base\Db\ActiveRecord
 	 */
 	public function aclField() {
 		return 'acl_id';
+	}
+
+	/**
+	 * The accounts are the entity EmailAccount of the module community/email, which owns the table. Its entity type
+	 * was this model's entity type "Account", so the ACLs, links and changes of the accounts stay valid.
+	 *
+	 * @return \go\core\orm\EntityType
+	 */
+	public static function entityType() {
+		return EmailAccount::entityType();
+	}
+
+	/**
+	 * For compatibility with new framework, see {@see entityType()}
+	 *
+	 * @return string
+	 */
+	public static function getClientName() {
+		return EmailAccount::getClientName();
+	}
+
+	/**
+	 * See {@see entityType()}
+	 *
+	 * @return int
+	 */
+	public function modelTypeId() {
+		return static::entityType()->getId();
 	}
 
 	public function title() {
@@ -408,15 +435,15 @@ class Account extends \GO\Base\Db\ActiveRecord
 	}
 
 	/**
-	 * Check if the current user has the "Change accounts" right of the e-mail module. It allows creating accounts and
-	 * changing their server settings.
+	 * Check if the current user has the "Change accounts" right. It allows creating accounts and changing their server
+	 * settings. The right belongs to community/email, which owns the accounts, see
+	 * {@see \go\modules\community\email\model\EmailAccount::mayChangeAccounts()}.
 	 *
 	 * @return bool
 	 */
 	public static function mayChangeAccounts(): bool
 	{
-		$module = \go\core\model\Module::findByName('legacy', 'email');
-		return $module && !empty($module->getUserRights()->mayChangeAccounts);
+		return \go\modules\community\email\model\EmailAccount::mayChangeAccounts();
 	}
 
 	/**
@@ -473,21 +500,14 @@ class Account extends \GO\Base\Db\ActiveRecord
 		if (!go()->getModule('community', 'oauth2client')) {
 			return;
 		}
-		$accountEntity = \go\modules\community\email\model\Account::findById($this->id);
+		$accountEntity = EmailAccount::findById($this->id);
 		if ($acctSettings = $accountEntity->oauth2_account) {
 			if (!$acctSettings->refreshToken || !$acctSettings->expires) {
 				go()->debug("The new refresh token needs to be generated.");
 				return;
 			}
 
-			$client = Oauth2Client::findById($acctSettings->oauth2ClientId);
-			$tokenParams = [
-				'access_token' => $acctSettings->token,
-				'refresh_token' => $acctSettings->refreshToken,
-				'expires_in' => $acctSettings->expires - time()
-			];
-
-			$client->maybeRefreshAccessToken($accountEntity, $tokenParams);
+			$accountEntity->findOAuth2AccessToken();
 		}
 	}
 
@@ -502,29 +522,14 @@ class Account extends \GO\Base\Db\ActiveRecord
 	{
 		$token = null;
 		$auth = 'plain';
-		if(!$this->isNew() && go()->getModule('community', 'oauth2client')) {
-			$acct = \go\modules\community\email\model\Account::findById($this->id);
-			$acctSettings = $acct->oauth2_account;
-			if($acctSettings) {
-
-				$client = Oauth2Client::findById($acctSettings->oauth2ClientId);
-				$tokenParams = [
-					'access_token' => $acctSettings->token,
-					'refresh_token' => $acctSettings->refreshToken,
-					'expires_in' => $acctSettings->expires - time()
-				];
-
-				$client->maybeRefreshAccessToken($acct, $tokenParams);
-
-				//token may have been changed
-				$token = $acct->oauth2_account->token;
-
+		if(!$this->isNew()) {
+			$oauth = EmailAccount::findById($this->id)?->findOAuth2AccessToken();
+			if(isset($oauth)) {
+				$token = $oauth['token'];
 				if(!$token) {
 					throw new ImapAuthenticationFailedException('OAuth2: Error retrieving token. Please update your refresh token.');
 				}
-
-				$defaultClientId = $client->defaultClientId;
-				$auth = strtolower(DefaultClient::findById($defaultClientId)->authenticationMethod);
+				$auth = $oauth['method'];
 			}
 		}
 

@@ -31,6 +31,7 @@ use go\core\orm\Property;
 use go\core\orm\Query;
 use GO\Email\Model\Account;
 use go\modules\community\addressbook\model\Contact;
+use go\modules\community\email\model\EmailAccount;
 
 class EmailModule extends \GO\Base\Module{	
 
@@ -70,6 +71,8 @@ class EmailModule extends \GO\Base\Module{
 
 		App::on(App::EVENT_USER_MAILER, static::class, 'getUserMailer');
 
+		EmailAccount::on(EmailAccount::EVENT_BEFORE_DELETE, static::class, 'onEmailAccountBeforeDelete');
+
 		// E-mail tools for AI assistants, only when the MCP server module is available. Only Module.php of a business
 		// module is not encoded, so check its license before loading Server. Loading an encoded file without the
 		// SourceGuardian loader ends the script.
@@ -88,20 +91,24 @@ class EmailModule extends \GO\Base\Module{
 		$providers[] = new \GO\Email\Mcp\EmailToolProvider();
 	}
 
+	/**
+	 * community/email owns the tables of the accounts and identities
+	 */
 	public function depends()
 	{
-		return ['community/addressbook'];
+		return ['community/addressbook', 'community/email'];
 	}
 
 	/**
-	 * mayManage only allows changing the module settings and permissions. mayChangeAccounts allows creating e-mail
-	 * accounts and changing their server settings and aliases. Only add new rights at the end.
+	 * mayManage only allows changing the module settings and permissions. The right to create e-mail accounts and change
+	 * their server settings and aliases is "mayChangeAccounts" of community/email, which owns the accounts. Bit 2 was
+	 * that right here: don't reuse it.
 	 *
 	 * @return int[]
 	 */
 	public function getRights()
 	{
-		return ['mayManage' => 1, 'mayChangeAccounts' => 2];
+		return ['mayManage' => 1];
 	}
 
 	public static function getUserMailer(string $email): ?Mailer
@@ -134,6 +141,24 @@ class EmailModule extends \GO\Base\Module{
 	// 	"}\n</style>\n<!-- End EmailModule::head() -->\n";
 	// }
 
+
+	/**
+	 * Delete the data of this module when e-mail accounts are deleted through community/email
+	 *
+	 * @param Query $query Selects the accounts
+	 */
+	public static function onEmailAccountBeforeDelete(Query $query): void
+	{
+		$ids = (clone $query)->selectSingleValue($query->getTableAlias() . '.id')->all();
+		if (empty($ids)) {
+			return;
+		}
+
+		$db = go()->getDbConnection();
+		foreach (['em_filters', 'em_folders', 'em_portlet_folders', 'em_accounts_collapsed', 'em_accounts_sort', 'em_messages_cache', 'email_default_email_account_templates'] as $table) {
+			$db->delete($table, ['account_id' => $ids])->execute();
+		}
+	}
 
 	public static function deleteUser($user) {
 		Account::model()->deleteByAttribute('user_id', $user->id);

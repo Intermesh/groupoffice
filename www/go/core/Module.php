@@ -969,6 +969,11 @@ abstract class Module extends Singleton implements ArrayableInterface {
 
 		$allowedModules[] = 'core/core';
 
+		// The e-mail module depends on community/email, which owns its accounts
+		if (in_array('email', $allowedModules) || in_array('legacy/email', $allowedModules)) {
+			$allowedModules[] = 'community/email';
+		}
+
 		return $allowedModules;
 	}
 	

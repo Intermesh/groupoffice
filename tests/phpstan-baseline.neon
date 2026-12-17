@@ -8573,18 +8573,6 @@ parameters:
 			path: ../www/go/modules/community/documentserver/model/MobileDetect.php
 
 		-
-			message: '#^Invalid array key type go\\modules\\community\\email\\model\\Account\.$#'
-			identifier: offsetAccess.invalidOffset
-			count: 1
-			path: ../www/go/modules/community/email/controller/Account.php
-
-		-
-			message: '#^Call to an undefined method go\\core\\db\\Table\:\:getAlias\(\)\.$#'
-			identifier: method.notFound
-			count: 1
-			path: ../www/go/modules/community/email/model/Account.php
-
-		-
 			message: '#^Access to an undefined property go\\core\\Settings\|go\\core\\SettingsEntity\:\:\$deleteAfterDays\.$#'
 			identifier: property.notFound
 			count: 1

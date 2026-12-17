@@ -1,0 +1,278 @@
+<?php
+
+namespace go\modules\community\email\controller;
+
+use go\core\validate\ErrorCode;
+use go\modules\community\email\AccountFixtureTrait;
+use go\modules\community\email\model\EmailAccount as EmailAccountModel;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
+
+require_once __DIR__ . '/../fixtures/AccountFixtureTrait.php';
+
+/**
+ * The JMAP methods of e-mail accounts enforce the ACL of the account. Read permission only allows reading, write
+ * permission allows changing the settings, but only users with the "Change accounts" right may create accounts and
+ * change the server settings. The passwords are never returned.
+ */
+class EmailAccountTest extends TestCase
+{
+	use AccountFixtureTrait;
+
+	public static function setUpBeforeClass(): void
+	{
+		self::setUpUsers();
+	}
+
+	public static function tearDownAfterClass(): void
+	{
+		self::tearDownUsers();
+	}
+
+	protected function setUp(): void
+	{
+		$this->setUpAccount();
+	}
+
+	protected function tearDown(): void
+	{
+		$this->tearDownAccount();
+	}
+
+	public function testUserWithoutAccessCantGetQueryOrChange(): void
+	{
+		$this->actAs('stranger');
+		$id = $this->account->id;
+
+		$result = (new EmailAccount())->get(['ids' => [$id]])->getArray();
+		$this->assertEmpty($result['list']);
+		$this->assertContains($id, $result['notFound']);
+
+		$result = (new EmailAccount())->query(['filter' => ['userId' => self::$users['owner']->id]])->getArray();
+		$this->assertNotContains($id, $result['ids']);
+
+		$result = (new EmailAccount())->set(['update' => [$id => ['saveSent' => false]]])->getArray();
+		$this->assertSetError($result, 'notUpdated', $id, 'notFound');
+
+		$result = (new EmailAccount())->set(['destroy' => [$id]])->getArray();
+		$this->assertSetError($result, 'notDestroyed', $id, 'notFound');
+
+		$this->assertTrue($this->storedAccount()['save_sent'] == 1);
+	}
+
+	public function testReaderCanReadButNotChange(): void
+	{
+		$this->actAs('reader');
+		$id = $this->account->id;
+
+		$result = (new EmailAccount())->get(['ids' => [$id]])->getArray();
+		$this->assertCount(1, $result['list']);
+		$this->assertSame('127.0.0.1', $result['list'][0]['host']);
+
+		$result = (new EmailAccount())->query(['filter' => ['userId' => self::$users['owner']->id]])->getArray();
+		$this->assertContains($id, $result['ids']);
+
+		$result = (new EmailAccount())->set(['update' => [$id => ['saveSent' => false]]])->getArray();
+		$this->assertSetError($result, 'notUpdated', $id, 'forbidden');
+
+		$result = (new EmailAccount())->set(['update' => [$id => ['host' => 'evil.example.com']]])->getArray();
+		$this->assertSetError($result, 'notUpdated', $id, 'forbidden');
+
+		$result = (new EmailAccount())->set(['destroy' => [$id]])->getArray();
+		$this->assertSetError($result, 'notDestroyed', $id, 'forbidden');
+
+		$stored = $this->storedAccount();
+		$this->assertEquals(1, $stored['save_sent']);
+		$this->assertSame('127.0.0.1', $stored['host']);
+	}
+
+	public function testWriterMayChangeSettingsButNotServerSettings(): void
+	{
+		$this->actAs('writer');
+		$id = $this->account->id;
+
+		$result = (new EmailAccount())->set(['update' => [$id => ['saveSent' => false, 'sentMailbox' => 'Sent items']]])->getArray();
+		$this->assertArrayHasKey($id, $result['updated'] ?? [], var_export($result['notUpdated'] ?? null, true));
+		$stored = $this->storedAccount();
+		$this->assertEquals(0, $stored['save_sent']);
+		$this->assertSame('Sent items', $stored['sent']);
+
+		foreach (['host' => 'evil.example.com', 'port' => 25, 'username' => 'someone', 'password' => 'guess', 'smtpHost' => 'evil.example.com', 'smtpPassword' => 'guess', 'userId' => self::$users['writer']->id] as $property => $value) {
+			$result = (new EmailAccount())->set(['update' => [$id => [$property => $value]]])->getArray();
+			$this->assertArrayHasKey($id, $result['notUpdated'] ?? [], $property . ' was changed');
+			$this->assertSame(ErrorCode::FORBIDDEN, $result['notUpdated'][$id]->validationErrors[$property]['code'] ?? null, $property);
+		}
+
+		$stored = $this->storedAccount();
+		$this->assertSame('127.0.0.1', $stored['host']);
+		$this->assertSame('owner', $stored['username']);
+		$this->assertSame('imap-secret', \go\core\util\Crypt::decrypt($stored['password']));
+		$this->assertEquals(self::$users['owner']->id, $stored['user_id']);
+	}
+
+	public function testOwnerWithoutChangeAccountsMayNotChangeServerSettings(): void
+	{
+		$this->actAs('owner');
+		$id = $this->account->id;
+
+		$result = (new EmailAccount())->set(['update' => [$id => ['host' => 'evil.example.com']]])->getArray();
+		$this->assertSetError($result, 'notUpdated', $id, 'invalidProperties');
+		$this->assertSame('127.0.0.1', $this->storedAccount()['host']);
+	}
+
+	public function testUserWithChangeAccountsMayChangeServerSettings(): void
+	{
+		$this->actAs('changer');
+		$id = $this->account->id;
+
+		$result = (new EmailAccount())->set(['update' => [$id => ['host' => 'imap.example.com', 'imapEncryption' => 'ssl', 'port' => 993, 'password' => 'new-secret']]])->getArray();
+		$this->assertArrayHasKey($id, $result['updated'] ?? [], var_export($result['notUpdated'] ?? null, true));
+
+		$stored = $this->storedAccount();
+		$this->assertSame('imap.example.com', $stored['host']);
+		$this->assertSame('ssl', $stored['imap_encryption']);
+		$this->assertSame('new-secret', \go\core\util\Crypt::decrypt($stored['password']));
+	}
+
+	/**
+	 * @return array<string, array{string, bool}>
+	 */
+	public static function createProvider(): array
+	{
+		return [
+			'owner without the right' => ['owner', false],
+			'writer without the right' => ['writer', false],
+			'user with "Change accounts"' => ['changer', true],
+			'administrator' => ['admin', true],
+		];
+	}
+
+	#[DataProvider('createProvider')]
+	public function testOnlyUsersWithChangeAccountsMayCreate(string $role, bool $allowed): void
+	{
+		$this->actAs($role);
+
+		$result = (new EmailAccount())->set(['create' => ['new' => [
+			'host' => 'imap.example.com',
+			'username' => 'new',
+			'password' => 'secret'
+		]]])->getArray();
+
+		if (!$allowed) {
+			$this->assertSetError($result, 'notCreated', 'new', 'forbidden');
+			return;
+		}
+
+		$this->assertArrayHasKey('new', $result['created'] ?? [], var_export($result['notCreated'] ?? null, true));
+		$id = $result['created']['new']['id'];
+		try {
+			$account = EmailAccountModel::findById($id);
+			$this->assertEquals($role === 'admin' ? 1 : self::$users[$role]->id, $account->getUserId(), 'a new account belongs to the current user');
+
+			// the user of a new account manages it
+			$this->actAs($role);
+			$this->assertSame(\go\core\model\Acl::LEVEL_MANAGE, EmailAccountModel::findById($id)->getPermissionLevel());
+		} finally {
+			$this->actAs('admin');
+			EmailAccountModel::delete(['id' => $id]);
+		}
+	}
+
+	public function testPasswordsAreNeverReturned(): void
+	{
+		foreach (['owner', 'reader', 'admin'] as $role) {
+			$this->actAs($role);
+			$result = (new EmailAccount())->get(['ids' => [$this->account->id]])->getArray();
+			$this->assertCount(1, $result['list'], $role);
+			$account = $result['list'][0];
+			$this->assertSame('owner', $account['username']);
+			foreach (['password', 'smtpPassword', 'smtp_password', 'oauth2_account'] as $property) {
+				$this->assertArrayNotHasKey($property, $account, $role . ' got ' . $property);
+			}
+			$json = json_encode($result);
+			$this->assertStringNotContainsString('imap-secret', $json);
+			$this->assertStringNotContainsString('smtp-secret', $json);
+			$this->assertStringNotContainsString('GOCRYPT', $json);
+
+			// also not when they're asked for
+			try {
+				(new EmailAccount())->get(['ids' => [$this->account->id], 'properties' => ['password', 'smtpPassword']]);
+				$this->fail('The passwords could be asked for');
+			} catch (\go\core\jmap\exception\InvalidArguments $e) {
+				$this->assertStringContainsString('password', $e->getMessage());
+			}
+		}
+
+		// stored encrypted
+		$stored = $this->storedAccount();
+		$this->assertStringStartsWith('{GOCRYPT2}', $stored['password']);
+		$this->assertStringStartsWith('{GOCRYPT2}', $stored['smtp_password']);
+	}
+
+	public function testFindAndSetNeedsChangeAccounts(): void
+	{
+		$this->actAs('writer');
+		$result = (new EmailAccount())->findAndSet(['username' => 'owner', 'password' => 'reset'])->getArray();
+		$this->assertArrayHasKey($this->account->id, $result['notUpdated'] ?? [], 'the password was changed without the right');
+		$this->assertSame('imap-secret', \go\core\util\Crypt::decrypt($this->storedAccount()['password']));
+
+		// a user without access doesn't find it
+		$this->actAs('stranger');
+		try {
+			(new EmailAccount())->findAndSet(['username' => 'owner', 'password' => 'reset']);
+			$this->fail('The stranger found the account');
+		} catch (\go\core\exception\NotFound $e) {
+			$this->assertTrue(true);
+		}
+
+		$this->actAs('changer');
+		$result = (new EmailAccount())->findAndSet(['username' => 'owner', 'password' => 'reset', 'smtp_username' => 'smtp-user', 'smtp_password' => 'smtp-reset', 'host' => 'evil.example.com'])->getArray();
+		$this->assertArrayHasKey($this->account->id, $result['updated'] ?? [], var_export($result['notUpdated'] ?? null, true));
+
+		$stored = $this->storedAccount();
+		$this->assertSame('reset', \go\core\util\Crypt::decrypt($stored['password']));
+		$this->assertSame('smtp-user', $stored['smtp_username']);
+		$this->assertSame('smtp-reset', \go\core\util\Crypt::decrypt($stored['smtp_password']));
+		$this->assertEquals(1, $stored['force_smtp_login']);
+		$this->assertSame('127.0.0.1', $stored['host'], 'only the passwords and SMTP user name may be set');
+	}
+
+	/**
+	 * The account has its ACL in the column acl_id instead of aclId
+	 */
+	public function testChangesReportsLostAccess(): void
+	{
+		$this->actAs('reader');
+		$state = (new EmailAccount())->get(['ids' => []])->getArray()['state'];
+
+		$this->revokeAccess('reader');
+
+		$this->actAs('reader');
+		$result = (new EmailAccount())->changes(['sinceState' => $state])->getArray();
+		$this->assertContains($this->account->id, $result['removed']);
+		$this->assertEmpty($result['changed']);
+	}
+
+	public function testChangesAfterDestroy(): void
+	{
+		$this->actAs('owner');
+		$state = (new EmailAccount())->get(['ids' => []])->getArray()['state'];
+
+		$result = (new EmailAccount())->set(['destroy' => [$this->account->id]])->getArray();
+		$this->assertContains($this->account->id, $result['destroyed'] ?? [], var_export($result['notDestroyed'] ?? null, true));
+
+		$result = (new EmailAccount())->changes(['sinceState' => $state])->getArray();
+		$this->assertContains($this->account->id, $result['removed']);
+		$this->assertEmpty($this->storedIdentitiesOfAccount(), 'the identities are deleted with the account');
+	}
+
+	private function storedIdentitiesOfAccount(): array
+	{
+		return go()->getDbConnection()->select('*')->from('em_aliases')->where(['account_id' => $this->account->id])->all();
+	}
+
+	private function storedAccount(): array
+	{
+		return go()->getDbConnection()->select('*')->from('em_accounts')->where(['id' => $this->account->id])->single();
+	}
+}

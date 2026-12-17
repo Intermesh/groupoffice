@@ -137,7 +137,12 @@ go.User = new (Ext.extend(Ext.util.Observable, {
 				if(!m.enabled) {
 					continue;
 				}
-				
+
+				// The legacy module wins when a module has the same name, like community/email and the e-mail module
+				if(m.package && GO.settings.modules[m.name] && !GO.settings.modules[m.name].package) {
+					continue;
+				}
+
 				GO.settings.modules[m.name] = m;
 				// m.url = 
 				GO.settings.modules[m.name].permission_level = m.permissionLevel;

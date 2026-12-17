@@ -1,0 +1,708 @@
+<?php
+
+namespace go\modules\community\email\model;
+
+use Exception;
+use go\core\acl\model\AclOwnerEntity;
+use go\core\db\Criteria;
+use go\core\imap\ConnectionSettings;
+use go\core\model\Acl;
+use go\core\model\Module as ModuleModel;
+use go\core\model\User;
+use go\core\orm\Filters;
+use go\core\orm\Mapping;
+use go\core\orm\Query;
+use go\core\util\Crypt;
+use go\core\validate\ErrorCode;
+use go\modules\community\oauth2client\model\DefaultClient;
+use go\modules\community\oauth2client\model\Oauth2Client;
+
+/**
+ * An e-mail account with the IMAP and SMTP server settings
+ *
+ * It's stored in the table em_accounts of the old e-mail module. The API uses camel case names for the columns.
+ *
+ * Everyone who may read the account sees its settings, but never its passwords and OAuth tokens. Changing the server
+ * settings ({@see SERVER_PROPERTIES}) and creating accounts needs the "Change accounts" right of the module, see
+ * {@see mayChangeAccounts()}. The other settings need write permission on the account.
+ *
+ * @property \go\modules\community\oauth2client\model\Oauth2Account|null $oauth2_account Added by the oauth2client module
+ */
+class EmailAccount extends AclOwnerEntity
+{
+	/**
+	 * The API properties that only users with the "Change accounts" right may change, like in the old module
+	 */
+	const SERVER_PROPERTIES = [
+		'userId', 'host', 'port', 'username', 'password', 'imapEncryption', 'imapAllowSelfSigned', 'mailboxRoot',
+		'sievePort', 'sieveUseTls', 'smtpHost', 'smtpPort', 'smtpEncryption', 'smtpAllowSelfSigned', 'smtpUsername',
+		'smtpPassword', 'forceSmtpLogin'
+	];
+
+	/**
+	 * The columns of {@see SERVER_PROPERTIES}
+	 */
+	private const SERVER_COLUMNS = [
+		'user_id', 'host', 'port', 'username', 'password', 'imap_encryption', 'imap_allow_self_signed', 'mbroot',
+		'sieve_port', 'sieve_usetls', 'smtp_host', 'smtp_port', 'smtp_encryption', 'smtp_allow_self_signed',
+		'smtp_username', 'smtp_password', 'force_smtp_login'
+	];
+
+	public static string $aclColumnName = 'acl_id';
+
+	public ?string $id;
+
+	protected ?int $user_id = null;
+
+	protected ?int $acl_id = null;
+
+	protected ?string $host = null;
+
+	protected int $port = 143;
+
+	protected ?string $username = null;
+
+	/**
+	 * Encrypted. Never returned by the API, see {@see setPassword()}.
+	 */
+	protected ?string $password = null;
+
+	/**
+	 * 2 when {@see $password} is encrypted with {@see Crypt}. The old module still reads it.
+	 */
+	protected int $password_encrypted = 0;
+
+	/**
+	 * "ssl", "tls" (STARTTLS) or "" for none
+	 */
+	protected string $imap_encryption = '';
+
+	protected bool $imap_allow_self_signed = false;
+
+	protected string $mbroot = '';
+
+	protected ?string $sent = 'Sent';
+
+	protected ?string $drafts = 'Drafts';
+
+	protected string $trash = 'Trash';
+
+	protected string $spam = 'Spam';
+
+	protected ?string $smtp_host = null;
+
+	protected int $smtp_port = 25;
+
+	/**
+	 * "ssl", "tls" (STARTTLS) or "" for none
+	 */
+	protected string $smtp_encryption = '';
+
+	protected bool $smtp_allow_self_signed = false;
+
+	protected ?string $smtp_username = null;
+
+	/**
+	 * Encrypted. Never returned by the API, see {@see setSmtpPassword()}.
+	 */
+	protected string $smtp_password = '';
+
+	protected bool $force_smtp_login = false;
+
+	protected bool $ignore_sent_folder = false;
+
+	protected bool $save_sent = true;
+
+	protected int $sieve_port = 4190;
+
+	protected bool $sieve_usetls = true;
+
+	protected bool $do_not_mark_as_read = false;
+
+	protected bool $signature_below_reply = false;
+
+	protected bool $full_reply_headers = false;
+
+	protected static function defineMapping(): Mapping
+	{
+		return parent::defineMapping()
+			->addTable('em_accounts')
+			// AclOwnerEntity has the property aclId, which the ACL column of this table isn't called
+			->addQuery((new \go\core\db\Query)->select('acl_id AS aclId'));
+	}
+
+	protected static function defineFilters(): Filters
+	{
+		return parent::defineFilters()
+			->addText('username', function (Criteria $criteria, $comparator, $value, Query $query, array $filters) {
+				$criteria->where('username', '=', $value);
+			})
+			->add('userId', function (Criteria $criteria, $value) {
+				$criteria->where('user_id', '=', $value);
+			});
+	}
+
+	protected function init()
+	{
+		// The columns default to 0, but a new account has no ACL and user yet: the ACL is created on save and the user
+		// defaults to the current user
+		if ($this->isNew()) {
+			if (empty($this->acl_id)) {
+				$this->acl_id = null;
+			}
+			if (empty($this->user_id)) {
+				$this->user_id = null;
+			}
+		}
+		parent::init();
+	}
+
+	public static function getClientName(): string
+	{
+		return "EmailAccount";
+	}
+
+	/**
+	 * Whether the current user has the "Change accounts" right. It allows creating accounts and changing their server
+	 * settings and identities. Administrators have it.
+	 */
+	public static function mayChangeAccounts(): bool
+	{
+		$module = ModuleModel::findByName('community', 'email');
+		return $module && !empty($module->getUserRights()->mayChangeAccounts);
+	}
+
+	protected function canCreate(): bool
+	{
+		return self::mayChangeAccounts();
+	}
+
+	protected function internalValidate()
+	{
+		if (!$this->isNew() && $this->isModified(self::SERVER_COLUMNS) && !self::mayChangeAccounts()) {
+			$modified = array_intersect(self::SERVER_COLUMNS, array_keys($this->getModified(self::SERVER_COLUMNS)));
+			$property = self::SERVER_PROPERTIES[array_search(reset($modified), self::SERVER_COLUMNS)];
+			$this->setValidationError($property, ErrorCode::FORBIDDEN, go()->t("You may not change the server settings of e-mail accounts", "community", "email"));
+		}
+
+		if ($this->isNew() && empty($this->user_id)) {
+			$this->user_id = (int) go()->getUserId() ?: null;
+		}
+
+		if ($this->isModified('user_id') && !User::exists($this->user_id)) {
+			$this->setValidationError('userId', ErrorCode::NOT_FOUND);
+		}
+
+		parent::internalValidate();
+	}
+
+	protected function internalSave(): bool
+	{
+		// The user of a new account manages it, like in the old module
+		if ($this->isNew() && isset($this->user_id) && ($groupId = self::findPersonalGroupId($this->user_id))) {
+			$acl = isset($this->setAcl) ? (array) $this->setAcl : [];
+			$acl[$groupId] = Acl::LEVEL_MANAGE;
+			$this->setAcl($acl);
+		}
+
+		if ($this->isModified('password') && isset($this->password) && $this->password !== '') {
+			$this->password = Crypt::encrypt($this->password);
+			$this->password_encrypted = 2; // deprecated, the old module still reads it
+		}
+
+		if ($this->isModified('smtp_password') && $this->smtp_password !== '') {
+			$this->smtp_password = Crypt::encrypt($this->smtp_password);
+		}
+
+		return parent::internalSave();
+	}
+
+	private static function findPersonalGroupId(int $userId): ?int
+	{
+		$id = go()->getDbConnection()->selectSingleValue('id')->from('core_group')->where(['isUserGroupFor' => $userId])->single();
+		return $id ? (int) $id : null;
+	}
+
+	/**
+	 * Deletes the aliases and labels of the accounts too. The old module deletes its own data of the accounts with
+	 * a listener.
+	 */
+	protected static function internalDelete(Query $query): bool
+	{
+		$ids = (clone $query)->selectSingleValue($query->getTableAlias() . '.id')->all();
+		if (!empty($ids)) {
+			go()->getDbConnection()->delete('em_aliases', ['account_id' => $ids])->execute();
+			go()->getDbConnection()->delete('em_labels', ['account_id' => $ids])->execute();
+		}
+
+		return parent::internalDelete($query);
+	}
+
+	public function title(): string
+	{
+		return (string) $this->username;
+	}
+
+	/**
+	 * The ID of the ACL. Change the permissions with "acl".
+	 */
+	public function getAclId(): ?int
+	{
+		return $this->acl_id;
+	}
+
+	/**
+	 * The user the account belongs to. Defaults to the current user for a new account.
+	 */
+	public function getUserId(): ?int
+	{
+		return $this->user_id;
+	}
+
+	public function setUserId(?int $userId): void
+	{
+		$this->user_id = $userId;
+	}
+
+	/**
+	 * The host name of the IMAP server
+	 */
+	public function getHost(): ?string
+	{
+		return $this->host;
+	}
+
+	public function setHost(?string $host): void
+	{
+		$this->host = isset($host) ? trim($host) : null;
+	}
+
+	/**
+	 * The port of the IMAP server
+	 */
+	public function getPort(): int
+	{
+		return $this->port;
+	}
+
+	public function setPort(int $port): void
+	{
+		$this->port = $port;
+	}
+
+	/**
+	 * The IMAP user name
+	 */
+	public function getUsername(): ?string
+	{
+		return $this->username;
+	}
+
+	public function setUsername(?string $username): void
+	{
+		$this->username = isset($username) ? trim($username) : null;
+	}
+
+	/**
+	 * The IMAP password. It's encrypted when saved and never returned, because everyone who may read the account would
+	 * get it.
+	 *
+	 * @apiWriteOnly
+	 */
+	public function setPassword(#[\SensitiveParameter] ?string $password): void
+	{
+		$this->password = $password;
+	}
+
+	/**
+	 * The encryption of the IMAP connection: "ssl", "tls" for STARTTLS, or null for none
+	 */
+	public function getImapEncryption(): ?string
+	{
+		return self::encryptionToApi($this->imap_encryption);
+	}
+
+	public function setImapEncryption(?string $encryption): void
+	{
+		$this->imap_encryption = self::encryptionFromApi($encryption, 'imapEncryption');
+	}
+
+	/**
+	 * Accept self signed and other invalid certificates of the IMAP server
+	 */
+	public function getImapAllowSelfSigned(): bool
+	{
+		return $this->imap_allow_self_signed;
+	}
+
+	public function setImapAllowSelfSigned(bool $allow): void
+	{
+		$this->imap_allow_self_signed = $allow;
+	}
+
+	/**
+	 * The IMAP namespace of the mailboxes, eg. "INBOX.", or empty
+	 */
+	public function getMailboxRoot(): string
+	{
+		return $this->mbroot;
+	}
+
+	public function setMailboxRoot(?string $root): void
+	{
+		$this->mbroot = (string) $root;
+	}
+
+	/**
+	 * The mailbox for sent messages
+	 */
+	public function getSentMailbox(): ?string
+	{
+		return $this->sent;
+	}
+
+	public function setSentMailbox(?string $name): void
+	{
+		$this->sent = $name;
+	}
+
+	/**
+	 * The mailbox for drafts
+	 */
+	public function getDraftsMailbox(): ?string
+	{
+		return $this->drafts;
+	}
+
+	public function setDraftsMailbox(?string $name): void
+	{
+		$this->drafts = $name;
+	}
+
+	/**
+	 * The mailbox for deleted messages
+	 */
+	public function getTrashMailbox(): string
+	{
+		return $this->trash;
+	}
+
+	public function setTrashMailbox(?string $name): void
+	{
+		$this->trash = (string) $name;
+	}
+
+	/**
+	 * The mailbox for spam
+	 */
+	public function getSpamMailbox(): string
+	{
+		return $this->spam;
+	}
+
+	public function setSpamMailbox(?string $name): void
+	{
+		$this->spam = (string) $name;
+	}
+
+	/**
+	 * The host name of the SMTP server
+	 */
+	public function getSmtpHost(): ?string
+	{
+		return $this->smtp_host;
+	}
+
+	public function setSmtpHost(?string $host): void
+	{
+		$this->smtp_host = isset($host) ? trim($host) : null;
+	}
+
+	/**
+	 * The port of the SMTP server
+	 */
+	public function getSmtpPort(): int
+	{
+		return $this->smtp_port;
+	}
+
+	public function setSmtpPort(int $port): void
+	{
+		$this->smtp_port = $port;
+	}
+
+	/**
+	 * The encryption of the SMTP connection: "ssl", "tls" for STARTTLS, or null for none
+	 */
+	public function getSmtpEncryption(): ?string
+	{
+		return self::encryptionToApi($this->smtp_encryption);
+	}
+
+	public function setSmtpEncryption(?string $encryption): void
+	{
+		$this->smtp_encryption = self::encryptionFromApi($encryption, 'smtpEncryption');
+	}
+
+	/**
+	 * Accept self signed and other invalid certificates of the SMTP server
+	 */
+	public function getSmtpAllowSelfSigned(): bool
+	{
+		return $this->smtp_allow_self_signed;
+	}
+
+	public function setSmtpAllowSelfSigned(bool $allow): void
+	{
+		$this->smtp_allow_self_signed = $allow;
+	}
+
+	/**
+	 * The SMTP user name, or null to send without logging in
+	 */
+	public function getSmtpUsername(): ?string
+	{
+		return $this->smtp_username;
+	}
+
+	public function setSmtpUsername(?string $username): void
+	{
+		$this->smtp_username = isset($username) ? trim($username) : null;
+	}
+
+	/**
+	 * The SMTP password. It's encrypted when saved and never returned, because everyone who may read the account would
+	 * get it.
+	 *
+	 * @apiWriteOnly
+	 */
+	public function setSmtpPassword(#[\SensitiveParameter] ?string $password): void
+	{
+		$this->smtp_password = (string) $password;
+	}
+
+	/**
+	 * Users of the account must log in to the SMTP server with their own credentials
+	 */
+	public function getForceSmtpLogin(): bool
+	{
+		return $this->force_smtp_login;
+	}
+
+	public function setForceSmtpLogin(bool $force): void
+	{
+		$this->force_smtp_login = $force;
+	}
+
+	/**
+	 * The port of the ManageSieve server
+	 */
+	public function getSievePort(): int
+	{
+		return $this->sieve_port;
+	}
+
+	public function setSievePort(int $port): void
+	{
+		$this->sieve_port = $port;
+	}
+
+	/**
+	 * Use STARTTLS on the ManageSieve connection
+	 */
+	public function getSieveUseTls(): bool
+	{
+		return $this->sieve_usetls;
+	}
+
+	public function setSieveUseTls(bool $useTls): void
+	{
+		$this->sieve_usetls = $useTls;
+	}
+
+	/**
+	 * Save a copy of sent messages in the sent mailbox
+	 */
+	public function getSaveSent(): bool
+	{
+		return $this->save_sent;
+	}
+
+	public function setSaveSent(bool $saveSent): void
+	{
+		$this->save_sent = $saveSent;
+	}
+
+	/**
+	 * Don't save sent messages, because the SMTP server already does
+	 */
+	public function getIgnoreSentFolder(): bool
+	{
+		return $this->ignore_sent_folder;
+	}
+
+	public function setIgnoreSentFolder(bool $ignore): void
+	{
+		$this->ignore_sent_folder = $ignore;
+	}
+
+	/**
+	 * Don't mark messages as read when they're opened
+	 */
+	public function getDoNotMarkAsRead(): bool
+	{
+		return $this->do_not_mark_as_read;
+	}
+
+	public function setDoNotMarkAsRead(bool $doNotMarkAsRead): void
+	{
+		$this->do_not_mark_as_read = $doNotMarkAsRead;
+	}
+
+	/**
+	 * Put the signature below the quoted message in replies
+	 */
+	public function getSignatureBelowReply(): bool
+	{
+		return $this->signature_below_reply;
+	}
+
+	public function setSignatureBelowReply(bool $below): void
+	{
+		$this->signature_below_reply = $below;
+	}
+
+	/**
+	 * Quote all headers of the message in replies
+	 */
+	public function getFullReplyHeaders(): bool
+	{
+		return $this->full_reply_headers;
+	}
+
+	public function setFullReplyHeaders(bool $full): void
+	{
+		$this->full_reply_headers = $full;
+	}
+
+	private static function encryptionToApi(string $encryption): ?string
+	{
+		return $encryption === '' ? null : $encryption;
+	}
+
+	private static function encryptionFromApi(?string $encryption, string $property): string
+	{
+		$encryption = strtolower((string) $encryption);
+		if (!in_array($encryption, ['', 'ssl', 'tls'], true)) {
+			throw new \go\core\exception\InvalidPropertyValue($property, static::class);
+		}
+		return $encryption;
+	}
+
+	/**
+	 * The decrypted IMAP password
+	 */
+	public function decryptPassword(): string
+	{
+		return Crypt::decrypt($this->password ?? '');
+	}
+
+	/**
+	 * The decrypted SMTP password
+	 */
+	public function decryptSmtpPassword(): string
+	{
+		return Crypt::decrypt($this->smtp_password);
+	}
+
+	/**
+	 * The OAuth 2.0 access token of the account, refreshed when it expired
+	 *
+	 * Only when the oauth2client module is installed and the account logs in with OAuth.
+	 *
+	 * @return array{token: string|null, method: string}|null null when the account doesn't use OAuth. The token is null
+	 *   when there is none, for example when the refresh token was refused. The method is the authentication method of
+	 *   the provider in lower case, eg. "googleoauth2" or "azure".
+	 * @throws Exception
+	 */
+	public function findOAuth2AccessToken(): ?array
+	{
+		if ($this->isNew() || !go()->getModule('community', 'oauth2client')) {
+			return null;
+		}
+
+		$settings = $this->oauth2_account;
+		if (!$settings) {
+			return null;
+		}
+
+		$client = Oauth2Client::findById($settings->oauth2ClientId);
+		if (!$client) {
+			return ['token' => null, 'method' => ''];
+		}
+
+		$method = strtolower((string) DefaultClient::findById($client->defaultClientId)?->authenticationMethod);
+
+		// Not authorized yet, or the refresh token was refused. The user must authorize the account again.
+		if (empty($settings->token)) {
+			return ['token' => null, 'method' => $method];
+		}
+
+		$client->maybeRefreshAccessToken($this, [
+			'access_token' => $settings->token,
+			'refresh_token' => $settings->refreshToken,
+			'expires_in' => (int) $settings->expires - time()
+		]);
+
+		return [
+			// it may have been refreshed
+			'token' => $this->oauth2_account->token ?: null,
+			'method' => $method
+		];
+	}
+
+	/**
+	 * The settings to connect to the IMAP server of this account
+	 *
+	 * With OAuth (the oauth2client module) it logs in with XOAUTH2 and a fresh access token, otherwise with the
+	 * password. "tls" encryption means STARTTLS. Invalid certificates are accepted when "imapAllowSelfSigned" is set,
+	 * like in the old module.
+	 *
+	 * @throws Exception When the account uses OAuth but has no access token
+	 */
+	public function getImapConnectionSettings(): ConnectionSettings
+	{
+		$oauth = $this->findOAuth2AccessToken();
+		if (isset($oauth)) {
+			if (!isset($oauth['token'])) {
+				throw new Exception('OAuth2: Error retrieving token. Please update your refresh token.');
+			}
+			$authMethod = ConnectionSettings::AUTH_XOAUTH2;
+			$secret = $oauth['token'];
+		} else {
+			$authMethod = ConnectionSettings::AUTH_PLAIN;
+			$secret = $this->decryptPassword();
+		}
+
+		return new ConnectionSettings(
+			(string) $this->host,
+			$this->port,
+			$this->imap_encryption === 'ssl',
+			$this->imap_encryption === 'tls',
+			$this->imap_allow_self_signed,
+			(string) $this->username,
+			$authMethod,
+			$secret
+		);
+	}
+
+	/**
+	 * Connect and log in to the IMAP server of this account
+	 *
+	 * @throws Exception When the server can't be reached or refuses the login
+	 */
+	public function connectImap(): \go\core\imap\Connection
+	{
+		return $this->getImapConnectionSettings()->connect();
+	}
+}

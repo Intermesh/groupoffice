@@ -34,7 +34,8 @@ class AccountRightsTest extends TestCase
 		\GO::$disableModelCache = true;
 		go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
 
-		self::$module = Module::findByName('legacy', 'email');
+		// the right to change accounts belongs to community/email, which owns the accounts
+		self::$module = Module::findByName('community', 'email');
 
 		$name = uniqid('emrights');
 		self::$user = new User();
@@ -130,8 +131,8 @@ class AccountRightsTest extends TestCase
 		$this->grant(['mayChangeAccounts']);
 		$this->actAs(self::$user->id);
 
-		$this->assertTrue(Module::findByName('legacy', 'email')->getUserRights()->mayChangeAccounts);
-		$this->assertEmpty(Module::findByName('legacy', 'email')->getUserRights()->mayManage);
+		$this->assertTrue(Module::findByName('community', 'email')->getUserRights()->mayChangeAccounts);
+		$this->assertEmpty(Module::findByName('community', 'email')->getUserRights()->mayManage);
 
 		$account = $this->newAccount();
 		$this->assertTrue($account->save(), var_export($account->getValidationErrors(), true));
