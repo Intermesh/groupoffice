@@ -4,6 +4,8 @@ namespace go\modules\community\email\sync;
 
 use go\base\mail\imap\ReplayServer;
 use go\core\db\Query;
+use go\core\imap\LoginRefusedException;
+use go\modules\community\oauth2client\model\Oauth2Client;
 use go\core\model\Alert;
 use go\core\util\DateTime;
 use go\modules\community\email\AccountFixtureTrait;
@@ -12,6 +14,7 @@ use go\modules\community\email\model\Mailbox;
 use PHPUnit\Framework\TestCase;
 
 require_once __DIR__ . '/../fixtures/AccountFixtureTrait.php';
+require_once __DIR__ . '/../../../business/fixtures/ModuleTablesTrait.php';
 
 /**
  * The sync of an account against IMAP servers that follow transcripts written by hand: one like Dovecot, with QRESYNC
@@ -22,6 +25,7 @@ require_once __DIR__ . '/../fixtures/AccountFixtureTrait.php';
 class AccountSyncTest extends TestCase
 {
 	use AccountFixtureTrait;
+	use \go\modules\business\ModuleTablesTrait;
 
 	const GREETING = "* OK IMAP test server ready\r\n";
 
@@ -44,14 +48,44 @@ class AccountSyncTest extends TestCase
 
 	private ?ReplayServer $server = null;
 
+	private static ?int $oauthClientId = null;
+
 	public static function setUpBeforeClass(): void
 	{
-		self::setUpUsers();
+		try {
+			// the OAuth2 tokens of accounts, when the module isn't installed
+			self::installModuleTables('community', 'oauth2client', go()->getEnvironment()->getInstallPath() . '/go/modules/community/oauth2client/install/install.sql');
+			self::setUpUsers();
+
+			go()->setAuthState(new \go\core\auth\TemporaryState(\go\core\model\User::ID_SUPER_ADMIN));
+			$client = new Oauth2Client();
+			$client->setValues([
+				'name' => uniqid('client'),
+				'defaultClientId' => 1, // Google
+				'clientId' => 'client-id',
+				'clientSecret' => 'client-secret',
+				'projectId' => 'project'
+			]);
+			if (!$client->save()) {
+				throw new \Exception($client->getValidationErrorsAsString());
+			}
+			self::$oauthClientId = (int) $client->id;
+			go()->setAuthState(self::$authState);
+		} catch (\Throwable $e) {
+			// PHPUnit doesn't call tearDownAfterClass() when this fails
+			self::tearDownAfterClass();
+			throw $e;
+		}
 	}
 
 	public static function tearDownAfterClass(): void
 	{
+		if (isset(self::$oauthClientId)) {
+			go()->getDbConnection()->delete('oauth2client_oauth2client', ['id' => self::$oauthClientId])->execute();
+			self::$oauthClientId = null;
+		}
 		self::tearDownUsers();
+		self::uninstallModuleTables();
 	}
 
 	protected function setUp(): void
@@ -404,6 +438,66 @@ class AccountSyncTest extends TestCase
 		$this->assertLessThan(new DateTime('+70 seconds'), $nextAttempt);
 		$this->assertFalse(AccountSync::isDue($state, EmailAccount::findById($this->account->id)));
 		$this->assertSame(0, $this->countAlerts());
+	}
+
+	/**
+	 * Connecting refreshes the OAuth2 token. That's no new login setting: a refused login must not be tried again every
+	 * minute.
+	 */
+	public function testRefreshedOAuthTokenIsNoNewSetting(): void
+	{
+		go()->getDbConnection()->insert('oauth2client_account', [
+			'accountId' => $this->account->id,
+			'oauth2ClientId' => self::$oauthClientId,
+			'token' => 'old-access-token',
+			'refreshToken' => 'refresh-token',
+			'expires' => time() - 10,
+		])->execute();
+
+		$account = EmailAccount::findById($this->account->id);
+		$sync = new AccountSync($account, function () use ($account) {
+			go()->getDbConnection()->update('oauth2client_account', ['token' => 'new-access-token', 'expires' => time() + 3600],
+				['accountId' => $account->id])->execute();
+			throw new LoginRefusedException('Invalid credentials (Failure)', 'AUTHENTICATIONFAILED');
+		});
+		$this->assertFalse($sync->run());
+
+		$state = AccountSync::findState((int) $this->account->id);
+		$this->assertSame(AccountSync::STATUS_NEEDS_ATTENTION, $state['status']);
+		$this->assertFalse(AccountSync::isDue($state, EmailAccount::findById($this->account->id)));
+
+		// authorized again: a new refresh token
+		go()->getDbConnection()->update('oauth2client_account', ['refreshToken' => 'other-refresh-token'], ['accountId' => $account->id])->execute();
+		$this->assertTrue(AccountSync::isDue($state, EmailAccount::findById($this->account->id)));
+	}
+
+	/**
+	 * The cron job syncs every account that can log in, also those that were never opened in the new module
+	 */
+	public function testAllAccountsAreSynced(): void
+	{
+		$before = (new Query())->selectSingleValue('emailAccountId')->from('email_account_sync')->all();
+
+		$noPassword = new EmailAccount();
+		$noPassword->setValues(['userId' => self::$users['owner']->id, 'host' => '127.0.0.1', 'port' => 1, 'username' => 'nopassword']);
+		$this->assertTrue($noPassword->save(), $noPassword->getValidationErrorsAsString());
+		$oauth = new EmailAccount();
+		$oauth->setValues(['userId' => self::$users['owner']->id, 'host' => '127.0.0.1', 'port' => 1, 'username' => 'oauth']);
+		$this->assertTrue($oauth->save(), $oauth->getValidationErrorsAsString());
+		go()->getDbConnection()->insert('oauth2client_account', ['accountId' => $oauth->id, 'oauth2ClientId' => self::$oauthClientId, 'token' => 'access-token'])->execute();
+
+		try {
+			AccountSync::enableAll();
+
+			$this->assertNotNull(AccountSync::findState((int) $this->account->id));
+			$this->assertNotNull(AccountSync::findState((int) $oauth->id));
+			$this->assertNull(AccountSync::findState((int) $noPassword->id), 'it can\'t log in');
+		} finally {
+			EmailAccount::delete(['id' => [$noPassword->id, $oauth->id]]);
+			// the accounts of other tests are left as they were
+			go()->getDbConnection()->delete('email_account_sync', (new Query())
+				->where('emailAccountId', 'NOT IN', array_merge($before, [$this->account->id])))->execute();
+		}
 	}
 
 	public function testRetryMinutes(): void
