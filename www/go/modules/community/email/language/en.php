@@ -26,6 +26,7 @@ return [
 	'Show images' => 'Show images',
 	'Images from other servers are blocked, so the sender can\'t see that you opened the message.' => 'Images from other servers are blocked, so the sender can\'t see that you opened the message.',
 	'The message isn\'t on the mail server anymore.' => 'The message isn\'t on the mail server anymore.',
+	'The message could not be loaded.' => 'The message could not be loaded.',
 	'The message is too large to show completely.' => 'The message is too large to show completely.',
 	'Unnamed' => 'Unnamed',
 	'No messages' => 'No messages',

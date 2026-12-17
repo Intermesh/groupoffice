@@ -25,7 +25,7 @@ const MAX_BODY_BYTES = 2 * 1024 * 1024;
 // Its own instance, so the hooks don't change how the rest of GroupOffice sanitizes
 const purify = DOMPurify(window);
 purify.addHook("afterSanitizeAttributes", (node) => {
-	if (node.tagName === "A") {
+	if (node.tagName === "A" || node.tagName === "AREA") {
 		// open links in a new window, without access to GroupOffice
 		node.setAttribute("target", "_blank");
 		node.setAttribute("rel", "noopener noreferrer");
@@ -36,7 +36,7 @@ purify.addHook("afterSanitizeAttributes", (node) => {
  * The body of a message and its attachments
  *
  * The message is shown in an iframe:
- * - the HTML is sanitized with DOMPurify;
+ * - the HTML is sanitized with DOMPurify. Its style elements are kept, as the frame keeps them away from GroupOffice;
  * - a Content Security Policy allows no scripts, frames, forms or plugins, and no images, styles and fonts from
  *   other servers until the user allows them: they can tell the sender that the message was read;
  * - the frame is sandboxed without "allow-scripts".
@@ -48,8 +48,11 @@ export class MessageBody extends Component {
 	private readonly attachmentList: Component;
 	private emailId?: EntityID;
 	private messageHtml = "";
+	private messageStyle = "";
 	private allowExternal = false;
-	private objectUrls: string[] = [];
+	/** The parts that the client keeps a blob URL of, for the images in the message */
+	private imageBlobIds: string[] = [];
+	private resizeObserver?: ResizeObserver;
 
 	constructor() {
 		super();
@@ -78,52 +81,85 @@ export class MessageBody extends Component {
 			this.attachmentList = comp({cls: "email-attachments"})
 		);
 
-		this.on("remove", () => this.releaseObjectUrls());
+		this.on("remove", () => {
+			this.emailId = undefined;
+			this.resizeObserver?.disconnect();
+			this.releaseImages();
+		});
 	}
 
-	private releaseObjectUrls() {
-		// the blob URLs of the client are shared and cached, so only ours are revoked
-		this.objectUrls.forEach(url => URL.revokeObjectURL(url));
-		this.objectUrls = [];
+	private releaseImages() {
+		this.imageBlobIds.forEach(blobId => void client.revokeBlobURL(blobId));
+		this.imageBlobIds = [];
 	}
 
+	/**
+	 * Show a message. Until it's loaded the previous message is cleared, so it's never shown under the headers of another.
+	 */
 	public async load(emailId: EntityID) {
 		this.emailId = emailId;
 		this.allowExternal = false;
-		this.imagesBar.hidden = true;
-		this.releaseObjectUrls();
+		this.messageHtml = "";
+		this.messageStyle = "";
+		this.releaseImages();
+		this.renderAttachments([]);
+		this.showMessage();
 
-		const response = await client.jmap("Email/get", {
-			ids: [emailId],
-			properties: ["htmlBody", "attachments", "bodyValues"],
-			fetchHTMLBodyValues: true,
-			maxBodyValueBytes: MAX_BODY_BYTES
-		});
+		try {
+			const response = await client.jmap("Email/get", {
+				ids: [emailId],
+				properties: ["htmlBody", "attachments", "bodyValues"],
+				fetchHTMLBodyValues: true,
+				maxBodyValueBytes: MAX_BODY_BYTES
+			});
 
-		// another message was opened in the meantime
-		if (this.emailId !== emailId) {
-			return;
+			// another message was opened in the meantime
+			if (this.emailId !== emailId) {
+				return;
+			}
+
+			const email = response.list[0];
+			let html: string, style = "";
+			if (!email || !email.htmlBody) {
+				html = this.textToHtml(t("The message isn't on the mail server anymore."));
+			} else {
+				({html, style} = await this.buildHtml(email.htmlBody, email.attachments ?? [], email.bodyValues ?? {}));
+			}
+
+			// the images took time as well
+			if (this.emailId !== emailId) {
+				return;
+			}
+
+			this.messageHtml = html;
+			this.messageStyle = style;
+			this.renderAttachments(email?.attachments ?? []);
+		} catch (e) {
+			if (this.emailId !== emailId) {
+				return;
+			}
+			console.error(e);
+			this.messageHtml = this.textToHtml(t("The message could not be loaded."));
 		}
-
-		const email = response.list[0];
-		if (!email || !email.htmlBody) {
-			this.messageHtml = this.textToHtml(t("The message isn't on the mail server anymore."));
-		} else {
-			this.messageHtml = await this.buildHtml(email.htmlBody, email.attachments ?? [], email.bodyValues ?? {});
-		}
-		this.renderAttachments(email?.attachments ?? []);
 		this.showMessage();
 	}
 
-	private async buildHtml(parts: EmailBodyPart[], attachments: EmailBodyPart[], values: Record<string, EmailBodyValue>): Promise<string> {
-		const html: string[] = [];
+	private async buildHtml(parts: EmailBodyPart[], attachments: EmailBodyPart[], values: Record<string, EmailBodyValue>): Promise<{html: string, style: string}> {
+		const html: string[] = [], style: string[] = [];
 		for (const part of parts) {
 			const value = values[part.partId];
 			if (part.type === "text/html" && value) {
-				html.push(purify.sanitize(value.value, {
-					WHOLE_DOCUMENT: false,
+				const doc = purify.sanitize(value.value, {
+					WHOLE_DOCUMENT: true,
+					RETURN_DOM: true,
 					FORBID_TAGS: ["form", "input", "button", "textarea", "select", "base", "meta", "link"]
-				}) as string);
+				});
+				// newsletters often have their styles in the head
+				doc?.querySelectorAll("style").forEach(el => {
+					style.push(el.textContent ?? "");
+					el.remove();
+				});
+				html.push(doc?.querySelector("body")?.innerHTML ?? "");
 			} else if (part.type.startsWith("text/") && value) {
 				html.push(this.textToHtml(value.value));
 			} else if (part.type.startsWith("image/")) {
@@ -135,7 +171,11 @@ export class MessageBody extends Component {
 			}
 		}
 
-		return this.replaceCids(html.join(""), [...parts, ...attachments]);
+		return {
+			html: await this.replaceCids(html.join(""), [...parts, ...attachments]),
+			// a style element can't contain its end tag, but its text is put in one again
+			style: style.join("\n").replace(/<\/style/gi, "<\\/style")
+		};
 	}
 
 	/**
@@ -153,6 +193,7 @@ export class MessageBody extends Component {
 				continue;
 			}
 			const url = await client.getBlobURL(part.blobId);
+			this.imageBlobIds.push(part.blobId);
 			img.setAttribute("src", url);
 		}
 		return doc.body.innerHTML;
@@ -168,8 +209,13 @@ export class MessageBody extends Component {
 		return '<div class="text-part">' + this.escape(text) + '</div>';
 	}
 
+	/**
+	 * Whether the message loads something from another server, like images and styles. Links aren't loaded, so they
+	 * don't count.
+	 */
 	private hasExternalContent(): boolean {
-		return /(?:src|href|background)\s*=\s*["']?\s*(?:https?:)?\/\/|url\(\s*["']?\s*(?:https?:)?\/\//i.test(this.messageHtml);
+		const external = /(?:src|srcset|background|poster)\s*=\s*["']?\s*(?:https?:)?\/\/|url\(\s*["']?\s*(?:https?:)?\/\/|@import/i;
+		return external.test(this.messageHtml) || external.test(this.messageStyle);
 	}
 
 	private contentSecurityPolicy(): string {
@@ -181,6 +227,7 @@ export class MessageBody extends Component {
 
 	private showMessage() {
 		this.imagesBar.hidden = this.allowExternal || !this.hasExternalContent();
+		this.resizeObserver?.disconnect();
 
 		const iframe = this.frame.el as HTMLIFrameElement;
 		iframe.onload = () => this.fitFrame(iframe);
@@ -190,6 +237,7 @@ export class MessageBody extends Component {
 			'<meta charset="utf-8"><base target="_blank">' +
 			'<style>body{margin:0;padding:16px;font-family:system-ui,sans-serif;font-size:14px;line-height:1.4;color:#000;background:#fff;overflow-wrap:anywhere}' +
 			'img{max-width:100%;height:auto}.text-part{white-space:pre-wrap}</style>' +
+			(this.messageStyle ? '<style>' + this.messageStyle + '</style>' : '') +
 			'</head><body>' + this.messageHtml + '</body></html>';
 	}
 
@@ -206,7 +254,9 @@ export class MessageBody extends Component {
 			iframe.style.height = doc.documentElement.scrollHeight + "px";
 		};
 		update();
-		new ResizeObserver(update).observe(doc.body);
+		this.resizeObserver?.disconnect();
+		this.resizeObserver = new ResizeObserver(update);
+		this.resizeObserver.observe(doc.body);
 	}
 
 	private renderAttachments(attachments: EmailBodyPart[]) {
