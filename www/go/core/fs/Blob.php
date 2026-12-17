@@ -596,15 +596,17 @@ class Blob extends orm\Entity {
 			return null;
 		}
 		$cls = \go\core\Module::findClassForRequest($package, $module);
+		// an encoded business module without a license stops PHP when its other classes load
+		$instance = isset($cls) ? $cls::get() : null;
 		$method = 'blob' . $method;
-		if (!isset($cls) || !method_exists($cls, $method)) {
+		if (!isset($instance) || !$instance->isAvailable() || !is_callable([$instance, $method])) {
 			return null;
 		}
 
 		try {
 			// package and module are identifiers of an installed module, and the method starts with "blob"
 			// nosemgrep: tainted-callable, go-class-from-request
-			$blob = call_user_func_array([$cls::get(), $method], array_values($segments));
+			$blob = call_user_func_array([$instance, $method], array_values($segments));
 		} catch (\ArgumentCountError|\TypeError $e) {
 			// clients can give any number and kind of arguments
 			return null;

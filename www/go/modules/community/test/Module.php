@@ -39,6 +39,14 @@ class Module extends core\Module {
 		return $blob->save() ? $blob : null;
 	}
 
+	/**
+	 * Not callable as a route, see {@see Blob::findById()}
+	 */
+	private function blobPrivate(): ?Blob
+	{
+		throw new \LogicException("A private method must not be called by a route");
+	}
+
 	public static function onMap(Mapping $mapping) {		
 		$mapping->addHasOne("dynamic", ADynamic::class, ['id' => 'aId']);		
 		$mapping->addTable('test_d', 'd', ['id' => 'id'], ['propD']);

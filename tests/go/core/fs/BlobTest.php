@@ -612,6 +612,7 @@ class BlobTest extends TestCase
 			'unknown method' => ['community-test-nothing-1'],
 			// only methods that start with "blob" are called, not eg. Module::get()
 			'other method' => ['community-test-get'],
+			'private method' => ['community-test-private'],
 			'no identifier' => ['community/test/echo(1)/x'],
 			'unknown module' => ['community-nothing-echo-1'],
 			'module not installed' => ['community-email-part-1-1'],
