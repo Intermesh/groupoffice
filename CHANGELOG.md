@@ -1,3 +1,4 @@
+- E-mail: A timeout or failure connecting to the IMAP server shows a clear message with the server and port instead of a PHP error, and a server that doesn't respond fails after 10 seconds instead of 70
 - WOPI: When two users edited a document together in Collabora Online, it could turn read-only with "Readonly session" and stay locked after it was closed #38382
 - WOPI: GetLock returned no lock ID for the own lock and refused a co-editing user, which could break editing together in Office Online #38382
 - Mail domains: Deleting several mailboxes or aliases with the delete button of the selection toolbar failed
