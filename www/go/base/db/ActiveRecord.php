@@ -52,6 +52,7 @@ use go\core\model\Acl;
 use go\core\model\Alert;
 use go\core\model\Link;
 use go\core\model\Module;
+use go\modules\community\files\service\FilesService;
 use go\core\model\User;
 use go\core\orm\exception\SaveException;
 use go\core\orm\SearchableTrait;
@@ -210,10 +211,8 @@ abstract class ActiveRecord extends \GO\Base\Model{
 	 */
 	protected function deleteFilesFolder(): void
 	{
-		if ($this->hasFiles() && $this->files_folder_id > 0 && GO::modules()->isInstalled('files')) {
-			$folder = \GO\Files\Model\Folder::model()->findByPk($this->files_folder_id, false, true);
-			if ($folder)
-				$folder->delete(true);
+		if ($this->hasFiles() && $this->files_folder_id > 0 && FilesService::isAvailable()) {
+			FilesService::system()->deleteFolders([$this->files_folder_id]);
 		}
 	}
 
@@ -3202,10 +3201,9 @@ abstract class ActiveRecord extends \GO\Base\Model{
 			}
 
 
-			if ($this->hasFiles() && GO::modules()->isInstalled('files')) {
+			if ($this->hasFiles() && FilesService::isAvailable()) {
 				//ACL must be generated here.
-				$fc = new \GO\Files\Controller\FolderController();
-				$this->files_folder_id = $fc->checkModelFolder($this);
+				FilesService::system()->checkEntityFolder($this);
 			}
 
 			if(!$this->beforeSave()){
@@ -3265,9 +3263,7 @@ abstract class ActiveRecord extends \GO\Base\Model{
 	
 	protected function checkModelFolder() {
 		//ACL must be generated here.
-		$fc = new \GO\Files\Controller\FolderController();
-		$this->files_folder_id = $fc->checkModelFolder($this);
-
+		FilesService::system()->checkEntityFolder($this);
 	}
 
 	/**
@@ -4657,10 +4653,9 @@ abstract class ActiveRecord extends \GO\Base\Model{
 
 		$this->checkAcl(false);
 
-		if ( $this->hasFiles() && GO::modules()->isInstalled('files')) {
+		if ( $this->hasFiles() && FilesService::isAvailable()) {
 			//ACL must be generated here.
-			$fc = new \GO\Files\Controller\FolderController();
-			$this->files_folder_id = $fc->checkModelFolder($this);
+			FilesService::system()->checkEntityFolder($this, true);
 		}
 
 
@@ -5226,16 +5221,20 @@ abstract class ActiveRecord extends \GO\Base\Model{
 	}
 
 	private function _copyFiles(ActiveRecord $sourceModel) {
-		if (!$this->hasFiles()) {
+		if (!$this->hasFiles() || empty($sourceModel->files_folder_id) || !FilesService::isAvailable()) {
 			return false;
 		}
 
-		$sourceFolder = \GO\Files\Model\Folder::model()->findByPk($sourceModel->files_folder_id);
-		if (!$sourceFolder) {
+		// The user must be able to read the files of the original. Without a user, like in a CLI script, the server copies.
+		$files = go()->getUserId() ? FilesService::get() : FilesService::system();
+		try {
+			$files->getFolder((int) $sourceModel->files_folder_id);
+		} catch (\go\core\exception\NotFound) {
 			return false;
 		}
 
-		$this->filesFolder->copyContentsFrom($sourceFolder);
+		$folder = FilesService::system()->entityFolder($this);
+		$files->copyContents((int) $sourceModel->files_folder_id, $folder->id);
 	}
 
 	private function _moveComments(ActiveRecord $sourceModel){
@@ -5259,14 +5258,19 @@ abstract class ActiveRecord extends \GO\Base\Model{
 	}
 
 	private function _moveFiles(ActiveRecord $sourceModel){
-		if(!$this->hasFiles())
+		if(!$this->hasFiles() || empty($sourceModel->files_folder_id) || !FilesService::isAvailable())
 			return false;
 
-		$sourceFolder = \GO\Files\Model\Folder::model()->findByPk($sourceModel->files_folder_id);
-		if(!$sourceFolder)
+		// The merge checked the permissions on the models
+		$files = FilesService::system();
+		try {
+			$files->getFolder((int) $sourceModel->files_folder_id);
+		} catch (\go\core\exception\NotFound) {
 			return false;
+		}
 
-		$this->filesFolder->moveContentsFrom($sourceFolder);
+		$folder = $files->entityFolder($this);
+		$files->moveContents((int) $sourceModel->files_folder_id, $folder->id);
 	}
 
 	/**

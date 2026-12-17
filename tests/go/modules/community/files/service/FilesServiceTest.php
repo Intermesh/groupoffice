@@ -28,6 +28,7 @@ class FilesServiceTest extends TestCase
 	private static User $stranger;
 
 	private $authState;
+	private static string $language;
 
 	/** @var int[] */
 	private array $noteBookIds = [];
@@ -37,6 +38,8 @@ class FilesServiceTest extends TestCase
 
 	public static function setUpBeforeClass(): void
 	{
+		// Acting as a new user switches to the language of that user
+		self::$language = go()->getLanguage()->getIsoCode();
 		$authState = go()->getAuthState();
 		self::actAs(User::ID_SUPER_ADMIN);
 		try {
@@ -60,6 +63,7 @@ class FilesServiceTest extends TestCase
 		} finally {
 			go()->setAuthState($authState);
 		}
+		go()->getLanguage()->setLanguage(self::$language);
 	}
 
 	private static function cleanUpUsers(): void
@@ -382,6 +386,65 @@ class FilesServiceTest extends TestCase
 		$this->assertSame([], $service->listFiles($from));
 		$this->assertSame(['same (1).txt', 'same.txt'], array_map(fn(FileInfo $f) => $f->name, $service->listFiles($to)));
 		$this->assertSame($to, $service->getFile($moved->id)->folderId, 'the file keeps its ID');
+	}
+
+	public function testFindFileByPath(): void
+	{
+		$folderId = $this->folder();
+		self::actAs(self::$owner->id);
+		$file = FilesService::get()->add($folderId, 'by path', 'path.txt');
+		$path = FilesService::get()->path($file->id);
+		$this->assertStringEndsWith('/path.txt', $path);
+
+		self::actAs(self::$reader->id);
+		$this->assertEquals($file, FilesService::get()->findFileByPath($path));
+
+		self::actAs(self::$stranger->id);
+		foreach ([
+			'findFileByPath' => fn(FilesService $s) => $s->findFileByPath($path),
+			'path' => fn(FilesService $s) => $s->path($file->id),
+		] as $method => $call) {
+			try {
+				$call(FilesService::get());
+				$this->fail($method . ' without access to the folder');
+			} catch (Forbidden) {
+			}
+		}
+
+		foreach (['', $path . '.missing', '../' . $path] as $missing) {
+			try {
+				FilesService::system()->findFileByPath($missing);
+				$this->fail('Found "' . $missing . '"');
+			} catch (NotFound) {
+			}
+		}
+	}
+
+	public function testCopyContents(): void
+	{
+		$from = $this->folder();
+		$to = $this->folder();
+		self::actAs(self::$owner->id);
+		$service = FilesService::get();
+		$original = $service->add($from, 'a', 'same.txt');
+		$service->add($to, 'b', 'same.txt');
+
+		self::actAs(self::$reader->id);
+		try {
+			FilesService::get()->copyContents($from, $to);
+			$this->fail('Copied into a folder with only read access');
+		} catch (Forbidden) {
+		}
+
+		self::actAs(self::$owner->id);
+		$service->copyContents($from, $to);
+
+		$this->assertEquals([$original], $service->listFiles($from), 'the original stays');
+		$copies = $service->listFiles($to);
+		$this->assertSame(['same (1).txt', 'same.txt'], array_map(fn(FileInfo $f) => $f->name, $copies));
+		$this->assertNotSame($original->id, $copies[0]->id);
+		$this->assertSame('a', $this->contentOf($service, $copies[0]->id));
+		$this->assertSame('b', $this->contentOf($service, $copies[1]->id));
 	}
 
 	public function testDeleteFolders(): void

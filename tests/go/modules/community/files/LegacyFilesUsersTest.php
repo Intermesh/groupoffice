@@ -31,9 +31,7 @@ class LegacyFilesUsersTest extends TestCase
 		'promodules/emailencrypt/controller/EncryptController.php' => [1, 'Dropped with the old e-mail module'],
 
 		// To port to the files service
-		'go/base/db/ActiveRecord.php' => [10],
-		'go/base/mail/Message.php' => [1],
-		'go/base/model/User.php' => [5],
+		'go/base/db/ActiveRecord.php' => [4, 'getFilesFolder() for the modules that are not ported yet, and the ACL of legacy Folder models in checkAcl(), removed with the old module'],
 		'go/base/view/JsonView.php' => [1],
 		'go/modules/business/fileconverter/service/Onlyoffice.php' => [1],
 		'go/modules/business/finance/controller/Debtor.php' => [1],

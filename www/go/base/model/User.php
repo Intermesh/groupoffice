@@ -374,35 +374,9 @@ class User extends \GO\Base\Db\ActiveRecord {
 	 * @return User itself for chaining eg. $user->calculatedDiskUsage()->save()
 	 */
 	public function calculatedDiskUsage($bytes = false) {
-		if (GO::modules()->isInstalled('files')) {
+		if (\go\modules\community\files\service\FilesService::isAvailable()) {
 			if (!$bytes) { //recalculated
-				$fp = \GO\Base\Db\FindParams::newInstance()->select('SUM(size) as total_size')
-					->joinModel(array(
-						'model'=>'GO\Files\Model\Folder',  
-						'localTableAlias'=>'t', 
-						'localField'=>'folder_id',
-						'tableAlias'=>'d'
-					))
-					->criteria(\GO\Base\Db\FindCriteria::newInstance()->addCondition('quota_user_id', $this->id, '=', 'd'));
-				$sumFilesize = \GO\Files\Model\File::model()->findSingle($fp);
-				$fpVer = \GO\Base\Db\FindParams::newInstance()->select('SUM(size_bytes) as total_size')
-					->joinModel(array(
-						'model'=>'GO\Files\Model\File',  
-						'localTableAlias'=>'t', 
-						'localField'=>'file_id',
-						'tableAlias'=>'f'
-					))->joinModel(array(
-						'model'=>'GO\Files\Model\Folder',  
-						'localTableAlias'=>'f', 
-						'localField'=>'folder_id',
-						'tableAlias'=>'d'
-					))
-					->criteria(\GO\Base\Db\FindCriteria::newInstance()->addCondition('quota_user_id', $this->id, '=', 'd'));
-				$sumVersionsize = \GO\Files\Model\Version::model()->findSingle($fpVer);
-
-				if ($sumFilesize) {
-					$this->disk_usage = ($sumFilesize->total_size + $sumVersionsize->total_size);
-				}
+				$this->disk_usage = \go\modules\community\files\service\FilesService::system()->usage((int) $this->id);
 			} else {
 				$this->disk_usage+=$bytes;
 			}
