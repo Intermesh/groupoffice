@@ -1,0 +1,94 @@
+import {AclItemEntity, JmapDataSource, modules} from "@intermesh/groupoffice-core";
+import {EntityID, t} from "@intermesh/goui";
+import {Main} from "./Main.js";
+
+modules.register({
+	package: "community",
+	name: "email",
+	panels: {
+		// not "email": that is the panel of the old e-mail module, which runs next to this one
+		mail: {
+			cmp: Main,
+			title: t("Mail"),
+			routes: {
+				"^mail/email/(\\d+)$"(emailId: EntityID) {
+					this.show();
+					this.showEmail(emailId);
+				}
+			}
+		}
+	},
+	entities: [
+		{name: "Mailbox", title: t("Mailbox")},
+		{name: "Email", title: t("E-mail")},
+		{name: "Thread", title: t("Thread")}
+	]
+});
+
+export interface EmailAddress {
+	name: string | null,
+	email: string
+}
+
+export interface EmailAccount extends AclItemEntity {
+	username: string,
+	host: string,
+	syncStatus: "ok" | "retrying" | "needsAttention" | null,
+	syncError: string | null
+}
+
+export interface Mailbox extends AclItemEntity {
+	emailAccountId: EntityID,
+	parentId: EntityID | null,
+	name: string,
+	role: string | null,
+	sortOrder: number,
+	totalEmails: number,
+	unreadEmails: number,
+	totalThreads: number,
+	unreadThreads: number
+}
+
+export interface Email extends AclItemEntity {
+	emailAccountId: EntityID,
+	threadId: EntityID,
+	mailboxIds: Record<EntityID, true>,
+	keywords: Record<string, true>,
+	from: EmailAddress[] | null,
+	to: EmailAddress[] | null,
+	cc: EmailAddress[] | null,
+	bcc: EmailAddress[] | null,
+	replyTo: EmailAddress[] | null,
+	messageId: string[] | null,
+	inReplyTo: string[] | null,
+	references: string[] | null,
+	subject: string,
+	receivedAt: string,
+	sentAt: string | null,
+	size: number,
+	hasAttachment: boolean,
+	preview: string | null
+}
+
+export interface Thread extends AclItemEntity {
+	emailIds: EntityID[]
+}
+
+export const emailAccountDS = new JmapDataSource<EmailAccount>("EmailAccount");
+export const mailboxDS = new JmapDataSource<Mailbox>("Mailbox");
+export const emailDS = new JmapDataSource<Email>("Email");
+export const threadDS = new JmapDataSource<Thread>("Thread");
+
+/**
+ * "Name <email>", or the address alone
+ */
+export function formatAddress(address: EmailAddress): string {
+	return address.name ? address.name + " <" + address.email + ">" : address.email;
+}
+
+/**
+ * The names of the addresses, or the addresses when they have no name
+ */
+export function formatNames(addresses: EmailAddress[] | null): string {
+	return (addresses ?? []).map(a => a.name || a.email).join(", ");
+}

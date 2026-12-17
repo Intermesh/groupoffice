@@ -1,0 +1,31 @@
+@use '@intermesh/goui/style/util' as *;
+@use '@intermesh/goui/style/config' as *;
+
+// the new e-mail panel
+#mail {
+	.email-unread {
+		font-weight: bold;
+	}
+
+	.email-detail {
+		h3 {
+			margin: 0 0 dp(8);
+		}
+
+		dl {
+			display: grid;
+			grid-template-columns: max-content 1fr;
+			gap: dp(4) dp(16);
+			margin: 0;
+		}
+
+		dt {
+			color: $colorTextSecondary;
+		}
+
+		dd {
+			margin: 0;
+			overflow-wrap: anywhere;
+		}
+	}
+}
