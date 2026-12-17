@@ -84,6 +84,35 @@ class ConnectionSessionTest extends TestCase
 		$this->assertFalse($connection->isAuthenticated());
 		$this->assertTrue($connection->isConnected());
 		$this->assertSame('NO [AUTHENTICATIONFAILED] Authentication failed.', $connection->getLoginError());
+		$this->assertSame('AUTHENTICATIONFAILED', $connection->getLoginErrorCode());
+		$this->assertReplayComplete();
+	}
+
+	public static function refusedLogins(): array
+	{
+		return [
+			'wrong password' => ['NO [AUTHENTICATIONFAILED] Authentication failed.', 'AUTHENTICATIONFAILED', false],
+			'no response code' => ['NO LOGIN failed.', null, false],
+			'server unavailable' => ['NO [UNAVAILABLE] Temporary authentication failure', 'UNAVAILABLE', true],
+		];
+	}
+
+	/**
+	 * The sync of the e-mail module stops for a refused login, but tries again later when the server is unavailable
+	 */
+	#[\PHPUnit\Framework\Attributes\DataProvider('refusedLogins')]
+	public function testConnectionSettingsThrowWhenTheLoginIsRefused(string $status, ?string $code, bool $temporary): void
+	{
+		$this->server = ReplayServer::forTranscript(array_merge([['S', self::GREETING]], $this->command('LOGIN "user" "secret"', '', $status)));
+		$settings = new ConnectionSettings('127.0.0.1', $this->server->port, false, false, false, 'user', ConnectionSettings::AUTH_PLAIN, 'secret');
+		try {
+			$settings->connect(5);
+			$this->fail('No exception');
+		} catch (LoginRefusedException $e) {
+			$this->assertSame($code, $e->responseCode);
+			$this->assertSame($temporary, $e->isTemporary());
+			$this->assertStringContainsString($status, $e->getMessage());
+		}
 		$this->assertReplayComplete();
 	}
 

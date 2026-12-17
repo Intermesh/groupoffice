@@ -82,6 +82,11 @@ class Connection {
 	private ?string $loginError = null;
 
 	/**
+	 * The response code of a refused login, eg. "AUTHENTICATIONFAILED", see {@see getLoginErrorCode()}
+	 */
+	private ?string $loginErrorCode = null;
+
+	/**
 	 * The arguments of {@see connect()}, to connect again
 	 */
 	private ?array $connectArguments = null;
@@ -357,6 +362,7 @@ class Connection {
 		// some servers take an empty password as an anonymous login
 		if ($password === '') {
 			$this->loginError = "Empty password";
+			$this->loginErrorCode = null;
 			return false;
 		}
 
@@ -444,6 +450,16 @@ class Connection {
 	}
 
 	/**
+	 * The response code of the last refused login (RFC 5530), in capitals, eg. "AUTHENTICATIONFAILED" or
+	 * "UNAVAILABLE", or null when the server gave none or the login succeeded
+	 *
+	 * @link https://www.rfc-editor.org/rfc/rfc5530.html
+	 */
+	public function getLoginErrorCode(): ?string {
+		return isset($this->loginErrorCode) ? strtoupper($this->loginErrorCode) : null;
+	}
+
+	/**
 	 * Run a login command with the login timeout
 	 *
 	 * @param \Closure(): CommandResponse $command
@@ -471,6 +487,7 @@ class Connection {
 
 		$this->authenticated = $result->isOk();
 		$this->loginError = $this->authenticated ? null : $result->getStatusText();
+		$this->loginErrorCode = $this->authenticated ? null : $result->status->getCodeName();
 
 		if ($this->authenticated) {
 			// eg. A1 OK [CAPABILITY IMAP4rev1 SORT] Logged in. Without it, they're asked again when needed.

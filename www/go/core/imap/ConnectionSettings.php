@@ -77,7 +77,9 @@ final class ConnectionSettings
 	 *
 	 * @param int $timeout Seconds to wait for the connection
 	 * @return Connection A logged in connection
-	 * @throws Exception When the server can't be reached, STARTTLS fails or the server refuses the login
+	 * @throws LoginRefusedException When the server refuses the login
+	 * @throws NoResponseException When the server doesn't answer the login
+	 * @throws Exception When the server can't be reached or STARTTLS fails
 	 */
 	public function connect(int $timeout = 25): Connection
 	{
@@ -96,7 +98,7 @@ final class ConnectionSettings
 				: $connection->authenticate($this->username, $this->secret);
 
 			if (!$authenticated) {
-				throw new Exception("Authentication failed for user " . $this->username . " on IMAP server " . $this->host . ": " . $connection->getLoginError());
+				throw new LoginRefusedException("Authentication failed for user " . $this->username . " on IMAP server " . $this->host . ": " . $connection->getLoginError(), $connection->getLoginErrorCode());
 			}
 		} catch (\Throwable $e) {
 			$connection->close();
