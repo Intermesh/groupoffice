@@ -3,7 +3,11 @@
 namespace go\modules\community\email\model;
 
 use go\core\acl\model\AclItemEntity;
+use go\core\db\Criteria;
+use go\core\model\Acl;
+use go\core\orm\Filters;
 use go\core\orm\Mapping;
+use go\core\orm\Query;
 
 /**
  * A mailbox (folder) of an e-mail account, as in JMAP Mail (RFC 8621)
@@ -83,6 +87,81 @@ class Mailbox extends AclItemEntity
 	protected static function aclEntityKeys(): array
 	{
 		return ['emailAccountId' => 'id'];
+	}
+
+	protected static function defineFilters(): Filters
+	{
+		return parent::defineFilters()
+			->add('emailAccountId', function (Criteria $criteria, $value) {
+				$criteria->where('email_mailbox.emailAccountId', '=', $value);
+			})
+			->add('parentId', function (Criteria $criteria, $value) {
+				$criteria->where('email_mailbox.parentId', '=', $value);
+			})
+			->add('role', function (Criteria $criteria, $value) {
+				$criteria->where('email_mailbox.role', '=', $value);
+			})
+			->add('hasAnyRole', function (Criteria $criteria, $value) {
+				$criteria->where('email_mailbox.role', $value ? 'IS NOT' : 'IS', null);
+			})
+			->add('isSubscribed', function (Criteria $criteria, $value) {
+				$criteria->where('email_mailbox.isSubscribed', '=', (bool) $value);
+			});
+	}
+
+	protected static function defaultSort(): array
+	{
+		return ['sortOrder' => 'ASC', 'name' => 'ASC'];
+	}
+
+	/**
+	 * What the user may do in the mailbox (RFC 8621), from the permission on the e-mail account
+	 *
+	 * Read permission only allows reading. The rights of the IMAP user on a shared folder aren't taken into account yet.
+	 *
+	 * @return array<string, bool>
+	 */
+	public function getMyRights(): array
+	{
+		$write = $this->getPermissionLevel() >= Acl::LEVEL_WRITE;
+		return [
+			'mayReadItems' => !$this->noSelect,
+			'mayAddItems' => $write && !$this->noSelect,
+			'mayRemoveItems' => $write && !$this->noSelect,
+			'maySetSeen' => $write && !$this->noSelect,
+			'maySetKeywords' => $write && !$this->noSelect,
+			'mayCreateChild' => $write,
+			'mayRename' => $write && $this->role === null,
+			'mayDelete' => $write && $this->role === null,
+			'maySubmit' => $write,
+		];
+	}
+
+	/**
+	 * The number of threads with a message in this mailbox (RFC 8621)
+	 */
+	public function getTotalThreads(): int
+	{
+		return (int) (new Query())->selectSingleValue('COUNT(DISTINCT e.threadId)')
+			->from('email_map', 'm')
+			->join('email_email', 'e', 'e.id = m.emailId')
+			->where('m.mailboxId', '=', $this->id)
+			->single();
+	}
+
+	/**
+	 * The number of threads with an unread message in this mailbox (RFC 8621 counts unread messages of the whole
+	 * thread, outside trash and junk; this counts those in the mailbox)
+	 */
+	public function getUnreadThreads(): int
+	{
+		return (int) (new Query())->selectSingleValue('COUNT(DISTINCT e.threadId)')
+			->from('email_map', 'm')
+			->join('email_email', 'e', 'e.id = m.emailId')
+			->join('email_keyword', 'k', "k.emailId = e.id AND k.keyword = '\$seen'", 'LEFT')
+			->where('m.mailboxId', '=', $this->id)
+			->andWhere('k.emailId', 'IS', null)
+			->single();
 	}
 
 	/**
