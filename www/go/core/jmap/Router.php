@@ -109,6 +109,8 @@ class Router
 		list($method, $params, $clientCallId) = $body;
 
 		Response::get()->setClientCall($method, $clientCallId);
+		// added outside a method call, like by code that called a controller directly: they don't belong to this call
+		Response::get()->flushFollowUps(false);
 
 		go()->getDebugger()->setRequestId((isset($this->requestIdPrefix) ? $this->requestIdPrefix . ' ' : '') . "JMAP " . $method);
 		
@@ -541,15 +543,18 @@ class Router
 		$results = Response::get()->getData();
 
 		// A call can have more responses, like EmailSubmission/set and the implicit Email/set (RFC 8621). The name tells
-		// them apart. Without a response by that name, the first one is used, as before.
+		// them apart. A call with one response is found without a matching name, as before.
 		$matches = array_values(array_filter($results, fn($result) => $resultOf == $result[2]));
 		foreach ($matches as $result) {
 			if ($result[0] === $name) {
 				return $result;
 			}
 		}
+		if (count($matches) > 1) {
+			throw new InvalidResultReference("Call " . $resultOf . " has no response named " . $name);
+		}
 		foreach ($matches as $result) {
-			if(!empty($result['error'])){
+			if($result[0] === 'error'){
 				throw new InvalidResultReference("The method you are referring to returned an error. (". $resultOf .")");
 			}
 

@@ -237,6 +237,27 @@ class RouterTest extends TestCase
 	}
 
 	/**
+	 * A follow-up added outside a method call, like by a controller called directly, isn't added to the next call. A
+	 * reference by a name that a call with more responses doesn't have is refused.
+	 */
+	public function testStaleFollowUpAndUnknownName(): void
+	{
+		Response::get()->addFollowUp('community/test/FollowUp/stale', ['echo' => 'stale']);
+		(new Router())->run([
+			['community/test/FollowUp/set', ['echo' => 'first'], 'c1'],
+			['community/test/FollowUp/set', ['#echo' => ['resultOf' => 'c1', 'name' => 'Unknown/set', 'path' => '/echo']], 'c2'],
+		], false);
+		$responses = array_slice(Response::get()->getData(), -3);
+
+		$this->assertSame([
+			['community/test/FollowUp/set', 'c1'],
+			['community/test/FollowUp/implicit', 'c1'],
+			['error', 'c2'],
+		], array_map(fn($response) => [$response[0], $response[2]], $responses), json_encode($responses));
+		$this->assertSame('invalidResultReference', $responses[2][1]['type']);
+	}
+
+	/**
 	 * Only params that hold IDs are resolved, so a reference can't replace a limit
 	 */
 	public function testCreationIdsOnlyReplaceIds(): void
