@@ -529,6 +529,83 @@ class UserStateTest extends TestCase
 		$this->assertFalse($changes['hasMoreChanges']);
 	}
 
+	/**
+	 * The changes query only reads the ACLs that changed since the state, from core_acl_modseq. It must return the same
+	 * entities as a filter on all ACLs the user can read, also for an ACL that was shared after its change, and none of
+	 * an ACL the user can't read.
+	 */
+	public function testChangesQueryReturnsTheSameAsAFilterOnAllReadableAcls(): void
+	{
+		$startModSeq = Note::entityType()->getHighestModSeq();
+		$bookStartModSeq = NoteBook::entityType()->getHighestModSeq();
+
+		$ownBook = $this->noteBookFor(self::$user1);
+		$otherBook = $this->noteBookFor(self::$user2);
+		$sharedLaterBook = $this->noteBookFor(self::$user2);
+
+		$ownNote = $this->addNote($ownBook);
+		$otherNote = $this->addNote($otherBook);
+		$sharedNote = $this->addNote($sharedLaterBook);
+		$this->shareWith($sharedLaterBook, self::$user1, self::$user2);
+		$ownNote2 = $this->addNote($ownBook);
+		$this->addNote($otherBook);
+		$this->actAs(User::ID_SUPER_ADMIN);
+		Note::delete(['id' => $ownNote]);
+		EntityType::push();
+
+		$this->actAs(self::$user1->id);
+		$notes = $this->assertChangesQueryMatchesTheAclFilter(Note::class, $startModSeq);
+		$this->assertEquals([$ownNote => 1, $sharedNote => 0, $ownNote2 => 0], $notes);
+		$this->assertArrayNotHasKey($otherNote, $notes);
+
+		$books = $this->assertChangesQueryMatchesTheAclFilter(NoteBook::class, $bookStartModSeq);
+		$this->assertEquals([$ownBook->id => 0, $sharedLaterBook->id => 0], $books);
+	}
+
+	/**
+	 * Compares the changes query of an entity with a filter on all readable ACLs for every modSeq since the given one
+	 *
+	 * @param class-string<\go\core\acl\model\AclEntity> $cls
+	 * @return array<int, int> The destroyed flag by entity ID of all changes since the given modSeq
+	 */
+	private function assertChangesQueryMatchesTheAclFilter(string $cls, int $startModSeq): array
+	{
+		$endModSeq = $cls::entityType()->getHighestModSeq();
+		$this->assertGreaterThan($startModSeq, $endModSeq);
+
+		$changesQuery = \Closure::bind(fn(int $since) => static::getEntityChangesQuery($since), null, $cls);
+		for ($since = $startModSeq; $since <= $endModSeq; $since++) {
+			$expected = (new Query)
+				->select('entityId, max(destroyed) AS destroyed')
+				->from('core_change', 'change')
+				->groupBy(['entityId'])
+				->where(['entityTypeId' => $cls::entityType()->getId()])
+				->andWhere('modSeq', '>', $since);
+			Acl::applyToQuery($expected, 'change.aclId', $cls::getChangesAclLevel());
+
+			$this->assertEquals(
+				$this->changeRows($expected),
+				$this->changeRows($changesQuery($since)),
+				"Changes of $cls since modSeq $since"
+			);
+		}
+
+		return array_column($this->changeRows($changesQuery($startModSeq)), 'destroyed', 'entityId');
+	}
+
+	/**
+	 * The rows of a changes query, sorted by entity ID
+	 *
+	 * @return array<array{entityId: int, destroyed: int}>
+	 */
+	private function changeRows(Query $query): array
+	{
+		$rows = array_map(fn($r) => ['entityId' => (int) $r['entityId'], 'destroyed' => (int) $r['destroyed']], $query->fetchMode(\PDO::FETCH_ASSOC)->all());
+		usort($rows, fn($a, $b) => $a['entityId'] <=> $b['entityId']);
+
+		return $rows;
+	}
+
 	public function testNextPageOfChangesUsesTheIntermediateState(): void
 	{
 		$book = $this->noteBookFor(self::$user1);
