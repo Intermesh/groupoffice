@@ -20,7 +20,7 @@ class BuilderController extends Controller
 	 * The script for a job of an AI assistant on a file. It opens the file with a short-lived download URL and contains
 	 * the job as data.
 	 *
-	 * @apiPermission A builder file token for the file and a running Document Builder job of the user of the token on
+	 * @apiPermission Checked in FilesService::getFile(): a builder file token for the file and a running Document Builder job of the user of the token on
 	 *   that file, and read permission on the file for that user
 	 * @param string|int $fileId
 	 * @throws Exception
@@ -38,11 +38,11 @@ class BuilderController extends Controller
 			throw new Exception(403);
 		}
 
-		$file = \GO\Files\Model\File::model()->findByPk($fileId);
-		if (!$file) {
+		try {
+			$file = \go\modules\community\files\service\FilesService::get()->getFile((int) $fileId);
+		} catch (\go\core\exception\NotFound) {
 			throw new Exception(404);
-		}
-		if ($file->getPermissionLevel() < \GO\Base\Model\Acl::READ_PERMISSION) {
+		} catch (\go\core\exception\Forbidden) {
 			throw new Exception(403);
 		}
 
@@ -51,6 +51,6 @@ class BuilderController extends Controller
 		$response->setHeader('Cache-Control', 'no-store');
 		$response->output(BuilderJob::script(DocumentServerModule::pageUrl(FileToken::PURPOSE_DOWNLOAD, (int) $file->id,
 			FileToken::create(FileToken::PURPOSE_DOWNLOAD, (int) $file->id, $token->userId, null, null, FileToken::BUILDER_LIFETIME)),
-			strtolower((string) $file->extension), BuilderJob::jobData($job), Document::getDocumentType($file)));
+			$file->extension(), BuilderJob::jobData($job), Document::getDocumentType($file)));
 	}
 }

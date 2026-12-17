@@ -13,6 +13,7 @@ use go\core\orm\Query;
 use go\core\util\DateTime;
 use go\core\validate\ErrorCode;
 use go\modules\community\documentserver\service\DocumentService;
+use go\modules\community\files\service\FilesService;
 
 /**
  * An invite for someone without a GroupOffice account to open a file in the editor
@@ -114,12 +115,12 @@ class DocumentInvite extends Entity
 	 */
 	public static function filePermissionLevel(int $fileId, int $userId): int
 	{
-		$file = \GO\Files\Model\File::model()->findByPk($fileId, false, true);
-		if (!$file || !$file->folder) {
+		try {
+			$file = FilesService::system()->getFile($fileId);
+			$aclId = FilesService::system()->getFolder($file->folderId)->aclId;
+		} catch (\go\core\exception\NotFound) {
 			return 0;
 		}
-
-		$aclId = $file->folder->findAclId();
 		if (!$aclId) {
 			return 0;
 		}
@@ -298,9 +299,9 @@ class DocumentInvite extends Entity
 			return null;
 		}
 
-		$file = \GO\Files\Model\File::model()->findByPk($fileId, false, true);
+		$file = FilesService::system()->getFile($fileId);
 		$module = ModuleModel::findByName('community', 'documentserver');
-		if ($level >= Acl::LEVEL_WRITE && $file && Document::canEditDocument($file) && !$file->isTempFile()
+		if ($level >= Acl::LEVEL_WRITE && Document::canEditDocument($file) && !$file->isTemporary
 			&& $module && !empty($module->getUserRights($userId)->mayEdit)) {
 			return self::PERMISSION_EDIT;
 		}
@@ -451,11 +452,14 @@ class DocumentInvite extends Entity
 	 */
 	private function sendLink(): bool
 	{
-		$file = \GO\Files\Model\File::model()->findByPk((int) $this->fileId, false, true);
+		try {
+			$fileName = FilesService::system()->getFile((int) $this->fileId)->name;
+		} catch (\go\core\exception\NotFound) {
+			$fileName = '';
+		}
 		$user = go()->getAuthState()->getUser(['id', 'displayName', 'email']);
 		$settings = go()->getSettings();
 
-		$fileName = $file ? $file->name : '';
 		$userName = $user ? $user->displayName : $settings->title;
 		$replace = [
 			'{name}' => $userName,

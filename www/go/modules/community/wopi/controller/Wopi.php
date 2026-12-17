@@ -213,7 +213,7 @@ class Wopi extends Controller
    */
   private static function requestBody(): \go\core\fs\File
   {
-    $file = \go\core\fs\File::tempFile('');
+    $file = \go\core\fs\File::tempFile('tmp');
     $in = fopen('php://input', 'rb');
     $out = fopen($file->getPath(), 'wb');
     try {

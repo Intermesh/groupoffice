@@ -44,7 +44,7 @@ class ReadDocument extends DocumentTool
 	public function call(array $arguments): array
 	{
 		$this->checkKey();
-		$file = self::file($arguments['fileId'] ?? null);
+		$file = self::document($arguments['fileId'] ?? null);
 
 		try {
 			return $this->agent()->read($file);

@@ -49,7 +49,7 @@ class ReadSpreadsheet extends DocumentTool
 	public function call(array $arguments): array
 	{
 		$this->checkKey();
-		$file = self::file($arguments['fileId'] ?? null);
+		$file = self::document($arguments['fileId'] ?? null);
 
 		try {
 			$options = SpreadsheetOperations::read($arguments['sheet'] ?? null, $arguments['range'] ?? null);

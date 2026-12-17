@@ -300,7 +300,7 @@ class DocumentAgentJobTest extends TestCase
 			$controller = (new \ReflectionClass(\go\modules\community\documentserver\controller\CallbackController::class))->newInstanceWithoutConstructor();
 			$afterSave = new \ReflectionMethod($controller, 'afterSave');
 			$data = ['history' => ['changes' => [['user' => ['id' => (string) $owner, 'name' => 'Owner'], 'created' => gmdate('Y-m-d H:i:s')]]]];
-			$afterSave->invoke($controller, $file, $data, EditSession::findById((int) $session->id), true);
+			$afterSave->invoke($controller, \go\modules\community\files\service\FilesService::system()->getFile($fileId), $data, EditSession::findById((int) $session->id), true);
 
 			clearstatcache();
 			$this->assertSame(

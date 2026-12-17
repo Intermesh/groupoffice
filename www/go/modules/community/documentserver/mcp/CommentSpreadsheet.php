@@ -80,7 +80,7 @@ class CommentSpreadsheet extends DocumentTool
 	public function call(array $arguments): array
 	{
 		$this->checkKey(true);
-		$file = self::file($arguments['fileId'] ?? null, Acl::WRITE_PERMISSION);
+		$file = self::document($arguments['fileId'] ?? null, Acl::WRITE_PERMISSION);
 
 		$operations = $arguments['operations'] ?? null;
 		if (!is_array($operations)) {

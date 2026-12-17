@@ -394,7 +394,7 @@ class DocumentInviteTest extends TestCase
 	public function testGuestEditorConfig(): void
 	{
 		$invite = $this->invite(self::$writer, ['permission' => DocumentInvite::PERMISSION_REVIEW]);
-		$file = \GO\Files\Model\File::model()->findByPk(self::$file->id, false, true);
+		$file = \go\modules\community\files\service\FilesService::system()->getFile((int) self::$file->id);
 		$session = EditSession::openForFile($file);
 		try {
 			$config = GuestPage::editorConfig($invite, $file, DocumentInvite::PERMISSION_REVIEW, $session);

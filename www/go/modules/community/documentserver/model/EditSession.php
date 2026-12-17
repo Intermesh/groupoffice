@@ -3,6 +3,7 @@
 namespace go\modules\community\documentserver\model;
 
 use go\core\util\DateTime;
+use go\modules\community\files\service\FileInfo;
 
 /**
  * An editing session of a file on the document server
@@ -86,10 +87,10 @@ final class EditSession
 	 * made from the modification time, so people who open it now join the people who are still editing it.
 	 * TODO: remove the old key when no document can still be open from before the upgrade.
 	 */
-	public static function openForFile(\GO\Files\Model\File $file): self
+	public static function openForFile(FileInfo $file): self
 	{
-		$mtime = (int) $file->fsFile->mtime();
-		$legacyKey = $file->lock_id === \go\modules\community\documentserver\Module::LOCK_ID
+		$mtime = $file->modifiedAt->getTimestamp();
+		$legacyKey = $file->lock?->id === \go\modules\community\documentserver\Module::LOCK_ID
 			? \go\modules\community\documentserver\service\DocumentService::GenerateRevisionId($file->id . $mtime)
 			: null;
 		return self::open((int) $file->id, $mtime, $legacyKey);

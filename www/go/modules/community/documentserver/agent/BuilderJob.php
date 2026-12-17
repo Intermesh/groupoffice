@@ -2,13 +2,15 @@
 
 namespace go\modules\community\documentserver\agent;
 
-use GO\Files\Model\File;
 use go\modules\community\documentserver\model\Document;
 use go\modules\community\documentserver\model\DocumentAgentJob;
 use go\modules\community\documentserver\model\FileToken;
 use go\modules\community\documentserver\model\VersionAuthor;
 use go\modules\community\documentserver\Module;
 use go\modules\community\documentserver\service\DocumentService;
+use go\modules\community\files\service\FileInfo;
+use go\modules\community\files\service\FileLocked;
+use go\modules\community\files\service\FilesService;
 
 /**
  * Does a job of an AI assistant with the Document Builder of the document server, on a file that nobody has open
@@ -116,7 +118,7 @@ class BuilderJob
 	/**
 	 * Do a job
 	 *
-	 * @param File $file
+	 * @param FileInfo $file
 	 * @param DocumentAgentJob $job The saved job, with its kind, operations and the assistant. The script page serves
 	 *   it while it runs.
 	 * @param callable(): bool $isClosed Whether nobody has the file open in the editor. Checked again before the changes
@@ -124,12 +126,12 @@ class BuilderJob
 	 * @return array The result of the script: {ok, data} for reading, {ok, applied, changed, error} for changes
 	 * @throws AgentError When the job can't be done
 	 */
-	public function run(File $file, DocumentAgentJob $job, callable $isClosed): array
+	public function run(FileInfo $file, DocumentAgentJob $job, callable $isClosed): array
 	{
 		$fileId = (int) $file->id;
 		$userId = (int) $job->userId;
 		$edit = $job->getKind() === DocumentAgentJob::KIND_EDIT;
-		$format = strtolower((string) $file->extension);
+		$format = $file->extension();
 		$editor = Document::getDocumentType($file);
 		$formats = self::formats($editor);
 
@@ -138,8 +140,8 @@ class BuilderJob
 		}
 
 		$since = (new \DateTimeImmutable())->modify('-' . self::CLOCK_MARGIN . ' seconds');
-		clearstatcache(true, $file->fsFile->path());
-		$mtime = (int) $file->fsFile->mtime();
+		$mtime = $file->modifiedAt->getTimestamp();
+		$version = $file->version;
 
 		if ($edit) {
 			$this->lock($file, $userId);
@@ -163,7 +165,6 @@ class BuilderJob
 				throw new AgentError('The document server didn\'t save the changes. Nothing was changed.');
 			}
 			$output = $this->fetch($urls['output.' . $format]);
-			// replace() moves the file, after which $output is the file of the user
 			$outputPath = $output->path();
 			try {
 				if (!empty($result['plainTracking'])) {
@@ -178,13 +179,17 @@ class BuilderJob
 					}
 				}
 
-				clearstatcache(true, $file->fsFile->path());
-				if ((int) $file->fsFile->mtime() !== $mtime || !$isClosed()) {
+				// The version goes up when the content is replaced, also within the same second
+				$now = FilesService::system()->getFile($fileId);
+				if ($now->modifiedAt->getTimestamp() !== $mtime || $now->version !== $version || !$isClosed()) {
 					throw new AgentError('Someone changed or opened "' . $file->name . '" while the assistant worked. Nothing was changed. Read the document again before you try again.');
 				}
 
-				if (!$file->replace($output, false)) {
-					throw new AgentError('The new version of "' . $file->name . '" couldn\'t be saved. Nothing was changed.');
+				try {
+					// The assistant checked the permission of the user. The old content is kept as a version.
+					$file = FilesService::system()->replace($fileId, new \go\core\fs\File($outputPath), Module::AGENT_LOCK_ID);
+				} catch (FileLocked) {
+					throw new AgentError('Someone locked "' . $file->name . '" while the assistant worked. Nothing was changed.');
 				}
 			} finally {
 				if (is_file($outputPath)) {
@@ -192,8 +197,7 @@ class BuilderJob
 				}
 			}
 
-			clearstatcache(true, $file->fsFile->path());
-			VersionAuthor::record($fileId, (int) $file->fsFile->mtime(), [$job->authorId => $job->label]);
+			VersionAuthor::record($fileId, $file->modifiedAt->getTimestamp(), [$job->authorId => $job->label]);
 			$result['saved'] = true;
 			return $result;
 		} finally {
@@ -342,14 +346,15 @@ class BuilderJob
 	 * A lock that the user set with "Lock" in the menu does that already, and stays as it is: it has no expiry time and
 	 * stays after the job. {@see unlock()} only removes the lock of the job.
 	 */
-	private function lock(File $file, int $userId): void
+	private function lock(FileInfo $file, int $userId): void
 	{
-		if ($file->hasUserLock() && (int) $file->locked_user_id === $userId) {
+		if ($file->lock && $file->lock->isUserLock() && $file->lock->userId === $userId) {
 			return;
 		}
 
-		$file->lock(Module::AGENT_LOCK_ID, $userId);
-		if (!$file->save(true)) {
+		try {
+			FilesService::system()->lock($file->id, Module::AGENT_LOCK_ID, null, $userId);
+		} catch (FileLocked) {
 			throw new AgentError('"' . $file->name . '" couldn\'t be locked, so it can\'t be changed now.');
 		}
 	}
@@ -359,11 +364,10 @@ class BuilderJob
 	 */
 	private function unlock(int $fileId): void
 	{
-		$file = File::model()->findByPk($fileId, false, true);
-		if ($file && $file->lock_id === Module::AGENT_LOCK_ID) {
-			$file->locked_user_id = 0;
-			$file->lock_id = '';
-			$file->save(true);
+		try {
+			FilesService::system()->unlock($fileId, Module::AGENT_LOCK_ID);
+		} catch (FileLocked|\go\core\exception\NotFound) {
+			// Someone else locked it, or it's gone
 		}
 	}
 }

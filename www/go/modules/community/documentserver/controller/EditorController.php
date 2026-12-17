@@ -21,6 +21,7 @@ use go\modules\community\documentserver\model\EditSession;
 use go\modules\community\documentserver\model\FileToken;
 use go\modules\community\documentserver\Module as DocumentServerModule;
 use go\modules\community\documentserver\model\Settings;
+use go\modules\community\files\service\FilesService;
 
 class EditorController extends Controller
 {
@@ -32,14 +33,12 @@ class EditorController extends Controller
 	 */
 	public function openFile($fileId)
 	{
-		$fileRecord = \GO\Files\Model\File::model()->findByPk($fileId);
-		if (!$fileRecord) {
+		try {
+			$fileRecord = FilesService::get()->getFile((int) $fileId);
+		} catch (\go\core\exception\NotFound) {
 			\go\core\http\Response::get()->setStatus(404, 'Not Found');
 			throw new \go\core\http\Exception(404);
-		}
-
-		$filePermissionLevel = $fileRecord->getPermissionLevel();
-		if ($filePermissionLevel < \GO\Base\Model\Acl::READ_PERMISSION) {
+		} catch (\go\core\exception\Forbidden) {
 			\go\core\http\Response::get()->setStatus(403, 'Forbidden');
 			throw new \go\core\http\Exception(403);
 		}
@@ -49,11 +48,11 @@ class EditorController extends Controller
 		//Module edit permission is required to edit files
 		$mod = Module::findByName("community", "documentserver");
 
-		$canEdit = Document::canEditDocument($fileRecord) && !$fileRecord->isTempFile() && $fileRecord->getPermissionLevel() >= Acl::LEVEL_WRITE && $mod->getUserRights()->mayEdit;
+		$canEdit = Document::canEditDocument($fileRecord) && !$fileRecord->isTemporary && FilesService::get()->permissionLevel($fileRecord->id) >= Acl::LEVEL_WRITE && $mod->getUserRights()->mayEdit;
 
 		//editors mode
 		$editorsMode = 'edit';
-		if ($canEdit && $fileRecord->isLocked() && $fileRecord->lock_id != DocumentServerModule::LOCK_ID) {
+		if ($canEdit && $fileRecord->isLockedForCurrentUser() && $fileRecord->lock->id !== DocumentServerModule::LOCK_ID) {
 			$editorsMode = 'view';
 		}
 
@@ -86,11 +85,11 @@ class EditorController extends Controller
 			"document" => [
 				"title" => $fileRecord->name,
 				"url" => $fileDownloadUrl,
-				"fileType" => $fileRecord->extension,
+				"fileType" => $fileRecord->extension(),
 				"key" => $key,
 				"info" => [
-					"owner" => User::findById($fileRecord->user_id)->displayName,
-					"uploaded" => date('c', $fileRecord->mtime),
+					"owner" => $fileRecord->ownerId ? (User::findById($fileRecord->ownerId, ['id', 'displayName'])?->displayName ?? '') : '',
+					"uploaded" => $fileRecord->modifiedAt->format('c'),
 				],
 				"permissions" => [
 					"chat" => Settings::get()->customizationChat,
@@ -182,7 +181,7 @@ class EditorController extends Controller
 			$config["token"] = JWT::encode($config, Settings::get()->jwtSecret(), 'HS256');
 		}
 
-		go()->debug("Config is generated for: $fileId ($fileRecord->version) with key $key");
+		go()->debug("Config is generated for: $fileId (" . $fileRecord->version . ") with key $key");
 
 
 		CSP::get()->add("frame-src", trim(Settings::get()->documentServerUrl, '/'))
@@ -400,7 +399,7 @@ class EditorController extends Controller
 
 						var docEditor;
 						var fileName = <?= json_encode($fileRecord->name, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
-						var fileType = <?= json_encode($fileRecord->extension, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+						var fileType = <?= json_encode($fileRecord->extension(), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
 
 						var innerAlert = function (message) {
 							if (console && console.log)
@@ -467,12 +466,6 @@ class EditorController extends Controller
 						};
 
 						var connectEditor = function () {
-
-							<?php
-							if (!$fileRecord->fsFile->exists()) {
-								echo "alert('File not found'); return;";
-							}
-							?>
 
 							var config = <?php echo json_encode($config, JSON_PRETTY_PRINT | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
 

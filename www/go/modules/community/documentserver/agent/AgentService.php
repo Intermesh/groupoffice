@@ -2,7 +2,6 @@
 
 namespace go\modules\community\documentserver\agent;
 
-use GO\Files\Model\File;
 use go\modules\community\documentserver\model\Audit;
 use go\modules\community\documentserver\model\Author;
 use go\modules\community\documentserver\model\Document;
@@ -12,6 +11,8 @@ use go\modules\community\documentserver\model\EditSession;
 use go\modules\community\documentserver\model\Settings;
 use go\modules\community\documentserver\Module;
 use go\modules\community\documentserver\service\DocumentService;
+use go\modules\community\files\service\FileInfo;
+use go\modules\community\files\service\FilesService;
 
 /**
  * Lets the AI assistant of a user read and change a text document
@@ -139,7 +140,7 @@ class AgentService
 	 * @param array[] $options For a spreadsheet the range to read, from {@see SpreadsheetOperations::read()}
 	 * @throws AgentError
 	 */
-	public function read(File $file, string $editor = self::WORD, array $options = []): array
+	public function read(FileInfo $file, string $editor = self::WORD, array $options = []): array
 	{
 		$this->checkFile($file, false, $editor);
 		return $this->run($file, DocumentAgentJob::KIND_READ, $editor === self::CELL ? $options : []);
@@ -153,7 +154,7 @@ class AgentService
 	 * @param string $editor The editor type that the file must have: word, cell or slide
 	 * @throws AgentError
 	 */
-	public function edit(File $file, array $operations, string $editor = self::WORD): array
+	public function edit(FileInfo $file, array $operations, string $editor = self::WORD): array
 	{
 		try {
 			$operations = match ($editor) {
@@ -182,7 +183,7 @@ class AgentService
 	 *
 	 * @throws AgentError
 	 */
-	private function checkFile(File $file, bool $change, string $editor): void
+	private function checkFile(FileInfo $file, bool $change, string $editor): void
 	{
 		$fileId = (int) $file->id;
 		$audit = ['kind' => $change ? DocumentAgentJob::KIND_EDIT : DocumentAgentJob::KIND_READ];
@@ -210,7 +211,7 @@ class AgentService
 			$this->refuse($fileId, $audit, 'read only');
 			throw new AgentError('You may not change "' . $file->name . '" in the editor');
 		}
-		if ($file->isLocked() && $file->lock_id != Module::LOCK_ID) {
+		if ($file->isLockedForCurrentUser() && $file->lock->id !== Module::LOCK_ID) {
 			$this->refuse($fileId, $audit, 'locked');
 			throw new AgentError('"' . $file->name . '" is locked by someone, so it can\'t be changed now');
 		}
@@ -258,7 +259,7 @@ class AgentService
 	/**
 	 * @throws AgentError
 	 */
-	private function run(File $file, string $kind, array $operations): array
+	private function run(FileInfo $file, string $kind, array $operations): array
 	{
 		$fileId = (int) $file->id;
 		$audit = ['kind' => $kind, 'operations' => count($operations)];
@@ -287,21 +288,25 @@ class AgentService
 	 * Nobody is connected to it, and nothing happened in its session for a while: after the last person leaves, the
 	 * document server saves the document after some seconds.
 	 */
-	private function isClosed(File $file, ?EditSession $session): bool
+	private function isClosed(FileInfo $file, ?EditSession $session): bool
 	{
 		if ($session && $session->lastActivityAt() > new \DateTime('-' . self::IDLE_SESSION . ' seconds')) {
 			return false;
 		}
 
 		// The editor locks the file while people work in it
-		$file = File::model()->findByPk($file->id, false, true);
-		if (!$file || ($file->lock_id === Module::LOCK_ID && $file->isLocked(true))) {
+		try {
+			$lock = FilesService::system()->getFile($file->id)->lock;
+		} catch (\go\core\exception\NotFound) {
+			return false;
+		}
+		if ($lock && $lock->id === Module::LOCK_ID) {
 			return false;
 		}
 
 		// The editor keeps a lock that the user set with "Lock" in the menu. Then the session tells: the document server
 		// closes it when it saved the document. Just as the lock of the editor, it counts for as long as that lock lasts.
-		return !($file->hasUserLock() && $session && $session->lastActivityAt() > new \DateTime('-' . self::EDITOR_LOCK_LENGTH . ' seconds'));
+		return !($lock && $lock->isUserLock() && $session && $session->lastActivityAt() > new \DateTime('-' . self::EDITOR_LOCK_LENGTH . ' seconds'));
 	}
 
 	/**
@@ -309,7 +314,7 @@ class AgentService
 	 *
 	 * @throws AgentError
 	 */
-	private function runWithBuilder(File $file, string $kind, array $operations, ?EditSession $session, array $audit): array
+	private function runWithBuilder(FileInfo $file, string $kind, array $operations, ?EditSession $session, array $audit): array
 	{
 		$fileId = (int) $file->id;
 		$audit['path'] = DocumentAgentJob::PATH_BUILDER;
@@ -375,7 +380,7 @@ class AgentService
 	 *
 	 * @throws AgentError
 	 */
-	private function runInTab(File $file, string $kind, array $operations, EditSession $session, array $audit): array
+	private function runInTab(FileInfo $file, string $kind, array $operations, EditSession $session, array $audit): array
 	{
 		$fileId = (int) $file->id;
 		$audit['path'] = DocumentAgentJob::PATH_TAB;
