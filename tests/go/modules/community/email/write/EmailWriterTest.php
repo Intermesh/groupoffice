@@ -3,6 +3,7 @@
 namespace go\modules\community\email\write;
 
 use go\base\mail\imap\ReplayServer;
+use go\core\http\PostResponseProcessor;
 use go\core\imap\Connection;
 use go\core\imap\Mailbox as ImapMailbox;
 use go\core\imap\Message;
@@ -69,11 +70,13 @@ class EmailWriterTest extends TestCase
 
 	protected function tearDown(): void
 	{
+		// a requested sync would run when the tests end, for an account that is gone
+		(new \ReflectionProperty(PostResponseProcessor::class, 'tasks'))->setValue(PostResponseProcessor::get(), []);
 		$this->server?->stop();
 		$this->tearDownAccount();
 	}
 
-	private function addMailbox(string $name, string $role): int
+	private function addMailbox(string $name, ?string $role): int
 	{
 		go()->getDbConnection()->insert('email_mailbox', [
 			'emailAccountId' => $this->account->id, 'name' => $name, 'imapName' => $name, 'role' => $role,
@@ -258,5 +261,138 @@ class EmailWriterTest extends TestCase
 		$result = $this->set(['update' => [$this->emails['first'] => $patch]]);
 		$this->assertSetError($result, 'notUpdated', (string) $this->emails['first'], 'invalidProperties');
 		$this->assertSame([$property], $result['notUpdated'][$this->emails['first']]->properties);
+	}
+
+	/**
+	 * @return array<int, int> UID by mailbox ID
+	 */
+	private function locations(string $email): array
+	{
+		return array_map('intval', (new \go\core\db\Query())->select('mailboxId, uid')->from('email_map')
+			->where('emailId', '=', $this->emails[$email])->orderBy(['mailboxId' => 'ASC'])
+			->fetchMode(\PDO::FETCH_KEY_PAIR)->all());
+	}
+
+	public function testMoveKeepsTheEmailId(): void
+	{
+		$this->serve(fn() => array_merge(
+			$this->select('INBOX'),
+			$this->command('UID MOVE 5:6 "Archive"', "* OK [COPYUID 1 5:6 10:11] Moved\r\n* 1 EXPUNGE\r\n* 1 EXPUNGE\r\n"),
+		));
+
+		$this->actAs('writer');
+		$mailboxState = Mailbox::getState();
+		$result = $this->set(['update' => [
+			$this->emails['first'] => ['mailboxIds' => [$this->archiveId => true]],
+			$this->emails['second'] => ['mailboxIds/' . $this->inboxId => null, 'mailboxIds/' . $this->archiveId => true],
+		]]);
+		$this->assertReplayComplete();
+
+		$this->assertNull($result['notUpdated'], var_export($result['notUpdated'], true));
+		$this->assertCount(2, $result['updated']);
+		$this->assertSame([$this->archiveId => 10], $this->locations('first'));
+		$this->assertSame([$this->archiveId => 11], $this->locations('second'));
+		$this->assertSame([(string) $this->archiveId => true], (array) Email::findById($this->emails['first'])->getMailboxIds());
+		$this->assertNotSame($mailboxState, Mailbox::getState());
+	}
+
+	/**
+	 * Copies come first and expunges last, with UID EXPUNGE only of the messages that leave the mailbox
+	 */
+	public function testCopyAndExpunge(): void
+	{
+		$this->serve(fn() => array_merge(
+			$this->select('INBOX'),
+			$this->command('UID COPY 5 "Archive"', '', 'OK [COPYUID 1 5 12] Copy completed'),
+			$this->command('UID STORE 7 +FLAGS.SILENT (\Deleted)'),
+			$this->command('UID EXPUNGE 7', "* 3 EXPUNGE\r\n"),
+		));
+
+		$this->actAs('writer');
+		$result = $this->set(['update' => [
+			$this->emails['first'] => ['mailboxIds/' . $this->archiveId => true],
+			$this->emails['both'] => ['mailboxIds/' . $this->inboxId => null],
+		]]);
+		$this->assertReplayComplete();
+
+		$this->assertNull($result['notUpdated'], var_export($result['notUpdated'], true));
+		$this->assertSame([$this->inboxId => 5, $this->archiveId => 12], $this->locations('first'));
+		$this->assertSame([$this->archiveId => 3], $this->locations('both'));
+	}
+
+	/**
+	 * Without COPYUID the old UID leaves the index and a sync is requested, which indexes the message in its new mailbox
+	 */
+	public function testMoveWithoutNewUids(): void
+	{
+		$this->serve(fn() => array_merge(
+			$this->select('INBOX'),
+			$this->command('UID MOVE 5 "Archive"', "* 1 EXPUNGE\r\n"),
+		));
+		go()->getDbConnection()->insert('email_account_sync', ['emailAccountId' => $this->account->id, 'status' => 'ok'])->execute();
+
+		$this->actAs('writer');
+		$result = $this->set(['update' => [$this->emails['first'] => ['mailboxIds' => [$this->archiveId => true]]]]);
+		$this->assertReplayComplete();
+
+		$this->assertArrayHasKey($this->emails['first'], $result['updated']);
+		$this->assertNull(Email::findById($this->emails['first']));
+		$this->assertCount(1, (new \ReflectionProperty(PostResponseProcessor::class, 'tasks'))->getValue(PostResponseProcessor::get()));
+	}
+
+	/**
+	 * When the move fails, the message isn't expunged from its other mailbox either: it stays where it was
+	 */
+	public function testFailedMoveDoesntExpunge(): void
+	{
+		$workId = $this->addMailbox('Work', null);
+		$this->serve(fn() => array_merge(
+			$this->select('INBOX'),
+			$this->command('UID MOVE 7 "Work"', '', 'NO [OVERQUOTA] Quota exceeded'),
+		));
+
+		$this->actAs('writer');
+		$result = $this->set(['update' => [$this->emails['both'] => ['mailboxIds' => [$workId => true]]]]);
+		$this->assertReplayComplete();
+
+		$this->assertSetError($result, 'notUpdated', (string) $this->emails['both'], 'serverFail');
+		$this->assertSame([$this->inboxId => 7, $this->archiveId => 3], $this->locations('both'));
+	}
+
+	public function testInvalidMailboxes(): void
+	{
+		$this->actAs('admin');
+		$other = new \go\modules\community\email\model\EmailAccount();
+		$other->setValues(['userId' => self::$users['writer']->id, 'host' => '127.0.0.1', 'port' => 1, 'username' => 'x', 'password' => 'x',
+			'smtpHost' => '127.0.0.1', 'smtpPort' => 1]);
+		$this->assertTrue($other->save(), $other->getValidationErrorsAsString());
+		go()->getDbConnection()->insert('email_mailbox', ['emailAccountId' => $other->id, 'name' => 'INBOX', 'imapName' => 'INBOX', 'role' => 'inbox'])->execute();
+		$otherMailboxId = (int) go()->getDbConnection()->getPDO()->lastInsertId();
+		$noSelectId = $this->addMailbox('Folders', null);
+		go()->getDbConnection()->update('email_mailbox', ['noSelect' => 1], ['id' => $noSelectId])->execute();
+
+		try {
+			$this->actAs('writer');
+			foreach ([
+				['mailboxIds' => [$otherMailboxId => true]],
+				['mailboxIds/' . $otherMailboxId => true],
+				['mailboxIds' => [$noSelectId => true]],
+				['mailboxIds' => []],
+				['mailboxIds/' . $this->inboxId => null],
+				['mailboxIds' => ['abc' => true]],
+				['mailboxIds/' . $this->archiveId => false],
+			] as $patch) {
+				$result = $this->set(['update' => [$this->emails['first'] => $patch]]);
+				$this->assertSetError($result, 'notUpdated', (string) $this->emails['first'], 'invalidProperties');
+			}
+
+			$this->actAs('reader');
+			$result = $this->set(['update' => [$this->emails['first'] => ['mailboxIds' => [$this->archiveId => true]]]]);
+			$this->assertSetError($result, 'notUpdated', (string) $this->emails['first'], 'forbidden');
+		} finally {
+			$this->actAs('admin');
+			\go\modules\community\email\model\EmailAccount::delete(['id' => $other->id]);
+		}
+		$this->assertSame([$this->inboxId => 5], $this->locations('first'));
 	}
 }

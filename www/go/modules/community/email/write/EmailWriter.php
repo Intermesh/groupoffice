@@ -2,6 +2,7 @@
 
 namespace go\modules\community\email\write;
 
+use go\core\db\Query;
 use go\core\ErrorHandler;
 use go\core\imap\Connection;
 use go\core\imap\ConnectionLostException;
@@ -27,6 +28,11 @@ use go\modules\community\email\sync\EmailIndex;
 final class EmailWriter
 {
 	private readonly EmailIndex $index;
+
+	/**
+	 * Whether the index needs a sync to be complete: the server didn't return the UIDs of copied or moved messages
+	 */
+	public bool $syncNeeded = false;
 
 	private ?Connection $connection = null;
 
@@ -143,6 +149,195 @@ final class EmailWriter
 		$this->index->setKeywords($done);
 
 		return $errors;
+	}
+
+	/**
+	 * Put e-mails in other mailboxes: MOVE, COPY, or \Deleted and UID EXPUNGE
+	 *
+	 * Per e-mail, a mailbox it leaves and a mailbox it goes to make a MOVE. More mailboxes to go to are a COPY, more
+	 * mailboxes to leave an expunge. The copies come first, the expunges last, and an e-mail of which a copy or move
+	 * failed isn't expunged anywhere: it's never only on the server in fewer mailboxes than asked.
+	 *
+	 * The e-mail keeps its ID when the server returns the new UIDs (COPYUID, RFC 4315). Without them the old UID leaves
+	 * the index, and the next sync, which is requested here, indexes the message in its new mailbox: without a server ID
+	 * (RFC 8474) that's a new e-mail.
+	 *
+	 * Expunging needs UID EXPUNGE (UIDPLUS): a plain EXPUNGE would also remove the messages that another client marked
+	 * as deleted.
+	 *
+	 * @param array<int, int[]> $mailboxIds The new mailbox IDs by e-mail ID: mailboxes of this account, not empty
+	 * @return array<int, SetError> The errors by e-mail ID. The e-mails without an error were changed.
+	 * @throws \Exception When the connection fails: then nothing was changed after that
+	 */
+	public function setMailboxes(array $mailboxIds): array
+	{
+		$errors = [];
+		$locations = $this->index->findLocations(array_keys($mailboxIds));
+		$imapNames = $this->findImapNames();
+
+		/** @var array<string, array{from: int, to: int, uids: array<int, int>}> $copies By "from-to", e-mail ID by UID */
+		$copies = [];
+		/** @var array<string, array{from: int, to: int, uids: array<int, int>}> $moves */
+		$moves = [];
+		/** @var array<int, array<int, int>> $expunges E-mail ID by UID by mailbox ID */
+		$expunges = [];
+
+		foreach ($mailboxIds as $emailId => $target) {
+			if (empty($locations[$emailId])) {
+				$errors[$emailId] = new SetError('notFound', "The message isn't in a mailbox");
+				continue;
+			}
+			$uids = array_column($locations[$emailId], 'uid', 'mailboxId');
+			$current = array_keys($uids);
+			$add = array_values(array_diff($target, $current));
+			$remove = array_values(array_diff($current, $target));
+
+			// a mailbox that it stays in is the best source of a copy
+			$source = array_values(array_intersect($current, $target))[0] ?? $current[0];
+			while ($add && $remove) {
+				$from = array_shift($remove);
+				$to = array_shift($add);
+				$moves[$from . '-' . $to] ??= ['from' => $from, 'to' => $to, 'uids' => []];
+				$moves[$from . '-' . $to]['uids'][$uids[$from]] = $emailId;
+			}
+			foreach ($add as $to) {
+				$copies[$source . '-' . $to] ??= ['from' => $source, 'to' => $to, 'uids' => []];
+				$copies[$source . '-' . $to]['uids'][$uids[$source]] = $emailId;
+			}
+			foreach ($remove as $from) {
+				$expunges[$from][$uids[$from]] = $emailId;
+			}
+		}
+
+		$failed = [];
+		$syncNeeded = false;
+
+		foreach ($copies as $copy) {
+			$mailbox = ImapMailbox::forName($this->connection(), $imapNames[$copy['from']]);
+			$newUids = $this->transfer(fn() => $mailbox->copyMessages(array_keys($copy['uids']), $imapNames[$copy['to']]));
+			if ($newUids === false) {
+				$failed += array_fill_keys($copy['uids'], true);
+				continue;
+			}
+			foreach ($copy['uids'] as $uid => $emailId) {
+				if (is_array($newUids) && isset($newUids[$uid])) {
+					$this->index->addLocation($emailId, $copy['to'], $newUids[$uid]);
+				} else {
+					$syncNeeded = true;
+				}
+			}
+		}
+
+		foreach ($moves as $move) {
+			$newUids = $this->move($imapNames[$move['from']], array_keys($move['uids']), $imapNames[$move['to']]);
+			if ($newUids === false) {
+				$failed += array_fill_keys($move['uids'], true);
+				continue;
+			}
+			foreach ($move['uids'] as $uid => $emailId) {
+				if (is_array($newUids) && isset($newUids[$uid])) {
+					$this->index->moveLocation($move['from'], $uid, $move['to'], $newUids[$uid]);
+				} else {
+					$this->index->removeUids($move['from'], [$uid]);
+					$this->index->mailboxChanged($move['from']);
+					$syncNeeded = true;
+				}
+			}
+		}
+
+		foreach ($expunges as $mailboxId => $mailboxUids) {
+			$mailboxUids = array_filter($mailboxUids, fn(int $emailId) => !isset($failed[$emailId]));
+			if (!$mailboxUids) {
+				continue;
+			}
+			if (!$this->expunge($imapNames[$mailboxId], array_keys($mailboxUids))) {
+				$failed += array_fill_keys($mailboxUids, true);
+				continue;
+			}
+			$this->index->removeUids($mailboxId, array_keys($mailboxUids));
+			$this->index->mailboxChanged($mailboxId);
+		}
+
+		$this->syncNeeded = $this->syncNeeded || $syncNeeded;
+
+		foreach (array_keys($mailboxIds) as $emailId) {
+			if (!isset($errors[$emailId]) && isset($failed[$emailId])) {
+				$errors[$emailId] = new SetError('serverFail', "The mail server refused to move the message");
+			}
+		}
+		return $errors;
+	}
+
+	/**
+	 * The IMAP names of the mailboxes of the account
+	 *
+	 * @return array<int, string> By mailbox ID
+	 */
+	private function findImapNames(): array
+	{
+		return array_map('strval', (new Query())
+			->select('id, imapName')
+			->from('email_mailbox')
+			->where('emailAccountId', '=', $this->index->accountId)
+			->fetchMode(\PDO::FETCH_KEY_PAIR)
+			->all());
+	}
+
+	/**
+	 * Move messages with MOVE, or with COPY and UID EXPUNGE when the server has no MOVE
+	 *
+	 * Unlike {@see ImapMailbox::moveMessages()} it never uses a plain EXPUNGE.
+	 *
+	 * @param int[] $uids
+	 * @return array<int, int>|bool The new UIDs by old UID, true when the server didn't return them, false on failure
+	 */
+	private function move(string $from, array $uids, string $to): array|bool
+	{
+		$mailbox = ImapMailbox::forName($this->connection(), $from);
+		if ($this->connection()->hasCapability('MOVE')) {
+			return $this->transfer(fn() => $mailbox->moveMessages($uids, $to));
+		}
+		if (!$this->connection()->hasCapability('UIDPLUS')) {
+			go()->debug("The IMAP server can't move single messages: it has no MOVE and no UIDPLUS");
+			return false;
+		}
+		$newUids = $this->transfer(fn() => $mailbox->copyMessages($uids, $to));
+		if ($newUids === false || !$this->expunge($from, $uids)) {
+			return false;
+		}
+		return $newUids;
+	}
+
+	/**
+	 * Remove messages from a mailbox: \Deleted and UID EXPUNGE
+	 *
+	 * @param int[] $uids
+	 */
+	private function expunge(string $imapName, array $uids): bool
+	{
+		if (!$this->connection()->hasCapability('UIDPLUS')) {
+			go()->debug("The IMAP server can't expunge single messages: it has no UIDPLUS");
+			return false;
+		}
+		$mailbox = ImapMailbox::forName($this->connection(), $imapName);
+		return $this->run(fn() => $mailbox->setFlags($uids, ['\\Deleted'])) && $this->run(fn() => $mailbox->expungeMessages($uids));
+	}
+
+	/**
+	 * Run a COPY or MOVE
+	 *
+	 * @param \Closure(): (array<int, int>|bool) $command
+	 * @return array<int, int>|bool
+	 * @throws \Exception When the connection is lost
+	 */
+	private function transfer(\Closure $command): array|bool
+	{
+		$result = false;
+		$this->run(function () use ($command, &$result) {
+			$result = $command();
+			return $result !== false;
+		});
+		return $result;
 	}
 
 	/**

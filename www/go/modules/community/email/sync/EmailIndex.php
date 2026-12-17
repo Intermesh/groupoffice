@@ -500,6 +500,52 @@ final class EmailIndex
 	}
 
 	/**
+	 * Add an indexed e-mail to a mailbox, after it was copied there on the server
+	 *
+	 * Nothing happens when the e-mail is gone, eg. removed by a sync at the same time: the next sync adds the copy.
+	 */
+	public function addLocation(int $emailId, int $mailboxId, int $uid): void
+	{
+		$email = (new Query())
+			->select(':mailboxId, :uid, id, receivedAt')
+			->from('email_email')
+			->where(['id' => $emailId, 'emailAccountId' => $this->accountId])
+			->bind([':mailboxId' => $mailboxId, ':uid' => $uid]);
+		$statement = go()->getDbConnection()->insertIgnore('email_map', $email, ['mailboxId', 'uid', 'emailId', 'receivedAt']);
+		$statement->execute();
+		if ($statement->rowCount() > 0) {
+			$this->emailChanges[$emailId] ??= false;
+			$this->mailboxChanged($mailboxId);
+		}
+	}
+
+	/**
+	 * Move a message of the index to another mailbox, after it was moved on the server: the e-mail keeps its ID
+	 *
+	 * When a sync at the same time removed the old UID or indexed the new one already, the old UID is removed and the
+	 * sync's version stays.
+	 */
+	public function moveLocation(int $fromMailboxId, int $uid, int $toMailboxId, int $newUid): void
+	{
+		$emailId = (new Query())->selectSingleValue('emailId')->from('email_map')
+			->where(['mailboxId' => $fromMailboxId, 'uid' => $uid])->single();
+		$this->mailboxChanged($fromMailboxId);
+		$this->mailboxChanged($toMailboxId);
+		if (!$emailId) {
+			return;
+		}
+
+		// IGNORE: the sync may have indexed the new UID already
+		$statement = go()->getDbConnection()->getPDO()->prepare("UPDATE IGNORE email_map SET mailboxId = ?, uid = ?, modSeq = NULL WHERE mailboxId = ? AND uid = ?");
+		$statement->execute([$toMailboxId, $newUid, $fromMailboxId, $uid]);
+		if ($statement->rowCount() > 0) {
+			$this->emailChanges[(int) $emailId] ??= false;
+		} else {
+			$this->removeUids($fromMailboxId, [$uid]);
+		}
+	}
+
+	/**
 	 * Remove all messages of a mailbox from the index, eg. when the UID validity changed or the mailbox is gone
 	 */
 	public function clearMailbox(int $mailboxId): void

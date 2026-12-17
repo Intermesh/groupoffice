@@ -137,8 +137,9 @@ class Email extends EntityController
 	/**
 	 * Handles Email/set
 	 *
-	 * An update may change "keywords", as a whole or per keyword ("keywords/$seen"). The other properties of an Email
-	 * can't be changed (RFC 8621). Creating and destroying aren't supported yet.
+	 * An update may change "keywords" and "mailboxIds", as a whole or per item ("keywords/$seen", "mailboxIds/12"). The
+	 * other properties of an Email can't be changed (RFC 8621). Creating and destroying aren't supported yet. The
+	 * keywords are changed before the mailboxes, see {@see EmailWriter::setMailboxes()} for moving.
 	 *
 	 * The changes are made on the IMAP server, then in the index, see {@see EmailWriter}. IMAP isn't transactional, so
 	 * an update that the server refused gets an error of its own, and the others are done. It doesn't hold the lock
@@ -174,8 +175,9 @@ class Email extends EntityController
 			$result['notDestroyed'][$id] = new SetError('forbidden', "Destroying messages isn't supported yet");
 		}
 
-		// account ID => [e-mail ID => keywords]
+		// account ID => [e-mail ID => keywords], and the same for mailbox IDs
 		$keywords = [];
+		$mailboxIds = [];
 		$accounts = [];
 		foreach ($p['update'] as $id => $patch) {
 			$email = $this->findWritableEmail((string) $id, $error);
@@ -184,7 +186,21 @@ class Email extends EntityController
 				continue;
 			}
 			try {
-				$keywords[$email->emailAccountId][$email->id] = $this->applyKeywordsPatch($email, (array) $patch);
+				$patch = (array) $patch;
+				$keywordsPatch = array_filter($patch, fn($path) => $path === 'keywords' || str_starts_with($path, 'keywords/'), ARRAY_FILTER_USE_KEY);
+				$mailboxesPatch = array_diff_key($patch, $keywordsPatch);
+				$newKeywords = $keywordsPatch ? $this->applyKeywordsPatch($email, $keywordsPatch) : null;
+				$newMailboxIds = $mailboxesPatch ? $this->applyMailboxIdsPatch($email, $mailboxesPatch) : null;
+				if (!isset($newKeywords) && !isset($newMailboxIds)) {
+					$result['updated'][$id] = null;
+					continue;
+				}
+				if (isset($newKeywords)) {
+					$keywords[$email->emailAccountId][$email->id] = $newKeywords;
+				}
+				if (isset($newMailboxIds)) {
+					$mailboxIds[$email->emailAccountId][$email->id] = $newMailboxIds;
+				}
 			} catch (InvalidPatch $e) {
 				$result['notUpdated'][$id] = new SetError('invalidProperties', $e->getMessage(), $e->properties);
 				continue;
@@ -193,18 +209,31 @@ class Email extends EntityController
 		}
 
 		$indexes = [];
-		foreach ($keywords as $accountId => $accountKeywords) {
-			$writer = new EmailWriter($accounts[$accountId]);
+		foreach ($accounts as $accountId => $account) {
+			$accountKeywords = $keywords[$accountId] ?? [];
+			$accountMailboxIds = $mailboxIds[$accountId] ?? [];
+			$writer = new EmailWriter($account);
+			$errors = [];
 			try {
-				$errors = $writer->setKeywords($accountKeywords);
+				if ($accountKeywords) {
+					$errors = $writer->setKeywords($accountKeywords);
+				}
+				if ($accountMailboxIds) {
+					// one error per e-mail is enough: the first
+					$errors += $writer->setMailboxes(array_diff_key($accountMailboxIds, $errors));
+				}
 			} catch (\Throwable $e) {
 				ErrorHandler::logException($e, "Changing messages of e-mail account " . $accountId . " failed");
-				$errors = array_fill_keys(array_keys($accountKeywords), new SetError('serverFail', "The mail server couldn't be reached"));
+				// what was done before the connection failed is in the index, the rest is reported as failed
+				$errors += array_fill_keys(array_keys($accountKeywords + $accountMailboxIds), new SetError('serverFail', "The mail server couldn't be reached"));
 			}
 			$writer->close();
 			$indexes[] = $writer->getIndex();
+			if ($writer->syncNeeded) {
+				AccountSync::requestSync($account, 0);
+			}
 
-			foreach (array_keys($accountKeywords) as $emailId) {
+			foreach (array_keys($accountKeywords + $accountMailboxIds) as $emailId) {
 				if (isset($errors[$emailId])) {
 					$result['notUpdated'][$emailId] = $errors[$emailId];
 				} else {
@@ -272,13 +301,73 @@ class Email extends EntityController
 					throw new InvalidPatch("The value of a keyword must be true or null", [$path]);
 				}
 			} else {
-				throw new InvalidPatch("Only keywords can be changed", [$path]);
+				throw new InvalidPatch("Only keywords and mailboxIds can be changed", [$path]);
 			}
 		}
 
 		$keywords = array_values(array_unique($keywords));
 		sort($keywords);
 		return $keywords;
+	}
+
+	/**
+	 * The mailboxes of an e-mail after a patch of Email/set
+	 *
+	 * @param array<string, mixed> $patch eg. ["mailboxIds/12" => true, "mailboxIds/5" => null] or ["mailboxIds" => ["12" => true]]
+	 * @return int[] Sorted mailbox IDs of the account of the e-mail
+	 * @throws InvalidPatch For another property than mailboxIds, a mailbox of another account, or no mailbox at all
+	 */
+	private function applyMailboxIdsPatch(model\Email $email, array $patch): array
+	{
+		$mailboxIds = array_map('intval', array_keys((array) $email->getMailboxIds()));
+
+		foreach ($patch as $path => $value) {
+			if ($path === 'mailboxIds') {
+				if (!is_array($value) && !is_object($value)) {
+					throw new InvalidPatch("mailboxIds must be an object", ['mailboxIds']);
+				}
+				$mailboxIds = [];
+				foreach ((array) $value as $mailboxId => $set) {
+					if ($set !== true || !ctype_digit((string) $mailboxId)) {
+						throw new InvalidPatch("mailboxIds must have mailbox IDs with the value true", ['mailboxIds']);
+					}
+					$mailboxIds[] = (int) $mailboxId;
+				}
+			} else if (str_starts_with($path, 'mailboxIds/')) {
+				$mailboxId = substr($path, 11);
+				if (!ctype_digit($mailboxId)) {
+					throw new InvalidPatch("Invalid mailbox ID", [$path]);
+				}
+				if ($value === true) {
+					$mailboxIds[] = (int) $mailboxId;
+				} else if ($value === null) {
+					$mailboxIds = array_diff($mailboxIds, [(int) $mailboxId]);
+				} else {
+					throw new InvalidPatch("The value of a mailbox ID must be true or null", [$path]);
+				}
+			} else {
+				throw new InvalidPatch("Only keywords and mailboxIds can be changed", [$path]);
+			}
+		}
+
+		$mailboxIds = array_values(array_unique($mailboxIds));
+		if (empty($mailboxIds)) {
+			throw new InvalidPatch("A message must be in at least one mailbox", ['mailboxIds']);
+		}
+
+		// mailboxes of the account of the e-mail, that can hold messages
+		$valid = array_map('intval', (new Query())
+			->selectSingleValue('id')
+			->from('email_mailbox')
+			->where(['emailAccountId' => $email->emailAccountId, 'noSelect' => 0])
+			->andWhere('id', 'IN', $mailboxIds)
+			->all());
+		if (count($valid) !== count($mailboxIds)) {
+			throw new InvalidPatch("Unknown mailbox", ['mailboxIds']);
+		}
+
+		sort($mailboxIds);
+		return $mailboxIds;
 	}
 
 	/**
