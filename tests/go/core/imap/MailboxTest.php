@@ -107,6 +107,8 @@ class MailboxTest extends TestCase
 			$this->command('RENAME "&ANw-n&AO8-/Sub" "&ANw-n&AO8-/Other"'),
 			$this->command('UNSUBSCRIBE "&ANw-n&AO8-/Other"'),
 			$this->command('DELETE "&ANw-n&AO8-/Other"'),
+			$this->command('UNSUBSCRIBE "Unsubscribed"', '', 'NO Not subscribed'),
+			$this->command('DELETE "Unsubscribed"'),
 			$this->command('DELETE "Missing"', '', 'NO [NONEXISTENT] Mailbox doesn\'t exist'),
 		));
 		$mailbox = $connection->createMailbox('Ünï/Sub');
@@ -114,6 +116,8 @@ class MailboxTest extends TestCase
 		$this->assertTrue($mailbox->setName('Ünï/Other'));
 		$this->assertSame('Ünï/Other', $mailbox->getName());
 		$this->assertTrue($mailbox->delete());
+		// deleted, also when the server refuses to unsubscribe it
+		$this->assertTrue(Mailbox::forName($connection, 'Unsubscribed')->delete());
 
 		$this->expectExceptionMessage("Mailbox doesn't exist");
 		try {

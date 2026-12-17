@@ -1845,12 +1845,18 @@ class Mailbox extends Model {
 	}
 
 	/**
-	 * Delete this mailbox
+	 * Delete this mailbox, and unsubscribe it first
 	 *
-	 * @throws Exception
+	 * A server may refuse to unsubscribe a mailbox that isn't subscribed: then it's deleted all the same.
+	 *
+	 * @throws Exception When the server refuses to delete it
 	 */
 	public function delete(): bool {
-		$this->unsubscribe();
+		try {
+			$this->unsubscribe();
+		} catch (Exception $e) {
+			go()->debug("Unsubscribing " . $this->name . " before deleting it failed: " . $e->getMessage());
+		}
 		return $this->mailboxCommand('DELETE');
 	}
 }
