@@ -245,4 +245,67 @@ class FileTest extends TestCase
 		$this->assertNull(File::contentTypeOfExtension('notanextension'));
 		$this->assertNull(File::contentTypeOfExtension(''));
 	}
+
+	/**
+	 * Pre-hashing links files into the blob store. Writing into a linked file must leave the other link unchanged, or
+	 * the blob's content no longer matches its hash.
+	 */
+	public function testPutContentsLeavesOtherHardLinkUnchanged(): void
+	{
+		$folder = go()->getTmpFolder()->getFolder(uniqid('hardlink'))->create();
+		try {
+			$file = $folder->getFile('file.txt');
+			$file->putContents('original');
+			$link = $folder->getFile('link.txt');
+			$this->assertTrue($file->link($link));
+
+			$file->putContents('changed');
+
+			$this->assertSame('changed', $file->getContents());
+			$this->assertSame('original', $link->getContents());
+			$this->assertSame(1, stat($file->getPath())['nlink']);
+		} finally {
+			$folder->delete();
+		}
+	}
+
+	public function testBreakHardLinkKeepsContentAndMode(): void
+	{
+		$folder = go()->getTmpFolder()->getFolder(uniqid('hardlink'))->create();
+		try {
+			$file = $folder->getFile('file.txt');
+			$file->putContents('original');
+			chmod($file->getPath(), 0640);
+			$this->assertTrue($file->link($folder->getFile('link.txt')));
+			$inode = fileinode($file->getPath());
+
+			File::breakHardLink($file->getPath());
+
+			clearstatcache();
+			$this->assertNotSame($inode, fileinode($file->getPath()));
+			$this->assertSame('original', $file->getContents());
+			$this->assertSame(0640, fileperms($file->getPath()) & 0777);
+			$this->assertCount(2, $folder->getFiles(), 'No temporary file is left');
+		} finally {
+			$folder->delete();
+		}
+	}
+
+	public function testBreakHardLinkLeavesSingleLinkAndMissingFileAlone(): void
+	{
+		$folder = go()->getTmpFolder()->getFolder(uniqid('hardlink'))->create();
+		try {
+			$file = $folder->getFile('file.txt');
+			$file->putContents('original');
+			$inode = fileinode($file->getPath());
+
+			File::breakHardLink($file->getPath());
+			File::breakHardLink($folder->getPath() . '/missing.txt');
+
+			clearstatcache();
+			$this->assertSame($inode, fileinode($file->getPath()));
+		} finally {
+			$folder->delete();
+		}
+	}
 }

@@ -50,4 +50,43 @@ class FileTest extends TestCase
 		$file = new File('/nonexistent/file.' . $extension);
 		$this->assertSame($mimeType, $file->mimeType());
 	}
+
+	/**
+	 * Pre-hashing links files into the blob store. A write into a linked file must leave the other link unchanged, also
+	 * when it appends.
+	 */
+	public function testPutContentsLeavesOtherHardLinkUnchanged(): void
+	{
+		$folder = \go\core\fs\Folder::tempFolder();
+		try {
+			$path = $folder->getPath() . '/file.txt';
+			$file = new File($path);
+			$file->putContents('original');
+			$this->assertTrue(link($path, $folder->getPath() . '/link.txt'));
+
+			$file->putContents(' appended', FILE_APPEND);
+
+			$this->assertSame('original appended', file_get_contents($path));
+			$this->assertSame('original', file_get_contents($folder->getPath() . '/link.txt'));
+		} finally {
+			$folder->delete();
+		}
+	}
+
+	public function testCopyOntoLinkedFileLeavesOtherHardLinkUnchanged(): void
+	{
+		$folder = \go\core\fs\Folder::tempFolder();
+		try {
+			file_put_contents($folder->getPath() . '/source.txt', 'new content');
+			file_put_contents($folder->getPath() . '/target.txt', 'original');
+			$this->assertTrue(link($folder->getPath() . '/target.txt', $folder->getPath() . '/link.txt'));
+
+			(new File($folder->getPath() . '/source.txt'))->copy(new Folder($folder->getPath()), 'target.txt');
+
+			$this->assertSame('new content', file_get_contents($folder->getPath() . '/target.txt'));
+			$this->assertSame('original', file_get_contents($folder->getPath() . '/link.txt'));
+		} finally {
+			$folder->delete();
+		}
+	}
 }
