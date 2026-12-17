@@ -92,7 +92,8 @@ abstract class Model implements ArrayableInterface, JsonSerializable, ArrayAcces
 					if(!isset($arr[$propName]['type'])) {
 						$rt = $method->getReturnType();
 						if (isset($rt))
-							$arr[$propName]['type'] = $rt->getName();
+							// a union type like "array|object" has no single name
+							$arr[$propName]['type'] = $rt instanceof \ReflectionNamedType ? $rt->getName() : (string) $rt;
 					}
 
 					$meta = $parser->parse($method->getDocComment());
