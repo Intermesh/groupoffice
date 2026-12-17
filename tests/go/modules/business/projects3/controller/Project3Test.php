@@ -181,10 +181,52 @@ class Project3Test extends TestCase
 	#[DataProvider('references')]
 	public function testCreateInvoiceKeepsBuyerReference(?string $buyerReference, string $expected): void
 	{
+		$this->createInvoice(['buyerReference' => $buyerReference], '2026-11-01..2026-11-30', function (FinanceDocument $invoice) use ($expected) {
+			$this->assertSame(str_replace('{name}', $this->project->name, $expected), $invoice->reference);
+		});
+	}
+
+	public static function recipientLanguages(): array
+	{
+		return [
+			'Customer in Dutch' => ['nl', 'van 01-11-2026'],
+			'Customer without language' => [null, 'from 01-11-2026'],
+		];
+	}
+
+	/**
+	 * The invoice lines and the time registration report are in the language of the customer, not of the user
+	 */
+	#[DataProvider('recipientLanguages')]
+	public function testCreateInvoiceInLanguageOfCustomer(?string $language, string $expectedTitle): void
+	{
+		$user = User::findById(User::ID_SUPER_ADMIN, ['id', 'dateFormat']);
+		$oldLang = go()->getLanguage()->setLanguage('en');
+
+		try {
+			$this->createInvoice(['language' => $language], '>=2026-11-01', function (FinanceDocument $invoice) use ($user, $expectedTitle) {
+				$expectedTitle = str_replace('01-11-2026', (new \go\core\util\DateTime('2026-11-01'))->format($user->dateFormat), $expectedTitle);
+				$this->assertSame($expectedTitle, $invoice->itemGroups[0]->title);
+				$this->assertSame('en', go()->getLanguage()->getIsoCode(), 'The language of the user is restored');
+			});
+		} finally {
+			go()->getLanguage()->setLanguage($oldLang);
+		}
+	}
+
+	/**
+	 * Create an invoice for the project of a new customer and remove both afterwards
+	 *
+	 * @param array $customerValues Properties of the customer
+	 * @param string $daterange The date range of the invoice
+	 * @param callable(FinanceDocument): void $assert Called with the saved invoice
+	 */
+	private function createInvoice(array $customerValues, string $daterange, callable $assert): void
+	{
 		$customer = new Contact();
 		$customer->isOrganization = true;
 		$customer->name = uniqid('p3customer');
-		$customer->buyerReference = $buyerReference;
+		$customer->setValues($customerValues);
 		$customer->addressBookId = go()->getAuthState()->getUser(['addressBookSettings'])->addressBookSettings->getDefaultAddressBookId();
 		$this->assertTrue($customer->save(), $customer->getValidationErrorsAsString());
 
@@ -202,10 +244,10 @@ class Project3Test extends TestCase
 			$project->customerId = $customer->id;
 			$this->assertTrue($project->save(), $project->getValidationErrorsAsString());
 
-			$invoice = $this->controller()->createInvoice(['projectId' => $project->id, 'bookId' => $financeBook->id, 'daterange' => '2026-11-01..2026-11-30']);
+			$invoice = $this->controller()->createInvoice(['projectId' => $project->id, 'bookId' => $financeBook->id, 'daterange' => $daterange]);
 			$invoiceId = $invoice['id'];
 
-			$this->assertSame(str_replace('{name}', $project->name, $expected), FinanceDocument::findById($invoiceId)->reference);
+			$assert(FinanceDocument::findById($invoiceId));
 		} finally {
 			if ($invoiceId) {
 				FinanceDocument::delete(['id' => $invoiceId]);
