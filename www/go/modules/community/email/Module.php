@@ -128,7 +128,7 @@ class Module extends core\Module
 		}
 
 		$cron = new CronJobSchedule();
-		$cron->moduleId = $moduleId;
+		$cron->moduleId = (string) $moduleId;
 		$cron->name = "Sync";
 		$cron->expression = "* * * * *";
 		$cron->description = "Sync e-mail accounts";
