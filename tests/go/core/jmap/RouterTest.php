@@ -205,6 +205,38 @@ class RouterTest extends TestCase
 	}
 
 	/**
+	 * A method can add the response of an implicit call, like EmailSubmission/set makes Email/set (RFC 8621). It follows
+	 * the response of the method, with the same call ID, and a result reference picks it by its name. A method that
+	 * fails doesn't add it.
+	 */
+	public function testFollowUpResponses(): void
+	{
+		$router = new Router();
+		$router->run([
+			['community/test/FollowUp/set', ['echo' => 'first', 'create' => ['c1' => []]], 'c1'],
+			['community/test/FollowUp/set', ['echo' => 'failed', 'fail' => true], 'c2'],
+			['community/test/FollowUp/set', ['#echo' => ['resultOf' => 'c1', 'name' => 'community/test/FollowUp/implicit', 'path' => '/echo']], 'c3'],
+			['community/test/FollowUp/set', ['#echo' => ['resultOf' => 'c1', 'name' => 'community/test/FollowUp/set', 'path' => '/created/c1/id']], 'c4'],
+		], false);
+		$responses = array_slice(Response::get()->getData(), -7);
+
+		$this->assertSame([
+			['community/test/FollowUp/set', 'c1'],
+			['community/test/FollowUp/implicit', 'c1'],
+			['error', 'c2'],
+			['community/test/FollowUp/set', 'c3'],
+			['community/test/FollowUp/implicit', 'c3'],
+			['community/test/FollowUp/set', 'c4'],
+			['community/test/FollowUp/implicit', 'c4'],
+		], array_map(fn($response) => [$response[0], $response[2]], $responses), json_encode($responses));
+		$this->assertSame(['echo' => 'first'], $responses[1][1]);
+		$this->assertSame(['echo' => 'first'], $responses[4][1]);
+		$this->assertSame(['echo' => 'id-of-c1'], $responses[6][1]);
+		// the response of the method itself registers its creation IDs
+		$this->assertSame(['c1' => 'id-of-c1'], $router->getCreatedIds());
+	}
+
+	/**
 	 * Only params that hold IDs are resolved, so a reference can't replace a limit
 	 */
 	public function testCreationIdsOnlyReplaceIds(): void

@@ -130,8 +130,10 @@ class Router
 			if(isset($response)) {
 				Response::get()->addResponse($response);
 			}
+			Response::get()->flushFollowUps();
 			
 		} catch (Throwable $e) {
+			Response::get()->flushFollowUps(false);
 
 			if(!($e instanceof CannotCalculateChanges)) {
 				$debugMessage = ErrorHandler::logException($e);
@@ -523,7 +525,7 @@ class Router
 	 * @throws InvalidResultReference
 	 */
 	private function resolveResultReference($resultReference) {
-		$result = $this->findResultOf($resultReference['resultOf']);
+		$result = $this->findResultOf($resultReference['resultOf'], $resultReference['name'] ?? null);
 
 		try {
 			return JSON::get($result[1], $resultReference['path']);
@@ -535,18 +537,23 @@ class Router
 	/**
 	 * @throws InvalidResultReference
 	 */
-	private function findResultOf($resultOf) {
+	private function findResultOf($resultOf, ?string $name = null) {
 		$results = Response::get()->getData();
-		
-		foreach ($results as $result) {
-			if ($resultOf == $result[2]) {
-				
-				if(!empty($result['error'])){
-					throw new InvalidResultReference("The method you are referring to returned an error. (". $resultOf .")");
-				}
-				
+
+		// A call can have more responses, like EmailSubmission/set and the implicit Email/set (RFC 8621). The name tells
+		// them apart. Without a response by that name, the first one is used, as before.
+		$matches = array_values(array_filter($results, fn($result) => $resultOf == $result[2]));
+		foreach ($matches as $result) {
+			if ($result[0] === $name) {
 				return $result;
 			}
+		}
+		foreach ($matches as $result) {
+			if(!empty($result['error'])){
+				throw new InvalidResultReference("The method you are referring to returned an error. (". $resultOf .")");
+			}
+
+			return $result;
 		}
 
 		throw new InvalidResultReference("Client call id ".$resultOf." does not exist.");

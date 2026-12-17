@@ -17,6 +17,13 @@ class Response extends HttpResponse
 	private $methodName;
 	
 	private $data = null;
+
+	/**
+	 * Responses of implicit method calls, see {@see addFollowUp()}
+	 *
+	 * @var array<array{string, mixed}>
+	 */
+	private array $followUps = [];
 	
 	public function __construct() {
 		parent::__construct();
@@ -46,6 +53,41 @@ class Response extends HttpResponse
 		}			
 	}
 	
+	/**
+	 * Add the response of a method call that the current method makes implicitly
+	 *
+	 * Like the "Email/set" that "EmailSubmission/set" makes (RFC 8621): its response must follow the response of the
+	 * current method, with the same client call ID. The router adds it after that response, or leaves it out when the
+	 * method fails.
+	 *
+	 * @param string $methodName The name of the response, eg. "Email/set"
+	 * @param array|ArrayObject $responseData
+	 */
+	public function addFollowUp(string $methodName, $responseData): void
+	{
+		$this->followUps[] = [$methodName, $responseData];
+	}
+
+	/**
+	 * Add the responses of {@see addFollowUp()}, or leave them out
+	 *
+	 * Called by the router after the current method.
+	 */
+	public function flushFollowUps(bool $add = true): void
+	{
+		$followUps = $this->followUps;
+		$this->followUps = [];
+		if (!$add) {
+			return;
+		}
+		$methodName = $this->methodName;
+		foreach ($followUps as [$name, $responseData]) {
+			$this->methodName = $name;
+			$this->addResponse($responseData);
+		}
+		$this->methodName = $methodName;
+	}
+
 	/**
 	 * Output an error
 	 * 
