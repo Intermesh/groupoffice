@@ -8,6 +8,8 @@ use go\core\exception\NotFound;
 use go\core\fs\Blob;
 use go\core\model\Acl;
 use go\core\model\User;
+use go\modules\community\addressbook\model\AddressBook;
+use go\modules\community\addressbook\model\Contact;
 use go\modules\community\notes\model\NoteBook;
 use PHPUnit\Framework\TestCase;
 use Throwable;
@@ -29,6 +31,9 @@ class FilesServiceTest extends TestCase
 
 	/** @var int[] */
 	private array $noteBookIds = [];
+
+	/** @var int[] */
+	private array $addressBookIds = [];
 
 	public static function setUpBeforeClass(): void
 	{
@@ -76,6 +81,10 @@ class FilesServiceTest extends TestCase
 		self::actAs(User::ID_SUPER_ADMIN);
 		if ($this->noteBookIds) {
 			NoteBook::delete(['id' => $this->noteBookIds]);
+		}
+		if ($this->addressBookIds) {
+			Contact::delete(['addressBookId' => $this->addressBookIds]);
+			AddressBook::delete(['id' => $this->addressBookIds]);
 		}
 		go()->setAuthState($this->authState);
 	}
@@ -143,6 +152,37 @@ class FilesServiceTest extends TestCase
 		$this->assertEquals($noteBook->findAclId(), $folder->aclId, 'the folder has the ACL of the entity');
 
 		$this->assertEquals($folder->id, FilesService::system()->entityFolder($noteBook)->id, 'the same folder again');
+	}
+
+	/**
+	 * The path of a contact's folder has its name. A rename moves the folder with its files.
+	 */
+	public function testEntityFolderFollowsTheEntity(): void
+	{
+		self::actAs(User::ID_SUPER_ADMIN);
+		$addressBook = new AddressBook();
+		$addressBook->name = uniqid('filesservice');
+		$this->assertTrue($addressBook->save(), $addressBook->getValidationErrorsAsString());
+		$this->addressBookIds[] = $addressBook->id;
+
+		$contact = new Contact();
+		$contact->addressBookId = $addressBook->id;
+		$contact->firstName = 'Before';
+		$contact->lastName = uniqid('Rename');
+		$this->assertTrue($contact->save(), $contact->getValidationErrorsAsString());
+
+		$folder = FilesService::system()->entityFolder($contact);
+		FilesService::system()->add($folder->id, 'moves along', 'along.txt');
+
+		$contact = Contact::findById($contact->id);
+		$contact->firstName = 'After';
+		$this->assertTrue($contact->save(), $contact->getValidationErrorsAsString());
+
+		$moved = FilesService::system()->entityFolder(Contact::findById($contact->id), false);
+		$this->assertNotNull($moved);
+		$this->assertStringContainsString('After', $moved->name);
+		$this->assertSame(['along.txt'], array_map(fn(FileInfo $f) => $f->name, FilesService::system()->listFiles($moved->id)));
+		$this->assertSame('moves along', $this->contentOf(FilesService::system(), FilesService::system()->listFiles($moved->id)[0]->id));
 	}
 
 	public function testEntityFolderPermissions(): void

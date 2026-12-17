@@ -6,7 +6,7 @@ use go\core\exception\Forbidden;
 use go\core\exception\NotFound;
 use go\core\fs\Blob;
 use go\core\fs\File;
-use go\core\orm\Entity;
+use go\core\jmap\Entity;
 
 /**
  * Files and folders for other modules

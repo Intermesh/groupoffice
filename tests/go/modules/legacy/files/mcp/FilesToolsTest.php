@@ -217,6 +217,9 @@ class FilesToolsTest extends TestCase
 			$blob->name = $name;
 			$blob->type = 'text/plain';
 			self::assertTrue($blob->save());
+		} else {
+			// Like create_blob, an upload of existing content may read it
+			$blob->grantCurrentUser();
 		}
 		return $blob;
 	}

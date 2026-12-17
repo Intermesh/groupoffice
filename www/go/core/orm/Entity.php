@@ -25,7 +25,9 @@ use go\core\util\DateTime;
 use go\core\util\StringUtil;
 use go\core\validate\ErrorCode;
 use go\core\model\Module;
-use GO\Files\Model\Folder;
+use go\modules\community\files\service\FilesService;
+use go\modules\community\files\service\OnExists;
+use go\modules\community\files\service\QuotaExceeded;
 use InvalidArgumentException;
 use Throwable;
 use function go;
@@ -1606,16 +1608,19 @@ abstract class Entity extends Property {
    * @throws Exception
    */
 	private function mergeFiles(self $entity) {
-		if(!Module::isInstalled('legacy', 'files') || !$entity->getMapping()->getColumn('filesFolderId')) {
+		if(!FilesService::isAvailable() || !$this instanceof \go\core\jmap\Entity || !$entity->getMapping()->getColumn('filesFolderId') || empty($entity->filesFolderId)) {
 			return;
 		}
-		$sourceFolder = Folder::model()->findByPk($entity->filesFolderId);
-		if (!$sourceFolder) {
+		// The merge checked the permissions on the entities
+		$files = FilesService::system();
+		try {
+			$files->getFolder((int) $entity->filesFolderId);
+		} catch (\go\core\exception\NotFound) {
 			return;
 		}
-		$folder = Folder::model()->findForEntity($this);
-	
-		$folder->moveContentsFrom($sourceFolder);		
+		$folder = $files->entityFolder($this);
+
+		$files->moveContents((int) $entity->filesFolderId, $folder->id);
 	}
 
   /**
@@ -1723,7 +1728,8 @@ abstract class Entity extends Property {
 	 */
 	private function saveAttachments(): bool
 	{
-		if (!property_exists($this, 'filesFolderId')) {
+		// Only JMAP entities have a files folder
+		if (!property_exists($this, 'filesFolderId') || !$this instanceof \go\core\jmap\Entity) {
 			return true;
 		}
 
@@ -1743,46 +1749,24 @@ abstract class Entity extends Property {
 			$size += $blob->size;
 		}
 
-		// findForEntity() sets the folder ID on the entity, but doesn't save it
-		$oldFolderId = $this->filesFolderId ?? null;
-		$folder = Folder::model()->findForEntity($this, false);
-		if ($oldFolderId != $folder->id) {
-			// The entity is already saved, so the folder ID is written to its row
-			$this->filesFolderId = $folder->id;
-			$column = $this->getMapping()->getColumn('filesFolderId');
-			go()->getDbConnection()
-				->update($column->table->getName(), ['filesFolderId' => $folder->id], $this->primaryKeyValues())
-				->execute();
-		}
+		// The entity is saved already. The folder ID is written to its row.
+		$folder = FilesService::system()->entityFolder($this);
 
-		if (!$folder->checkPermissionLevel(\GO\Base\Model\Acl::WRITE_PERMISSION)) {
-			$this->setValidationError('attachments', ErrorCode::FORBIDDEN, "No write permission on the files folder");
-			return false;
-		}
-
-		if (!\GO\Files\Model\File::checkQuota($size)) {
+		$files = FilesService::get();
+		if (!$files->checkQuota($size)) {
 			$this->setValidationError('attachments', ErrorCode::INVALID_INPUT, "Not enough disk space");
 			return false;
 		}
 
 		foreach ($blobs as $blob) {
-			// A copy, because the files module moves the file into the folder. The move changes the path of $tmp, so
-			// the temporary path is kept to clean up when the move failed.
-			$tmp = \GO\Base\Fs\File::tempFile();
-			$tmpPath = $tmp->path();
 			try {
-				$blob->getFile()->copy(new \go\core\fs\File($tmp->path()));
-				$folder->addFilesystemFile($tmp, true, $blob->name);
-			} catch (\GO\Base\Exception\AccessDenied $e) {
-				$this->setValidationError('attachments', ErrorCode::FORBIDDEN, $e->getMessage());
+				$files->add($folder->id, $blob, $blob->name, OnExists::Rename);
+			} catch (Forbidden) {
+				$this->setValidationError('attachments', ErrorCode::FORBIDDEN, "No permission to add files to the folder");
 				return false;
-			} catch (\GO\Base\Exception\InsufficientDiskspace|InvalidArgumentException $e) {
+			} catch (QuotaExceeded|InvalidArgumentException $e) {
 				$this->setValidationError('attachments', ErrorCode::INVALID_INPUT, $e->getMessage());
 				return false;
-			} finally {
-				if (is_file($tmpPath)) {
-					unlink($tmpPath);
-				}
 			}
 		}
 

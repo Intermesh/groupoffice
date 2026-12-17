@@ -8,7 +8,7 @@ use go\core\exception\NotFound;
 use go\core\fs\Blob;
 use go\core\fs\File;
 use go\core\model\Acl;
-use go\core\orm\Entity;
+use go\core\jmap\Entity;
 use go\core\util\DateTime;
 use GO\Files\Model\File as LegacyFile;
 use GO\Files\Model\Folder as LegacyFolder;
@@ -102,23 +102,23 @@ class LegacyFilesService extends FilesService
 	}
 
 	/**
-	 * Store a new folder ID of an entity in its row, without saving the entity. A JMAP entity logs a change, so clients
+	 * Store a new folder ID of an entity in its row, without saving the entity. The entity logs a change, so clients
 	 * get the new filesFolderId.
 	 */
 	private static function storeFolderId(Entity $entity, ?int $oldFolderId): void
 	{
-		if ($oldFolderId == $entity->filesFolderId || $entity->isNew()) {
+		$folderId = $entity->filesFolderId ?? null;
+		// A new entity that isn't inserted yet stores the ID when it's saved. While it's saved, isNew() is still true.
+		if ($oldFolderId == $folderId || in_array(null, $entity->primaryKeyValues(), true)) {
 			return;
 		}
 
 		$column = $entity->getMapping()->getColumn('filesFolderId');
 		go()->getDbConnection()
-			->update($column->table->getName(), ['filesFolderId' => $entity->filesFolderId], $entity->primaryKeyValues())
+			->update($column->table->getName(), ['filesFolderId' => $folderId], $entity->primaryKeyValues())
 			->execute();
 
-		if ($entity instanceof \go\core\jmap\Entity) {
-			$entity->change(true);
-		}
+		$entity->change(true);
 	}
 
 	public function entityFolder(Entity $entity, bool $create = true): ?FolderInfo
@@ -195,7 +195,7 @@ class LegacyFilesService extends FilesService
 
 		return self::withoutAcl(function() use ($folder) {
 			$findParams = \GO\Base\Db\FindParams::newInstance()->order('name');
-			return array_map(fn(LegacyFile $f) => self::fileInfo($f), $folder->files($findParams)->fetchAll());
+			return array_map(fn(LegacyFile $f) => self::fileInfo($f), LegacyFile::model()->findByAttribute('folder_id', $folder->id, $findParams)->fetchAll());
 		});
 	}
 
@@ -329,20 +329,20 @@ class LegacyFilesService extends FilesService
 
 	public function moveHomeFolder(string $oldHomeDir, string $newHomeDir): void
 	{
-		$parent = dirname($newHomeDir);
-		if (empty($parent) || $parent === '.') {
-			throw new \InvalidArgumentException("Invalid home directory. It must be in a parent directory like users/username");
-		}
-
-		self::withoutAcl(function() use ($oldHomeDir, $newHomeDir, $parent) {
+		self::withoutAcl(function() use ($oldHomeDir, $newHomeDir) {
 			$folder = LegacyFolder::model()->findByPath($oldHomeDir);
 			if (!$folder) {
 				return;
 			}
 
+			$parent = dirname($newHomeDir);
+			if (empty($parent) || $parent === '.') {
+				throw new \InvalidArgumentException("Invalid home directory. It must be in a parent directory like users/username");
+			}
+
 			$dest = LegacyFolder::model()->findByPath($parent, true);
 
-			$folder->name = basename($newHomeDir);
+			$folder->setAttribute('name', basename($newHomeDir));
 			$folder->parent_id = $dest->id;
 			$folder->systemSave = true;
 

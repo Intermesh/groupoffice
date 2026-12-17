@@ -5297,26 +5297,8 @@ parameters:
 			path: ../www/go/core/Singleton.php
 
 		-
-			message: '#^Access to an undefined property go\\core\\orm\\Entity\:\:\$filesFolderId\.$#'
-			identifier: property.notFound
-			count: 1
-			path: ../www/go/core/TemplateParser.php
-
-		-
 			message: '#^Method go\\core\\TemplateParser\:\:filterAdd\(\) should return string but returns \(array\|float\|int\)\.$#'
 			identifier: return.type
-			count: 1
-			path: ../www/go/core/TemplateParser.php
-
-		-
-			message: '#^Method go\\core\\TemplateParser\:\:filterEntityFiles\(\) with return type void returns array but should not return anything\.$#'
-			identifier: return.void
-			count: 1
-			path: ../www/go/core/TemplateParser.php
-
-		-
-			message: '#^Method go\\core\\TemplateParser\:\:filterEntityFiles\(\) with return type void returns array\<array\<string, mixed\>\> but should not return anything\.$#'
-			identifier: return.void
 			count: 1
 			path: ../www/go/core/TemplateParser.php
 
@@ -6617,12 +6599,6 @@ parameters:
 			path: ../www/go/core/model/User.php
 
 		-
-			message: '#^Property GO\\Files\\Model\\Folder\:\:\$name \(GO\\Files\\Model\\StringHelper\) does not accept string\.$#'
-			identifier: assign.propertyType
-			count: 1
-			path: ../www/go/core/model/User.php
-
-		-
 			message: '#^Property go\\core\\model\\Client\:\:\$userId \(int\|null\) does not accept string\|null\.$#'
 			identifier: assign.propertyType
 			count: 1
@@ -6717,12 +6693,6 @@ parameters:
 			identifier: varTag.nativeType
 			count: 2
 			path: ../www/go/core/orm/CustomFieldsModel.php
-
-		-
-			message: '#^Access to an undefined property go\\core\\orm\\Entity\:\:\$filesFolderId\.$#'
-			identifier: property.notFound
-			count: 1
-			path: ../www/go/core/orm/Entity.php
 
 		-
 			message: '#^Access to an undefined property go\\core\\orm\\Entity\:\:\$id\.$#'

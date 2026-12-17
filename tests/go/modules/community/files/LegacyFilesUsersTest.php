@@ -20,6 +20,8 @@ class LegacyFilesUsersTest extends TestCase
 	 */
 	const ALLOWED = [
 		// Not ported
+		'go/core/orm/EntityType.php' => [1, 'The ACL of legacy Folder models, removed with the old module'],
+		'go/core/customfield/Base.php' => [1, 'The File custom field of the old module, replaced in phase 2'],
 		'go/core/install/updates.php' => [1, 'Updates that already ran: never changed'],
 		'modules/dav/fs/Directory.php' => [3, 'Rewritten in phase 5'],
 		'modules/dav/fs/File.php' => [4, 'Rewritten in phase 5'],
@@ -33,13 +35,6 @@ class LegacyFilesUsersTest extends TestCase
 		'go/base/mail/Message.php' => [1],
 		'go/base/model/User.php' => [5],
 		'go/base/view/JsonView.php' => [1],
-		'go/core/TemplateParser.php' => [1],
-		'go/core/cli/controller/System.php' => [1],
-		'go/core/customfield/Base.php' => [1],
-		'go/core/jmap/Entity.php' => [1],
-		'go/core/model/User.php' => [1],
-		'go/core/orm/Entity.php' => [2],
-		'go/core/orm/EntityType.php' => [1],
 		'go/modules/business/fileconverter/service/Onlyoffice.php' => [1],
 		'go/modules/business/finance/controller/Debtor.php' => [1],
 		'go/modules/business/finance/controller/DebtorProfile.php' => [1],
