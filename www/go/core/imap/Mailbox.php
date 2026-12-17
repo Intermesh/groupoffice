@@ -159,11 +159,11 @@ class Mailbox extends Model {
 	}
 
 	/**
-	 * Mailbox delimiter
+	 * The hierarchy delimiter of the mailbox name, as the server listed it
 	 *
-	 * Usually "/" or "."
+	 * Usually "/" or ".", null when the server has no hierarchy
 	 */
-	protected function getDelimiter(): ?string {
+	public function getDelimiter(): ?string {
 		return $this->delimiter;
 	}
 
