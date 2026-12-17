@@ -33,7 +33,7 @@ class Mailer {
 
 	private PHPMailer $mail;
 	private ?SmtpAccount $smtpAccount = null;
-	private ?Account $emailAccount = null;
+	private Account|SendingAccount|null $emailAccount = null;
 	/**
 	 * @var true
 	 */
@@ -75,7 +75,7 @@ class Mailer {
 		$message = new Message();
 
 		if(!isset($this->fromEmail)) {
-			if(isset($this->emailAccount)) {
+			if($this->emailAccount instanceof Account) {
 				$alias = $this->emailAccount->getDefaultAlias();
 				$this->fromEmail = $alias->email;
 				$this->fromName = $alias->name;
@@ -106,10 +106,12 @@ class Mailer {
 	/**
 	 * Set an e-mail account for sending
 	 *
-	 * @param Account $account
+	 * With a {@see SendingAccount}, {@see compose()} doesn't set a from address: set it on the message.
+	 *
+	 * @param Account|SendingAccount $account An account of the old or the new e-mail module
 	 * @return $this
 	 */
-	public function setEmailAccount(Account $account): static
+	public function setEmailAccount(Account|SendingAccount $account): static
 	{
 		$this->emailAccount = $account;
 		$this->smtpAccount = null;
@@ -339,23 +341,40 @@ class Mailer {
 	 */
 	public function initTransportEmailAccount(): void
 	{
-		if ($this->emailAccount->smtp_allow_self_signed) {
+		$account = $this->emailAccount;
+		$settings = $account instanceof SendingAccount ? [
+			'id' => $account->getSendingAccountId(),
+			'allowSelfSigned' => $account->getSmtpAllowSelfSigned(),
+			'encryption' => (string) $account->getSmtpEncryption(),
+			'host' => $account->getSmtpHost(),
+			'port' => $account->getSmtpPort(),
+			'smtpUsername' => $account->getSmtpUsername(),
+			'username' => $account->getUsername(),
+			'forceSmtpLogin' => $account->getForceSmtpLogin(),
+		] : [
+			'id' => $account->id,
+			'allowSelfSigned' => $account->smtp_allow_self_signed,
+			'encryption' => (string) $account->smtp_encryption,
+			'host' => $account->smtp_host,
+			'port' => $account->smtp_port,
+			'smtpUsername' => $account->smtp_username,
+			'username' => $account->username,
+			'forceSmtpLogin' => $account->force_smtp_login,
+		];
+
+		if ($settings['allowSelfSigned']) {
 			$this->disableSSLVerification();
 		}
 
-		if ($this->emailAccount->smtp_encryption == 'starttls') {
-			$this->emailAccount->smtp_encryption = 'tls';
-		}
-
-		$this->mail->SMTPSecure = $this->emailAccount->smtp_encryption;
-		$this->mail->Host = $this->emailAccount->smtp_host;
-		$this->mail->Port = $this->emailAccount->smtp_port;
+		$this->mail->SMTPSecure = $settings['encryption'] == 'starttls' ? 'tls' : $settings['encryption'];
+		$this->mail->Host = $settings['host'];
+		$this->mail->Port = $settings['port'];
 
 		$cltAcct = null;
 		if (go()->getModule('community', 'oauth2client')) {
 			$cltAcct = go()->getDbConnection()->select('refreshToken,oauth2ClientId')
 				->from('oauth2client_account', 'a')
-				->where(['accountId' => $this->emailAccount->id])
+				->where(['accountId' => $settings['id']])
 				->single();
 
 		}
@@ -368,7 +387,7 @@ class Mailer {
 
 			$provider = $client->getProvider();
 
-				$username = !empty($this->emailAccount->smtp_username) ? $this->emailAccount->smtp_username : $this->emailAccount->username;
+				$username = !empty($settings['smtpUsername']) ? $settings['smtpUsername'] : $settings['username'];
 
 				go()->debug("SMTP XOAUTH2 username: $username");
 
@@ -380,16 +399,16 @@ class Mailer {
 					'userName' => $username,
 			]));
 
-		} else if (!empty($this->emailAccount->force_smtp_login)) {
+		} else if (!empty($settings['forceSmtpLogin'])) {
 			// weird name force_smtp_login but it means use the IMAP credentials
 			$this->mail->SMTPAuth = true;                                   //Enable SMTP authentication
-			$this->mail->Username = $this->emailAccount->username;                     //SMTP username
-			$this->mail->Password = $this->emailAccount->decryptPassword();
+			$this->mail->Username = $settings['username'];                     //SMTP username
+			$this->mail->Password = $account->decryptPassword();
 
-		} else if (!empty($this->emailAccount->smtp_username)) {
+		} else if (!empty($settings['smtpUsername'])) {
 			$this->mail->SMTPAuth = true;                                   //Enable SMTP authentication
-			$this->mail->Username = $this->emailAccount->smtp_username;                     //SMTP username
-			$this->mail->Password = $this->emailAccount->decryptSmtpPassword();
+			$this->mail->Username = $settings['smtpUsername'];                     //SMTP username
+			$this->mail->Password = $account->decryptSmtpPassword();
 		}
 	}
 

@@ -84,6 +84,46 @@ class MailerTest extends TestCase
 		$this->assertSame(['hidden@example.com', 'second@example.com'], array_column($mailer->getBccAddresses(), 0));
 	}
 
+	/**
+	 * The e-mail account of the community/email module sends with its own SMTP settings, or with the IMAP login when
+	 * forceSmtpLogin is set
+	 */
+	public function testSendingAccountSettings(): void
+	{
+		$account = new class implements SendingAccount {
+			public bool $force = false;
+			public function getSendingAccountId(): int { return -1; }
+			public function getSmtpHost(): ?string { return 'smtp.example.com'; }
+			public function getSmtpPort(): int { return 587; }
+			public function getSmtpEncryption(): ?string { return 'tls'; }
+			public function getSmtpAllowSelfSigned(): bool { return true; }
+			public function getSmtpUsername(): ?string { return 'smtp-user'; }
+			public function decryptSmtpPassword(): string { return 'smtp-secret'; }
+			public function getForceSmtpLogin(): bool { return $this->force; }
+			public function getUsername(): ?string { return 'imap-user'; }
+			public function decryptPassword(): string { return 'imap-secret'; }
+		};
+
+		$transport = function () use ($account): \PHPMailer\PHPMailer\PHPMailer {
+			$mailer = (new Mailer())->setEmailAccount($account);
+			(new \ReflectionMethod($mailer, 'initTransport'))->invoke($mailer);
+			return (new \ReflectionProperty($mailer, 'mail'))->getValue($mailer);
+		};
+
+		$mail = $transport();
+		$this->assertSame('smtp.example.com', $mail->Host);
+		$this->assertSame(587, $mail->Port);
+		$this->assertSame('tls', $mail->SMTPSecure);
+		$this->assertSame('smtp-user', $mail->Username);
+		$this->assertSame('smtp-secret', $mail->Password);
+		$this->assertFalse($mail->SMTPOptions['ssl']['verify_peer']);
+
+		$account->force = true;
+		$mail = $transport();
+		$this->assertSame('imap-user', $mail->Username);
+		$this->assertSame('imap-secret', $mail->Password);
+	}
+
 	public static function headers(): array
 	{
 		return [
