@@ -120,9 +120,9 @@ class SinglePart extends Part {
 	}
 
 	/**
-	 * Get the text in UTF-8 with LF line breaks
+	 * Get the text in UTF-8 with LF line breaks, decoded and converted from the charset of the part
 	 */
-	private function getText(): string {
+	public function getText(): string {
 		$body = StringUtil::cleanUtf8($this->getDataDecoded(), $this->params['charset'] ?? null);
 		return (string) StringUtil::normalizeCrlf($body, "\n");
 	}
