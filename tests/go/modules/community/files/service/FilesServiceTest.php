@@ -667,6 +667,24 @@ class FilesServiceTest extends TestCase
 		FilesService::get()->findFileInFolder($folderId, 'find.txt');
 	}
 
+	public function testIsEmpty(): void
+	{
+		$folderId = $this->folder();
+		self::actAs(self::$owner->id);
+		$this->assertTrue(FilesService::get()->isEmpty($folderId));
+
+		$subfolder = FilesService::get()->ensureFolder(FilesService::get()->folderPath($folderId) . '/sub');
+		$this->assertFalse(FilesService::get()->isEmpty($folderId), 'a subfolder is content');
+		$this->assertTrue(FilesService::get()->isEmpty($subfolder->id));
+
+		FilesService::get()->add($subfolder->id, 'x', 'file.txt');
+		$this->assertFalse(FilesService::get()->isEmpty($subfolder->id));
+
+		self::actAs(self::$stranger->id);
+		$this->expectException(Forbidden::class);
+		FilesService::get()->isEmpty($folderId);
+	}
+
 	public function testOutput(): void
 	{
 		$folderId = $this->folder();

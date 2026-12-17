@@ -154,6 +154,16 @@ abstract class FilesService
 	abstract public function ensureFolder(string $path, ?int $aclId = null): FolderInfo;
 
 	/**
+	 * Whether a folder has no files and no subfolders, like a template folder that has nothing to copy
+	 *
+	 * As the current user, the user must be able to read the folder.
+	 *
+	 * @param int $folderId
+	 * @return bool
+	 */
+	abstract public function isEmpty(int $folderId): bool;
+
+	/**
 	 * Pick up the files and folders that were put in a folder on disk, outside GroupOffice, like icons that a module
 	 * installs. The new files module keeps no files on disk: there this does nothing.
 	 *

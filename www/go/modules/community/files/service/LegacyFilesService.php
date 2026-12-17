@@ -684,6 +684,12 @@ class LegacyFilesService extends FilesService
 		return self::folderInfo($folder);
 	}
 
+	public function isEmpty(int $folderId): bool
+	{
+		$folder = $this->findFolder($folderId, Acl::LEVEL_READ);
+		return !self::withoutAcl(fn() => $folder->hasFileChildren() || $folder->hasFolderChildren());
+	}
+
 	public function syncFolder(int $folderId): void
 	{
 		$folder = $this->findFolder($folderId, Acl::LEVEL_READ);
