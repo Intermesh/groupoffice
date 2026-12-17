@@ -201,4 +201,29 @@ class StateTest extends TestCase
 		$this->assertArrayHasKey('e', $data, 'cache entry must have an expiry time');
 		$this->assertLessThanOrEqual(time() + Token::CACHE_TTL, $data['e']);
 	}
+
+	/**
+	 * Loading a token that isn't cached saves it in Token::activity(), which extends its expiry. That save must not ask
+	 * for the user ID, which loads the same token again without end.
+	 */
+	public function testLoadingTokenThatIsNotCachedAuthenticates()
+	{
+		$token = $this->newToken($this->newUser());
+		// like a token of an earlier request: extending the expiry changes it
+		go()->getDbConnection()->exec(
+			"update core_auth_token set expiresAt = expiresAt - interval 1 hour where accessToken = '" . $token->accessToken . "'"
+		);
+		$this->forgetCache($token);
+		$_COOKIE['accessToken'] = $token->accessToken;
+
+		$authState = go()->getAuthState();
+		$state = new State();
+		go()->setAuthState($state);
+		try {
+			$this->assertTrue($state->isAuthenticated());
+			$this->assertEquals($token->userId, go()->getUserId());
+		} finally {
+			go()->setAuthState($authState);
+		}
+	}
 }
