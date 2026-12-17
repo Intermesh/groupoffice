@@ -1,8 +1,8 @@
 <?php
 /** @var string $GO_SCRIPTS_JS */
-if(\GO::modules()->files){
+if(\go\modules\community\files\service\FilesService::isAvailable()){
 	
-	$folder = \GO\Files\Model\Folder::model()->findByPath ('public/customcss', true);
+	$folder = \go\modules\community\files\service\FilesService::system()->ensureFolder('public/customcss');
 
 	$GO_SCRIPTS_JS .= 'GO.customcss.filesFolderId='.$folder->id.';';
 }

@@ -75,10 +75,11 @@ class MultifileController extends \GO\Base\Controller\AbstractJsonController {
 	{
 		$ids = [0];
 		$stmt = \GO\Site\Model\MultifileFile::model()->findByAttributes(['model_id' => $modelId, 'field_id' => $fieldId]);
+		$files = \go\modules\community\files\service\FilesService::get();
 		foreach ($stmt as $multifileFile) {
-			$file = \GO\Files\Model\File::model()->findByPk($multifileFile->file_id, false, true);
-			if ($file && $file->checkPermissionLevel(\GO\Base\Model\Acl::READ_PERMISSION)) {
-				$ids[] = (int) $file->id;
+			try {
+				$ids[] = $files->getFile((int) $multifileFile->file_id)->id;
+			} catch (\go\core\exception\NotFound|\go\core\exception\Forbidden) {
 			}
 		}
 		return $ids;
@@ -91,8 +92,9 @@ class MultifileController extends \GO\Base\Controller\AbstractJsonController {
 	 */
 	private function checkFile($fileId): void
 	{
-		$file = \GO\Files\Model\File::model()->findByPk($fileId, false, true);
-		if (!$file || !$file->checkPermissionLevel(\GO\Base\Model\Acl::READ_PERMISSION)) {
+		try {
+			\go\modules\community\files\service\FilesService::get()->getFile((int) $fileId);
+		} catch (\go\core\exception\NotFound|\go\core\exception\Forbidden) {
 			throw new \GO\Base\Exception\AccessDenied();
 		}
 	}

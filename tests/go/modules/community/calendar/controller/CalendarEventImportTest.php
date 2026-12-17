@@ -212,6 +212,34 @@ class CalendarEventImportTest extends TestCase
 		$this->assertSame('', $other->description);
 	}
 
+	/**
+	 * An ICS file of the files module is only read when the user may read the file
+	 */
+	public function testLoadIcsFromFileNeedsReadPermission(): void
+	{
+		$shared = new \go\modules\community\notes\model\NoteBook();
+		$shared->name = uniqid('calimport');
+		$shared->setAcl([$this->user->getPersonalGroup()->id => \go\core\model\Acl::LEVEL_READ]);
+		$this->assertTrue($shared->save(), $shared->getValidationErrorsAsString());
+		$private = new \go\modules\community\notes\model\NoteBook();
+		$private->name = uniqid('calimport');
+		$this->assertTrue($private->save(), $private->getValidationErrorsAsString());
+		try {
+			$files = \go\modules\community\files\service\FilesService::system();
+			$readable = $files->add($files->entityFolder($shared)->id, $this->icsBlob(uniqid('fromfile')), 'event.ics');
+			$unreadable = $files->add($files->entityFolder($private)->id, $this->icsBlob(uniqid('fromfile')), 'event.ics');
+
+			go()->setAuthState(new TemporaryState($this->user->id));
+			$this->assertSame('Imported', $this->controller()->loadICS(['fileId' => $readable->id])['data']->title);
+
+			$this->expectException(Forbidden::class);
+			$this->controller()->loadICS(['fileId' => $unreadable->id]);
+		} finally {
+			go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
+			\go\modules\community\notes\model\NoteBook::delete(['id' => [$shared->id, $private->id]]);
+		}
+	}
+
 	public function testLoadIcsFromUnknownFile(): void
 	{
 		go()->setAuthState(new \go\core\auth\TemporaryState(\go\core\model\User::ID_SUPER_ADMIN));

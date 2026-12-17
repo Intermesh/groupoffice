@@ -28,7 +28,7 @@ use go\core\mail\Message;
 use go\core\TemplateParser;
 use go\core\fs\File;
 use go\core\model\Acl;
-use GO\Files\Model\Folder;
+use go\modules\community\files\service\FilesService;
 
 /**
  * Class Contact
@@ -296,9 +296,8 @@ class Contact extends AclItemEntity {
 
 		$addressBook = AddressBook::findById($this->addressBookId);		
 
-		$folder = Folder::model()->findForEntity($addressBook);
-
-		$addressBookPath = $folder->path;
+		$files = FilesService::system();
+		$addressBookPath = $files->folderPath($files->entityFolder($addressBook)->id);
 
 		$new_path = $addressBookPath . '/';
 

@@ -27,19 +27,13 @@ try {
 		throw new \Exception("Server could not find file");
 	}
 
-	$existingFile = \GO\Files\Model\File::model()->findByPk($fileId);
-
-	if (!$existingFile) {
-		throw new \GO\Base\Exception\NotFound("File not found with ID: " . $fileId);
+	if (!is_uploaded_file($pdf['tmp_name'])) {
+		throw new \Exception("Not an uploaded file");
 	}
 
-	// tmp_name is set by PHP, not by the client
+	// tmp_name is set by PHP, not by the client. The service checks write permission and locks.
 	// nosemgrep: go-path-from-request
-	$uploadedFile = new \GO\Base\Fs\File($pdf['tmp_name']);
-
-	if (!$existingFile->replace($uploadedFile, true)) {
-		throw new \Exception("Could not replace file with uploaded content: " . $uploadedFile);
-	}
+	\go\modules\community\files\service\FilesService::get()->replace((int) $fileId, new \go\core\fs\File($pdf['tmp_name']));
 
 	http_response_code(200);
 	echo json_encode([
