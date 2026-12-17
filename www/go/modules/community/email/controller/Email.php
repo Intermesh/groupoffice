@@ -304,14 +304,25 @@ class Email extends EntityController
 		/** @var array<int, EmailWriter> $writers By account ID */
 		$writers = [];
 		foreach ($emails as $clientId => $import) {
+			$import = (array) $import;
 			try {
-				[$blob, $account, $mailboxIds, $keywords, $receivedAt] = $this->validImport((array) $import);
+				[$account, $mailboxIds, $keywords, $receivedAt] = $this->validImport($import);
+				// before the blob: a routed blob ID connects to the mail server of its message
+				if (!$account->hasPermissionLevel(Acl::LEVEL_WRITE)) {
+					$result['notCreated'][$clientId] = new SetError('forbidden', go()->t("Permission denied"));
+					continue;
+				}
+				$blob = is_string($import['blobId'] ?? null) ? Blob::findById($import['blobId']) : null;
+				if (!$blob instanceof Blob) {
+					throw new InvalidPatch("Unknown blob", ['blobId']);
+				}
 			} catch (InvalidPatch $e) {
 				$result['notCreated'][$clientId] = new SetError('invalidProperties', $e->getMessage(), $e->properties);
 				continue;
-			}
-			if (!$account->hasPermissionLevel(Acl::LEVEL_WRITE)) {
-				$result['notCreated'][$clientId] = new SetError('forbidden', go()->t("Permission denied"));
+			} catch (\Throwable $e) {
+				// eg. the mail server of a message in a routed blob ID can't be reached
+				ErrorHandler::logException($e, "Reading the blob of an imported message failed");
+				$result['notCreated'][$clientId] = new SetError('serverFail', "The message couldn't be read");
 				continue;
 			}
 
@@ -355,7 +366,7 @@ class Email extends EntityController
 	 * A mailbox or blob that the user may not read is reported as unknown, so it doesn't tell that it exists.
 	 *
 	 * @param array<string, mixed> $import
-	 * @return array{Blob, model\EmailAccount, int[], string[], \DateTimeInterface}
+	 * @return array{model\EmailAccount, int[], string[], \DateTimeInterface}
 	 * @throws InvalidPatch
 	 */
 	private function validImport(array $import): array
@@ -400,18 +411,18 @@ class Email extends EntityController
 
 		$receivedAt = new DateTime();
 		if (isset($import['receivedAt'])) {
-			$receivedAt = is_string($import['receivedAt']) ? DateTime::createFromFormat('Y-m-d\TH:i:s\Z', $import['receivedAt'], new \DateTimeZone('UTC')) : false;
-			if (!$receivedAt) {
+			// a UTCDate (RFC 8620), also with fractions of a second like JavaScript's toISOString() gives
+			if (!is_string($import['receivedAt']) || !preg_match('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z\z/', $import['receivedAt'])) {
+				throw new InvalidPatch("receivedAt must be a UTCDate like 2026-12-17T10:00:00Z", ['receivedAt']);
+			}
+			try {
+				$receivedAt = new DateTime($import['receivedAt']);
+			} catch (\Exception $e) {
 				throw new InvalidPatch("receivedAt must be a UTCDate like 2026-12-17T10:00:00Z", ['receivedAt']);
 			}
 		}
 
-		$blob = is_string($import['blobId'] ?? null) ? Blob::findById($import['blobId']) : null;
-		if (!$blob instanceof Blob) {
-			throw new InvalidPatch("Unknown blob", ['blobId']);
-		}
-
-		return [$blob, $account, $mailboxIds, array_values(array_unique($keywords)), $receivedAt];
+		return [$account, $mailboxIds, array_values(array_unique($keywords)), $receivedAt];
 	}
 
 	/**

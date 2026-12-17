@@ -561,7 +561,8 @@ class EmailWriterTest extends TestCase
 			'blobId' => $blob->id,
 			'mailboxIds' => [$this->inboxId => true],
 			'keywords' => ['$seen' => true],
-			'receivedAt' => '2026-12-01T09:30:00Z',
+			// with fractions, as JavaScript's toISOString() gives
+			'receivedAt' => '2026-12-01T09:30:00.123Z',
 		]]])->getArrayCopy();
 		$this->assertReplayComplete();
 
@@ -611,6 +612,7 @@ class EmailWriterTest extends TestCase
 			'false in mailboxIds' => [['mailboxIds' => ['{inbox}' => false]], 'mailboxIds'],
 			'invalid keyword' => [['keywords' => ['a b' => true]], 'keywords'],
 			'invalid date' => [['receivedAt' => '1 December 2026'], 'receivedAt'],
+			'date without Z' => [['receivedAt' => '2026-12-01T09:30:00'], 'receivedAt'],
 			'unknown property' => [['subject' => 'Hi'], 'subject'],
 		];
 	}
@@ -645,6 +647,8 @@ class EmailWriterTest extends TestCase
 
 		$this->actAs('reader');
 		$this->assertSetError((new EmailController())->import(['emails' => ['new' => $import]])->getArrayCopy(), 'notCreated', 'new', 'forbidden');
+		// a routed blob ID would connect to the server of the message: the permission is checked first
+		$this->assertSetError((new EmailController())->import(['emails' => ['new' => ['blobId' => 'community-email-message-' . $this->emails['first']] + $import]])->getArrayCopy(), 'notCreated', 'new', 'forbidden');
 
 		$this->actAs('stranger');
 		$result = (new EmailController())->import(['emails' => ['new' => $import]])->getArrayCopy();
