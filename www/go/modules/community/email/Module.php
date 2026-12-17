@@ -4,11 +4,18 @@ namespace go\modules\community\email;
 
 use Exception;
 use go\core;
+use go\core\http\Request;
+use go\core\http\Response;
+use go\core\imap\SinglePart;
+use go\core\imap\Streamer;
+use go\core\model\Acl;
 use go\core\model\CronJobSchedule;
 use go\core\model\Group;
 use go\core\model\Module as ModuleModel;
 use go\core\model\Permission;
 use go\core\orm\exception\SaveException;
+use go\modules\community\email\body\EmailBodyReader;
+use go\modules\community\email\model;
 use go\modules\community\email\model\EmailAccount;
 
 /**
@@ -146,6 +153,130 @@ class Module extends core\Module
 	 *
 	 * @throws Exception
 	 */
+	/**
+	 * Download a part of a message, like an attachment or an inline image
+	 *
+	 * The blob ID is "community-email-part-<emailId>-<section>", see {@see EmailBodyReader::partBlobId()}. Parts
+	 * that the browser could run, like HTML and SVG, are always downloaded as a file and sent as text/plain, unless an
+	 * image element loads them; see {@see Response::downloadContentType()}.
+	 *
+	 * @param string $emailId
+	 * @param string $partId The IMAP section with "_" for ".", eg. "2_1". The GET parameter "inline" shows it in the browser when that is safe.
+	 * @apiPermission Read permission on the e-mail account of the message, checked here
+	 */
+	public function downloadPart(string $emailId = '', string $partId = ''): void
+	{
+		$section = EmailBodyReader::sectionOf($partId);
+		$email = isset($section) ? self::findReadableEmail($emailId) : null;
+		$reader = new EmailBodyReader();
+		$message = $email ? $reader->findMessage($email) : null;
+		$structure = $message?->getStructure();
+		$part = $structure ? $structure->getPart($section) : false;
+		if (!$part instanceof SinglePart) {
+			self::notFound();
+			return;
+		}
+
+		self::sendHeaders(self::partHeaders($part, !empty($_GET['inline']), Request::get()->getHeader('Sec-Fetch-Dest')));
+		$part->getData(true, new Streamer(fopen('php://output', 'w'), $part->encoding));
+		$reader->close();
+	}
+
+	/**
+	 * The HTTP headers of a part download
+	 *
+	 * @param bool $inline Show it in the browser, when that is safe
+	 * @param string|null $fetchDest The Sec-Fetch-Dest header of the request
+	 * @return array<string, string>
+	 */
+	public static function partHeaders(SinglePart $part, bool $inline, ?string $fetchDest): array
+	{
+		$type = $part->getContentType();
+		$safe = Response::isSafeInlineContentType($type);
+		$contentType = Response::downloadContentType($type, $fetchDest);
+		if (str_starts_with($contentType, 'text/') && !empty($part->params['charset'])) {
+			$contentType .= '; charset=' . preg_replace('/[^A-Za-z0-9_.:-]/', '', (string) $part->params['charset']);
+		}
+
+		$headers = [
+			'Content-Type' => $contentType,
+			'Content-Disposition' => Response::contentDisposition($inline && $safe ? 'inline' : 'attachment',
+				$part->getFilename() ?? ('part-' . $part->partNumber)),
+			'X-Content-Type-Options' => 'nosniff',
+			// the parts of a message never change
+			'Cache-Control' => 'private, max-age=86400',
+		];
+		if (!$safe) {
+			$headers['Vary'] = 'Sec-Fetch-Dest';
+		}
+		return $headers;
+	}
+
+	/**
+	 * @param array<string, string> $headers
+	 */
+	private static function sendHeaders(array $headers): void
+	{
+		// on the command line, like in the tests, output has started already
+		if (headers_sent()) {
+			return;
+		}
+		foreach ($headers as $name => $value) {
+			header($name . ': ' . $value);
+		}
+	}
+
+	/**
+	 * Download a whole message as an .eml file
+	 *
+	 * The blob ID is "community-email-message-<emailId>", see {@see model\Email::getBlobId()}.
+	 *
+	 * @apiPermission Read permission on the e-mail account of the message, checked here
+	 */
+	public function downloadMessage(string $emailId = ''): void
+	{
+		$email = self::findReadableEmail($emailId);
+		$reader = new EmailBodyReader();
+		$message = $email ? $reader->findMessage($email) : null;
+		if (!$message) {
+			self::notFound();
+			return;
+		}
+
+		self::sendHeaders([
+			'Content-Type' => 'message/rfc822',
+			'Content-Disposition' => Response::contentDisposition('attachment', ($email->subject ?: 'message') . '.eml'),
+			'X-Content-Type-Options' => 'nosniff',
+			'Cache-Control' => 'private, max-age=86400',
+		]);
+
+		$message->getSource(fopen('php://output', 'w'));
+		$reader->close();
+	}
+
+	/**
+	 * The message, when the user may read its account. Download methods can be called by every user with any arguments.
+	 */
+	private static function findReadableEmail(string $emailId): ?model\Email
+	{
+		if (!ctype_digit($emailId)) {
+			return null;
+		}
+		$email = model\Email::findById($emailId);
+		return $email && $email->hasPermissionLevel(Acl::LEVEL_READ) ? $email : null;
+	}
+
+	/**
+	 * The same answer for a message that doesn't exist and one the user may not read
+	 */
+	private static function notFound(): void
+	{
+		if (!headers_sent()) {
+			http_response_code(404);
+		}
+		echo "Not found";
+	}
+
 	public function registerEntities(): bool
 	{
 		self::adoptLegacyAccountEntityType($this->getModel(['id'])->id);

@@ -155,6 +155,14 @@ class Email extends AclItemEntity
 	}
 
 	/**
+	 * The whole message, as a route to {@see \go\modules\community\email\Module::downloadMessage()}
+	 */
+	public function getBlobId(): string
+	{
+		return 'community-email-message-' . $this->id;
+	}
+
+	/**
 	 * The mailboxes the message is in, as in JMAP: mailbox ID => true
 	 *
 	 * @return array<string, true>
