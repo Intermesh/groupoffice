@@ -562,6 +562,26 @@ class Blob extends orm\Entity {
 	 * @param mixed $id
 	 * @return bool
 	 */
+	/**
+	 * The segments of a blob ID that routes to a download method of a module, see api/download.php
+	 *
+	 * A route is "package/module/method/arg..." or, in the characters JMAP allows in an ID (RFC 8620), the same with
+	 * "-" as divider: "community-email-part-8421-2_1" calls Module::downloadPart("8421", "2_1"). In that form the
+	 * arguments can't hold a "-"; callers that need one use the slash form.
+	 *
+	 * @return string[]|null Null when the ID is no route, like the SHA-1 of a stored blob
+	 */
+	public static function routeSegments(string $id): ?array
+	{
+		if (str_contains($id, '/')) {
+			return explode('/', $id);
+		}
+		if (self::isValidId($id) || !str_contains($id, '-') || !preg_match('/^[A-Za-z0-9_-]+\z/', $id)) {
+			return null;
+		}
+		return explode('-', $id);
+	}
+
 	public static function isValidId(mixed $id): bool
 	{
 		return is_string($id) && preg_match('/^[a-f0-9]{40}\z/', $id) === 1;

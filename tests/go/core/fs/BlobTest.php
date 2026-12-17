@@ -206,6 +206,29 @@ class BlobTest extends TestCase
 		Blob::buildPath($id);
 	}
 
+	public static function routes(): array
+	{
+		return [
+			'stored blob' => [sha1('blob'), null],
+			'slash form' => ['community/addressbook/vcard/1', ['community', 'addressbook', 'vcard', '1']],
+			'slash form with a dash in an argument' => ['community/files/folder/a-b', ['community', 'files', 'folder', 'a-b']],
+			'JMAP ID form' => ['community-email-part-8421-2_1', ['community', 'email', 'part', '8421', '2_1']],
+			'module with underscore' => ['business-multi_instance-backup-3', ['business', 'multi_instance', 'backup', '3']],
+			'no divider' => ['notablob', null],
+			'other characters' => ['community-email-part-1-2.1', null],
+			'path' => ['community-email-part-..%2F1', null],
+		];
+	}
+
+	/**
+	 * A blob ID is a stored blob, or a route to a download method of a module in one of two forms
+	 */
+	#[DataProvider('routes')]
+	public function testRouteSegments(string $id, ?array $segments)
+	{
+		$this->assertSame($segments, Blob::routeSegments($id));
+	}
+
 	public function testBuildPathOfValidId()
 	{
 		$id = sha1('blob');

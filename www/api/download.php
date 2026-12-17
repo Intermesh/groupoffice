@@ -7,7 +7,8 @@
  * You can also implement custom download methods in "Module.php" of your module.
  * Methods prefixed with "download" can be accessed. For example method 
  * go\modules\community\addressbook\Module::downloadVcard($contactId) 
- * can be accessed with: "download.php?blob=community/addressbook/vcard/1"
+ * can be accessed with: "download.php?blob=community/addressbook/vcard/1", or with "-" as divider in the characters
+ * of a JMAP ID: "download.php?blob=community-addressbook-vcard-1". See {@see Blob::routeSegments()}.
  * 
  */
 require("../vendor/autoload.php");
@@ -39,7 +40,8 @@ if(!isset($_GET['blob'])) {
 
 try {
 
-	if (strpos($_GET['blob'], '/') === false) {
+	$parts = Blob::routeSegments((string) $_GET['blob']);
+	if ($parts === null) {
 		$blob = Blob::findById($_GET['blob']);
 		if (!$blob) {
 
@@ -66,8 +68,6 @@ try {
 	}
 
 //Blob used for routing to a download method in the module file if we get here.
-
-	$parts = explode("/", $_GET['blob']);
 
 	$package = array_shift($parts);
 	if ($package == "core") {
