@@ -10,9 +10,7 @@ use RecursiveIteratorIterator;
  * {@see Blob::mayRead()}. {@see Blob::findById()} checks nothing.
  *
  * This test lists every file that still calls Blob::findById() or Blob::findByIds(), with the number of calls. A new
- * call fails the test: use findReadable(), or add the file to the list with the reason the ID can be trusted. The
- * entries marked "TODO" take an ID from the client and still have to be ported: remove them when they are. The list
- * should only shrink.
+ * call fails the test: use findReadable(), or add the file to the list with the reason the ID can be trusted.
  */
 class BlobFindByIdTest extends TestCase
 {
@@ -39,20 +37,8 @@ class BlobFindByIdTest extends TestCase
 		'go/modules/business/mcp/Endpoint.php' => [1, 'Download token, created by CreateDownloadUrl'],
 		'promodules/documenttemplates/controller/DocumentController.php' => [1, 'Stored photo of the contact'],
 		'promodules/tickets/controller/SiteController.php' => [1, 'Avatar, readable by every user'],
-
-		// TODO: an ID from the client. Port to Blob::findReadable() and remove the entry.
-		'go/core/TemplateParser.php' => [1, 'TODO: blobPath filter in a template'],
-		'go/base/mail/Message.php' => [2, 'TODO: blobs in the body and attachments of a mail to send'],
-		'go/modules/community/calendar/model/ICalendarHelper.php' => [1, 'TODO: import of an ICS blob'],
-		'go/modules/business/forms/controller/Form.php' => [1, 'TODO: attachments of a form submission'],
-		'go/modules/business/support/Module.php' => [2, 'TODO'],
-		'go/modules/business/newsletters/model/Newsletter.php' => [2, 'TODO'],
-		'go/modules/business/mcp/tool/GetBlob.php' => [1, 'TODO'],
-		'go/modules/business/mcp/tool/CreateDownloadUrl.php' => [1, 'TODO'],
-		'modules/files/mcp/Upload.php' => [1, 'TODO'],
-		'modules/files/controller/FolderController.php' => [1, 'TODO'],
-		'modules/email/mcp/Draft.php' => [1, 'TODO'],
-		'modules/smime/controller/PublicCertificateController.php' => [1, 'TODO'],
+		'go/modules/business/support/Module.php' => [2, 'Stored attachments and images of the comment, checked when it was saved'],
+		'go/modules/business/newsletters/model/Newsletter.php' => [2, 'Images in the body and stored attachments, checked on save and by controller\\Newsletter::test()'],
 	];
 
 	/**

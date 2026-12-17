@@ -189,6 +189,25 @@ PHP
 		$cert->save();
 	}
 
+	public function testUserCannotImportBlobOfOthers()
+	{
+		// Uploaded by the administrator, without a reference the user may read
+		$blob = \go\core\fs\Blob::fromString($this->createCertificate('https://www.example.com'));
+		$blob->name = 'cert.pem';
+		$blob->type = 'application/x-pem-file';
+		$this->assertTrue($blob->save());
+
+		try {
+			$this->actAs($this->user->id);
+			$this->expectException(\go\core\exception\NotFound::class);
+			$method = new ReflectionMethod(PublicCertificateController::class, 'actionImport');
+			$method->invoke(new PublicCertificateController(), ['blobId' => $blob->id, 'email' => 'planted@example.com']);
+		} finally {
+			$this->actAs(User::ID_SUPER_ADMIN);
+			\go\core\fs\Blob::delete(['id' => $blob->id]);
+		}
+	}
+
 	public function testOwnerCanReadOwnCertificate()
 	{
 		$cert = PublicCertificate::model()->findByPk($this->adminCertId);

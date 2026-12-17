@@ -310,7 +310,7 @@ class TemplateParser {
 
 	private function filterBlobPath(string $blobId): string
 	{
-		$b = Blob::findById($blobId);
+		$b = Blob::findReadable($blobId);
 		if($b) {
 			return "file://" . $b->getFile()->getPath();
 		}

@@ -483,4 +483,5 @@ All rights reserved.',
   'The IMAP server {server} closed the connection during the login of {username}. Please try again later.' => 'The IMAP server {server} closed the connection during the login of {username}. Please try again later.',
   'You must change your password before you can continue.' => 'You must change your password before you can continue.',
   'Select at least one protocol' => 'Select at least one protocol',
+  'Attachment not found' => 'Attachment not found',
 );

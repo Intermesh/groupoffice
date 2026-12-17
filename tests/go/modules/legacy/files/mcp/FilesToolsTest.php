@@ -437,6 +437,23 @@ class FilesToolsTest extends TestCase
 		$this->error($key, 'files_create_folder', ['folderId' => (string) $this->home()->id, 'name' => 'x'], 'aren\'t allowed for this key');
 	}
 
+	public function testUploadOfBlobOfOtherUser(): void
+	{
+		$key = $this->key(true);
+		$folder = $this->createFolder('mcp');
+
+		// Created by the administrator, without a reference the user of the key may read
+		self::actAs(User::ID_SUPER_ADMIN);
+		$blob = self::blob(uniqid('secret', true), 'secret.txt');
+		self::actAs(self::$mcpUser->id);
+
+		try {
+			$this->error($key, 'files_upload', ['folderId' => (string) $folder->id, 'blobId' => $blob->id], 'wasn\'t found');
+		} finally {
+			Blob::delete(['id' => $blob->id]);
+		}
+	}
+
 	public function testPermissionsOfFoldersAreChecked(): void
 	{
 		$key = $this->key(true);

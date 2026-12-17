@@ -64,7 +64,7 @@ class Upload extends FilesTool
 		$folder = self::folder($arguments['folderId'] ?? null, Acl::CREATE_PERMISSION);
 
 		$blobId = $arguments['blobId'] ?? null;
-		$blob = Blob::isValidId($blobId) ? Blob::findById($blobId) : null;
+		$blob = Blob::findReadable($blobId);
 		if (!$blob || !is_file($blob->path())) {
 			throw new ToolError('Blob "' . (is_string($blobId) ? $blobId : '') . '" wasn\'t found. Upload the content with create_blob.');
 		}

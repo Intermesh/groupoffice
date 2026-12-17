@@ -428,4 +428,58 @@ class BlobAccessTest extends TestCase
 			$owner->save();
 		}
 	}
+
+	private function blobPath(Blob $blob): string
+	{
+		return (new \go\core\TemplateParser())->addModel('blobId', $blob->id)->parse('{{blobId|blobPath}}');
+	}
+
+	public function testTemplateBlobPathOfUnreadableBlob(): void
+	{
+		$blob = $this->blobOf(self::$owner);
+
+		self::actAs(self::$owner->id);
+		$this->assertEquals('file://' . $blob->path(), $this->blobPath($blob));
+
+		self::actAs(self::$other->id);
+		$this->assertEquals('', $this->blobPath($blob));
+	}
+
+	public function testIcsImportOfUnreadableBlob(): void
+	{
+		$blob = $this->blobOf(self::$owner, "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nEND:VCALENDAR\r\n");
+
+		self::actAs(self::$other->id);
+		$this->expectException(\go\core\exception\NotFound::class);
+		\go\modules\community\calendar\model\ICalendarHelper::calendarEventFromFile($blob->id)->current();
+	}
+
+	public function testMailAttachmentOfUnreadableBlob(): void
+	{
+		$blob = $this->blobOf(self::$owner);
+
+		self::actAs(self::$other->id);
+		$this->expectException(\go\core\exception\NotFound::class);
+		(new \GO\Base\Mail\Message())->handleEmailFormInput([
+			'content_type' => 'plain',
+			'plainbody' => 'Test',
+			'attachments' => json_encode([['blobId' => $blob->id, 'fileName' => 'test.txt']])
+		]);
+	}
+
+	public function testMailInlineImageOfUnreadableBlobIsNotEmbedded(): void
+	{
+		$blob = $this->blobOf(self::$owner);
+		$body = '<p><img src="' . Blob::url($blob->id) . '"></p>';
+
+		self::actAs(self::$owner->id);
+		$message = new \GO\Base\Mail\Message();
+		$message->handleEmailFormInput(['content_type' => 'html', 'htmlbody' => $body]);
+		$this->assertCount(1, $message->getAttachments());
+
+		self::actAs(self::$other->id);
+		$message = new \GO\Base\Mail\Message();
+		$message->handleEmailFormInput(['content_type' => 'html', 'htmlbody' => $body]);
+		$this->assertCount(0, $message->getAttachments());
+	}
 }
