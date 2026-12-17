@@ -202,10 +202,95 @@ abstract class FilesService
 	 *
 	 * @param int $fileId
 	 * @param Blob|string|File $content The new content, which is copied
+	 * @param string|null $lockId The ID of the lock of an editor, which everyone who edits the document together holds
 	 * @return FileInfo
-	 * @throws FileLocked When another user has locked the file
+	 * @throws FileLocked When another user has locked the file, with another lock ID
 	 */
-	abstract public function replace(int $fileId, Blob|string|File $content): FileInfo;
+	abstract public function replace(int $fileId, Blob|string|File $content, ?string $lockId = null): FileInfo;
+
+	/**
+	 * The permission level of the current user on a file, see {@see \go\core\model\Acl}. 0 when the user has no access.
+	 * system() has every permission.
+	 *
+	 * @param int $fileId
+	 * @return int
+	 */
+	abstract public function permissionLevel(int $fileId): int;
+
+	/**
+	 * Find a file by its name in a folder
+	 *
+	 * As the current user, the user must be able to read the folder.
+	 *
+	 * @param int $folderId
+	 * @param string $name
+	 * @return FileInfo|null Null when the folder has no file with this name
+	 */
+	abstract public function findFileInFolder(int $folderId, string $name): ?FileInfo;
+
+	/**
+	 * Send the content of a file to the output, for a download. The download is logged in the history.
+	 *
+	 * Send the headers first. As the current user, the user must be able to read the file.
+	 *
+	 * @param int $fileId
+	 * @throws Forbidden When the file isn't inside the file storage, like through a symbolic link
+	 */
+	abstract public function output(int $fileId): void;
+
+	/**
+	 * Lock a file for an editor, or refresh the lock of the editor, for {@see FileLock::LENGTH} seconds
+	 *
+	 * Everyone who edits the document together shares the lock: whoever presents its ID holds it. A lock that the current
+	 * user set with "Lock" in the menu stays without expiry time and gets the lock ID. As the current user, the user must
+	 * be able to read the file. The editor checks whether the user may edit.
+	 *
+	 * @param int $fileId
+	 * @param string $lockId The ID of the lock of the editor
+	 * @param string|null $oldLockId A lock with this ID is replaced, like the WOPI "UnlockAndRelock"
+	 * @param int|null $userId The user who uses the lock, the current user by default
+	 * @return FileInfo
+	 * @throws FileLocked When the file has a lock with another ID
+	 */
+	abstract public function lock(int $fileId, string $lockId, ?string $oldLockId = null, ?int $userId = null): FileInfo;
+
+	/**
+	 * Remove the lock of an editor
+	 *
+	 * A lock that a user set with "Lock" in the menu stays, without the lock ID of the editor. Nothing happens when the
+	 * file isn't locked.
+	 *
+	 * @param int $fileId
+	 * @param string $lockId The ID of the lock of the editor
+	 * @return FileInfo
+	 * @throws FileLocked When the file has a lock with another ID
+	 */
+	abstract public function unlock(int $fileId, string $lockId): FileInfo;
+
+	/**
+	 * Rename a file
+	 *
+	 * As the current user, this needs write permission on the folder of the file.
+	 *
+	 * @param int $fileId
+	 * @param string $name
+	 * @param string|null $lockId The ID of the lock of an editor, see {@see replace()}
+	 * @return FileInfo
+	 * @throws FileExists When the folder has a file with this name
+	 * @throws FileLocked When another user has locked the file, with another lock ID
+	 */
+	abstract public function rename(int $fileId, string $name, ?string $lockId = null): FileInfo;
+
+	/**
+	 * Delete a file: it's moved to the trash
+	 *
+	 * As the current user, this needs delete permission on the folder of the file.
+	 *
+	 * @param int $fileId
+	 * @param string|null $lockId The ID of the lock of an editor, see {@see replace()}
+	 * @throws FileLocked When another user has locked the file, with another lock ID
+	 */
+	abstract public function delete(int $fileId, ?string $lockId = null): void;
 
 	/**
 	 * Move the files and folders of one folder into another, like when entities are merged

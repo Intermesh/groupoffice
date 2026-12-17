@@ -90,8 +90,6 @@ class LegacyFilesService extends FilesService
 
 	private static function fileInfo(LegacyFile $file): FileInfo
 	{
-		$locked = !empty($file->locked_user_id) && (empty($file->lock_expires_at) || time() < $file->lock_expires_at);
-
 		return new FileInfo(
 			(int) $file->id,
 			(int) $file->folder_id,
@@ -99,8 +97,70 @@ class LegacyFilesService extends FilesService
 			(int) $file->size,
 			File::contentTypeOfExtension((string) $file->extension) ?? 'application/octet-stream',
 			new DateTime('@' . (int) $file->mtime),
-			$locked ? (int) $file->locked_user_id : null
+			self::activeLock($file),
+			(int) $file->getAttribute('version'),
+			empty($file->user_id) ? null : (int) $file->user_id,
+			(bool) self::withoutAcl(fn() => $file->isTempFile())
 		);
+	}
+
+	/**
+	 * The lock of a file, or null when it isn't locked or the lock expired
+	 */
+	private static function activeLock(LegacyFile $file): ?FileLock
+	{
+		if (empty($file->locked_user_id) || (!empty($file->lock_expires_at) && time() >= $file->lock_expires_at)) {
+			return null;
+		}
+
+		return new FileLock(
+			(string) $file->lock_id,
+			(int) $file->locked_user_id,
+			empty($file->lock_expires_at) ? null : new DateTime('@' . (int) $file->lock_expires_at)
+		);
+	}
+
+	/**
+	 * Throw FileLocked when another user locked the file and the lock ID isn't the ID of that lock
+	 */
+	private static function checkLock(LegacyFile $file, ?string $lockId): void
+	{
+		$lock = self::activeLock($file);
+		if ($lock && $lock->userId !== (int) go()->getUserId() && ($lockId === null || $lockId === '' || $lock->id !== $lockId)) {
+			throw new FileLocked($file->name);
+		}
+	}
+
+	/**
+	 * Save a file after changing its lock. The service checked the lock: the model would check it with the user of the
+	 * old session, and editors share their lock between users.
+	 */
+	private static function saveLock(LegacyFile $file): void
+	{
+		$file->ignoreLockChange = true;
+		try {
+			if (!self::withoutAcl(fn() => $file->save(true))) {
+				throw new Exception("Could not save the lock of file " . $file->id);
+			}
+		} finally {
+			$file->ignoreLockChange = false;
+		}
+	}
+
+	/**
+	 * The path of a file on disk, for reading. Throws Forbidden when it's outside the file storage, like through a
+	 * symbolic link in one of its folders.
+	 */
+	private static function readablePath(LegacyFile $file): string
+	{
+		return self::withoutAcl(function() use ($file) {
+			try {
+				$file->fsFile->checkFileStoragePath();
+			} catch (\GO\Base\Exception\AccessDenied) {
+				throw new Forbidden("The file is outside the file storage");
+			}
+			return $file->fsFile->path();
+		});
 	}
 
 	/**
@@ -269,7 +329,7 @@ class LegacyFilesService extends FilesService
 	public function blob(int $fileId): Blob
 	{
 		$file = $this->findFile($fileId, Acl::LEVEL_READ);
-		$path = self::withoutAcl(fn() => $file->fsFile->path());
+		$path = self::readablePath($file);
 
 		$blob = self::findPrehashedBlob((int) $file->id, $path);
 		if (!$blob) {
@@ -331,7 +391,7 @@ class LegacyFilesService extends FilesService
 
 		if ($existing) {
 			$this->checkLevel($folder, Acl::LEVEL_WRITE);
-			return $this->replaceFile($existing, $content);
+			return $this->replaceFile($existing, $content, null);
 		}
 
 		$tmp = self::tempCopy($content);
@@ -375,12 +435,9 @@ class LegacyFilesService extends FilesService
 		return $tmp;
 	}
 
-	private function replaceFile(LegacyFile $file, Blob|string|File $content): FileInfo
+	private function replaceFile(LegacyFile $file, Blob|string|File $content, ?string $lockId): FileInfo
 	{
-		$lockedBy = self::fileInfo($file)->lockedBy;
-		if ($lockedBy && $lockedBy != go()->getUserId()) {
-			throw new FileLocked($file->name);
-		}
+		self::checkLock($file, $lockId);
 
 		$tmp = self::tempCopy($content);
 		// replace() moves the file and changes the path of $tmp to its new place
@@ -389,17 +446,25 @@ class LegacyFilesService extends FilesService
 			self::withoutAcl(function() use ($file, $tmp) {
 				// The lock is checked above with the user of this service. The model checks it with the user of the old
 				// session, which may be another user or none.
-				$lockedUserId = $file->locked_user_id;
+				$lock = [
+					'locked_user_id' => $file->locked_user_id,
+					'lock_id' => $file->lock_id,
+					'lock_expires_at' => $file->lock_expires_at
+				];
 				$file->locked_user_id = 0;
+				$file->ignoreLockChange = true;
 				try {
 					if (!$file->replace($tmp)) {
 						throw new Exception("Could not replace file " . $file->id);
 					}
 				} finally {
-					if ($lockedUserId) {
+					$file->ignoreLockChange = false;
+					if ($lock['locked_user_id']) {
 						// replace() saved the file without the lock
-						$file->locked_user_id = $lockedUserId;
-						go()->getDbConnection()->update('fs_files', ['locked_user_id' => $lockedUserId], ['id' => $file->id])->execute();
+						go()->getDbConnection()->update('fs_files', $lock, ['id' => $file->id])->execute();
+						foreach ($lock as $name => $value) {
+							$file->setAttribute($name, $value);
+						}
 					}
 				}
 			});
@@ -412,9 +477,145 @@ class LegacyFilesService extends FilesService
 		return self::fileInfo($file);
 	}
 
-	public function replace(int $fileId, Blob|string|File $content): FileInfo
+	public function replace(int $fileId, Blob|string|File $content, ?string $lockId = null): FileInfo
 	{
-		return $this->replaceFile($this->findFile($fileId, Acl::LEVEL_WRITE), $content);
+		return $this->replaceFile($this->findFile($fileId, Acl::LEVEL_WRITE), $content, $lockId);
+	}
+
+	public function permissionLevel(int $fileId): int
+	{
+		$file = $this->findFile($fileId, 0);
+		if (!$this->checkPermissions) {
+			return Acl::LEVEL_MANAGE;
+		}
+
+		$aclId = self::withoutAcl(fn() => $file->folder->findAclId());
+
+		return $aclId ? (int) Acl::getUserPermissionLevel((int) $aclId, go()->getUserId()) : 0;
+	}
+
+	public function findFileInFolder(int $folderId, string $name): ?FileInfo
+	{
+		$folder = $this->findFolder($folderId, Acl::LEVEL_READ);
+		$file = $name === '' ? false : self::withoutAcl(fn() => $folder->hasFile($name));
+
+		return $file ? self::fileInfo($file) : null;
+	}
+
+	public function output(int $fileId): void
+	{
+		$file = $this->findFile($fileId, Acl::LEVEL_READ);
+		$path = self::readablePath($file);
+
+		$handle = fopen($path, 'rb');
+		if ($handle === false) {
+			throw new Exception("Could not read file " . $file->id);
+		}
+		try {
+			fpassthru($handle);
+		} finally {
+			fclose($handle);
+		}
+
+		if (\go\core\model\Module::isInstalled('community', 'history')) {
+			\go\modules\community\history\Module::logActiveRecord($file, 'download');
+		}
+	}
+
+	public function lock(int $fileId, string $lockId, ?string $oldLockId = null, ?int $userId = null): FileInfo
+	{
+		if ($lockId === '' || strlen($lockId) > 192) {
+			throw new \InvalidArgumentException("Invalid lock ID");
+		}
+		$userId ??= (int) go()->getUserId();
+		if (!$userId) {
+			throw new \LogicException("A lock needs a user");
+		}
+
+		$file = $this->findFile($fileId, Acl::LEVEL_READ);
+		$lock = self::activeLock($file);
+		$isOwnUserLock = $lock && $lock->isUserLock() && $lock->userId === (int) go()->getUserId();
+		if ($lock && $lock->id !== $lockId && $lock->id !== $oldLockId && !$isOwnUserLock) {
+			throw new FileLocked($file->name);
+		}
+
+		if ($lock && $lock->isUserLock()) {
+			// The lock that a user set stays theirs and without expiry time
+			$file->lock_id = $lockId;
+		} else {
+			$file->lock_id = $lockId;
+			$file->locked_user_id = $userId;
+			$file->lock_expires_at = time() + FileLock::LENGTH;
+		}
+		self::saveLock($file);
+
+		return self::fileInfo($file);
+	}
+
+	public function unlock(int $fileId, string $lockId): FileInfo
+	{
+		$file = $this->findFile($fileId, Acl::LEVEL_READ);
+		$lock = self::activeLock($file);
+		if (!$lock) {
+			return self::fileInfo($file);
+		}
+		if ($lock->id !== $lockId) {
+			throw new FileLocked($file->name);
+		}
+
+		if ($lock->isUserLock()) {
+			// Keep the lock that the user set, but not with the lock ID of the editor
+			$file->lock_id = uniqid($lock->userId . '-');
+		} else {
+			// Saving clears the lock ID and expiry time too
+			$file->locked_user_id = 0;
+		}
+		self::saveLock($file);
+
+		return self::fileInfo($file);
+	}
+
+	public function rename(int $fileId, string $name, ?string $lockId = null): FileInfo
+	{
+		if (!\go\core\fs\FileSystemObject::isValidName($name)) {
+			throw new \InvalidArgumentException("Invalid file name");
+		}
+
+		$file = $this->findFile($fileId, Acl::LEVEL_WRITE);
+		self::checkLock($file, $lockId);
+		if ($file->name === $name) {
+			return self::fileInfo($file);
+		}
+
+		$existing = self::withoutAcl(fn() => $file->folder->hasFile($name));
+		if ($existing && $existing->id != $file->id) {
+			throw new FileExists($name);
+		}
+
+		$file->name = $name;
+		$file->ignoreLockChange = true;
+		try {
+			if (!self::withoutAcl(fn() => $file->save(true))) {
+				throw new Exception("Could not rename file " . $file->id);
+			}
+		} finally {
+			$file->ignoreLockChange = false;
+		}
+
+		return self::fileInfo($file);
+	}
+
+	public function delete(int $fileId, ?string $lockId = null): void
+	{
+		$file = $this->findFile($fileId, Acl::LEVEL_READ);
+		// In the folder of a contact, project and such, write permission is enough, as in the old module
+		$aclId = (int) self::withoutAcl(fn() => $file->folder->findAclId());
+		$usedIn = $aclId ? go()->getDbConnection()->selectSingleValue('usedIn')->from('core_acl')->where('id', '=', $aclId)->single() : null;
+		$isEntityFolder = $usedIn !== null && $usedIn !== 'fs_folders.acl_id';
+		$this->checkLevel(self::withoutAcl(fn() => $file->folder), $isEntityFolder ? Acl::LEVEL_WRITE : Acl::LEVEL_DELETE);
+		self::checkLock($file, $lockId);
+
+		self::withoutAcl(fn() => $file->moveToTrash());
 	}
 
 	public function findFolderByPath(string $path): FolderInfo
@@ -473,8 +674,12 @@ class LegacyFilesService extends FilesService
 	public function contents(int $fileId): string
 	{
 		$file = $this->findFile($fileId, Acl::LEVEL_READ);
+		$contents = file_get_contents(self::readablePath($file));
+		if ($contents === false) {
+			throw new Exception("Could not read file " . $file->id);
+		}
 
-		return self::withoutAcl(fn() => $file->fsFile->getContents());
+		return $contents;
 	}
 
 	public function moveContents(int $fromFolderId, int $toFolderId): void

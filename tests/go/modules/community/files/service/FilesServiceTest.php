@@ -558,4 +558,160 @@ class FilesServiceTest extends TestCase
 			}
 		}
 	}
+
+	/**
+	 * Everyone who edits a document together shares the lock of the editor: whoever presents its ID holds it
+	 */
+	public function testEditorLock(): void
+	{
+		$folderId = $this->folder();
+		self::actAs(self::$owner->id);
+		$file = FilesService::get()->add($folderId, 'old', 'edit.docx');
+		$this->assertNull($file->lock);
+
+		// An editor locks a file that it opens, also for a user who may only read it
+		self::actAs(self::$reader->id);
+		$locked = FilesService::get()->lock($file->id, 'editor-1');
+		$this->assertSame('editor-1', $locked->lock->id);
+		$this->assertSame((int) self::$reader->id, $locked->lock->userId);
+		$this->assertFalse($locked->lock->isUserLock());
+		$this->assertEqualsWithDelta(time() + FileLock::LENGTH, $locked->lock->expiresAt->getTimestamp(), 5);
+		$this->assertFalse($locked->isLockedForCurrentUser());
+
+		self::actAs(self::$owner->id);
+		$this->assertTrue(FilesService::get()->getFile($file->id)->isLockedForCurrentUser());
+		foreach ([
+			'replace' => fn() => FilesService::get()->replace($file->id, 'new'),
+			'replace with another lock ID' => fn() => FilesService::get()->replace($file->id, 'new', 'editor-2'),
+			'rename' => fn() => FilesService::get()->rename($file->id, 'renamed.docx'),
+			'delete' => fn() => FilesService::get()->delete($file->id),
+			'lock' => fn() => FilesService::get()->lock($file->id, 'editor-2'),
+			'unlock' => fn() => FilesService::get()->unlock($file->id, 'editor-2'),
+		] as $method => $call) {
+			try {
+				$call();
+				$this->fail($method . ' of a file that another user locked');
+			} catch (FileLocked) {
+			}
+		}
+		$this->assertSame('old', FilesService::get()->contents($file->id));
+
+		// With the ID of the lock, the owner edits in the same session
+		$replaced = FilesService::get()->replace($file->id, 'new', 'editor-1');
+		$this->assertSame('new', FilesService::get()->contents($file->id));
+		$this->assertSame('editor-1', $replaced->lock->id, 'the lock stays');
+		$this->assertSame((int) self::$reader->id, $replaced->lock->userId);
+
+		$this->assertSame('editor-1', FilesService::get()->lock($file->id, 'editor-1')->lock->id, 'refreshing with the same ID');
+		$relocked = FilesService::get()->lock($file->id, 'editor-2', 'editor-1');
+		$this->assertSame('editor-2', $relocked->lock->id, 'replaced with the old lock ID');
+		$this->assertSame((int) self::$owner->id, $relocked->lock->userId);
+
+		self::actAs(self::$reader->id);
+		try {
+			FilesService::get()->unlock($file->id, 'editor-1');
+			$this->fail('Unlocked with an old lock ID');
+		} catch (FileLocked) {
+		}
+		$this->assertNull(FilesService::get()->unlock($file->id, 'editor-2')->lock);
+		$this->assertNull(FilesService::get()->unlock($file->id, 'editor-2')->lock, 'unlocking a file without lock');
+
+		self::actAs(self::$stranger->id);
+		$this->expectException(Forbidden::class);
+		FilesService::get()->lock($file->id, 'editor-3');
+	}
+
+	public function testReplaceRaisesTheVersion(): void
+	{
+		$folderId = $this->folder();
+		self::actAs(self::$owner->id);
+		$file = FilesService::get()->add($folderId, 'v1', 'version.txt');
+		$this->assertSame('txt', $file->extension());
+
+		$replaced = FilesService::get()->replace($file->id, 'v2');
+		$this->assertGreaterThan($file->version, $replaced->version);
+		$this->assertSame($replaced->version, FilesService::get()->getFile($file->id)->version);
+	}
+
+	public function testPermissionLevel(): void
+	{
+		$folderId = $this->folder();
+		self::actAs(self::$owner->id);
+		$file = FilesService::get()->add($folderId, 'x', 'level.txt');
+
+		$this->assertSame(Acl::LEVEL_DELETE, FilesService::get()->permissionLevel($file->id));
+		self::actAs(self::$reader->id);
+		$this->assertSame(Acl::LEVEL_READ, FilesService::get()->permissionLevel($file->id));
+		self::actAs(self::$stranger->id);
+		$this->assertSame(0, FilesService::get()->permissionLevel($file->id));
+		$this->assertSame(Acl::LEVEL_MANAGE, FilesService::system()->permissionLevel($file->id));
+	}
+
+	public function testFindFileInFolder(): void
+	{
+		$folderId = $this->folder();
+		self::actAs(self::$owner->id);
+		$file = FilesService::get()->add($folderId, 'x', 'find.txt');
+
+		self::actAs(self::$reader->id);
+		$this->assertSame($file->id, FilesService::get()->findFileInFolder($folderId, 'find.txt')->id);
+		$this->assertNull(FilesService::get()->findFileInFolder($folderId, 'other.txt'));
+
+		self::actAs(self::$stranger->id);
+		$this->expectException(Forbidden::class);
+		FilesService::get()->findFileInFolder($folderId, 'find.txt');
+	}
+
+	public function testOutput(): void
+	{
+		$folderId = $this->folder();
+		self::actAs(self::$owner->id);
+		$file = FilesService::get()->add($folderId, 'downloaded', 'output.txt');
+
+		self::actAs(self::$reader->id);
+		ob_start();
+		try {
+			FilesService::get()->output($file->id);
+		} finally {
+			$output = ob_get_clean();
+		}
+		$this->assertSame('downloaded', $output);
+
+		self::actAs(self::$stranger->id);
+		$this->expectException(Forbidden::class);
+		FilesService::get()->output($file->id);
+	}
+
+	public function testRename(): void
+	{
+		$folderId = $this->folder();
+		self::actAs(self::$owner->id);
+		$file = FilesService::get()->add($folderId, 'a', 'a.txt');
+		FilesService::get()->add($folderId, 'b', 'b.txt');
+
+		try {
+			FilesService::get()->rename($file->id, 'b.txt');
+			$this->fail('Renamed to the name of another file');
+		} catch (FileExists) {
+		}
+		foreach (['', '../c.txt', 'c/d.txt'] as $invalid) {
+			try {
+				FilesService::get()->rename($file->id, $invalid);
+				$this->fail('Renamed to "' . $invalid . '"');
+			} catch (\InvalidArgumentException) {
+			}
+		}
+
+		self::actAs(self::$reader->id);
+		try {
+			FilesService::get()->rename($file->id, 'c.txt');
+			$this->fail('Renamed with only read access');
+		} catch (Forbidden) {
+		}
+
+		self::actAs(self::$owner->id);
+		$this->assertSame('c.txt', FilesService::get()->rename($file->id, 'c.txt')->name);
+		$this->assertSame('a', FilesService::get()->contents($file->id));
+		$this->assertSame($file->id, FilesService::get()->findFileInFolder($folderId, 'c.txt')->id);
+	}
 }
