@@ -447,6 +447,101 @@ class FilesServiceTest extends TestCase
 		$this->assertSame('b', $this->contentOf($service, $copies[1]->id));
 	}
 
+	public function testReplace(): void
+	{
+		$folderId = $this->folder();
+		self::actAs(self::$owner->id);
+		$file = FilesService::get()->add($folderId, 'old', 'replace.txt');
+
+		foreach ([self::$reader, self::$stranger] as $user) {
+			self::actAs($user->id);
+			try {
+				FilesService::get()->replace($file->id, 'not allowed');
+				$this->fail('Replaced without write access');
+			} catch (Forbidden) {
+			}
+		}
+
+		self::actAs(self::$owner->id);
+		$replaced = FilesService::get()->replace($file->id, 'new content');
+		$this->assertSame($file->id, $replaced->id);
+		$this->assertSame(11, $replaced->size);
+		$this->assertSame('new content', FilesService::get()->contents($file->id));
+		$this->assertCount(1, FilesService::get()->listFiles($folderId));
+	}
+
+	public function testContents(): void
+	{
+		$folderId = $this->folder();
+		self::actAs(self::$owner->id);
+		$file = FilesService::get()->add($folderId, 'BEGIN:VCARD', 'card.vcf');
+
+		self::actAs(self::$reader->id);
+		$this->assertSame('BEGIN:VCARD', FilesService::get()->contents($file->id));
+
+		self::actAs(self::$stranger->id);
+		$this->expectException(Forbidden::class);
+		FilesService::get()->contents($file->id);
+	}
+
+	public function testFolderPath(): void
+	{
+		$folderId = $this->folder();
+		$path = FilesService::system()->folderPath($folderId);
+
+		self::actAs(self::$reader->id);
+		$this->assertSame($folderId, FilesService::get()->findFolderByPath($path)->id);
+		$this->assertSame($path, FilesService::get()->folderPath($folderId));
+
+		try {
+			FilesService::system()->findFolderByPath($path . '/missing');
+			$this->fail('Found a folder that does not exist');
+		} catch (NotFound) {
+		}
+
+		self::actAs(self::$stranger->id);
+		$this->expectException(Forbidden::class);
+		FilesService::get()->findFolderByPath($path);
+	}
+
+	public function testEnsureFolder(): void
+	{
+		$noteBook = $this->noteBook();
+		$base = FilesService::system()->folderPath(FilesService::system()->entityFolder($noteBook)->id);
+		$path = $base . '/' . uniqid('ensure') . '/sub';
+
+		$folder = FilesService::system()->ensureFolder($path, $noteBook->findAclId());
+		$this->assertSame('sub', $folder->name);
+		$this->assertEquals($noteBook->findAclId(), $folder->aclId);
+		$this->assertSame($folder->id, FilesService::system()->ensureFolder($path . '/')->id, 'the same folder again');
+
+		self::actAs(self::$owner->id);
+		$created = FilesService::get()->ensureFolder($path . '/mine');
+		$this->assertSame($folder->id, $created->parentId);
+
+		self::actAs(self::$reader->id);
+		$this->assertSame($created->id, FilesService::get()->ensureFolder($path . '/mine')->id, 'reading an existing folder');
+		try {
+			FilesService::get()->ensureFolder($path . '/not-mine');
+			$this->fail('Created a folder with only read access');
+		} catch (Forbidden) {
+		}
+
+		try {
+			FilesService::get()->ensureFolder($path . '/acl', $noteBook->findAclId());
+			$this->fail('A user gave a folder an ACL');
+		} catch (\LogicException) {
+		}
+
+		foreach (['', $base . '/../x', $base . '//x'] as $invalid) {
+			try {
+				FilesService::system()->ensureFolder($invalid);
+				$this->fail('Created "' . $invalid . '"');
+			} catch (\InvalidArgumentException) {
+			}
+		}
+	}
+
 	public function testDeleteFolders(): void
 	{
 		$folderId = $this->folder();

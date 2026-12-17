@@ -49,4 +49,38 @@ class LegacyFilesServiceTest extends TestCase
 		$admin = \GO\Base\Model\User::model()->findByPk(User::ID_SUPER_ADMIN, false, true);
 		$this->assertEquals($before + 1000, $admin->calculatedDiskUsage()->disk_usage, 'the disk usage of the user is recalculated with it');
 	}
+
+	private function lock(int $fileId, int $userId): void
+	{
+		$model = \GO\Files\Model\File::model()->findByPk($fileId, false, true);
+		$model->locked_user_id = $userId;
+		$this->assertTrue($model->save(true));
+	}
+
+	/**
+	 * A lock of another user stops a replace. The own lock doesn't, and stays.
+	 */
+	public function testReplaceLockedFile(): void
+	{
+		$this->noteBook = new NoteBook();
+		$this->noteBook->name = uniqid('legacyfilesservice');
+		$this->assertTrue($this->noteBook->save(), $this->noteBook->getValidationErrorsAsString());
+		$folder = FilesService::system()->entityFolder($this->noteBook);
+		$file = FilesService::system()->add($folder->id, 'old', 'locked.txt');
+
+		$otherUserId = User::find(['id'])->where('id', '!=', User::ID_SUPER_ADMIN)->selectSingleValue('id')->single();
+		$this->assertNotEmpty($otherUserId, 'another user to lock the file');
+		$this->lock($file->id, $otherUserId);
+		try {
+			FilesService::get()->replace($file->id, 'new');
+			$this->fail('Replaced a file that another user locked');
+		} catch (FileLocked) {
+		}
+		$this->assertSame('old', FilesService::system()->contents($file->id));
+
+		$this->lock($file->id, User::ID_SUPER_ADMIN);
+		FilesService::get()->replace($file->id, 'new');
+		$this->assertSame('new', FilesService::system()->contents($file->id));
+		$this->assertSame(User::ID_SUPER_ADMIN, FilesService::system()->getFile($file->id)->lockedBy, 'the lock stays');
+	}
 }
