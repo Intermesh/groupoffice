@@ -85,6 +85,43 @@ class MailerTest extends TestCase
 	}
 
 	/**
+	 * The config option "debugEmail" sends every message to one address. A message that is only stored, like a draft,
+	 * keeps its recipients.
+	 */
+	public function testDebugEmailOnlyChangesWhatIsSent(): void
+	{
+		$config = go()->getConfig();
+		go()->setConfig(array_merge($config, ['debugEmail' => 'debug@example.com']));
+		try {
+			$message = go()->getMailer()->compose()
+				->setFrom('from@example.com')
+				->setTo('to@example.com')
+				->setBcc('hidden@example.com')
+				->setSubject('Test')
+				->setBody('Test');
+
+			$mime = $message->toString();
+			$this->assertStringContainsString("To: to@example.com", $mime);
+			$this->assertStringContainsString("Bcc: hidden@example.com", $mime);
+			$this->assertStringNotContainsString('debug@example.com', $mime);
+		} finally {
+			go()->setConfig($config);
+		}
+
+		$mailer = new class extends PHPMailer {
+			public function postSend(): bool
+			{
+				return true;
+			}
+		};
+		$mailer->sendMime("From: from@example.com\r\nTo: to@example.com\r\nCc: cc@example.com\r\nBcc: hidden@example.com\r\n" .
+			"Subject: Hi\r\n\r\nHello\r\n", 'debug@example.com');
+		$this->assertSame(['debug@example.com'], array_column($mailer->getToAddresses(), 0));
+		$this->assertSame([], $mailer->getCcAddresses());
+		$this->assertSame([], $mailer->getBccAddresses());
+	}
+
+	/**
 	 * The e-mail account of the community/email module sends with its own SMTP settings, or with the IMAP login when
 	 * forceSmtpLogin is set
 	 */

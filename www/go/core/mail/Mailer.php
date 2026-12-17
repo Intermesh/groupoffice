@@ -128,9 +128,13 @@ class Mailer {
 		return isset($this->emailAccount);
 	}
 
-	private function prepareMessage(Message $message): void
+	/**
+	 * @param bool $sending With the config option "debugEmail", only that address gets the message. A message that is
+	 *   only stored, like a draft, keeps its recipients.
+	 */
+	private function prepareMessage(Message $message, bool $sending): void
 	{
-		if(!empty(go()->getConfig()['debugEmail'])){
+		if($sending && !empty(go()->getConfig()['debugEmail'])){
 			$message->setTo(go()->getConfig()['debugEmail']);
 			$message->setBcc('');
 			$message->setCc('');
@@ -171,7 +175,7 @@ class Mailer {
 		self::checkSendingAllowed();
 
 		$message->setMailer($this);
-		$this->prepareMessage($message);
+		$this->prepareMessage($message, true);
 
 		$this->log($message);
 
@@ -227,7 +231,7 @@ class Mailer {
 	public function toStream(Message $message) {
 
 		if(!$this->sent) {
-			$this->prepareMessage($message);
+			$this->prepareMessage($message, false);
 
 			$this->mail->preSend();
 		}
@@ -250,7 +254,7 @@ class Mailer {
 	public function toString(Message $message) :string {
 
 		if(!$this->sent) {
-			$this->prepareMessage($message);
+			$this->prepareMessage($message, false);
 
 			$this->mail->preSend();
 		}
@@ -571,9 +575,20 @@ class Mailer {
 	}
 
 
+	/**
+	 * Send a message as MIME, to the recipients in its To, Cc and Bcc headers
+	 *
+	 * The Bcc header isn't sent. With the config option "debugEmail", only that address gets the message.
+	 *
+	 * @throws Exception When sending is disabled, see {@see $sendingDisabled}
+	 */
 	public function sendMime(string $mime) : bool {
 		self::checkSendingAllowed();
 		$this->initTransport();
-		return $this->mail->sendMime($mime);
+		$redirectTo = go()->getConfig()['debugEmail'] ?? null;
+		if (!empty($redirectTo)) {
+			go()->warn("E-mail debugging is enabled in the GroupOffice configuration. All emails are sent to: " . $redirectTo);
+		}
+		return $this->mail->sendMime($mime, empty($redirectTo) ? null : $redirectTo);
 	}
 }

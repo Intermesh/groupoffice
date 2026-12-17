@@ -526,10 +526,12 @@ class PHPMailer extends \PHPMailer\PHPMailer\PHPMailer {
 	 * Send raw mime message
 	 *
 	 * @param string $mime
+	 * @param string|null $redirectTo Send it only to this address instead of the recipients in the headers, like the
+	 *   config option "debugEmail" does
 	 * @return bool
 	 * @throws Exception
 	 */
-	public function sendMime(string $mime) : bool {
+	public function sendMime(string $mime, ?string $redirectTo = null) : bool {
 		$splitter = static::$LE . static::$LE;
 		$headerEndPos = strpos($mime, $splitter);
 		if($headerEndPos === false) {
@@ -555,6 +557,11 @@ class PHPMailer extends \PHPMailer\PHPMailer\PHPMailer {
 		$to = isset($structure->headers['to']) && strpos($structure->headers['to'],'undisclosed')===false ? $structure->headers['to'] : '';
 		$cc = isset($structure->headers['cc']) && strpos($structure->headers['cc'],'undisclosed')===false ? $structure->headers['cc'] : '';
 		$bcc = isset($structure->headers['bcc']) && strpos($structure->headers['bcc'],'undisclosed')===false ? $structure->headers['bcc'] : '';
+
+		if (isset($redirectTo)) {
+			$to = $redirectTo;
+			$cc = $bcc = '';
+		}
 
 		//workaround activesync problem where 'mailto:' is included in the mail address.
 		$to = str_replace('mailto:','', $to);
