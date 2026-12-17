@@ -991,8 +991,8 @@ class Mailbox extends Model {
 	 * @link https://tools.ietf.org/html/rfc7162
 	 * @param int $uidValidity The UID validity of the earlier state
 	 * @param int $modSeq The highest mod sequence of the earlier state
-	 * @param int[]|string|null $knownUids The UIDs the client has, eg. "1:100,105", to find the expunged ones. Without
-	 *   them, only QRESYNC can tell which messages were expunged.
+	 * @param int[]|string|null $knownUids The UIDs the client has, eg. "1:100,105", to find the expunged ones without
+	 *   QRESYNC. Without them, only QRESYNC can tell which messages were expunged.
 	 * @return MailboxChanges See {@see MailboxChanges::$reset} for when the client has to read everything again
 	 * @throws Exception
 	 */
@@ -1007,8 +1007,9 @@ class Mailbox extends Model {
 		}
 		$known = isset($knownUids) ? $this->uidSequences($knownUids) : [];
 		if ($qresync) {
-			// the known UIDs are optional, and limited by the length of the command
-			$parameters = 'QRESYNC (' . $uidValidity . ' ' . $modSeq . (count($known) === 1 ? ' ' . $known[0] : '') . ')';
+			// Without the known UIDs: with them the server may leave out the messages outside them (RFC 7162 3.2.5.2),
+			// and Dovecot does, so new messages would be missing. VANISHED may then name UIDs the client never knew.
+			$parameters = 'QRESYNC (' . $uidValidity . ' ' . $modSeq . ')';
 		} else {
 			$parameters = 'CONDSTORE';
 		}

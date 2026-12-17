@@ -687,12 +687,14 @@ class MailboxTest extends TestCase
 
 	/**
 	 * With QRESYNC the server tells the changes and the expunged messages when the mailbox is selected
+	 *
+	 * The known UIDs aren't sent: Dovecot leaves out the new messages then, like UID 11 here.
 	 */
 	public function testChangesWithQresync(): void
 	{
 		$connection = $this->login(fn() => array_merge(
 			$this->command('ENABLE QRESYNC', "* ENABLED QRESYNC\r\n"),
-			$this->command('SELECT "INBOX" (QRESYNC (1700000000 100 1:10))',
+			$this->command('SELECT "INBOX" (QRESYNC (1700000000 100))',
 				"* 9 EXISTS\r\n* OK [UIDVALIDITY 1700000000] UIDs valid\r\n* OK [HIGHESTMODSEQ 120] Highest\r\n" .
 				"* VANISHED (EARLIER) 3,5:6\r\n* 2 FETCH (UID 4 FLAGS (\\Seen) MODSEQ (110))\r\n* 7 FETCH (UID 11 FLAGS () MODSEQ (120))\r\n"),
 		), self::QRESYNC_LOGIN);
