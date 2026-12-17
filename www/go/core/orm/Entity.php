@@ -1730,7 +1730,7 @@ abstract class Entity extends Property {
 		$blobs = [];
 		$size = 0;
 		foreach ($this->attachments as $attachment) {
-			$blob = isset($attachment['blobId']) ? Blob::findById($attachment['blobId']) : null;
+			$blob = isset($attachment['blobId']) ? Blob::findReadable($attachment['blobId']) : null;
 			if (!$blob) {
 				$this->setValidationError('attachments', ErrorCode::NOT_FOUND, "Blob not found");
 				return false;

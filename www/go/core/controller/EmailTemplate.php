@@ -54,7 +54,7 @@ class EmailTemplate extends EntityController {
 		$package = $params['package'];
 
 		// must have BlobId, Subject will be echoed back for result reference
-		$blob = Blob::findById($params['blobId'] ?? '');
+		$blob = Blob::findReadable($params['blobId'] ?? '');
 
 		if (!empty($blob)) {
 			$module = model\Module::findByName($package, $modName);

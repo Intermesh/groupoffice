@@ -1215,7 +1215,10 @@ abstract class EntityController extends Controller {
 			'updateBy' => null
 		];
 		if(!empty($params['blobId'])) {
-			$blob = Blob::findById($params['blobId']);
+			$blob = Blob::findReadable($params['blobId']);
+			if(!$blob) {
+				throw new NotFound("Blob not found");
+			}
 
 			$extension = (new File($blob->name))->getExtension();
 

@@ -40,7 +40,8 @@ if(!isset($_GET['blob'])) {
 try {
 
 	if (strpos($_GET['blob'], '/') === false) {
-		$blob = Blob::findById($_GET['blob']);
+		// Not found also when the user may not read it, so the response doesn't tell whether the blob exists
+		$blob = Blob::findReadable($_GET['blob']);
 		if (!$blob) {
 
 			Response::get()->setStatus(404);

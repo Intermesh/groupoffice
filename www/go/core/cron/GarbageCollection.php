@@ -113,6 +113,11 @@ class GarbageCollection extends CronJob
 		}while(Blob::deleteLastCount());
 
 		go()->debug("Deleted " . $count . " stale blobs");
+
+		$stmt = go()->getDbConnection()->delete('core_blob_grant', (new Query())
+			->where('expiresAt', '<', new DateTime()));
+		$stmt->execute();
+		go()->debug("Deleted " . $stmt->rowCount() . " expired blob grants");
 	}
 
 	private function acls(): void

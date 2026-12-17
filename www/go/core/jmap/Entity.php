@@ -883,7 +883,7 @@ abstract class Entity  extends OrmEntity {
    * @param string $tableName
    * @return array[] [['cls'=>'jmap\Entity', 'paths' => 'contactId']]
    */
-	protected static function findEntitiesByTable(string $tableName): array
+	public static function findEntitiesByTable(string $tableName): array
 	{
 		// The cache holds every entity, because the result depends on the class it's called on
 		$cacheKey = "findEntitiesByTable-all-" . $tableName;
