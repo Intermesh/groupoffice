@@ -537,11 +537,21 @@ class Mailer {
 
 	private function log(Message $message): void
 	{
+		$this->writeLog($message->getFrom()->getEmail(), array_map(fn($a) => $a->getEmail(), $message->getTo()),
+			$message->getSubject(), $message->getId());
+	}
 
-		$logMsg = "From: " . $message->getFrom()->getEmail().
-			", To: ". implode(',', array_map(function($a) { return $a->getEmail(); }, $message->getTo())).
-			", Subject: ".$message->getSubject().
-			", Id: ".$message->getId();
+	/**
+	 * Log a message that is sent, in the history
+	 *
+	 * @param string[] $to
+	 */
+	private function writeLog(string $from, array $to, ?string $subject, ?string $id): void
+	{
+		$logMsg = "From: " . $from.
+			", To: ". implode(',', $to).
+			", Subject: ".$subject.
+			", Id: ".$id;
 
 		go()->debug("Sending e-mail: ". $logMsg);
 
@@ -578,7 +588,8 @@ class Mailer {
 	/**
 	 * Send a message as MIME, to the recipients in its To, Cc and Bcc headers
 	 *
-	 * The Bcc header isn't sent. With the config option "debugEmail", only that address gets the message.
+	 * The Bcc header isn't sent. With the config option "debugEmail", only that address gets the message. It's logged in
+	 * the history like {@see send()}.
 	 *
 	 * @throws Exception When sending is disabled, see {@see $sendingDisabled}
 	 */
@@ -589,6 +600,13 @@ class Mailer {
 		if (!empty($redirectTo)) {
 			go()->warn("E-mail debugging is enabled in the GroupOffice configuration. All emails are sent to: " . $redirectTo);
 		}
-		return $this->mail->sendMime($mime, empty($redirectTo) ? null : $redirectTo);
+		$sent = $this->mail->sendMime($mime, empty($redirectTo) ? null : $redirectTo);
+		if ($sent) {
+			// like send(), with the headers PHPMailer read
+			$header = substr($mime, 0, (int) strpos($mime, "\r\n\r\n"));
+			$id = preg_match('/^Message-ID:\s*<([^>\r\n]+)>/mi', $header, $matches) ? $matches[1] : null;
+			$this->writeLog($this->mail->From, array_column($this->mail->getToAddresses(), 0), $this->mail->Subject, $id);
+		}
+		return $sent;
 	}
 }

@@ -226,6 +226,15 @@ class EmailSubmissionTest extends TestCase
 		$this->assertSame(['email' => 'owner@example.com', 'parameters' => null], $created['envelope']['mailFrom']);
 		$this->assertSame(['bob@example.com', 'hidden@example.com'], array_column($created['envelope']['rcptTo'], 'email'));
 
+		// logged in the history like a message the old module sends
+		if (go()->getModule('community', 'history')) {
+			$description = go()->getDbConnection()->selectSingleValue('description')->from('history_log_entry')
+				->where(['entityTypeId' => EmailAccount::entityType()->getId(), 'entityId' => $this->account->id])
+				->andWhere('description', 'LIKE', 'From:%')
+				->single();
+			$this->assertSame("From: owner@example.com, To: bob@example.com, Subject: Sent, Id: sent@example.com", $description);
+		}
+
 		$submission = EmailSubmissionModel::findById($created['id']);
 		$this->assertSame($this->draftId, $submission->getEmailId());
 		$this->assertSame((string) $this->identity->id, $submission->getIdentityId());
