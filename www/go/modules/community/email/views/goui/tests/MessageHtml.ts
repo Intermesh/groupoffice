@@ -1,0 +1,150 @@
+import {expect} from "chai";
+import {spawnSync} from "node:child_process";
+import {existsSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+import {pathToFileURL} from "node:url";
+import {contentSecurityPolicy, frameDocument, hasExternalContent, sanitizeHtml, textToHtml} from "../script/MessageHtml.js";
+
+const CSP_META = /<meta http-equiv="Content-Security-Policy"[^>]*>/;
+
+describe("MessageHtml", () => {
+
+	describe("sanitizeHtml", () => {
+		it("Removes scripts and event handlers", () => {
+			const {html} = sanitizeHtml('<p>Hi</p><script>alert(1)</script><img src="x" onerror="alert(2)"><svg onload="alert(3)"></svg>');
+			expect(html).to.not.contain("<script");
+			expect(html).to.not.contain("onerror");
+			expect(html).to.not.contain("onload");
+			expect(html).to.contain("<p>Hi</p>");
+		});
+
+		it("Removes forms, frames and elements that change the document", () => {
+			const {html} = sanitizeHtml('<form action="https://example.com"><input name="a"></form><iframe src="https://example.com"></iframe><base href="https://example.com"><meta http-equiv="refresh" content="0;url=https://example.com"><link rel="stylesheet" href="https://example.com/a.css">');
+			for (const tag of ["<form", "<input", "<iframe", "<base", "<meta", "<link"]) {
+				expect(html).to.not.contain(tag);
+			}
+		});
+
+		it("Opens links in a new window, also links in SVG", () => {
+			const {html} = sanitizeHtml('<a href="https://example.com/" target="_top">html</a>' +
+				'<map><area href="https://example.com/" target="_top"></map>' +
+				'<svg><a href="https://example.com/" target="_top"><text>svg</text></a></svg>');
+			const div = document.createElement("div");
+			div.innerHTML = html;
+			const links = div.querySelectorAll("a, area");
+			expect(links.length).to.equal(3);
+			links.forEach(link => {
+				expect(link.getAttribute("target")).to.equal("_blank");
+				expect(link.getAttribute("rel")).to.equal("noopener noreferrer");
+			});
+		});
+
+		it("Removes javascript: links", () => {
+			const {html} = sanitizeHtml('<a href="javascript:alert(1)">x</a><svg><a href="javascript:alert(2)"><text>y</text></a></svg>');
+			expect(html).to.not.contain("javascript:");
+		});
+
+		it("Keeps the styles of the head", () => {
+			const {html, style} = sanitizeHtml('<html><head><style>.x{color:red}</style></head><body><p class="x">Hi</p></body></html>');
+			expect(style).to.contain(".x{color:red}");
+			expect(html).to.not.contain("<style");
+		});
+	});
+
+	describe("textToHtml", () => {
+		it("Escapes the text", () => {
+			expect(textToHtml('<b>"bold"</b> & more')).to.equal('<div class="text-part">&lt;b&gt;&quot;bold&quot;&lt;/b&gt; &amp; more</div>');
+		});
+	});
+
+	describe("hasExternalContent", () => {
+		it("Counts images and styles from other servers, not links", () => {
+			expect(hasExternalContent('<a href="https://example.com/">x</a>', "")).to.be.false;
+			expect(hasExternalContent('<img src="https://example.com/a.png">', "")).to.be.true;
+			expect(hasExternalContent("", "body{background:url(https://example.com/a.png)}")).to.be.true;
+			expect(hasExternalContent('<img src="blob:http://localhost/1">', "")).to.be.false;
+		});
+	});
+
+	describe("frameDocument", () => {
+		it("Starts with the Content Security Policy", () => {
+			const doc = frameDocument("<p>x</p>", ".x{}", false);
+			expect(doc.startsWith('<!DOCTYPE html><html><head><meta http-equiv="Content-Security-Policy" content="' + contentSecurityPolicy(false) + '">')).to.be.true;
+		});
+
+		it("Allows no scripts, also with images from other servers allowed", () => {
+			for (const allowExternal of [false, true]) {
+				const directives = contentSecurityPolicy(allowExternal).split(";").map(d => d.trim());
+				expect(directives).to.include("script-src 'none'");
+				expect(directives).to.include("default-src 'none'");
+				expect(directives).to.include("frame-src 'none'");
+				expect(directives).to.include("form-action 'none'");
+			}
+		});
+
+		/**
+		 * The Content Security Policy on its own, without DOMPurify: unsanitized HTML in the frame document must not run.
+		 * jsdom doesn't enforce a CSP, so this runs in Chrome. The control frame has the same document without the CSP:
+		 * its payloads must run, or the test can't see a script that runs.
+		 */
+		it("Runs no scripts of unsanitized HTML in Chrome", function () {
+			const chrome = findChrome();
+			if (!chrome) {
+				this.skip();
+			}
+			this.timeout(60000);
+
+			const payload = (frame: string) =>
+				`<script>parent.ran('${frame}', 'script')</script>` +
+				`<img src="about:invalid" onerror="parent.ran('${frame}', 'onerror')">` +
+				`<svg onload="parent.ran('${frame}', 'svg')"></svg>` +
+				`<details open ontoggle="parent.ran('${frame}', 'ontoggle')"><summary>x</summary></details>` +
+				`<iframe srcdoc="&lt;script&gt;parent.parent.ran('${frame}', 'iframe')&lt;/script&gt;"></iframe>`;
+
+			const control = frameDocument(payload("control"), "", false).replace(CSP_META, "");
+			expect(control).to.not.match(CSP_META);
+
+			const frames: Record<string, string> = {
+				"protected": frameDocument(payload("protected"), "", false),
+				"protected-external": frameDocument(payload("protected-external"), "", true),
+				"control": control
+			};
+
+			const dir = mkdtempSync(join(tmpdir(), "email-csp-"));
+			try {
+				const page = join(dir, "test.html");
+				writeFileSync(page, '<!DOCTYPE html><html><body><pre id="log"></pre><script>' +
+					'window.ran = (frame, kind) => { document.getElementById("log").textContent += frame + ":" + kind + "\\n"; };' +
+					'const frames = ' + JSON.stringify(frames).replace(/</g, "\\u003c") + ';' +
+					'for (const name in frames) { const f = document.createElement("iframe"); f.srcdoc = frames[name]; document.body.append(f); }' +
+					'</script></body></html>');
+
+				const result = spawnSync(chrome!, ["--headless=new", "--disable-gpu", "--no-first-run", "--user-data-dir=" + join(dir, "profile"),
+					"--virtual-time-budget=5000", "--dump-dom", pathToFileURL(page).href], {encoding: "utf8", timeout: 50000});
+
+				const log = /<pre id="log">([\s\S]*?)<\/pre>/.exec(result.stdout ?? "");
+				expect(log, "Chrome output: " + result.stdout + result.stderr).to.not.be.null;
+				const ran = log![1].trim().split("\n").filter(l => l);
+
+				for (const kind of ["script", "onerror", "svg", "ontoggle", "iframe"]) {
+					expect(ran, "the control frame runs " + kind).to.include("control:" + kind);
+				}
+				expect(ran.filter(l => !l.startsWith("control:"))).to.deep.equal([]);
+			} finally {
+				rmSync(dir, {recursive: true, force: true});
+			}
+		});
+	});
+});
+
+function findChrome(): string | undefined {
+	const candidates = [
+		process.env.CHROME_BIN,
+		"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+		"/usr/bin/google-chrome",
+		"/usr/bin/chromium",
+		"/usr/bin/chromium-browser"
+	];
+	return candidates.find(c => c && existsSync(c));
+}
