@@ -272,7 +272,7 @@ abstract class Entity extends Property {
 	 * @return ?static
 	 * @throws Exception
 	 */
-	public static final function findById(string|int|null $id, array $properties = [], bool $readOnly = false): ?Entity
+	public static function findById(string|int|null $id, array $properties = [], bool $readOnly = false): ?Entity
 	{
 		if($id == null) {
 			return null;

@@ -586,4 +586,48 @@ class BlobTest extends TestCase
 		$this->assertStringStartsWith('inline;', $headers['Content-Disposition']);
 		$this->assertArrayNotHasKey('Vary', $headers);
 	}
+
+	/**
+	 * A routed ID gives the blob that the module's blob<Method>() stores
+	 */
+	public function testFindByRoutedId(): void
+	{
+		$text = 'routed ' . uniqid();
+		$blob = Blob::findById('community-test-echo-' . str_replace(' ', '_', $text));
+		$this->assertInstanceOf(Blob::class, $blob);
+		$this->assertSame(sha1('echo ' . str_replace(' ', '_', $text)), $blob->id);
+		$this->assertSame('echo ' . str_replace(' ', '_', $text), $blob->getFile()->getContents());
+
+		// the slash form too
+		$this->assertSame(sha1('echo ' . $text), Blob::findById('community/test/echo/' . $text)->id);
+
+		Blob::delete(['id' => [$blob->id, sha1('echo ' . $text)]]);
+	}
+
+	public static function unroutableIds(): array
+	{
+		return [
+			'no blob' => ['community-test-echo-none'],
+			'missing argument' => ['community-test-echo'],
+			'unknown method' => ['community-test-nothing-1'],
+			// only methods that start with "blob" are called, not eg. Module::get()
+			'other method' => ['community-test-get'],
+			'no identifier' => ['community/test/echo(1)/x'],
+			'unknown module' => ['community-nothing-echo-1'],
+			'module not installed' => ['community-email-part-1-1'],
+			'path in package' => ['../test/echo/x'],
+		];
+	}
+
+	/**
+	 * A route that doesn't give a stored blob finds nothing
+	 */
+	#[DataProvider('unroutableIds')]
+	public function testUnroutableIdFindsNothing(string $id): void
+	{
+		if ($id === 'community-email-part-1-1' && \go\core\model\Module::isInstalled('community', 'email', true)) {
+			$this->markTestSkipped('The e-mail module is installed');
+		}
+		$this->assertNull(Blob::findById($id));
+	}
 }

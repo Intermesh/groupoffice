@@ -3,6 +3,7 @@ namespace go\modules\community\test;
 
 use go\core\App;
 use go\core;
+use go\core\fs\Blob;
 use go\core\orm\Mapping;
 use go\core\orm\Property;
 use go\modules\community\test\model\A;
@@ -23,6 +24,21 @@ class Module extends core\Module {
 		B::on(Property::EVENT_MAPPING, static::class, 'onMap');
 	}
 	
+	/**
+	 * A blob with the text, for the tests of routed blob IDs like "community-test-echo-hello", see
+	 * {@see Blob::findById()}. "none" gives no blob.
+	 */
+	public function blobEcho(string $text): ?Blob
+	{
+		if ($text === 'none') {
+			return null;
+		}
+		$blob = Blob::fromString("echo " . $text);
+		$blob->name = 'echo.txt';
+		$blob->type = 'text/plain';
+		return $blob->save() ? $blob : null;
+	}
+
 	public static function onMap(Mapping $mapping) {		
 		$mapping->addHasOne("dynamic", ADynamic::class, ['id' => 'aId']);		
 		$mapping->addTable('test_d', 'd', ['id' => 'id'], ['propD']);

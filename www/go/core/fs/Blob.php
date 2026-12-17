@@ -557,11 +557,61 @@ class Blob extends orm\Entity {
 	}
 
 	/**
-	 * Check if the value has the format of a blob ID, a SHA-1 hash in lowercase hex.
+	 * Find a blob by its ID, or by an ID that routes to a module
 	 *
-	 * @param mixed $id
-	 * @return bool
+	 * A routed ID ({@see routeSegments()}), like "community-email-part-8421-2_1", calls the method "blob" + method of the
+	 * module with the other segments as arguments: Module::blobPart("8421", "2_1"). It returns a stored blob, so code that
+	 * takes a blob ID, like attachments and imports, also takes the parts of an e-mail. The method checks the permissions:
+	 * it can be called by every user with any arguments.
+	 *
+	 * @param string|int|null $id
+	 * @param string[] $properties
+	 * @param bool $readOnly
+	 * @return ?static
+	 * @throws Exception
 	 */
+	public static function findById(string|int|null $id, array $properties = [], bool $readOnly = false): ?orm\Entity
+	{
+		if (is_string($id) && ($segments = self::routeSegments($id)) !== null) {
+			$blob = self::fromRoute($segments);
+			if (!isset($blob)) {
+				return null;
+			}
+			$id = $blob->id;
+		}
+		return parent::findById($id, $properties, $readOnly);
+	}
+
+	/**
+	 * The blob of a route: "package-module-method-arg..."
+	 *
+	 * @param string[] $segments
+	 * @throws Exception
+	 */
+	private static function fromRoute(array $segments): ?Blob
+	{
+		[$package, $module, $method] = array_pad(array_splice($segments, 0, 3), 3, '');
+		// the slash form allows any characters
+		if (!preg_match('/^\w+$/', $method)) {
+			return null;
+		}
+		$cls = \go\core\Module::findClassForRequest($package, $module);
+		$method = 'blob' . $method;
+		if (!isset($cls) || !method_exists($cls, $method)) {
+			return null;
+		}
+
+		try {
+			// package and module are identifiers of an installed module, and the method starts with "blob"
+			// nosemgrep: tainted-callable, go-class-from-request
+			$blob = call_user_func_array([$cls::get(), $method], array_values($segments));
+		} catch (\ArgumentCountError|\TypeError $e) {
+			// clients can give any number and kind of arguments
+			return null;
+		}
+		return $blob instanceof self && !$blob->isNew() ? $blob : null;
+	}
+
 	/**
 	 * The segments of a blob ID that routes to a download method of a module, see api/download.php
 	 *
@@ -582,6 +632,12 @@ class Blob extends orm\Entity {
 		return explode('-', $id);
 	}
 
+	/**
+	 * Check if the value has the format of a blob ID, a SHA-1 hash in lowercase hex.
+	 *
+	 * @param mixed $id
+	 * @return bool
+	 */
 	public static function isValidId(mixed $id): bool
 	{
 		return is_string($id) && preg_match('/^[a-f0-9]{40}\z/', $id) === 1;
