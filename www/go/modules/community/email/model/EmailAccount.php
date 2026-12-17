@@ -224,14 +224,16 @@ class EmailAccount extends AclOwnerEntity
 	}
 
 	/**
-	 * Deletes the aliases and labels of the accounts too. The old module deletes its own data of the accounts with
+	 * Deletes the identities and labels of the accounts too. The old module deletes its own data of the accounts with
 	 * a listener.
 	 */
 	protected static function internalDelete(Query $query): bool
 	{
 		$ids = (clone $query)->selectSingleValue($query->getTableAlias() . '.id')->all();
 		if (!empty($ids)) {
-			go()->getDbConnection()->delete('em_aliases', ['account_id' => $ids])->execute();
+			if (!Identity::delete(['account_id' => $ids])) {
+				return false;
+			}
 			go()->getDbConnection()->delete('em_labels', ['account_id' => $ids])->execute();
 		}
 

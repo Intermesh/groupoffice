@@ -266,17 +266,15 @@ class EmailAccountTest extends TestCase
 	}
 
 	/**
-	 * Deleting an account through community/email deletes the aliases too
+	 * Deleting an account through community/email deletes the identities too
 	 */
-	public function testDeleteRemovesAliases(): void
+	public function testDeleteRemovesIdentities(): void
 	{
 		$this->actAs(User::ID_SUPER_ADMIN);
-		$aliases = fn() => go()->getDbConnection()->selectSingleValue('id')->from('em_aliases')
-			->where(['account_id' => $this->account->id])->all();
-		$this->assertNotEmpty($aliases());
+		$this->assertNotEmpty(Identity::find()->where(['account_id' => $this->account->id])->all());
 
 		$this->assertTrue(EmailAccount::delete(['id' => $this->account->id]));
-		$this->assertEmpty($aliases());
+		$this->assertEmpty(Identity::find()->where(['account_id' => $this->account->id])->all());
 		$this->assertFalse((bool) go()->getDbConnection()->selectSingleValue('id')->from('em_accounts')->where(['id' => $this->account->id])->single());
 		unset($this->account);
 	}

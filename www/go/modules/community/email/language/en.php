@@ -5,4 +5,6 @@ return [
 	'E-mail' => 'E-mail',
 	'mayChangeAccounts' => 'Change accounts',
 	'You may not change the server settings of e-mail accounts' => 'You may not change the server settings of e-mail accounts',
+	'You may not change the identities of e-mail accounts' => 'You may not change the identities of e-mail accounts',
+	'The account of an identity can\'t be changed' => 'The account of an identity can\'t be changed',
 ];

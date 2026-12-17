@@ -6,13 +6,14 @@ use go\core\auth\TemporaryState;
 use go\core\model\Acl;
 use go\core\model\User;
 use go\modules\community\email\model\EmailAccount;
+use go\modules\community\email\model\Identity;
 
 require_once __DIR__ . '/../../../business/fixtures/ModuleRightsTrait.php';
 
 /**
  * Users with different permissions on an e-mail account of an owner, for the permission tests of the JMAP methods
  *
- * The users are created once per class, the account and its default alias for every test. The account points to a
+ * The users are created once per class, the account and its default identity for every test. The account points to a
  * closed port, so nothing connects to a server.
  */
 trait AccountFixtureTrait
@@ -28,6 +29,8 @@ trait AccountFixtureTrait
 	private static array $users = [];
 
 	private ?EmailAccount $account = null;
+
+	private ?Identity $identity = null;
 
 	private const ACCOUNT_LEVELS = [
 		'owner' => Acl::LEVEL_MANAGE,
@@ -103,7 +106,7 @@ trait AccountFixtureTrait
 		$this->assertTrue($account->save(), $account->getValidationErrorsAsString());
 		$this->account = $account;
 
-		// the default alias, as the old module creates it
+		// the default identity, as the old module creates it
 		go()->getDbConnection()->insert('em_aliases', [
 			'account_id' => $account->id,
 			'name' => 'Owner',
@@ -111,6 +114,7 @@ trait AccountFixtureTrait
 			'signature' => "Regards,\nOwner",
 			'default' => 1
 		])->execute();
+		$this->identity = Identity::findById(go()->getDbConnection()->getPDO()->lastInsertId());
 	}
 
 	private function tearDownAccount(): void
@@ -120,6 +124,7 @@ trait AccountFixtureTrait
 			EmailAccount::delete(['id' => $this->account->id]);
 		}
 		$this->account = null;
+		$this->identity = null;
 		go()->setAuthState(self::$authState);
 	}
 
