@@ -79,3 +79,126 @@ CREATE TABLE IF NOT EXISTS `em_labels` (
   `default` tinyint(1) NOT NULL DEFAULT 0,
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- The index of the mailboxes and messages on the IMAP servers, see the classes in the namespace sync.
+-- Bodies, attachments and full headers stay on the IMAP server.
+
+CREATE TABLE IF NOT EXISTS `email_mailbox` (
+  `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
+  `emailAccountId` int(11) NOT NULL,
+  `parentId` int(10) unsigned DEFAULT NULL,
+  `name` varchar(255) NOT NULL,
+  `imapName` varchar(512) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
+  `delimiter` varchar(1) CHARACTER SET ascii COLLATE ascii_bin DEFAULT NULL,
+  `serverId` varchar(100) CHARACTER SET ascii COLLATE ascii_bin DEFAULT NULL,
+  `role` varchar(20) CHARACTER SET ascii COLLATE ascii_bin DEFAULT NULL,
+  `sortOrder` int(10) unsigned NOT NULL DEFAULT 0,
+  `isSubscribed` tinyint(1) NOT NULL DEFAULT 0,
+  `noSelect` tinyint(1) NOT NULL DEFAULT 0,
+  `imapRights` varchar(30) CHARACTER SET ascii COLLATE ascii_bin DEFAULT NULL,
+  `totalEmails` int(10) unsigned NOT NULL DEFAULT 0,
+  `unreadEmails` int(10) unsigned NOT NULL DEFAULT 0,
+  `uidValidity` int(10) unsigned DEFAULT NULL,
+  `uidNext` int(10) unsigned DEFAULT NULL,
+  `highestModSeq` bigint(20) unsigned DEFAULT NULL,
+  `syncedAt` datetime DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `emailAccountId_imapName` (`emailAccountId`, `imapName`),
+  KEY `parentId` (`parentId`),
+  CONSTRAINT `email_mailbox_account` FOREIGN KEY (`emailAccountId`) REFERENCES `em_accounts` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `email_mailbox_parent` FOREIGN KEY (`parentId`) REFERENCES `email_mailbox` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `email_thread` (
+  `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
+  `emailAccountId` int(11) NOT NULL,
+  `serverId` varchar(100) CHARACTER SET ascii COLLATE ascii_bin DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `emailAccountId_serverId` (`emailAccountId`, `serverId`),
+  CONSTRAINT `email_thread_account` FOREIGN KEY (`emailAccountId`) REFERENCES `em_accounts` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `email_email` (
+  `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
+  `emailAccountId` int(11) NOT NULL,
+  `threadId` int(10) unsigned DEFAULT NULL,
+  `serverId` varchar(100) CHARACTER SET ascii COLLATE ascii_bin DEFAULT NULL,
+  `receivedAt` datetime NOT NULL,
+  `sentAt` datetime DEFAULT NULL,
+  `subject` varchar(255) NOT NULL DEFAULT '',
+  `size` int(10) unsigned NOT NULL DEFAULT 0,
+  `hasAttachment` tinyint(1) NOT NULL DEFAULT 0,
+  `preview` varchar(256) DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `emailAccountId_serverId` (`emailAccountId`, `serverId`),
+  KEY `threadId` (`threadId`),
+  KEY `emailAccountId_receivedAt` (`emailAccountId`, `receivedAt`),
+  CONSTRAINT `email_email_account` FOREIGN KEY (`emailAccountId`) REFERENCES `em_accounts` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `email_email_thread` FOREIGN KEY (`threadId`) REFERENCES `email_thread` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `email_map` (
+  `mailboxId` int(10) unsigned NOT NULL,
+  `uid` int(10) unsigned NOT NULL,
+  `emailId` int(10) unsigned NOT NULL,
+  `modSeq` bigint(20) unsigned DEFAULT NULL,
+  `receivedAt` datetime NOT NULL,
+  PRIMARY KEY (`mailboxId`, `uid`),
+  KEY `emailId` (`emailId`),
+  KEY `mailboxId_receivedAt` (`mailboxId`, `receivedAt`),
+  CONSTRAINT `email_map_mailbox` FOREIGN KEY (`mailboxId`) REFERENCES `email_mailbox` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `email_map_email` FOREIGN KEY (`emailId`) REFERENCES `email_email` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `email_keyword` (
+  `emailId` int(10) unsigned NOT NULL,
+  `keyword` varchar(100) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  PRIMARY KEY (`emailId`, `keyword`),
+  KEY `keyword` (`keyword`),
+  CONSTRAINT `email_keyword_email` FOREIGN KEY (`emailId`) REFERENCES `email_email` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `email_address` (
+  `emailId` int(10) unsigned NOT NULL,
+  `type` tinyint(3) unsigned NOT NULL,
+  `position` smallint(5) unsigned NOT NULL,
+  `name` varchar(255) DEFAULT NULL,
+  `email` varchar(255) NOT NULL DEFAULT '',
+  PRIMARY KEY (`emailId`, `type`, `position`),
+  KEY `email` (`email`),
+  CONSTRAINT `email_address_email` FOREIGN KEY (`emailId`) REFERENCES `email_email` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `email_message_id` (
+  `emailId` int(10) unsigned NOT NULL,
+  `type` tinyint(3) unsigned NOT NULL,
+  `position` smallint(5) unsigned NOT NULL,
+  `messageId` varchar(255) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  PRIMARY KEY (`emailId`, `type`, `position`),
+  KEY `messageId` (`messageId`),
+  CONSTRAINT `email_message_id_email` FOREIGN KEY (`emailId`) REFERENCES `email_email` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `email_mailbox_user` (
+  `mailboxId` int(10) unsigned NOT NULL,
+  `userId` int(11) NOT NULL,
+  `isFavorite` tinyint(1) NOT NULL DEFAULT 0,
+  `favoriteName` varchar(100) DEFAULT NULL,
+  PRIMARY KEY (`mailboxId`, `userId`),
+  KEY `userId` (`userId`),
+  CONSTRAINT `email_mailbox_user_mailbox` FOREIGN KEY (`mailboxId`) REFERENCES `email_mailbox` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `email_mailbox_user_user` FOREIGN KEY (`userId`) REFERENCES `core_user` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `email_account_sync` (
+  `emailAccountId` int(11) NOT NULL,
+  `status` varchar(20) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT 'ok',
+  `lastError` text DEFAULT NULL,
+  `failCount` int(10) unsigned NOT NULL DEFAULT 0,
+  `nextAttemptAt` datetime DEFAULT NULL,
+  `lastSyncAt` datetime DEFAULT NULL,
+  `failingSince` datetime DEFAULT NULL,
+  PRIMARY KEY (`emailAccountId`),
+  KEY `nextAttemptAt` (`nextAttemptAt`),
+  CONSTRAINT `email_account_sync_account` FOREIGN KEY (`emailAccountId`) REFERENCES `em_accounts` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

@@ -10,7 +10,7 @@ use go\core\model\Permission;
 use go\modules\community\email\model\EmailAccount;
 
 /**
- * E-mail accounts and identities through JMAP
+ * E-mail accounts and identities through JMAP, with an index of the mailboxes and messages on the IMAP servers
  *
  * The module owns the tables em_accounts, em_aliases, em_links and em_labels. The old e-mail module (legacy "email")
  * still uses them and depends on this module, so they are kept when the old module is uninstalled.

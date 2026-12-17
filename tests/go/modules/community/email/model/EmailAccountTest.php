@@ -257,8 +257,11 @@ class EmailAccountTest extends TestCase
 			$this->assertDoesNotMatchRegularExpression('/DROP TABLE[^;]*`' . $table . '`/i', $install, $table . ' is dropped when the old module is installed');
 		}
 
-		// The new module drops nothing when its installation fails: install() runs uninstall.sql then
-		$this->assertFileDoesNotExist($path . '/go/modules/community/email/install/uninstall.sql');
+		// The new module drops only its own tables when its installation fails: install() runs uninstall.sql then
+		$newUninstall = file_get_contents($path . '/go/modules/community/email/install/uninstall.sql');
+		foreach (Module::SHARED_TABLES as $table) {
+			$this->assertStringNotContainsString('`' . $table . '`', $newUninstall, $table . ' is dropped when the installation of the new module fails');
+		}
 		$newInstall = file_get_contents($path . '/go/modules/community/email/install/install.sql');
 		$this->assertDoesNotMatchRegularExpression('/DROP\s+TABLE|ALTER\s+TABLE/i', $newInstall);
 
