@@ -429,11 +429,7 @@ class Acl extends Entity {
 
 		EntityType::$modSeqQueries++;
 
-		$groupIds = (new Query())
-			->selectSingleValue('groupId')
-			->from('core_user_group')
-			->where('userId', '=', $userId)
-			->all();
+		$groupIds = self::getUserGroupIds($userId);
 
 		$modSeq = 0;
 		if(!empty($groupIds)) {
@@ -456,6 +452,21 @@ class Acl extends Entity {
 		}
 
 		return $modSeq;
+	}
+
+	/**
+	 * The IDs of the groups of a user, for ACL checks with an IN list on core_acl_group.groupId
+	 *
+	 * @param int $userId
+	 * @return int[]
+	 */
+	public static function getUserGroupIds(int $userId): array
+	{
+		return array_map('intval', (new Query())
+			->selectSingleValue('groupId')
+			->from('core_user_group')
+			->where('userId', '=', $userId)
+			->all());
 	}
 
 	/**

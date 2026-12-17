@@ -2,6 +2,7 @@
 namespace go\core\acl\model;
 
 use go\core\db\Criteria;
+use go\core\db\Query as DbQuery;
 use go\core\exception\Forbidden;
 use go\core\jmap\Entity;
 use go\core\orm\Filters;
@@ -67,13 +68,72 @@ abstract class AclEntity extends Entity {
 		return Acl::LEVEL_READ;
 	}
 
+	/**
+	 * The changes since a modSeq of the entities the user can read
+	 *
+	 * Only the ACLs with a change since the modSeq are checked, from core_acl_modseq, not all ACLs the user can read.
+	 *
+	 * Before 2026-12 this filtered core_change.aclId on all ACLs the user can read ({@see Acl::applyToQuery()}). MariaDB
+	 * then often starts the plan at the level index of core_acl_group and reads every ACL in the system, also for a short
+	 * sync, and the plan flips between good and bad with the statistics. With 5 million changes and a user that can read
+	 * 20,000 ACLs, measured on MariaDB 11.8:
+	 *
+	 *   since       ACLs changed   all readable ACLs   changed readable ACLs, 2 queries   changed readable ACLs, subquery
+	 *   1 minute              62            2,843 ms                             7 ms                              6 ms
+	 *   1 hour             3,242            3,339 ms                           118 ms                            171 ms
+	 *   1 day             19,699            3,092 ms                         1,429 ms                          1,371 ms
+	 *
+	 * With a user that can read 1,000 ACLs the subquery takes 1 to 2 ms. The old filter took 2 to 8 ms there, or 1.8 to
+	 * 2.4 s for 16 rows when the plan flipped.
+	 *
+	 * There is no index hint. Forcing the primary key of core_acl_group made MariaDB read the whole table, and a
+	 * STRAIGHT_JOIN from core_acl_modseq gained little (182 instead of 186 ms after 1 hour): with thousands of changed
+	 * ACLs the time goes to reading the changes themselves.
+	 *
+	 * The changed readable ACLs are a subquery of this statement, not a first query with a list of IDs for the second one:
+	 * a push that commits between two queries would be missed, and a client never gets it, because its next state is
+	 * past it. It is as fast as the two queries, and doesn't run into the limits of a long IN list (MariaDB turns 1000
+	 * values or more into a derived table, and a statement can have 65,535 placeholders).
+	 *
+	 * This relies on core_acl_modseq having a row with a modSeq at least as high as that of every core_change row of an
+	 * ACL entity, for the same entity type and ACL. That holds because {@see EntityType::push()} is the only writer of
+	 * core_change and writes both, with the modSeq of the entity type, and because resetting the sync state empties
+	 * both together. Code that writes core_change in another way must write core_acl_modseq as well, or users that
+	 * aren't admins miss those changes without an error.
+	 *
+	 * @param int $sinceModSeq
+	 * @return Query
+	 * @throws Forbidden When nobody is logged in
+	 */
 	protected static function getEntityChangesQuery($sinceModSeq): Query
 	{
 		$query = parent::getEntityChangesQuery($sinceModSeq);
 
-		Acl::applyToQuery($query, 'change.aclId', static::getChangesAclLevel());
+		// no ACL for admins, like Acl::applyToQuery()
+		if(go()->getAuthState()->isAdmin()) {
+			return $query;
+		}
 
-		return $query;
+		$userId = go()->getAuthState()->getUserId();
+		if(!$userId) {
+			throw new Forbidden("Authorization required");
+		}
+
+		$groupIds = Acl::getUserGroupIds($userId);
+		if(empty($groupIds)) {
+			return $query->andWhere('0 = 1');
+		}
+
+		$changedAcls = (new DbQuery())
+			->select('am.aclId')
+			->from('core_acl_modseq', 'am')
+			->join('core_acl_group', 'ag', 'ag.aclId = am.aclId')
+			->where('am.entityTypeId', '=', static::entityType()->getId())
+			->andWhere('am.modSeq', '>', (int) $sinceModSeq)
+			->andWhere('ag.groupId', 'IN', $groupIds)
+			->andWhere('ag.level', '>=', static::getChangesAclLevel());
+
+		return $query->andWhere('change.aclId', 'IN', $changedAcls);
 	}
 
 	public static function getChanges(string $sinceState, int $maxChanges): array
