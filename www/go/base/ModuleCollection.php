@@ -161,7 +161,8 @@ class ModuleCollection extends Model\ModelCollection{
 	public function __get($name) {
 		
 		if(!isset($this->_modules[$name])) {	
-			$model = $this->model->findSingleByAttribute('name', $name);
+			// The old module wins when a new module has the same name, like community/files and the files module
+			$model = $this->model->findSingleByAttributes(['name' => $name, 'package' => null]) ?: $this->model->findSingleByAttribute('name', $name);
 			
 			if($model && (!$model->isAvailable() || !$model->checkPermissionLevel(Acl::READ_PERMISSION))) {
 				$model = false;

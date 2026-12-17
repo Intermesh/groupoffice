@@ -41,6 +41,14 @@ class FilesModule extends \GO\Base\Module{
 		return ['mayManage' => 1, 'mayAccessMainPanel' => 2];
 	}
 
+	/**
+	 * community/files offers the files service that other modules use instead of the models of this module
+	 */
+	public function depends()
+	{
+		return ['community/files'];
+	}
+
 	public function getCategory(): string
 	{
 		return go()->t("Files", $this->getPackage(), $this->getName());
