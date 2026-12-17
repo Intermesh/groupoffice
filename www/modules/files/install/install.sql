@@ -312,3 +312,36 @@ CREATE TABLE `fs_trash` (
                             CONSTRAINT `fs_trash_ibfk_2` FOREIGN KEY (`deletedBy`) REFERENCES `core_user` (`id`) ON DELETE CASCADE,
                             CONSTRAINT `fs_trash_ibfk_3` FOREIGN KEY (`entityTypeId`) REFERENCES `core_entity` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Pre-hashing: the blob of every file and version, so the new files module doesn't have to hash them during the
+-- upgrade. See GO\Files\Fs\Prehasher. blobId is null when the file was missing on disk. mtime and size are the values
+-- of fs_files when the file was hashed, so a changed file is found with a query. inode and ctime are of the file on disk,
+-- so the migration can check it didn't change since. linked tells whether the blob store shares the file's inode.
+-- blobId has no ON DELETE, so garbage collection can't delete a blob that a row still uses.
+CREATE TABLE `fs_file_blob` (
+  `fileId` INT(11) NOT NULL,
+  `blobId` BINARY(40) NULL,
+  `mtime` INT(11) NOT NULL,
+  `size` BIGINT(20) NOT NULL,
+  `inode` BIGINT UNSIGNED NULL,
+  `ctime` INT(11) NULL,
+  `linked` TINYINT(1) NOT NULL DEFAULT 0,
+  `hashedAt` DATETIME NOT NULL,
+  PRIMARY KEY (`fileId`),
+  KEY `blobId` (`blobId`),
+  CONSTRAINT `fs_file_blob_fs_files` FOREIGN KEY (`fileId`) REFERENCES `fs_files` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fs_file_blob_core_blob` FOREIGN KEY (`blobId`) REFERENCES `core_blob` (`id`)
+) ENGINE=InnoDB;
+
+CREATE TABLE `fs_version_blob` (
+  `versionId` INT(11) NOT NULL,
+  `blobId` BINARY(40) NULL,
+  `inode` BIGINT UNSIGNED NULL,
+  `ctime` INT(11) NULL,
+  `linked` TINYINT(1) NOT NULL DEFAULT 0,
+  `hashedAt` DATETIME NOT NULL,
+  PRIMARY KEY (`versionId`),
+  KEY `blobId` (`blobId`),
+  CONSTRAINT `fs_version_blob_fs_versions` FOREIGN KEY (`versionId`) REFERENCES `fs_versions` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fs_version_blob_core_blob` FOREIGN KEY (`blobId`) REFERENCES `core_blob` (`id`)
+) ENGINE=InnoDB;

@@ -499,12 +499,7 @@ class EntityType implements ArrayableInterface, \ArrayAccess {
 			return 0;
 		}
 
-		$groupIds = (new Query())
-			->selectSingleValue('groupId')
-			->from('core_user_group')
-			->where('userId', '=', $userId)
-			->all();
-
+		$groupIds = Acl::getUserGroupIds($userId);
 		if(empty($groupIds)) {
 			return 0;
 		}
