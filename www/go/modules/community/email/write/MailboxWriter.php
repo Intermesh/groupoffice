@@ -171,7 +171,16 @@ final class MailboxWriter
 	}
 
 	/**
+	 * Delete messages from the index in chunks that are written to the change log separately, above this number. More
+	 * than 10,000 changes in one push reset the sync state of every client ({@see \go\core\orm\EntityType::changes()}).
+	 */
+	const FLUSH_ABOVE = 1000;
+
+	/**
 	 * Delete a mailbox
+	 *
+	 * Without $removeEmails the server is asked whether the mailbox has messages: the index may not have all of them,
+	 * eg. while the first sync fills it.
 	 *
 	 * @param array<string, mixed> $row The mailbox
 	 * @param bool $removeEmails Delete it also when it has messages (onDestroyRemoveEmails of RFC 8621). A message that
@@ -190,11 +199,28 @@ final class MailboxWriter
 			return new SetError('mailboxHasEmail', "The mailbox has messages");
 		}
 
-		if (!$this->run(fn() => ImapMailbox::forName($this->connection(), $row['imapName'])->delete())) {
+		$mailbox = ImapMailbox::forName($this->connection(), $row['imapName']);
+		if (!$removeEmails && !$row['noSelect']) {
+			$status = null;
+			if (!$this->run(function () use ($mailbox, &$status) {
+				$status = $mailbox->getStatus(['messages']);
+				return $status !== false;
+			})) {
+				return new SetError('serverFail', "The mail server refused to give the status of the mailbox");
+			}
+			if (($status['messages'] ?? 0) > 0) {
+				return new SetError('mailboxHasEmail', "The mailbox has messages");
+			}
+		}
+
+		if (!$this->run(fn() => $mailbox->delete())) {
 			return new SetError('serverFail', "The mail server refused to delete the mailbox");
 		}
 
-		$this->index->clearMailbox($id, false);
+		// a large mailbox is written to the change log in chunks: then the old state of the response is later than
+		// the client's, and the client asks for the changes
+		$uids = array_keys($this->index->findUids($id));
+		$this->index->removeUids($id, $uids, count($uids) > self::FLUSH_ABOVE);
 		$db->delete('email_mailbox', ['id' => $id])->execute();
 		$this->index->mailboxChanged($id, true);
 		return null;

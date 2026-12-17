@@ -336,4 +336,28 @@ class MailboxWriterTest extends TestCase
 		$this->assertSame('Projects', $this->row($this->mailboxes['Projects'])['imapName']);
 		$this->assertNotSame([], $this->row($this->mailboxes['Projects/2026']));
 	}
+
+	/**
+	 * The index may not have all messages of a mailbox, eg. while it fills: the server is asked before a mailbox is
+	 * deleted without onDestroyRemoveEmails
+	 */
+	public function testDestroyAsksTheServerForMessages(): void
+	{
+		$this->addMailbox('Projects/Filling', 'Filling', 'Projects', null);
+		$this->addMailbox('Projects/Empty', 'Empty', 'Projects', null);
+		$this->serve(fn() => array_merge(
+			$this->command('STATUS "Projects/Filling" (MESSAGES)', "* STATUS \"Projects/Filling\" (MESSAGES 3)\r\n"),
+			$this->command('STATUS "Projects/Empty" (MESSAGES)', "* STATUS \"Projects/Empty\" (MESSAGES 0)\r\n"),
+			$this->command('UNSUBSCRIBE "Projects/Empty"'),
+			$this->command('DELETE "Projects/Empty"'),
+		));
+
+		$this->actAs('writer');
+		$result = $this->set(['destroy' => [(string) $this->mailboxes['Projects/Filling'], (string) $this->mailboxes['Projects/Empty']]]);
+		$this->assertReplayComplete();
+
+		$this->assertSetError($result, 'notDestroyed', (string) $this->mailboxes['Projects/Filling'], 'mailboxHasEmail');
+		$this->assertSame([(string) $this->mailboxes['Projects/Empty']], $result['destroyed']);
+		$this->assertNotSame([], $this->row($this->mailboxes['Projects/Filling']));
+	}
 }
