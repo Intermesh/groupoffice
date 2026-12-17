@@ -24,8 +24,10 @@ require_once(__DIR__ . '/vendor/autoload.php');
 
 //The server manager calls cron via HTTP because it doesn't know the document root when running
 //multiple versions of GO.v It passes ?exec=1 to make it run on the command line.
+//Run it with the CLI binary of the PHP version that serves this request, which can differ from the default "php".
 if(!empty($_GET['exec'])) {
-    $cmd = __FILE__ . " " . App::findConfigFile() . " > /dev/null 2>/dev/null &";
+	$php = App::get()->getEnvironment()->getPhpCliBinary();
+	$cmd = ($php ? escapeshellarg($php) . " " : "") . escapeshellarg(__FILE__) . " " . escapeshellarg(App::findConfigFile()) . " > /dev/null 2>/dev/null &";
     //echo $cmd . "\n";
 	exec($cmd, $output, $result);
 	if($result !==  0) {
