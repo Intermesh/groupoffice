@@ -109,6 +109,7 @@ final class AccountSync
 		}
 
 		$deadline = microtime(true) + $timeLimit;
+		self::enableAll();
 		$states = (new Query())
 			->select('*')
 			->from('email_account_sync')
@@ -144,6 +145,28 @@ final class AccountSync
 	public static function enable(int $accountId): void
 	{
 		go()->getDbConnection()->insertIgnore('email_account_sync', ['emailAccountId' => $accountId])->execute();
+	}
+
+	/**
+	 * Let the cron job sync every account that can log in: with a password or an OAuth2 client
+	 *
+	 * Accounts without either are left out: they would only fail, and the new module doesn't support them.
+	 */
+	public static function enableAll(): void
+	{
+		$canLogin = (new Criteria())->where('a.password', '!=', '');
+		if (go()->getModule('community', 'oauth2client')) {
+			$canLogin->orWhere('a.id', 'IN', (new Query())->select('accountId')->from('oauth2client_account'));
+		}
+
+		$accounts = (new Query())
+			->select('a.id')
+			->from('em_accounts', 'a')
+			->join('email_account_sync', 's', 's.emailAccountId = a.id', 'LEFT')
+			->where('s.emailAccountId', 'IS', null)
+			->andWhere($canLogin);
+
+		go()->getDbConnection()->insertIgnore('email_account_sync', $accounts, ['emailAccountId'])->execute();
 	}
 
 	/**
@@ -534,7 +557,8 @@ final class AccountSync
 			'nextAttemptAt' => $permanent ? null : (clone $now)->modify('+' . self::retryMinutes($failCount) . ' minutes'),
 			'failingSince' => $failingSince,
 			'alertSent' => $alert || !empty($state['alertSent']),
-			'fingerprint' => $this->account->loginFingerprint(),
+			// read again: connecting may have refreshed the OAuth2 token, which would look like new settings
+			'fingerprint' => (EmailAccount::find()->where('id', '=', $this->accountId)->single() ?? $this->account)->loginFingerprint(),
 		], ['emailAccountId' => $this->accountId])->execute();
 
 		if ($alert) {
