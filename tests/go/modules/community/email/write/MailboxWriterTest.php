@@ -1,0 +1,339 @@
+<?php
+
+namespace go\modules\community\email\write;
+
+use go\base\mail\imap\ReplayServer;
+use go\core\db\Query;
+use go\core\imap\Connection;
+use go\core\imap\Mailbox as ImapMailbox;
+use go\core\imap\Message;
+use go\core\mail\Address;
+use go\core\util\DateTime;
+use go\modules\community\email\AccountFixtureTrait;
+use go\modules\community\email\controller\Mailbox as MailboxController;
+use go\modules\community\email\model\Email;
+use go\modules\community\email\model\Mailbox;
+use go\modules\community\email\sync\EmailIndex;
+use PHPUnit\Framework\TestCase;
+
+require_once __DIR__ . '/../fixtures/AccountFixtureTrait.php';
+
+/**
+ * Mailbox/set: mailboxes are changed on the IMAP server first, then in the index
+ *
+ * The account of the fixture points to a closed port, so a test without {@see serve()} proves that nothing connects.
+ */
+class MailboxWriterTest extends TestCase
+{
+	use AccountFixtureTrait;
+
+	const GREETING = "* OK IMAP test server ready\r\n";
+
+	/**
+	 * @var array<string, int> Mailbox IDs by IMAP name: INBOX, Projects and Projects/2026, which has a message
+	 */
+	private array $mailboxes = [];
+
+	private int $emailId;
+
+	private ?ReplayServer $server = null;
+
+	private int $tag = 1;
+
+	public static function setUpBeforeClass(): void
+	{
+		self::setUpUsers();
+	}
+
+	public static function tearDownAfterClass(): void
+	{
+		self::tearDownUsers();
+	}
+
+	protected function setUp(): void
+	{
+		$this->setUpAccount();
+
+		$this->addMailbox('INBOX', 'INBOX', null, 'inbox');
+		$this->addMailbox('Projects', 'Projects', null, null);
+		$this->addMailbox('Projects/2026', '2026', 'Projects', null);
+
+		$message = new Message(ImapMailbox::forName(new Connection(), 'INBOX'), 5);
+		$message->flags = [];
+		$message->internaldate = new DateTime('2026-12-01 10:00:00');
+		$message->size = 100;
+		$message->subject = 'Plan';
+		$message->from = new Address('alice@example.com');
+		$message->setBodyStructure(['TEXT', 'PLAIN', ['CHARSET', 'utf-8'], null, null, '7BIT', '10', '1']);
+		$index = new EmailIndex((int) $this->account->id, (int) $this->account->getAclId());
+		$this->emailId = $index->addMessage($this->mailboxes['Projects/2026'], $message);
+		$index->flush();
+	}
+
+	protected function tearDown(): void
+	{
+		$this->server?->stop();
+		$this->tearDownAccount();
+	}
+
+	private function addMailbox(string $imapName, string $name, ?string $parent, ?string $role): void
+	{
+		go()->getDbConnection()->insert('email_mailbox', [
+			'emailAccountId' => $this->account->id, 'name' => $name, 'imapName' => $imapName, 'delimiter' => '/',
+			'parentId' => isset($parent) ? $this->mailboxes[$parent] : null, 'role' => $role, 'isSubscribed' => 1,
+		])->execute();
+		$this->mailboxes[$imapName] = (int) go()->getDbConnection()->getPDO()->lastInsertId();
+	}
+
+	private function command(string $command, string $untagged = '', string $status = 'OK Completed'): array
+	{
+		$tag = 'A' . ++$this->tag;
+		return [['C', "$tag $command\r\n"], ['S', "$untagged$tag $status\r\n"]];
+	}
+
+	/**
+	 * The commands of {@see Connection::createMailbox()}
+	 *
+	 * @param string $name The UTF-7 name
+	 */
+	private function create(string $name): array
+	{
+		return array_merge(
+			$this->command('CREATE "' . $name . '"'),
+			$this->command('LIST "" "' . $name . '"', "* LIST (\\HasNoChildren) \"/\" \"$name\"\r\n"),
+			$this->command('SUBSCRIBE "' . $name . '"'),
+		);
+	}
+
+	/**
+	 * @param \Closure(): array $commands The commands after the login, see {@see command()}
+	 */
+	private function serve(\Closure $commands): void
+	{
+		$this->tag = 1;
+		$this->server = ReplayServer::forTranscript(array_merge(
+			[['S', self::GREETING], ['C', "A1 LOGIN \"owner\" \"imap-secret\"\r\n"], ['S', "A1 OK [CAPABILITY IMAP4rev1 UIDPLUS] Logged in\r\n"]],
+			$commands(),
+			$this->command('LOGOUT', "* BYE Logging out\r\n"),
+		));
+		go()->getDbConnection()->update('em_accounts', ['port' => $this->server->port], ['id' => $this->account->id])->execute();
+	}
+
+	private function assertReplayComplete(): void
+	{
+		$log = $this->server->finish();
+		$this->server = null;
+		$this->assertStringContainsString('replay complete', $log, $log);
+	}
+
+	private function set(array $params): array
+	{
+		return (new MailboxController())->set($params)->getArrayCopy();
+	}
+
+	/**
+	 * @return array<string, mixed>
+	 */
+	private function row(int $id): array
+	{
+		return (new Query())->select('*')->from('email_mailbox')->where('id', '=', $id)->fetchMode(\PDO::FETCH_ASSOC)->single() ?: [];
+	}
+
+	public function testCreate(): void
+	{
+		$this->serve(fn() => array_merge(
+			$this->create('Projects/Clients'),
+			$this->create('Caf&AOk-'),
+			$this->create('Projects/Clients/Sub'),
+		));
+
+		$this->actAs('writer');
+		$state = Mailbox::getState();
+		$result = $this->set(['create' => [
+			'clients' => ['name' => 'Clients', 'parentId' => (string) $this->mailboxes['Projects']],
+			'top' => ['name' => "Caf\u{e9}", 'emailAccountId' => (string) $this->account->id],
+			'sub' => ['name' => 'Sub', 'parentId' => '#clients'],
+		]]);
+		$this->assertReplayComplete();
+
+		$this->assertNull($result['notCreated'], var_export($result['notCreated'], true));
+		$this->assertSame($state, $result['oldState']);
+		$this->assertNotSame($state, $result['newState']);
+
+		$clients = $this->row((int) $result['created']['clients']['id']);
+		$this->assertSame('Projects/Clients', $clients['imapName']);
+		$this->assertSame($this->mailboxes['Projects'], (int) $clients['parentId']);
+		$this->assertSame('/', $clients['delimiter']);
+		$this->assertSame(0, $result['created']['clients']['totalEmails']);
+		$this->assertTrue($result['created']['clients']['myRights']['mayRename']);
+
+		$this->assertSame("Caf\u{e9}", $this->row((int) $result['created']['top']['id'])['imapName']);
+		$this->assertNull($this->row((int) $result['created']['top']['id'])['parentId']);
+
+		$sub = $this->row((int) $result['created']['sub']['id']);
+		$this->assertSame('Projects/Clients/Sub', $sub['imapName']);
+		$this->assertSame((int) $clients['id'], (int) $sub['parentId']);
+	}
+
+	public function testRefusedCreate(): void
+	{
+		$this->serve(fn() => $this->command('CREATE "Projects/Clients"', '', 'NO [OVERQUOTA] Too many mailboxes'));
+
+		$this->actAs('writer');
+		$result = $this->set(['create' => ['c' => ['name' => 'Clients', 'parentId' => (string) $this->mailboxes['Projects']]]]);
+		$this->assertReplayComplete();
+
+		$this->assertSetError($result, 'notCreated', 'c', 'serverFail');
+		$this->assertNull((new Query())->selectSingleValue('id')->from('email_mailbox')->where('imapName', '=', 'Projects/Clients')->single());
+	}
+
+	/**
+	 * The mailboxes in a renamed mailbox are renamed in the index too, so they keep their IDs and messages
+	 */
+	public function testRenameRenamesTheChildren(): void
+	{
+		$this->serve(fn() => $this->command('RENAME "Projects" "Work"'));
+
+		$this->actAs('writer');
+		$result = $this->set(['update' => [$this->mailboxes['Projects'] => ['name' => 'Work']]]);
+		$this->assertReplayComplete();
+
+		$this->assertArrayHasKey($this->mailboxes['Projects'], $result['updated']);
+		$this->assertSame('Work', $this->row($this->mailboxes['Projects'])['imapName']);
+		$this->assertSame('Work', $this->row($this->mailboxes['Projects'])['name']);
+		$this->assertSame('Work/2026', $this->row($this->mailboxes['Projects/2026'])['imapName']);
+		$this->assertSame([(string) $this->mailboxes['Projects/2026'] => true], (array) Email::findById($this->emailId)->getMailboxIds());
+	}
+
+	public function testMoveToAnotherParent(): void
+	{
+		$this->serve(fn() => $this->command('RENAME "Projects/2026" "INBOX/2026"'));
+
+		$this->actAs('writer');
+		$result = $this->set(['update' => [$this->mailboxes['Projects/2026'] => ['parentId' => (string) $this->mailboxes['INBOX']]]]);
+		$this->assertReplayComplete();
+		$this->assertArrayHasKey($this->mailboxes['Projects/2026'], $result['updated']);
+		$this->assertSame('INBOX/2026', $this->row($this->mailboxes['Projects/2026'])['imapName']);
+		$this->assertSame($this->mailboxes['INBOX'], (int) $this->row($this->mailboxes['Projects/2026'])['parentId']);
+	}
+
+	public function testMoveToTheRoot(): void
+	{
+		$this->serve(fn() => $this->command('RENAME "Projects/2026" "2026"'));
+
+		$this->actAs('writer');
+		$result = $this->set(['update' => [$this->mailboxes['Projects/2026'] => ['parentId' => null]]]);
+		$this->assertReplayComplete();
+		$this->assertArrayHasKey($this->mailboxes['Projects/2026'], $result['updated']);
+		$this->assertSame('2026', $this->row($this->mailboxes['Projects/2026'])['imapName']);
+		$this->assertNull($this->row($this->mailboxes['Projects/2026'])['parentId']);
+	}
+
+	public function testSubscribe(): void
+	{
+		$this->serve(fn() => $this->command('UNSUBSCRIBE "INBOX"'));
+
+		$this->actAs('writer');
+		// a mailbox with a role can't be renamed, but it can be unsubscribed
+		$result = $this->set(['update' => [$this->mailboxes['INBOX'] => ['isSubscribed' => false]]]);
+		$this->assertReplayComplete();
+
+		$this->assertArrayHasKey($this->mailboxes['INBOX'], $result['updated']);
+		$this->assertSame(0, (int) $this->row($this->mailboxes['INBOX'])['isSubscribed']);
+	}
+
+	public function testDestroy(): void
+	{
+		$this->serve(fn() => array_merge(
+			$this->command('UNSUBSCRIBE "Projects/2026"'),
+			$this->command('DELETE "Projects/2026"'),
+		));
+
+		$this->actAs('writer');
+		$result = $this->set(['destroy' => [(string) $this->mailboxes['Projects'], (string) $this->mailboxes['Projects/2026'], (string) $this->mailboxes['INBOX']]]);
+		$this->assertSetError($result, 'notDestroyed', (string) $this->mailboxes['Projects'], 'mailboxHasChild');
+		$this->assertSetError($result, 'notDestroyed', (string) $this->mailboxes['Projects/2026'], 'mailboxHasEmail');
+		$this->assertSetError($result, 'notDestroyed', (string) $this->mailboxes['INBOX'], 'forbidden');
+
+		$state = Mailbox::getState();
+		$result = $this->set(['destroy' => [(string) $this->mailboxes['Projects/2026']], 'onDestroyRemoveEmails' => true]);
+		$this->assertReplayComplete();
+
+		$this->assertSame([(string) $this->mailboxes['Projects/2026']], $result['destroyed']);
+		$this->assertSame($state, $result['oldState']);
+		$this->assertSame([], $this->row($this->mailboxes['Projects/2026']));
+		// it was in no other mailbox
+		$this->assertNull(Email::findById($this->emailId));
+	}
+
+	public static function invalidChanges(): array
+	{
+		return [
+			'delimiter in name' => [['create' => ['c' => ['name' => 'a/b', 'parentId' => 'Projects']]], 'notCreated', 'c', 'invalidProperties'],
+			'wildcard in name' => [['create' => ['c' => ['name' => 'a*', 'parentId' => 'Projects']]], 'notCreated', 'c', 'invalidProperties'],
+			'empty name' => [['create' => ['c' => ['name' => ' ', 'parentId' => 'Projects']]], 'notCreated', 'c', 'invalidProperties'],
+			'no name' => [['create' => ['c' => ['parentId' => 'Projects']]], 'notCreated', 'c', 'invalidProperties'],
+			'existing name' => [['create' => ['c' => ['name' => 'Projects', 'emailAccountId' => 'account']]], 'notCreated', 'c', 'invalidProperties'],
+			'role' => [['create' => ['c' => ['name' => 'Bin', 'role' => 'trash', 'emailAccountId' => 'account']]], 'notCreated', 'c', 'invalidProperties'],
+			'server-set property' => [['create' => ['c' => ['name' => 'X', 'totalEmails' => 5, 'emailAccountId' => 'account']]], 'notCreated', 'c', 'invalidProperties'],
+			'no account' => [['create' => ['c' => ['name' => 'X']]], 'notCreated', 'c', 'invalidProperties'],
+			'unknown parent' => [['create' => ['c' => ['name' => 'X', 'parentId' => '#missing']]], 'notCreated', 'c', 'invalidProperties'],
+			'rename a role' => [['update' => ['INBOX' => ['name' => 'In']]], 'notUpdated', 'INBOX', 'forbidden'],
+			'move into itself' => [['update' => ['Projects' => ['parentId' => 'Projects/2026']]], 'notUpdated', 'Projects', 'invalidProperties'],
+			'change sortOrder' => [['update' => ['Projects' => ['sortOrder' => 1]]], 'notUpdated', 'Projects', 'invalidProperties'],
+			'rename to existing' => [['update' => ['Projects/2026' => ['name' => '2026', 'parentId' => null]]], 'notUpdated', 'Projects/2026', 'invalidProperties'],
+		];
+	}
+
+	/**
+	 * Invalid changes are refused without connecting to the server
+	 */
+	#[\PHPUnit\Framework\Attributes\DataProvider('invalidChanges')]
+	public function testInvalidChange(array $params, string $key, string $id, string $type): void
+	{
+		// a top-level "2026" exists, for "rename to existing"
+		$this->addMailbox('2026', '2026', null, null);
+
+		// mailbox names stand for their IDs, "account" for the account ID
+		$resolve = fn(string $value) => (string) ($this->mailboxes[$value] ?? ($value === 'account' ? $this->account->id : $value));
+		array_walk_recursive($params, function (&$value, $property) use ($resolve) {
+			if (in_array($property, ['parentId', 'emailAccountId'], true) && is_string($value)) {
+				$value = $resolve($value);
+			}
+		});
+		if (isset($params['update'])) {
+			$params['update'] = [$resolve(array_key_first($params['update'])) => reset($params['update'])];
+		}
+
+		$this->actAs('writer');
+		$result = $this->set($params);
+		$this->assertSetError($result, $key, $key === 'notCreated' ? $id : $resolve($id), $type);
+	}
+
+	/**
+	 * A reader may not change mailboxes, and a stranger doesn't learn that they exist. Nothing connects.
+	 */
+	public function testPermissions(): void
+	{
+		$projects = (string) $this->mailboxes['Projects'];
+		foreach (['reader' => ['forbidden', 'forbidden'], 'stranger' => ['invalidProperties', 'notFound']] as $role => [$createError, $error]) {
+			$this->actAs($role);
+			$result = $this->set([
+				'create' => [
+					'top' => ['name' => 'X', 'emailAccountId' => (string) $this->account->id],
+					'child' => ['name' => 'Y', 'parentId' => $projects],
+				],
+				'update' => [$projects => ['name' => 'Work']],
+				'destroy' => [(string) $this->mailboxes['Projects/2026']],
+			]);
+			$this->assertSetError($result, 'notCreated', 'top', $createError);
+			$this->assertSetError($result, 'notCreated', 'child', $createError);
+			$this->assertSetError($result, 'notUpdated', $projects, $error);
+			$this->assertSetError($result, 'notDestroyed', (string) $this->mailboxes['Projects/2026'], $error);
+		}
+
+		$this->actAs('admin');
+		$this->assertSame('Projects', $this->row($this->mailboxes['Projects'])['imapName']);
+		$this->assertNotSame([], $this->row($this->mailboxes['Projects/2026']));
+	}
+}

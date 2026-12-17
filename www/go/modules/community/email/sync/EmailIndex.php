@@ -551,10 +551,12 @@ final class EmailIndex
 
 	/**
 	 * Remove all messages of a mailbox from the index, eg. when the UID validity changed or the mailbox is gone
+	 *
+	 * @param bool $flush See {@see removeUids()}
 	 */
-	public function clearMailbox(int $mailboxId): void
+	public function clearMailbox(int $mailboxId, bool $flush = true): void
 	{
-		$this->removeUids($mailboxId, array_keys($this->findUids($mailboxId)));
+		$this->removeUids($mailboxId, array_keys($this->findUids($mailboxId)), $flush);
 	}
 
 	/**
