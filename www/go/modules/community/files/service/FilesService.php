@@ -218,6 +218,14 @@ abstract class FilesService
 	abstract public function permissionLevel(int $fileId): int;
 
 	/**
+	 * The permission level of the current user on a folder, see {@see permissionLevel()}
+	 *
+	 * @param int $folderId
+	 * @return int
+	 */
+	abstract public function folderPermissionLevel(int $folderId): int;
+
+	/**
 	 * Find a file by its name in a folder
 	 *
 	 * As the current user, the user must be able to read the folder.

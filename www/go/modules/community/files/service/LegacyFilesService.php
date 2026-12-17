@@ -484,12 +484,25 @@ class LegacyFilesService extends FilesService
 
 	public function permissionLevel(int $fileId): int
 	{
-		$file = $this->findFile($fileId, 0);
+		$file = self::withoutAcl(fn() => LegacyFile::model()->findByPk($fileId, false, true));
+		if (!$file) {
+			throw new NotFound("File not found");
+		}
+
+		return $this->folderPermissionLevel((int) $file->folder_id);
+	}
+
+	public function folderPermissionLevel(int $folderId): int
+	{
+		$folder = self::withoutAcl(fn() => LegacyFolder::model()->findByPk($folderId, false, true));
+		if (!$folder) {
+			throw new NotFound("Folder not found");
+		}
 		if (!$this->checkPermissions) {
 			return Acl::LEVEL_MANAGE;
 		}
 
-		$aclId = self::withoutAcl(fn() => $file->folder->findAclId());
+		$aclId = self::withoutAcl(fn() => $folder->findAclId());
 
 		return $aclId ? (int) Acl::getUserPermissionLevel((int) $aclId, go()->getUserId()) : 0;
 	}

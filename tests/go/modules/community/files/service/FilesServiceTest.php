@@ -645,6 +645,11 @@ class FilesServiceTest extends TestCase
 		self::actAs(self::$stranger->id);
 		$this->assertSame(0, FilesService::get()->permissionLevel($file->id));
 		$this->assertSame(Acl::LEVEL_MANAGE, FilesService::system()->permissionLevel($file->id));
+
+		self::actAs(self::$owner->id);
+		$this->assertSame(Acl::LEVEL_DELETE, FilesService::get()->folderPermissionLevel($folderId));
+		self::actAs(self::$reader->id);
+		$this->assertSame(Acl::LEVEL_READ, FilesService::get()->folderPermissionLevel($folderId));
 	}
 
 	public function testFindFileInFolder(): void
