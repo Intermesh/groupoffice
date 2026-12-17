@@ -133,3 +133,25 @@ $updates['202612171900'][] = function () {
 
 // The login settings at the last failure: when they change, an account that needs attention is tried again
 $updates['202612172000'][] = "ALTER TABLE `email_account_sync` ADD `fingerprint` char(64) CHARACTER SET ascii COLLATE ascii_bin DEFAULT NULL AFTER `alertSent`";
+
+// Messages sent with EmailSubmission/set
+$updates['202612172100'][] = "CREATE TABLE IF NOT EXISTS `email_submission` (
+  `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
+  `emailAccountId` int(11) NOT NULL,
+  `identityId` int(11) DEFAULT NULL,
+  `emailId` int(10) unsigned DEFAULT NULL,
+  `threadId` int(10) unsigned DEFAULT NULL,
+  `envelope` text DEFAULT NULL,
+  `sendAt` datetime NOT NULL,
+  `undoStatus` varchar(20) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT 'final',
+  `createdBy` int(11) DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  KEY `emailAccountId_sendAt` (`emailAccountId`, `sendAt`),
+  KEY `emailId` (`emailId`),
+  KEY `threadId` (`threadId`),
+  KEY `identityId` (`identityId`),
+  CONSTRAINT `email_submission_account` FOREIGN KEY (`emailAccountId`) REFERENCES `em_accounts` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `email_submission_email` FOREIGN KEY (`emailId`) REFERENCES `email_email` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `email_submission_thread` FOREIGN KEY (`threadId`) REFERENCES `email_thread` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `email_submission_user` FOREIGN KEY (`createdBy`) REFERENCES `core_user` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci";
