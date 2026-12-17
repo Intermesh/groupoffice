@@ -7,6 +7,7 @@ use go\core\imap\Message;
 use go\core\mail\Address;
 use go\core\orm\EntityType;
 use go\core\util\DateTime;
+use go\core\util\Lock;
 use go\modules\community\email\model\Email;
 use go\modules\community\email\model\Mailbox;
 use go\modules\community\email\model\Thread;
@@ -53,7 +54,12 @@ final class EmailIndex
 	/**
 	 * The longest keyword the table stores. Longer ones are left out.
 	 */
-	private const MAX_KEYWORD_LENGTH = 100;
+	const MAX_KEYWORD_LENGTH = 100;
+
+	/**
+	 * The lock around writing changes to the change log, see {@see flush()}
+	 */
+	const CHANGES_LOCK = 'email-index-changes';
 
 	/**
 	 * @var array<int, bool> Changed e-mails, the value is true when it was destroyed
@@ -377,7 +383,57 @@ final class EmailIndex
 	}
 
 	/**
+	 * The IMAP flag of a JMAP keyword, the opposite of {@see flagsToKeywords()}
+	 *
+	 * @param string $keyword eg. "$seen" or "$forwarded"
+	 * @return string eg. "\Seen" or "$forwarded"
+	 */
+	public static function keywordToFlag(string $keyword): string
+	{
+		$flag = array_search($keyword, self::SYSTEM_FLAGS, true);
+		return $flag === false ? $keyword : '\\' . ucfirst(substr($flag, 1));
+	}
+
+	/**
+	 * Whether a keyword can be stored: IMAP flag characters, in lower case, as RFC 8621 asks of a server
+	 */
+	public static function isValidKeyword(string $keyword): bool
+	{
+		return strlen($keyword) <= self::MAX_KEYWORD_LENGTH && preg_match('/^[\x21-\x7e]+\z/', $keyword)
+			&& strpbrk($keyword, '(){]%*"\\') === false && strtolower($keyword) === $keyword;
+	}
+
+	/**
+	 * Where e-mails are on the IMAP server
+	 *
+	 * @param int[] $emailIds
+	 * @return array<int, list<array{mailboxId: int, uid: int, imapName: string}>> By e-mail ID, in the order of the
+	 *   mailboxes. E-mails that aren't in a mailbox are left out.
+	 */
+	public function findLocations(array $emailIds): array
+	{
+		$locations = [];
+		foreach (array_chunk($emailIds, 1000) as $chunk) {
+			$rows = (new Query())
+				->select('m.emailId, m.mailboxId, m.uid, mb.imapName')
+				->from('email_map', 'm')
+				->join('email_mailbox', 'mb', 'mb.id = m.mailboxId')
+				->where('m.emailId', 'IN', $chunk)
+				->andWhere('mb.emailAccountId', '=', $this->accountId)
+				->orderBy(['m.mailboxId' => 'ASC', 'm.uid' => 'ASC'])
+				->fetchMode(\PDO::FETCH_ASSOC)
+				->all();
+			foreach ($rows as $row) {
+				$locations[(int) $row['emailId']][] = ['mailboxId' => (int) $row['mailboxId'], 'uid' => (int) $row['uid'], 'imapName' => $row['imapName']];
+			}
+		}
+		return $locations;
+	}
+
+	/**
 	 * Set the keywords of e-mails and record a change for the ones that changed
+	 *
+	 * When "$seen" changes, the mailboxes of the e-mail change too: they have the number of unread e-mails.
 	 *
 	 * @param array<int, string[]> $keywords Sorted keywords by e-mail ID, see {@see flagsToKeywords()}
 	 */
@@ -385,13 +441,25 @@ final class EmailIndex
 	{
 		$db = go()->getDbConnection();
 		$current = $this->findKeywords(array_keys($keywords));
+		$seenChanged = [];
 		foreach ($keywords as $emailId => $new) {
-			if (($current[$emailId] ?? []) === $new) {
+			$old = $current[$emailId] ?? [];
+			if ($old === $new) {
 				continue;
 			}
 			$db->delete('email_keyword', ['emailId' => $emailId])->execute();
 			$this->insertKeywords($emailId, $new);
 			$this->emailChanges[$emailId] ??= false;
+			if (in_array('$seen', $old, true) !== in_array('$seen', $new, true)) {
+				$seenChanged[] = $emailId;
+			}
+		}
+
+		foreach (array_chunk($seenChanged, 1000) as $chunk) {
+			$mailboxIds = (new Query())->selectSingleValue('DISTINCT mailboxId')->from('email_map')->where('emailId', 'IN', $chunk)->all();
+			foreach ($mailboxIds as $mailboxId) {
+				$this->mailboxChanged((int) $mailboxId);
+			}
 		}
 	}
 
@@ -497,8 +565,51 @@ final class EmailIndex
 
 	/**
 	 * Write the changes to the JMAP change log
+	 *
+	 * With a lock that the set methods hold as well, so the states that they return cover only their own changes, see
+	 * {@see flushWithStates()}.
 	 */
 	public function flush(): void
+	{
+		$lock = new Lock(self::CHANGES_LOCK);
+		if (!$lock->lock()) {
+			throw new \Exception("Could not obtain the lock " . self::CHANGES_LOCK);
+		}
+		try {
+			$this->writeChanges();
+		} finally {
+			$lock->unlock();
+		}
+	}
+
+	/**
+	 * Write the changes of indexes to the JMAP change log and return the state before and after them, for a set method
+	 *
+	 * No other changes of the index can come in between, so a client that was in the old state misses nothing when it
+	 * goes to the new one.
+	 *
+	 * @param EmailIndex[] $indexes The indexes of the accounts that the set method changed
+	 * @param \Closure(): string $state Gives the state, eg. of Email
+	 * @return array{0: string, 1: string} The old and the new state
+	 */
+	public static function flushWithStates(array $indexes, \Closure $state): array
+	{
+		$lock = new Lock(self::CHANGES_LOCK);
+		if (!$lock->lock()) {
+			throw new \Exception("Could not obtain the lock " . self::CHANGES_LOCK);
+		}
+		try {
+			$oldState = $state();
+			foreach ($indexes as $index) {
+				$index->writeChanges();
+			}
+			return [$oldState, $state()];
+		} finally {
+			$lock->unlock();
+		}
+	}
+
+	private function writeChanges(): void
 	{
 		$types = [
 			[Email::entityType(), &$this->emailChanges],
