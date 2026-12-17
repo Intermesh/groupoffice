@@ -1,5 +1,5 @@
-import {comp, Component, EntityID, h4, router, searchbtn, t, tbar, Tree, tree, TreeRecord} from "@intermesh/goui";
-import {emptystate, MainThreeColumnPanel, tabletitle} from "@intermesh/groupoffice-core";
+import {btn, Button, comp, Component, EntityID, h4, menu, router, searchbtn, t, tbar, Tree, tree, TreeRecord, Window} from "@intermesh/goui";
+import {client, emptystate, MainThreeColumnPanel, tabletitle} from "@intermesh/groupoffice-core";
 import {EmailGrid} from "./EmailGrid.js";
 import {EmailDetail} from "./EmailDetail.js";
 import {emailAccountDS, Mailbox, mailboxDS} from "./Index.js";
@@ -15,13 +15,15 @@ const ROLE_ICONS: Record<string, string> = {
 };
 
 /**
- * The new e-mail client, read only for now: the accounts with their mailboxes, the messages of a mailbox and what the
- * index knows of a message
+ * The new e-mail client: the accounts with their mailboxes, the messages of a mailbox and a message
  */
 export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail> {
 	private mailboxTree!: Tree;
 	private emailGrid!: EmailGrid;
 	private reloadTimeout?: any;
+	private mailboxMenuButton!: Button;
+	/** The mailboxes in the tree, by ID */
+	private mailboxes: Record<string, Mailbox> = {};
 
 	constructor() {
 		super("mail");
@@ -46,10 +48,15 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 		const accounts = await emailAccountDS.get((await emailAccountDS.query({sort: [{property: "id", isAscending: true}]})).ids);
 
 		const nodes: TreeRecord[] = [];
+		this.mailboxes = {};
 		for (const account of accounts.list) {
 			const mailboxes = await mailboxDS.get((await mailboxDS.query({filter: {emailAccountId: account.id}} as any)).ids);
+			for (const mailbox of mailboxes.list) {
+				this.mailboxes[mailbox.id] = mailbox;
+			}
 			nodes.push({
 				id: "account-" + account.id,
+				accountId: account.id,
 				text: account.username + (account.syncStatus === "needsAttention" ? " ⚠" : ""),
 				icon: "account_circle",
 				expanded: true,
@@ -76,6 +83,81 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 			});
 	}
 
+	/**
+	 * The selected node: an account or a mailbox
+	 */
+	private selectedNode(): {accountId?: EntityID, mailbox?: Mailbox} {
+		const record = this.mailboxTree.rowSelection?.getSelected()[0]?.record;
+		if (!record) {
+			return {};
+		}
+		const mailbox = record.mailboxId ? this.mailboxes[record.mailboxId] : undefined;
+		return {accountId: mailbox?.emailAccountId ?? record.accountId, mailbox};
+	}
+
+	/**
+	 * Create a mailbox in the selected mailbox, or in the root of the selected account
+	 */
+	private async createMailbox() {
+		const {accountId, mailbox} = this.selectedNode();
+		if (!accountId) {
+			return;
+		}
+		const name = await Window.prompt({title: t("New mailbox"), inputLabel: t("Name")});
+		if (!name) {
+			return;
+		}
+		try {
+			await mailboxDS.create(mailbox ? {name, parentId: mailbox.id} : {name, emailAccountId: accountId} as any);
+		} catch (e: any) {
+			void Window.error(e.description ?? e);
+		}
+	}
+
+	private async renameMailbox() {
+		const {mailbox} = this.selectedNode();
+		if (!mailbox) {
+			return;
+		}
+		if (mailbox.role) {
+			void Window.error(t("A mailbox with a role can't be renamed or deleted."));
+			return;
+		}
+		const name = await Window.prompt({title: t("Rename"), inputLabel: t("Name"), defaultValue: mailbox.name});
+		if (!name || name === mailbox.name) {
+			return;
+		}
+		try {
+			await mailboxDS.update(mailbox.id, {name});
+		} catch (e: any) {
+			void Window.error(e.description ?? e);
+		}
+	}
+
+	/**
+	 * Delete the selected mailbox with its messages, as the old e-mail module does
+	 */
+	private async deleteMailbox() {
+		const {mailbox} = this.selectedNode();
+		if (!mailbox) {
+			return;
+		}
+		if (mailbox.role) {
+			void Window.error(t("A mailbox with a role can't be renamed or deleted."));
+			return;
+		}
+		if (!await Window.confirm(t("Delete the mailbox \"{name}\" and its messages?").replace("{name}", mailbox.name))) {
+			return;
+		}
+		// the data source can't pass onDestroyRemoveEmails
+		const result = await client.jmap("Mailbox/set", {destroy: [mailbox.id], onDestroyRemoveEmails: true});
+		const error = result.notDestroyed?.[mailbox.id];
+		if (error) {
+			void Window.error(error.description ?? error.type);
+		}
+		await mailboxDS.updateFromServer();
+	}
+
 	private async reloadTree() {
 		const selectedId = this.mailboxTree.rowSelection?.getSelected()[0]?.record.id;
 		await this.mailboxTree.store.reload();
@@ -96,6 +178,7 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 				multiSelect: false,
 				listeners: {
 					selectionchange: ({selected}) => {
+						this.mailboxMenuButton.disabled = !selected.length;
 						const mailboxId = selected[0]?.record.mailboxId;
 						if (!mailboxId || this.emailGrid.store.getFilter("mailbox")?.inMailbox == mailboxId) {
 							return;
@@ -116,6 +199,15 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 			tbar({cls: "table-aligned compact"},
 				h4(t("Mailboxes")),
 				"->",
+				this.mailboxMenuButton = btn({
+					icon: "more_vert",
+					disabled: true,
+					menu: menu({},
+						btn({icon: "create_new_folder", text: t("New mailbox"), handler: () => this.createMailbox()}),
+						btn({icon: "edit", text: t("Rename"), handler: () => this.renameMailbox()}),
+						btn({icon: "delete", text: t("Delete"), handler: () => this.deleteMailbox()})
+					)
+				}),
 				this.hideWestButton(),
 				this.closeWestButton()
 			),
