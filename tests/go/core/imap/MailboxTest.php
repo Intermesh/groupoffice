@@ -986,6 +986,28 @@ class MailboxTest extends TestCase
 	}
 
 	/**
+	 * The source is BODY[], exactly as stored: Gmail unfolds the header lines of BODY[HEADER]
+	 */
+	public function testSource(): void
+	{
+		$source = "Received: from mx2.example.com\r\n\tby mx.example.com\r\nSubject: Hi\r\n\r\nHello\r\n";
+		$fetch = "* 1 FETCH (UID 1 BODY[] {" . strlen($source) . "}\r\n$source)\r\n";
+		$connection = $this->login(fn() => array_merge(
+			$this->command('SELECT "INBOX"', self::SELECTED),
+			$this->command('UID FETCH 1 BODY.PEEK[]', $fetch),
+			$this->command('UID FETCH 1 BODY.PEEK[]', $fetch),
+		));
+
+		$message = $this->inbox($connection)->getMessage(1, true);
+		$this->assertSame($source, $message->getSource());
+		$fp = fopen('php://memory', 'w+');
+		$message->getSource($fp);
+		rewind($fp);
+		$this->assertSame($source, stream_get_contents($fp));
+		$this->assertReplayComplete();
+	}
+
+	/**
 	 * All header fields, raw, in their order and with repeated fields
 	 */
 	public function testHeaders(): void

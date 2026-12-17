@@ -262,10 +262,7 @@ class EmailBodyReaderTest extends TestCase
 	public function testBlobOfAMessage(): void
 	{
 		$header = "Subject: Order " . uniqid() . "\r\n\r\n";
-		$this->serve(fn() => array_merge(
-			$this->command('UID FETCH 5 BODY.PEEK[HEADER]', "* 1 FETCH (UID 5 BODY[HEADER] " . self::literal($header) . ")\r\n"),
-			$this->command('UID FETCH 5 BODY.PEEK[TEXT]', "* 1 FETCH (UID 5 BODY[TEXT] " . self::literal("Hello\r\n") . ")\r\n"),
-		));
+		$this->serve(fn() => $this->command('UID FETCH 5 BODY.PEEK[]', "* 1 FETCH (UID 5 BODY[] " . self::literal($header . "Hello\r\n") . ")\r\n"));
 
 		$this->actAs('reader');
 		$blob = Blob::findById('community-email-message-' . $this->emailId);

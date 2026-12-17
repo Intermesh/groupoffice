@@ -244,12 +244,13 @@ class Message extends Model {
 			throw new Exception("Invalid file pointer given");
 		}
 
+		// BODY[] and not BODY[HEADER] + BODY[TEXT]: Gmail unfolds the header lines of BODY[HEADER], which changes the
+		// source and breaks signatures like DKIM
 		if (!isset($filePointer)) {
-			return $this->fetchPartData("HEADER") . $this->fetchPartData("TEXT");
+			return (string) $this->fetchPartData("");
 		}
 
-		$this->fetchPartData("HEADER", true, new Streamer($filePointer));
-		$this->fetchPartData("TEXT", true, new Streamer($filePointer));
+		$this->fetchPartData("", true, new Streamer($filePointer));
 		return "";
 	}
 
