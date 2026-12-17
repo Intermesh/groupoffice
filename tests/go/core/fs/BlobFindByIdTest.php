@@ -1,9 +1,8 @@
 <?php
 namespace go\core\fs;
 
+use go\core\SourceScanner;
 use PHPUnit\Framework\TestCase;
-use RecursiveDirectoryIterator;
-use RecursiveIteratorIterator;
 
 /**
  * Code that loads a blob by an ID from the client must use {@see Blob::findReadable()}, which checks
@@ -37,29 +36,24 @@ class BlobFindByIdTest extends TestCase
 		'go/modules/business/mcp/Endpoint.php' => [1, 'Download token, created by CreateDownloadUrl'],
 		'promodules/documenttemplates/controller/DocumentController.php' => [1, 'Stored photo of the contact'],
 		'promodules/tickets/controller/SiteController.php' => [1, 'Avatar, readable by every user'],
+		'go/modules/community/files/service/LegacyFilesService.php' => [1, 'Pre-hashed blob of a file, after the read check on the file'],
 		'go/modules/business/support/Module.php' => [2, 'Stored attachments and images of the comment, checked when it was saved'],
 		'go/modules/business/newsletters/model/Newsletter.php' => [2, 'Images in the body and stored attachments, checked on save and by controller\\Newsletter::test()'],
 	];
 
 	/**
-	 * Not scanned: other people's code, and Z-Push, which isn't analysed
+	 * @return array<string, int> Path relative to "www" => number of calls
 	 */
-	const SKIP = ['/vendor/', '/node_modules/', '/z-push/', '/activesync/'];
+	private function findCalls(): array
+	{
+		return SourceScanner::count('Blob::findByIds?\(', ['go/core/fs/Blob.php']);
+	}
 
 	public function testNoNewUncheckedBlobLookups(): void
 	{
-		$found = $this->findCalls();
-
-		$new = [];
-		foreach ($found as $path => $count) {
-			$allowed = self::ALLOWED[$path][0] ?? 0;
-			if ($count > $allowed) {
-				$new[] = "$path: $count calls, $allowed allowed";
-			}
-		}
-
-		$this->assertEmpty($new, "Load blob IDs from the client with Blob::findReadable(), not Blob::findById(). " .
-			"If the ID can be trusted, add the file to " . self::class . "::ALLOWED with the reason:\n" . implode("\n", $new));
+		$more = SourceScanner::more($this->findCalls(), self::ALLOWED);
+		$this->assertEmpty($more, "Load blob IDs from the client with Blob::findReadable(), not Blob::findById(). " .
+			"If the ID can be trusted, add the file to " . self::class . "::ALLOWED with the reason:\n" . implode("\n", $more));
 	}
 
 	/**
@@ -67,61 +61,7 @@ class BlobFindByIdTest extends TestCase
 	 */
 	public function testListIsUpToDate(): void
 	{
-		$found = $this->findCalls();
-
-		$stale = [];
-		foreach (self::ALLOWED as $path => [$allowed]) {
-			$count = $found[$path] ?? 0;
-			if ($count < $allowed && is_dir($this->www() . '/' . dirname($path))) {
-				$stale[] = "$path: $count calls, $allowed allowed";
-			}
-		}
-
-		$this->assertEmpty($stale, "Lower the number in " . self::class . "::ALLOWED, or remove the entry:\n" . implode("\n", $stale));
-	}
-
-	private function www(): string
-	{
-		return dirname(__DIR__, 4) . '/www';
-	}
-
-	/**
-	 * @return array<string, int> Path relative to "www" => number of calls
-	 */
-	private function findCalls(): array
-	{
-		$www = $this->www();
-		$found = [];
-		// "modules" holds symbolic links to "promodules", which aren't followed: promodules is scanned itself
-		foreach (['api', 'go', 'modules', 'promodules'] as $dir) {
-			if (!is_dir($www . '/' . $dir)) {
-				continue;
-			}
-			$files = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($www . '/' . $dir, RecursiveDirectoryIterator::SKIP_DOTS));
-			foreach ($files as $file) {
-				/** @var \SplFileInfo $file */
-				$path = substr($file->getPathname(), strlen($www) + 1);
-				if ($file->getExtension() !== 'php' || $path === 'go/core/fs/Blob.php' || $this->skip('/' . $path)) {
-					continue;
-				}
-				// Lines of code only, not comments
-				$count = preg_match_all('#^(?!\s*(//|\*|/\*)).*Blob::findByIds?\(#m', file_get_contents($file->getPathname()));
-				if ($count) {
-					$found[$path] = $count;
-				}
-			}
-		}
-
-		return $found;
-	}
-
-	private function skip(string $path): bool
-	{
-		foreach (self::SKIP as $skip) {
-			if (str_contains($path, $skip)) {
-				return true;
-			}
-		}
-		return false;
+		$fewer = SourceScanner::fewer($this->findCalls(), self::ALLOWED);
+		$this->assertEmpty($fewer, "Lower the number in " . self::class . "::ALLOWED, or remove the entry:\n" . implode("\n", $fewer));
 	}
 }

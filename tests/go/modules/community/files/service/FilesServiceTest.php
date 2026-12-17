@@ -1,0 +1,363 @@
+<?php
+
+namespace go\modules\community\files\service;
+
+use go\core\auth\TemporaryState;
+use go\core\exception\Forbidden;
+use go\core\exception\NotFound;
+use go\core\fs\Blob;
+use go\core\model\Acl;
+use go\core\model\User;
+use go\modules\community\notes\model\NoteBook;
+use PHPUnit\Framework\TestCase;
+use Throwable;
+
+/**
+ * The files service, as other modules use it. The fixtures are made through the service and core entities only, so the
+ * same tests run on the new files module.
+ *
+ * The folders are the folders of note books: the owner may delete in a book, the reader may only read and the
+ * stranger has no access.
+ */
+class FilesServiceTest extends TestCase
+{
+	private static User $owner;
+	private static User $reader;
+	private static User $stranger;
+
+	private $authState;
+
+	/** @var int[] */
+	private array $noteBookIds = [];
+
+	public static function setUpBeforeClass(): void
+	{
+		$authState = go()->getAuthState();
+		self::actAs(User::ID_SUPER_ADMIN);
+		try {
+			self::$owner = self::newUser();
+			self::$reader = self::newUser();
+			self::$stranger = self::newUser();
+		} catch (Throwable $e) {
+			self::cleanUpUsers();
+			throw $e;
+		} finally {
+			go()->setAuthState($authState);
+		}
+	}
+
+	public static function tearDownAfterClass(): void
+	{
+		$authState = go()->getAuthState();
+		self::actAs(User::ID_SUPER_ADMIN);
+		try {
+			self::cleanUpUsers();
+		} finally {
+			go()->setAuthState($authState);
+		}
+	}
+
+	private static function cleanUpUsers(): void
+	{
+		foreach (['owner', 'reader', 'stranger'] as $user) {
+			if (isset(self::$$user) && !self::$$user->isNew()) {
+				User::delete(['id' => self::$$user->id]);
+			}
+		}
+	}
+
+	protected function setUp(): void
+	{
+		$this->authState = go()->getAuthState();
+	}
+
+	protected function tearDown(): void
+	{
+		self::actAs(User::ID_SUPER_ADMIN);
+		if ($this->noteBookIds) {
+			NoteBook::delete(['id' => $this->noteBookIds]);
+		}
+		go()->setAuthState($this->authState);
+	}
+
+	private static function newUser(): User
+	{
+		$name = uniqid('filesservice');
+		$user = new User();
+		$user->setValues([
+			'username' => $name,
+			'displayName' => $name,
+			'email' => $name . '@example.com',
+			'password' => 'Pa55word!!xyz'
+		]);
+		self::assertTrue($user->save(), $user->getValidationErrorsAsString());
+
+		return $user;
+	}
+
+	/**
+	 * Act as a user, also in the session of the old framework, which the old files module reads
+	 */
+	private static function actAs(int $userId): void
+	{
+		go()->setAuthState(new TemporaryState($userId));
+		\GO::session()->setCurrentUser($userId);
+	}
+
+	private function noteBook(): NoteBook
+	{
+		self::actAs(User::ID_SUPER_ADMIN);
+		$noteBook = new NoteBook();
+		$noteBook->name = uniqid('filesservice');
+		$noteBook->setAcl([
+			self::$owner->getPersonalGroup()->id => Acl::LEVEL_DELETE,
+			self::$reader->getPersonalGroup()->id => Acl::LEVEL_READ
+		]);
+		$this->assertTrue($noteBook->save(), $noteBook->getValidationErrorsAsString());
+		$this->noteBookIds[] = $noteBook->id;
+
+		return $noteBook;
+	}
+
+	/**
+	 * The folder of a new note book
+	 */
+	private function folder(): int
+	{
+		return FilesService::system()->entityFolder($this->noteBook())->id;
+	}
+
+	private function contentOf(FilesService $service, int $fileId): string
+	{
+		return $service->blob($fileId)->getFile()->getContents();
+	}
+
+	public function testEntityFolderIsCreatedAndStored(): void
+	{
+		$noteBook = $this->noteBook();
+		$this->assertNull(FilesService::system()->entityFolder($noteBook, false));
+
+		$folder = FilesService::system()->entityFolder($noteBook);
+		$this->assertEquals($folder->id, $noteBook->filesFolderId);
+		$this->assertEquals($folder->id, NoteBook::findById($noteBook->id)->filesFolderId, 'stored in the database');
+		$this->assertEquals($noteBook->findAclId(), $folder->aclId, 'the folder has the ACL of the entity');
+
+		$this->assertEquals($folder->id, FilesService::system()->entityFolder($noteBook)->id, 'the same folder again');
+	}
+
+	public function testEntityFolderPermissions(): void
+	{
+		$noteBook = $this->noteBook();
+
+		self::actAs(self::$stranger->id);
+		try {
+			FilesService::get()->entityFolder(NoteBook::findById($noteBook->id), false);
+			$this->fail('A user without access to the entity got its folder');
+		} catch (Forbidden) {
+		}
+
+		self::actAs(self::$reader->id);
+		try {
+			FilesService::get()->entityFolder(NoteBook::findById($noteBook->id));
+			$this->fail('A reader of the entity created its folder');
+		} catch (Forbidden) {
+		}
+
+		self::actAs(self::$owner->id);
+		$folder = FilesService::get()->entityFolder(NoteBook::findById($noteBook->id));
+
+		self::actAs(self::$reader->id);
+		$this->assertEquals($folder->id, FilesService::get()->entityFolder(NoteBook::findById($noteBook->id), false)->id);
+	}
+
+	public function testAddListAndRead(): void
+	{
+		$folderId = $this->folder();
+		self::actAs(self::$owner->id);
+		$service = FilesService::get();
+
+		$text = $service->add($folderId, 'Hello', 'hello.txt');
+		$this->assertSame('hello.txt', $text->name);
+		$this->assertSame(5, $text->size);
+		$this->assertSame($folderId, $text->folderId);
+		$this->assertSame('text/plain', $text->mediaType);
+
+		$blob = Blob::fromString('From a blob ' . uniqid());
+		$blob->name = 'x.txt';
+		$blob->type = 'text/plain';
+		$this->assertTrue($blob->save());
+		$fromBlob = $service->add($folderId, $blob, 'blob.txt');
+		$this->assertTrue(is_file($blob->path()), 'the blob stays');
+
+		$tmp = \go\core\fs\File::tempFile('txt');
+		$tmp->putContents('From a file');
+		$fromFile = $service->add($folderId, $tmp, 'file.txt');
+		$this->assertTrue($tmp->exists(), 'the file stays');
+		$tmp->delete();
+
+		$this->assertSame(['blob.txt', 'file.txt', 'hello.txt'], array_map(fn(FileInfo $f) => $f->name, $service->listFiles($folderId)));
+		$this->assertSame('Hello', $this->contentOf($service, $text->id));
+		$this->assertSame($blob->getFile()->getContents(), $this->contentOf($service, $fromBlob->id));
+		$this->assertSame('From a file', $this->contentOf($service, $fromFile->id));
+		$this->assertEquals($text, $service->getFile($text->id));
+	}
+
+	public function testOnExists(): void
+	{
+		$folderId = $this->folder();
+		self::actAs(self::$owner->id);
+		$service = FilesService::get();
+
+		$first = $service->add($folderId, 'one', 'a.txt');
+
+		$renamed = $service->add($folderId, 'two', 'a.txt');
+		$this->assertNotSame($first->id, $renamed->id);
+		$this->assertSame('a (1).txt', $renamed->name);
+
+		$replaced = $service->add($folderId, 'three', 'a.txt', OnExists::Replace);
+		$this->assertSame($first->id, $replaced->id);
+		$this->assertSame('three', $this->contentOf($service, $first->id));
+
+		try {
+			$service->add($folderId, 'four', 'a.txt', OnExists::Fail);
+			$this->fail('An existing file was overwritten');
+		} catch (FileExists) {
+		}
+		$this->assertSame('three', $this->contentOf($service, $first->id));
+	}
+
+	public function testInvalidName(): void
+	{
+		$folderId = $this->folder();
+		self::actAs(self::$owner->id);
+
+		$this->expectException(\InvalidArgumentException::class);
+		FilesService::get()->add($folderId, 'x', '../x.txt');
+	}
+
+	public function testReadPermissions(): void
+	{
+		$folderId = $this->folder();
+		self::actAs(self::$owner->id);
+		$file = FilesService::get()->add($folderId, 'secret', 'secret.txt');
+
+		self::actAs(self::$reader->id);
+		$this->assertSame('secret', $this->contentOf(FilesService::get(), $file->id));
+		$this->assertCount(1, FilesService::get()->listFiles($folderId));
+
+		self::actAs(self::$stranger->id);
+		foreach ([
+			'getFile' => fn(FilesService $s) => $s->getFile($file->id),
+			'getFolder' => fn(FilesService $s) => $s->getFolder($folderId),
+			'listFiles' => fn(FilesService $s) => $s->listFiles($folderId),
+			'blob' => fn(FilesService $s) => $s->blob($file->id),
+		] as $method => $call) {
+			try {
+				$call(FilesService::get());
+				$this->fail($method . ' without access to the folder');
+			} catch (Forbidden) {
+			}
+		}
+
+		$this->assertSame('secret', $this->contentOf(FilesService::system(), $file->id), 'system() checks nothing');
+	}
+
+	public function testBlobIsReadableByTheUser(): void
+	{
+		$folderId = $this->folder();
+		self::actAs(self::$owner->id);
+		$file = FilesService::get()->add($folderId, 'For the reader ' . uniqid(), 'r.txt');
+
+		self::actAs(self::$reader->id);
+		$blob = FilesService::get()->blob($file->id);
+		$this->assertTrue($blob->mayRead(), 'like a download, the user may read the blob of a file they may read');
+	}
+
+	public function testWritePermissions(): void
+	{
+		$folderId = $this->folder();
+		$otherFolderId = $this->folder();
+		self::actAs(self::$owner->id);
+		$file = FilesService::get()->add($folderId, 'mine', 'mine.txt');
+
+		self::actAs(self::$reader->id);
+		foreach ([
+			'add' => fn(FilesService $s) => $s->add($folderId, 'x', 'x.txt'),
+			'replace' => fn(FilesService $s) => $s->add($folderId, 'x', 'mine.txt', OnExists::Replace),
+			'moveContents' => fn(FilesService $s) => $s->moveContents($folderId, $otherFolderId),
+		] as $method => $call) {
+			try {
+				$call(FilesService::get());
+				$this->fail($method . ' with only read access');
+			} catch (Forbidden) {
+			}
+		}
+
+		self::actAs(self::$owner->id);
+		$this->assertSame('mine', $this->contentOf(FilesService::get(), $file->id));
+		$this->assertCount(1, FilesService::get()->listFiles($folderId));
+	}
+
+	public function testNotFound(): void
+	{
+		self::actAs(self::$owner->id);
+		$this->expectException(NotFound::class);
+		FilesService::get()->getFile(PHP_INT_MAX);
+	}
+
+	public function testQuota(): void
+	{
+		$folderId = $this->folder();
+		self::actAs(User::ID_SUPER_ADMIN);
+		$owner = User::findById(self::$owner->id);
+		$owner->disk_quota = 1; // MB
+		$this->assertTrue($owner->save(), $owner->getValidationErrorsAsString());
+
+		try {
+			self::actAs(self::$owner->id);
+			$this->assertTrue(FilesService::get()->checkQuota(1000));
+			$this->assertFalse(FilesService::get()->checkQuota(2 * 1024 * 1024));
+
+			$this->expectException(QuotaExceeded::class);
+			FilesService::get()->add($folderId, str_repeat('x', 2 * 1024 * 1024), 'big.txt');
+		} finally {
+			self::actAs(User::ID_SUPER_ADMIN);
+			$owner = User::findById(self::$owner->id);
+			$owner->disk_quota = null;
+			$owner->save();
+		}
+	}
+
+	public function testMoveContents(): void
+	{
+		$from = $this->folder();
+		$to = $this->folder();
+		self::actAs(self::$owner->id);
+		$service = FilesService::get();
+		$moved = $service->add($from, 'a', 'same.txt');
+		$service->add($to, 'b', 'same.txt');
+
+		$service->moveContents($from, $to);
+
+		$this->assertSame([], $service->listFiles($from));
+		$this->assertSame(['same (1).txt', 'same.txt'], array_map(fn(FileInfo $f) => $f->name, $service->listFiles($to)));
+		$this->assertSame($to, $service->getFile($moved->id)->folderId, 'the file keeps its ID');
+	}
+
+	public function testDeleteFolders(): void
+	{
+		$folderId = $this->folder();
+		self::actAs(self::$owner->id);
+		$file = FilesService::get()->add($folderId, 'gone', 'gone.txt');
+
+		FilesService::system()->deleteFolders([$folderId, 0]);
+
+		foreach ([fn() => FilesService::system()->getFolder($folderId), fn() => FilesService::system()->getFile($file->id)] as $call) {
+			try {
+				$call();
+				$this->fail('Still there after deleting the folder');
+			} catch (NotFound) {
+			}
+		}
+	}
+}
