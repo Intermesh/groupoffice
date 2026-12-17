@@ -39,7 +39,9 @@ purify.addHook("afterSanitizeAttributes", (node) => {
  * - the HTML is sanitized with DOMPurify. Its style elements are kept, as the frame keeps them away from GroupOffice;
  * - a Content Security Policy allows no scripts, frames, forms or plugins, and no images, styles and fonts from
  *   other servers until the user allows them: they can tell the sender that the message was read;
- * - the frame is sandboxed without "allow-scripts".
+ * - links get target="_blank" and rel="noopener noreferrer", so they can't open in place of GroupOffice.
+ * The frame isn't sandboxed, like in the old e-mail module: Safari runs no event listeners (and observers) of this
+ * page on a document sandboxed without "allow-scripts".
  * Text parts are escaped, never parsed as HTML.
  */
 export class MessageBody extends Component {
@@ -74,8 +76,7 @@ export class MessageBody extends Component {
 				tagName: "iframe",
 				cls: "email-body-frame",
 				attr: {
-					title: t("Message"),
-					sandbox: "allow-same-origin allow-popups allow-popups-to-escape-sandbox"
+					title: t("Message")
 				}
 			}),
 			this.attachmentList = comp({cls: "email-attachments"})
