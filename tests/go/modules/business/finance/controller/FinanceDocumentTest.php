@@ -13,6 +13,7 @@ use go\modules\business\finance\model\FinanceDocument as FinanceDocumentModel;
 use go\modules\community\addressbook\model\Contact;
 use go\modules\business\ModuleTablesTrait;
 use PHPUnit\Framework\Attributes\DataProvider;
+use go\modules\community\files\service\FilesService;
 use PHPUnit\Framework\TestCase;
 
 require_once __DIR__ . '/../../fixtures/ModuleTablesTrait.php';
@@ -256,6 +257,31 @@ class FinanceDocumentTest extends TestCase
 		self::actAs(self::$user->id);
 		$this->expectException(Forbidden::class);
 		$this->controller()->savePdf(['id' => $this->document->id]);
+	}
+
+	/**
+	 * The PDF is saved in the folder of the document, with a number added when the name exists
+	 */
+	public function testSavePdfAddsTheFileToTheFolderOfTheDocument(): void
+	{
+		$this->createDocument();
+		$this->grant($this->orderBook, Acl::LEVEL_WRITE);
+
+		self::actAs(self::$user->id);
+		$first = $this->controller()->savePdf(['id' => $this->document->id]);
+		$second = $this->controller()->savePdf(['id' => $this->document->id]);
+
+		self::actAs(User::ID_SUPER_ADMIN);
+		$folder = FilesService::system()->entityFolder(FinanceDocumentModel::findById($this->document->id));
+		try {
+			$this->assertSame($folder->id, $first['folderId']);
+			$this->assertSame($folder->id, FilesService::system()->getFile($first['id'])->folderId);
+			$this->assertStringEndsWith('.pdf', $first['name']);
+			$this->assertNotSame($first['name'], $second['name']);
+			$this->assertStringStartsWith('%PDF', FilesService::system()->contents($second['id']));
+		} finally {
+			FilesService::system()->deleteFolders([$folder->id]);
+		}
 	}
 
 	public function testUblNeedsReadPermission(): void
