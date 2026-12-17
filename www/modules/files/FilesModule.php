@@ -235,6 +235,9 @@ class FilesModule extends \GO\Base\Module{
 		// Off until an administrator switches them on in the scheduled tasks
 		\GO\Files\Cron\DeleteExpiredLinksJob::installDisabled("0 3 * * *");
 		\GO\Files\Cron\NotifyFolderChangesJob::installDisabled("*/15 * * * *");
+		\GO\Files\Cron\PrehashJob::install("*/15 * * * *");
+		// Garbage collection finds the tables that reference blobs in a cached list. Clear it, or it misses fs_file_blob.
+		go()->getCache()->delete('table-refs-core_blob');
 		
 		$template = new \GO\files\Model\Template();
 		$template->name=\GO::t("Microsoft Word document", "files");
