@@ -43,17 +43,11 @@ GO.customcss.MainPanel = function(config){
 			text:t("Select file", "customcss"),
 			handler:function(){
 
-				GO.files.createSelectFileBrowser();
-
-				GO.selectFileBrowser.setFileClickHandler(function(r){
-					this.form.findField('css').insertAtCursor(GO.settings.config.full_url+'index.php?r=files/file/download&id='+r.data.id);
-//					this.form.findField('css').insertAtCursor(GO.settings.modules.files.url+'download.php?id='+r.data.id);
-					GO.selectFileBrowserWindow.hide();
-				}, this);
-
-				GO.selectFileBrowser.setFilesFilter(this.filesFilter);
-				GO.selectFileBrowser.setRootID(GO.customcss.filesFolderId, GO.customcss.filesFolderId);
-				GO.selectFileBrowserWindow.show();
+				window.groupofficeCore.files.pickFiles({rootFolderId: GO.customcss.filesFolderId, extensions: this.filesFilter}).then((files) => {
+					if (files.length) {
+						this.form.findField('css').insertAtCursor(GO.settings.config.full_url+'index.php?r=files/file/download&id='+files[0].id);
+					}
+				});
 
 			},
 			scope:this

@@ -1112,29 +1112,25 @@ GO.email.aliasesStore = new GO.data.JsonStore({
 // Save all attachments of the given email panel to a selected GO folder
 GO.email.saveAllAttachments = function(panel){
 
-	if(!this.selectFolderDialog){
-
-		this.selectFolderDialog = new GO.files.SelectFolderDialog({
-			handler:function(fs, path, selectedFolderNode){
-				GO.request({
-					url: 'email/message/saveAllAttachments',
-					params:{
-						uid: panel.uid,
-						mailbox: panel.mailbox,
-						account_id: panel.account_id,
-						folder_id: selectedFolderNode.attributes.id,
-						filepath:panel.data.path//smime message are cached on disk
-					},
-					success: function(options, response, result){
-						// Successfully saved all attachments
-					},
-					scope:this
-				});
-			}
+	window.groupofficeCore.files.pickFolder().then(function(folder) {
+		if(!folder || !folder.id) {
+			return;
+		}
+		GO.request({
+			url: 'email/message/saveAllAttachments',
+			params:{
+				uid: panel.uid,
+				mailbox: panel.mailbox,
+				account_id: panel.account_id,
+				folder_id: folder.id,
+				filepath:panel.data.path//smime message are cached on disk
+			},
+			success: function(options, response, result){
+				// Successfully saved all attachments
+			},
+			scope:this
 		});
-	}
-
-	this.selectFolderDialog.show();
+	});
 };
 
 GO.email.deleteAllAttachments = function(panel) {
@@ -1169,17 +1165,11 @@ GO.email.deleteAllAttachments = function(panel) {
 };
 
 GO.email.saveAttachment = function(attachment,panel) {
-	if(!GO.files.saveAsDialog)
-	{
-		GO.files.saveAsDialog = new GO.files.SaveAsDialog({
-			stateId: 'email-save-as',
-			stateful: true
-		});
-	}
-	GO.files.saveAsDialog.show({
-		folder_id : 0,
-		filename: attachment.name,
-		handler:function(dialog, folder_id, filename){
+	window.groupofficeCore.files.saveAs({
+		stateId: 'email-save-as',
+		name: attachment.name
+	}, (result) => {
+			var dialog = result.dialog, folder_id = result.folderId, filename = result.name;
 
 			GO.request({
 				maskEl:dialog.el,
@@ -1206,8 +1196,6 @@ GO.email.saveAttachment = function(attachment,panel) {
 				},
 				scope:this
 			});
-		},
-		scope:this
 	});
 }
 

@@ -32,7 +32,7 @@ class LegacyFilesUsersTest extends TestCase
 
 		// To port to the files service
 		'go/base/db/ActiveRecord.php' => [4, 'getFilesFolder() for the modules that are not ported yet, and the ACL of legacy Folder models in checkAcl(), removed with the old module'],
-		'go/base/view/JsonView.php' => [1],
+		'go/base/view/JsonView.php' => [1, 'Uses the responses of the old folder controller, replaced in phase 2'],
 		'go/modules/community/addressbook/filehandler/VCard.php' => [4, 'File handler of the old module, replaced in phase 2'],
 		'go/modules/community/calendar/filehandlers/Ics.php' => [4, 'File handler of the old module, replaced in phase 2'],
 		'go/modules/community/documentserver/filehandler/DocumentServer.php' => [4, 'File handler of the old module, replaced in phase 2'],

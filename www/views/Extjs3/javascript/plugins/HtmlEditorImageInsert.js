@@ -101,16 +101,11 @@ Ext.extend(GO.plugins.HtmlEditorImageInsert, Ext.util.Observable, {
 	showFileBrowser : function (){
 	
 
-		GO.files.createSelectFileBrowser();
-
-		GO.selectFileBrowser.setFileClickHandler(this.selectImage, this, true);
-		GO.selectFileBrowser.createBlobs = true;
-
-		GO.selectFileBrowser.setFilesFilter(this.filesFilter);
-		GO.selectFileBrowser.setRootID(this.root_folder_id, this.files_folder_id);
-		GO.selectFileBrowserWindow.show();
-
-		GO.selectFileBrowserWindow.show.defer(200, GO.selectFileBrowserWindow);
+		window.groupofficeCore.files.pickBlobs({rootFolderId: this.root_folder_id, folderId: this.files_folder_id, extensions: this.filesFilter}).then((blobs) => {
+			if (blobs.length) {
+				this.selectImage(blobs);
+			}
+		});
 	},
 	
 	selectImage : function(blobs){	
@@ -119,8 +114,6 @@ Ext.extend(GO.plugins.HtmlEditorImageInsert, Ext.util.Observable, {
 							
 		this.editor.focus();
 		this.editor.insertAtCursor(img);
-		
-		GO.selectFileBrowserWindow.hide();
 	}
 	
 });

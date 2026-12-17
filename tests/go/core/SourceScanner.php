@@ -6,15 +6,15 @@ use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 
 /**
- * Counts the lines of PHP code in GroupOffice that match a pattern, for tests that list the remaining uses of an old
+ * Counts the lines of code in GroupOffice that match a pattern, for tests that list the remaining uses of an old
  * API and may only shrink, like {@see \go\core\fs\BlobFindByIdTest}
  */
 class SourceScanner
 {
 	/**
-	 * Not scanned: other people's code, and Z-Push, which isn't analysed
+	 * Not scanned: other people's code, Z-Push, which isn't analysed, and built code
 	 */
-	const SKIP = ['/vendor/', '/node_modules/', '/z-push/', '/activesync/'];
+	const SKIP = ['/vendor/', '/node_modules/', '/z-push/', '/activesync/', '/dist/'];
 
 	/**
 	 * The "www" folder
@@ -31,14 +31,16 @@ class SourceScanner
 	 *
 	 * @param string $pattern Regular expression without delimiters, matched against one line
 	 * @param string[] $skip Parts of paths relative to "www" to leave out, like "modules/files/"
+	 * @param string[] $extensions The extensions of the files to scan
+	 * @param string[] $dirs The folders in "www" to scan
 	 * @return array<string, int> Path relative to "www" => number of lines
 	 */
-	public static function count(string $pattern, array $skip = []): array
+	public static function count(string $pattern, array $skip = [], array $extensions = ['php'], array $dirs = ['api', 'go', 'modules', 'promodules']): array
 	{
 		$www = self::www();
 		$skip = array_merge(self::SKIP, array_map(fn($s) => '/' . $s, $skip));
 		$found = [];
-		foreach (['api', 'go', 'modules', 'promodules'] as $dir) {
+		foreach ($dirs as $dir) {
 			if (!is_dir($www . '/' . $dir)) {
 				continue;
 			}
@@ -46,7 +48,7 @@ class SourceScanner
 			foreach ($files as $file) {
 				/** @var \SplFileInfo $file */
 				$path = substr($file->getPathname(), strlen($www) + 1);
-				if ($file->getExtension() !== 'php' || self::skip('/' . $path, $skip)) {
+				if (!in_array($file->getExtension(), $extensions) || self::skip('/' . $path, $skip)) {
 					continue;
 				}
 				$count = preg_match_all('#^(?!\s*(//|\*|/\*)).*' . str_replace('#', '\#', $pattern) . '#m', file_get_contents($file->getPathname()));
