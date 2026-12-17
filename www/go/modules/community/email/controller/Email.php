@@ -3,6 +3,8 @@
 namespace go\modules\community\email\controller;
 
 use go\core\ErrorHandler;
+use go\core\fs\Blob;
+use go\core\jmap\Capabilities;
 use go\core\jmap\EntityController;
 use go\core\jmap\exception\InvalidArguments;
 use go\core\jmap\exception\StateMismatch;
@@ -10,6 +12,7 @@ use go\core\jmap\SetError;
 use go\core\model\Acl;
 use go\core\orm\Query;
 use go\core\util\ArrayObject;
+use go\core\util\DateTime;
 use go\modules\community\email\body\EmailBodyReader;
 use go\modules\community\email\model;
 use go\modules\community\email\sync\AccountSync;
@@ -268,6 +271,147 @@ class Email extends EntityController
 		[$result['oldState'], $result['newState']] = EmailIndex::flushWithStates($indexes, fn() => $this->getState());
 
 		return $result;
+	}
+
+	/**
+	 * Handles Email/import
+	 *
+	 * Adds messages from blobs to mailboxes on the IMAP server, then to the index. A blob can be an upload or a
+	 * message or attached message of another e-mail ("community-email-message-1", "community-email-part-1-2"), which
+	 * {@see Blob::findById()} checks the permission of. The mailboxes must be of one account that the user may write.
+	 *
+	 * @throws InvalidArguments
+	 * @throws StateMismatch
+	 * @see https://www.rfc-editor.org/rfc/rfc8621.html#section-4.8
+	 */
+	public function import($params): ArrayObject
+	{
+		$accountId = $params['accountId'] ?? null;
+		$emails = $params['emails'] ?? null;
+		if ((!is_array($emails) && !is_object($emails)) || array_diff(array_keys($params), ['accountId', 'ifInState', 'emails'])) {
+			throw new InvalidArguments("Email/import takes accountId, ifInState and emails");
+		}
+		$emails = (array) $emails;
+		if (count($emails) > Capabilities::get()->maxObjectsInSet) {
+			throw new InvalidArguments("Too many messages, the maximum is " . Capabilities::get()->maxObjectsInSet);
+		}
+		if (isset($params['ifInState']) && $params['ifInState'] !== $this->getState()) {
+			throw new StateMismatch("State mismatch. The server state " . $this->getState() . ' does not match your state ' . $params['ifInState']);
+		}
+
+		$result = new ArrayObject(['accountId' => $accountId, 'created' => null, 'notCreated' => null]);
+
+		/** @var array<int, EmailWriter> $writers By account ID */
+		$writers = [];
+		foreach ($emails as $clientId => $import) {
+			try {
+				[$blob, $account, $mailboxIds, $keywords, $receivedAt] = $this->validImport((array) $import);
+			} catch (InvalidPatch $e) {
+				$result['notCreated'][$clientId] = new SetError('invalidProperties', $e->getMessage(), $e->properties);
+				continue;
+			}
+			if (!$account->hasPermissionLevel(Acl::LEVEL_WRITE)) {
+				$result['notCreated'][$clientId] = new SetError('forbidden', go()->t("Permission denied"));
+				continue;
+			}
+
+			$writer = $writers[$account->id] ??= new EmailWriter($account);
+			try {
+				$emailId = $writer->import($blob, $mailboxIds, $keywords, $receivedAt);
+			} catch (\Throwable $e) {
+				ErrorHandler::logException($e, "Importing a message into e-mail account " . $account->id . " failed");
+				$emailId = new SetError('serverFail', "The mail server couldn't be reached");
+			}
+			if ($emailId instanceof SetError) {
+				$result['notCreated'][$clientId] = $emailId;
+				continue;
+			}
+			$email = model\Email::findById($emailId);
+			$result['created'][$clientId] = [
+				'id' => (string) $emailId,
+				'blobId' => $email->getBlobId(),
+				'threadId' => (string) $email->threadId,
+				'size' => (int) $email->size,
+			];
+		}
+
+		foreach ($writers as $accountId => $writer) {
+			$writer->close();
+			if ($writer->syncNeeded) {
+				AccountSync::requestSync(model\EmailAccount::findById($accountId), 0);
+			}
+		}
+		[$result['oldState'], $result['newState']] = EmailIndex::flushWithStates(
+			array_map(fn(EmailWriter $writer) => $writer->getIndex(), array_values($writers)),
+			fn() => $this->getState()
+		);
+
+		return $result;
+	}
+
+	/**
+	 * The values of an EmailImport object
+	 *
+	 * A mailbox or blob that the user may not read is reported as unknown, so it doesn't tell that it exists.
+	 *
+	 * @param array<string, mixed> $import
+	 * @return array{Blob, model\EmailAccount, int[], string[], \DateTimeInterface}
+	 * @throws InvalidPatch
+	 */
+	private function validImport(array $import): array
+	{
+		$invalid = array_values(array_diff(array_keys($import), ['blobId', 'mailboxIds', 'keywords', 'receivedAt']));
+		if ($invalid) {
+			throw new InvalidPatch("Unknown properties", $invalid);
+		}
+
+		$mailboxIds = [];
+		foreach ((array) ($import['mailboxIds'] ?? []) as $mailboxId => $set) {
+			if ($set !== true || !ctype_digit((string) $mailboxId)) {
+				throw new InvalidPatch("mailboxIds must have mailbox IDs with the value true", ['mailboxIds']);
+			}
+			$mailboxIds[] = (int) $mailboxId;
+		}
+		if (!$mailboxIds || (!is_array($import['mailboxIds']) && !is_object($import['mailboxIds']))) {
+			throw new InvalidPatch("A message must be in at least one mailbox", ['mailboxIds']);
+		}
+		$mailboxIds = array_values(array_unique($mailboxIds));
+		// mailbox ID => account ID, of mailboxes that can hold messages
+		$accountIds = (new Query())->select('id, emailAccountId')->from('email_mailbox')
+			->where('id', 'IN', $mailboxIds)->andWhere('noSelect', '=', 0)->fetchMode(\PDO::FETCH_KEY_PAIR)->all();
+		$account = count($accountIds) === count($mailboxIds) && count(array_unique($accountIds)) === 1
+			? model\EmailAccount::findById(reset($accountIds)) : null;
+		if (!$account || !$account->hasPermissionLevel(Acl::LEVEL_READ)) {
+			throw new InvalidPatch("Unknown mailbox, or mailboxes of more than one account", ['mailboxIds']);
+		}
+
+		$keywords = [];
+		if (isset($import['keywords'])) {
+			if (!is_array($import['keywords']) && !is_object($import['keywords'])) {
+				throw new InvalidPatch("keywords must be an object", ['keywords']);
+			}
+			foreach ((array) $import['keywords'] as $keyword => $set) {
+				if ($set !== true) {
+					throw new InvalidPatch("The value of a keyword must be true", ['keywords']);
+				}
+				$keywords[] = $this->validKeyword((string) $keyword, 'keywords');
+			}
+		}
+
+		$receivedAt = new DateTime();
+		if (isset($import['receivedAt'])) {
+			$receivedAt = is_string($import['receivedAt']) ? DateTime::createFromFormat('Y-m-d\TH:i:s\Z', $import['receivedAt'], new \DateTimeZone('UTC')) : false;
+			if (!$receivedAt) {
+				throw new InvalidPatch("receivedAt must be a UTCDate like 2026-12-17T10:00:00Z", ['receivedAt']);
+			}
+		}
+
+		$blob = is_string($import['blobId'] ?? null) ? Blob::findById($import['blobId']) : null;
+		if (!$blob instanceof Blob) {
+			throw new InvalidPatch("Unknown blob", ['blobId']);
+		}
+
+		return [$blob, $account, $mailboxIds, array_values(array_unique($keywords)), $receivedAt];
 	}
 
 	/**

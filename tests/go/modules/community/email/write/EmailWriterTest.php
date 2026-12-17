@@ -3,6 +3,7 @@
 namespace go\modules\community\email\write;
 
 use go\base\mail\imap\ReplayServer;
+use go\core\fs\Blob;
 use go\core\http\PostResponseProcessor;
 use go\core\imap\Connection;
 use go\core\imap\Mailbox as ImapMailbox;
@@ -12,6 +13,7 @@ use go\core\util\DateTime;
 use go\modules\community\email\AccountFixtureTrait;
 use go\modules\community\email\controller\Email as EmailController;
 use go\modules\community\email\model\Email;
+use go\modules\community\email\model\EmailAccount;
 use go\modules\community\email\model\Mailbox;
 use go\modules\community\email\sync\EmailIndex;
 use PHPUnit\Framework\TestCase;
@@ -515,5 +517,159 @@ class EmailWriterTest extends TestCase
 
 		$this->assertArrayHasKey($this->emails['gmail'], $result['updated']);
 		$this->assertSame([$this->archiveId => 30, $allMailId => 20], $this->locations('gmail'));
+	}
+
+	const IMPORT_SOURCE = "Subject: Imported\r\nFrom: bob@example.com\r\nMessage-ID: <imported@example.com>\r\n\r\nHello\r\n";
+
+	private function importBlob(): Blob
+	{
+		$blob = Blob::fromString(self::IMPORT_SOURCE);
+		$blob->name = 'imported.eml';
+		$blob->type = 'message/rfc822';
+		$this->assertTrue($blob->save());
+		return $blob;
+	}
+
+	/**
+	 * The commands of the APPEND of {@see IMPORT_SOURCE} and the FETCH of the new message, UID 9
+	 */
+	private function append(string $flags, string $date): array
+	{
+		$tag = 'A' . ++$this->tag;
+		$headers = "Subject: Imported\r\nFrom: bob@example.com\r\nMessage-ID: <imported@example.com>\r\n\r\n";
+		return array_merge(
+			[['C', "$tag APPEND \"INBOX\" ($flags) \"$date\" {" . strlen(self::IMPORT_SOURCE) . "}\r\n"], ['S', "+ Ready for literal data\r\n"],
+				['C', self::IMPORT_SOURCE . "\r\n"], ['S', "$tag OK [APPENDUID 1 9] Append completed.\r\n"]],
+			$this->command('UID FETCH 9 (FLAGS INTERNALDATE RFC822.SIZE BODYSTRUCTURE BODY.PEEK[HEADER.FIELDS (SUBJECT FROM DATE TO CC BCC REPLY-TO MESSAGE-ID REFERENCES IN-REPLY-TO)])',
+				"* 4 FETCH (UID 9 FLAGS ($flags) INTERNALDATE \"$date\" RFC822.SIZE " . strlen(self::IMPORT_SOURCE) .
+				" BODYSTRUCTURE (\"TEXT\" \"PLAIN\" (\"CHARSET\" \"utf-8\") NIL NIL \"7BIT\" 7 1 NIL NIL NIL NIL)" .
+				" BODY[HEADER.FIELDS (SUBJECT FROM DATE TO CC BCC REPLY-TO MESSAGE-ID REFERENCES IN-REPLY-TO)] {" . strlen($headers) . "}\r\n" . $headers . ")\r\n"),
+		);
+	}
+
+	public function testImport(): void
+	{
+		$blob = $this->importBlob();
+		$this->serve(fn() => array_merge(
+			$this->select('INBOX'),
+			$this->append('\\Seen', '01-Dec-2026 09:30:00 +0000'),
+		));
+
+		$this->actAs('writer');
+		$state = Email::getState();
+		$result = (new EmailController())->import(['emails' => ['new' => [
+			'blobId' => $blob->id,
+			'mailboxIds' => [$this->inboxId => true],
+			'keywords' => ['$seen' => true],
+			'receivedAt' => '2026-12-01T09:30:00Z',
+		]]])->getArrayCopy();
+		$this->assertReplayComplete();
+
+		$this->assertNull($result['notCreated'], var_export($result['notCreated'], true));
+		$this->assertSame($state, $result['oldState']);
+		$this->assertNotSame($state, $result['newState']);
+
+		$created = $result['created']['new'];
+		$email = Email::findById($created['id']);
+		$this->assertSame('Imported', $email->subject);
+		$this->assertSame('community-email-message-' . $created['id'], $created['blobId']);
+		$this->assertSame((string) $email->threadId, $created['threadId']);
+		$this->assertSame(strlen(self::IMPORT_SOURCE), $created['size']);
+		$this->assertSame([(string) $this->inboxId => true], (array) $email->getMailboxIds());
+		$this->assertSame(['$seen'], array_keys((array) $email->getKeywords()));
+		Blob::delete(['id' => $blob->id]);
+	}
+
+	/**
+	 * Without UIDPLUS the new message can't be found, so it isn't added; a message that is too large isn't sent
+	 */
+	public function testImportNeedsUidPlusAndAcceptableSize(): void
+	{
+		$blob = $this->importBlob();
+		$params = ['emails' => ['new' => ['blobId' => $blob->id, 'mailboxIds' => [$this->inboxId => true]]]];
+		$this->actAs('writer');
+
+		$this->serve(fn() => [], 'IMAP4rev1');
+		$result = (new EmailController())->import($params)->getArrayCopy();
+		$this->assertReplayComplete();
+		$this->assertSetError($result, 'notCreated', 'new', 'serverFail');
+
+		$this->serve(fn() => [], 'IMAP4rev1 UIDPLUS APPENDLIMIT=10');
+		$result = (new EmailController())->import($params)->getArrayCopy();
+		$this->assertReplayComplete();
+		$this->assertSetError($result, 'notCreated', 'new', 'tooLarge');
+		Blob::delete(['id' => $blob->id]);
+	}
+
+	public static function invalidImports(): array
+	{
+		return [
+			'unknown blob' => [['blobId' => 'ffffffffffffffffffffffffffffffffffffffff'], 'blobId'],
+			'no blob' => [['blobId' => null], 'blobId'],
+			'no mailbox' => [['mailboxIds' => []], 'mailboxIds'],
+			'unknown mailbox' => [['mailboxIds' => [999999999 => true]], 'mailboxIds'],
+			'false in mailboxIds' => [['mailboxIds' => ['{inbox}' => false]], 'mailboxIds'],
+			'invalid keyword' => [['keywords' => ['a b' => true]], 'keywords'],
+			'invalid date' => [['receivedAt' => '1 December 2026'], 'receivedAt'],
+			'unknown property' => [['subject' => 'Hi'], 'subject'],
+		];
+	}
+
+	/**
+	 * Invalid imports are refused without connecting
+	 */
+	#[\PHPUnit\Framework\Attributes\DataProvider('invalidImports')]
+	public function testInvalidImport(array $import, string $property): void
+	{
+		$blob = $this->importBlob();
+		$import += ['blobId' => $blob->id, 'mailboxIds' => ['{inbox}' => true]];
+		if (is_array($import['mailboxIds']) && isset($import['mailboxIds']['{inbox}'])) {
+			$import['mailboxIds'] = [$this->inboxId => $import['mailboxIds']['{inbox}']];
+		}
+
+		$this->actAs('writer');
+		$result = (new EmailController())->import(['emails' => ['new' => $import]])->getArrayCopy();
+		$this->assertSetError($result, 'notCreated', 'new', 'invalidProperties');
+		$this->assertSame([$property], $result['notCreated']['new']->properties);
+		Blob::delete(['id' => $blob->id]);
+	}
+
+	/**
+	 * A reader may not import, a stranger doesn't learn that the mailbox exists, and a stranger can't import a message
+	 * of an account they can't read by its blob ID into their own account. Nothing connects.
+	 */
+	public function testImportPermissions(): void
+	{
+		$blob = $this->importBlob();
+		$import = ['blobId' => $blob->id, 'mailboxIds' => [$this->inboxId => true]];
+
+		$this->actAs('reader');
+		$this->assertSetError((new EmailController())->import(['emails' => ['new' => $import]])->getArrayCopy(), 'notCreated', 'new', 'forbidden');
+
+		$this->actAs('stranger');
+		$result = (new EmailController())->import(['emails' => ['new' => $import]])->getArrayCopy();
+		$this->assertSetError($result, 'notCreated', 'new', 'invalidProperties');
+		$this->assertSame(['mailboxIds'], $result['notCreated']['new']->properties);
+
+		// the stranger's own account
+		$account = new EmailAccount();
+		$account->setValues(['userId' => self::$users['stranger']->id, 'host' => '127.0.0.1', 'port' => 1, 'username' => 'stranger',
+			'password' => 'secret', 'smtpHost' => '127.0.0.1', 'smtpPort' => 1]);
+		$this->assertTrue($account->save(), $account->getValidationErrorsAsString());
+		try {
+			go()->getDbConnection()->insert('email_mailbox', ['emailAccountId' => $account->id, 'name' => 'INBOX', 'imapName' => 'INBOX', 'role' => 'inbox'])->execute();
+			$strangerInbox = (int) go()->getDbConnection()->getPDO()->lastInsertId();
+
+			$result = (new EmailController())->import(['emails' => ['new' => [
+				'blobId' => 'community-email-message-' . $this->emails['first'],
+				'mailboxIds' => [$strangerInbox => true],
+			]]])->getArrayCopy();
+			$this->assertSetError($result, 'notCreated', 'new', 'invalidProperties');
+			$this->assertSame(['blobId'], $result['notCreated']['new']->properties);
+		} finally {
+			$this->actAs('admin');
+			EmailAccount::delete(['id' => $account->id]);
+			Blob::delete(['id' => $blob->id]);
+		}
 	}
 }

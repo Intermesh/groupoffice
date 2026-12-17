@@ -3,6 +3,7 @@
 namespace go\modules\community\email\write;
 
 use go\core\db\Query;
+use go\core\fs\Blob;
 use go\core\ErrorHandler;
 use go\core\imap\Connection;
 use go\core\imap\ConnectionLostException;
@@ -11,6 +12,7 @@ use go\core\imap\ReadTimeoutException;
 use go\core\jmap\SetError;
 use go\modules\community\email\model\EmailAccount;
 use go\modules\community\email\sync\EmailIndex;
+use go\modules\community\email\sync\MailboxSync;
 
 /**
  * Changes the messages of one e-mail account on the IMAP server, and then the index
@@ -350,6 +352,101 @@ final class EmailWriter
 			}
 		}
 		return $errors;
+	}
+
+	/**
+	 * Add a message to the server and the index, for Email/import
+	 *
+	 * It's appended to the first mailbox and then copied to the others. The server must report the UID of the new
+	 * message (UIDPLUS), otherwise it isn't appended: without it the message can't be returned. On Gmail the message
+	 * also appears in "All Mail"; the sync finds it there by its X-GM-MSGID and adds that location to the same e-mail.
+	 *
+	 * @param Blob $blob The message source (RFC 5322)
+	 * @param int[] $mailboxIds Mailboxes of the account, at least one
+	 * @param string[] $keywords Valid keywords, eg. "$seen"
+	 * @return int|SetError The ID of the new e-mail
+	 * @throws \Exception When the connection is lost
+	 */
+	public function import(Blob $blob, array $mailboxIds, array $keywords, \DateTimeInterface $receivedAt): int|SetError
+	{
+		$imapNames = $this->findImapNames();
+		$mailboxId = (int) array_shift($mailboxIds);
+		if (!isset($imapNames[$mailboxId])) {
+			return new SetError('invalidProperties', "Unknown mailbox", ['mailboxIds']);
+		}
+
+		$connection = $this->connection();
+		if (!$connection->hasCapability('UIDPLUS')) {
+			return new SetError('serverFail', "The mail server doesn't report the UID of an added message (UIDPLUS)");
+		}
+		$limit = self::appendLimit($connection);
+		if (isset($limit) && $blob->size > $limit) {
+			return new SetError('tooLarge', "The message is larger than the mail server accepts: " . $limit . " bytes");
+		}
+
+		$imap = ImapMailbox::forName($connection, $imapNames[$mailboxId]);
+		$flags = array_map(fn(string $keyword) => EmailIndex::keywordToFlag($keyword), $keywords);
+		$uid = false;
+		$fp = fopen($blob->path(), 'r');
+		if ($fp === false) {
+			return new SetError('serverFail', "The message couldn't be read");
+		}
+		try {
+			$this->run(function () use ($imap, $fp, $flags, $receivedAt, &$uid) {
+				$uid = $imap->appendMessage($fp, $flags, $receivedAt);
+				return $uid !== false;
+			});
+		} finally {
+			fclose($fp);
+		}
+		if ($uid === false) {
+			return new SetError('serverFail', "The mail server refused the message");
+		}
+		if ($uid === true) {
+			// added, but without a UID: the sync will find it
+			$this->syncNeeded = true;
+			return new SetError('serverFail', "The message was added, but the mail server didn't report its UID. It appears after the next sync.");
+		}
+
+		$message = null;
+		$this->run(function () use ($imap, $uid, &$message) {
+			$messages = $imap->getMessagesUnsorted([$uid], MailboxSync::FETCH_PROPERTIES);
+			$message = array_values($messages)[0] ?? null;
+			return isset($message);
+		});
+		if (!isset($message)) {
+			$this->syncNeeded = true;
+			return new SetError('serverFail', "The message was added, but couldn't be read back. It appears after the next sync.");
+		}
+		$emailId = $this->index->addMessage($mailboxId, $message);
+		$this->index->mailboxChanged($mailboxId);
+		// the counts of the mailbox come from the server
+		$this->syncNeeded = true;
+
+		if ($mailboxIds) {
+			$all = array_merge([$mailboxId], $mailboxIds);
+			sort($all);
+			$errors = $this->setMailboxes([$emailId => $all]);
+			if (isset($errors[$emailId])) {
+				// the message exists, only not in every mailbox: the client sees its mailboxes in the changes
+				ErrorHandler::log("Copying imported message " . $emailId . " to its other mailboxes failed: " . $errors[$emailId]->description);
+			}
+		}
+
+		return $emailId;
+	}
+
+	/**
+	 * The largest message the server accepts (APPENDLIMIT, RFC 7889), or null when it doesn't tell
+	 */
+	private static function appendLimit(Connection $connection): ?int
+	{
+		foreach ($connection->getCapabilities() as $capability) {
+			if (preg_match('/^APPENDLIMIT=(\d+)$/i', $capability, $matches)) {
+				return (int) $matches[1];
+			}
+		}
+		return null;
 	}
 
 	/**
