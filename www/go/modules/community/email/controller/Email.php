@@ -23,7 +23,8 @@ use go\modules\community\email\write\InvalidPatch;
 /**
  * The JMAP methods of messages (RFC 8621)
  *
- * Reading needs read permission on the e-mail account of the message, changing it write permission. The body is read
+ * Reading needs read permission on the e-mail account of the message. Flagging and marking as read need "Delegated",
+ * other changes "Use account", as in the old e-mail module ({@see model\EmailAccount::LEVEL_USE}). The body is read
  * from the IMAP server, see {@see get()}; the other properties come from the index. Changes go to the IMAP server
  * first, see {@see set()}.
  *
@@ -192,7 +193,8 @@ class Email extends EntityController
 		$keywords = [];
 		$mailboxIds = [];
 		foreach ($p['update'] as $id => $patch) {
-			$email = $this->findWritableEmail((string) $id, $error);
+			// keywords need "Delegated", the rest is checked below
+			$email = $this->findWritableEmail((string) $id, $error, model\EmailAccount::LEVEL_DELEGATED);
 			if (!$email) {
 				$result['notUpdated'][$id] = $error;
 				continue;
@@ -205,6 +207,12 @@ class Email extends EntityController
 				$newMailboxIds = $mailboxesPatch ? $this->applyMailboxIdsPatch($email, $mailboxesPatch) : null;
 				if (!isset($newKeywords) && !isset($newMailboxIds)) {
 					$result['updated'][$id] = null;
+					continue;
+				}
+				// moving and marking as unread need "Use account", as in the old e-mail module
+				$markUnread = isset($newKeywords) && !in_array('$seen', $newKeywords) && array_key_exists('$seen', (array) $email->getKeywords());
+				if ((isset($newMailboxIds) || $markUnread) && !$email->hasPermissionLevel(model\EmailAccount::LEVEL_USE)) {
+					$result['notUpdated'][$id] = new SetError('forbidden', go()->t("Permission denied"));
 					continue;
 				}
 				if (isset($newKeywords)) {
@@ -308,7 +316,7 @@ class Email extends EntityController
 			try {
 				[$account, $mailboxIds, $keywords, $receivedAt] = $this->validImport($import);
 				// before the blob: a routed blob ID connects to the mail server of its message
-				if (!$account->hasPermissionLevel(Acl::LEVEL_WRITE)) {
+				if (!$account->hasPermissionLevel(model\EmailAccount::LEVEL_USE)) {
 					$result['notCreated'][$clientId] = new SetError('forbidden', go()->t("Permission denied"));
 					continue;
 				}
@@ -429,16 +437,17 @@ class Email extends EntityController
 	 * Find an e-mail that the user may change
 	 *
 	 * @param SetError|null $error The error when it's not found: "notFound" without read permission, so it doesn't tell
-	 *   that the e-mail exists, "forbidden" with read permission only
+	 *   that the e-mail exists, "forbidden" below the level
+	 * @param int $level {@see model\EmailAccount::LEVEL_DELEGATED} or {@see model\EmailAccount::LEVEL_USE}
 	 */
-	private function findWritableEmail(string $id, ?SetError &$error): ?model\Email
+	private function findWritableEmail(string $id, ?SetError &$error, int $level = model\EmailAccount::LEVEL_USE): ?model\Email
 	{
 		$email = ctype_digit($id) ? model\Email::findById($id) : null;
 		if (!$email || !$email->hasPermissionLevel(Acl::LEVEL_READ)) {
 			$error = new SetError('notFound');
 			return null;
 		}
-		if (!$email->hasPermissionLevel(Acl::LEVEL_WRITE)) {
+		if (!$email->hasPermissionLevel($level)) {
 			$error = new SetError('forbidden', go()->t("Permission denied"));
 			return null;
 		}

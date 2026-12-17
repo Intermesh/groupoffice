@@ -17,7 +17,8 @@ use go\modules\community\email\write\MailboxWriter;
 /**
  * The JMAP methods of mailboxes (RFC 8621)
  *
- * Reading needs read permission on the e-mail account of the mailbox, changing it write permission.
+ * Reading needs read permission on the e-mail account of the mailbox, changing it "Use account"
+ * ({@see model\EmailAccount::LEVEL_USE}).
  *
  * @extends EntityController<model\Mailbox>
  */
@@ -154,7 +155,7 @@ class Mailbox extends EntityController
 					$result['notCreated'][$clientId] = new SetError('invalidProperties', "An emailAccountId or parentId is required", ['emailAccountId']);
 					continue;
 				}
-				if (!$account->hasPermissionLevel(Acl::LEVEL_WRITE)) {
+				if (!$account->hasPermissionLevel(model\EmailAccount::LEVEL_USE)) {
 					$result['notCreated'][$clientId] = new SetError('forbidden', go()->t("Permission denied"));
 					continue;
 				}
@@ -266,7 +267,7 @@ class Mailbox extends EntityController
 	 * Find a mailbox that the user may change
 	 *
 	 * @param SetError|null $error "notFound" without read permission, so it doesn't tell that the mailbox exists,
-	 *   "forbidden" with read permission only
+	 *   "forbidden" below "Use account"
 	 */
 	private function findWritableMailbox(string $id, ?SetError &$error): ?model\Mailbox
 	{
@@ -275,7 +276,7 @@ class Mailbox extends EntityController
 			$error = new SetError('notFound');
 			return null;
 		}
-		if (!$mailbox->hasPermissionLevel(Acl::LEVEL_WRITE)) {
+		if (!$mailbox->hasPermissionLevel(model\EmailAccount::LEVEL_USE)) {
 			$error = new SetError('forbidden', go()->t("Permission denied"));
 			return null;
 		}

@@ -676,4 +676,60 @@ class EmailWriterTest extends TestCase
 			Blob::delete(['id' => $blob->id]);
 		}
 	}
+
+	/**
+	 * "Delegated" may flag and mark as read, as in the old e-mail module, but not mark as unread, move or delete. The
+	 * refused changes don't connect.
+	 */
+	public function testDelegateMayOnlyFlagAndMarkAsRead(): void
+	{
+		$this->serve(fn() => array_merge(
+			$this->select('INBOX'),
+			$this->command('UID STORE 5 +FLAGS.SILENT (\\Flagged \\Seen)'),
+		));
+
+		$this->actAs('delegate');
+		$result = $this->set([
+			'update' => [
+				$this->emails['first'] => ['keywords/$seen' => true, 'keywords/$flagged' => true],
+				$this->emails['second'] => ['keywords/$seen' => null],
+				$this->emails['both'] => ['mailboxIds' => [$this->archiveId => true]],
+			],
+			'destroy' => [(string) $this->emails['both']],
+		]);
+		$this->assertReplayComplete();
+
+		$this->assertArrayHasKey($this->emails['first'], $result['updated']);
+		$this->assertSetError($result, 'notUpdated', (string) $this->emails['second'], 'forbidden');
+		$this->assertSetError($result, 'notUpdated', (string) $this->emails['both'], 'forbidden');
+		$this->assertSetError($result, 'notDestroyed', (string) $this->emails['both'], 'forbidden');
+
+		$rights = Mailbox::findById($this->inboxId)->getMyRights();
+		$this->assertTrue($rights['maySetKeywords']);
+		$this->assertFalse($rights['mayRemoveItems']);
+		$this->assertFalse($rights['maySubmit']);
+	}
+
+	/**
+	 * "Use account" may move and mark as unread, as in the old e-mail module
+	 */
+	public function testUserMayMoveAndMarkAsUnread(): void
+	{
+		$this->serve(fn() => array_merge(
+			$this->select('INBOX'),
+			$this->command('UID STORE 6 -FLAGS.SILENT (\\Seen)'),
+			$this->command('UID MOVE 5 "Archive"', "* OK [COPYUID 1 5 20] Moved\r\n* 1 EXPUNGE\r\n"),
+		));
+
+		$this->actAs('user');
+		$result = $this->set(['update' => [
+			$this->emails['second'] => ['keywords/$seen' => null],
+			$this->emails['first'] => ['mailboxIds' => [$this->archiveId => true]],
+		]]);
+		$this->assertReplayComplete();
+
+		$this->assertNull($result['notUpdated'], var_export($result['notUpdated'], true));
+		$this->assertSame([], $this->keywords('second'));
+		$this->assertTrue(Mailbox::findById($this->inboxId)->getMyRights()['maySubmit']);
+	}
 }

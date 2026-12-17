@@ -23,8 +23,8 @@ trait AccountFixtureTrait
 	private static $authState;
 
 	/**
-	 * @var array<string, User> By role: "owner" (manage), "writer" (write), "reader" (read), "stranger" (no access)
-	 *   and "changer" (write and the "Change accounts" right)
+	 * @var array<string, User> By role: "owner" (manage), "writer" (write), "user" ("Use account"), "delegate"
+	 *   ("Delegated"), "reader" (read), "stranger" (no access) and "changer" (write and the "Change accounts" right)
 	 */
 	private static array $users = [];
 
@@ -35,6 +35,8 @@ trait AccountFixtureTrait
 	private const ACCOUNT_LEVELS = [
 		'owner' => Acl::LEVEL_MANAGE,
 		'writer' => Acl::LEVEL_WRITE,
+		'user' => EmailAccount::LEVEL_USE,
+		'delegate' => EmailAccount::LEVEL_DELEGATED,
 		'reader' => Acl::LEVEL_READ,
 		'stranger' => null,
 		'changer' => Acl::LEVEL_WRITE,

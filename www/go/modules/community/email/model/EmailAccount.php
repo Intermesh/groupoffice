@@ -33,6 +33,19 @@ use go\modules\community\oauth2client\model\Oauth2Client;
 class EmailAccount extends AclOwnerEntity
 {
 	/**
+	 * "Delegated" of the old e-mail module: may flag messages and mark them as read
+	 *
+	 * The old and new module share the ACL of the account, so they use the same levels.
+	 */
+	const LEVEL_DELEGATED = 15;
+
+	/**
+	 * "Use account": may send, save drafts, mark as unread, move and delete messages and manage mailboxes. Changing the
+	 * settings of the account and its identities needs write permission.
+	 */
+	const LEVEL_USE = Acl::LEVEL_CREATE;
+
+	/**
 	 * The API properties that only users with the "Change accounts" right may change, like in the old module
 	 */
 	const SERVER_PROPERTIES = [

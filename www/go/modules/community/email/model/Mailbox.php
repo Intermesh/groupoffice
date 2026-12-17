@@ -117,23 +117,28 @@ class Mailbox extends AclItemEntity
 	/**
 	 * What the user may do in the mailbox (RFC 8621), from the permission on the e-mail account
 	 *
-	 * Read permission only allows reading. The rights of the IMAP user on a shared folder aren't taken into account yet.
+	 * Read permission only allows reading, "Delegated" also setting keywords and marking as read, "Use account" the rest,
+	 * as in the old e-mail module ({@see EmailAccount::LEVEL_USE}). The rights of the IMAP user on a shared folder aren't
+	 * taken into account yet.
 	 *
 	 * @return array<string, bool>
 	 */
 	public function getMyRights(): array
 	{
-		$write = $this->getPermissionLevel() >= Acl::LEVEL_WRITE;
+		$level = $this->getPermissionLevel();
+		$use = $level >= EmailAccount::LEVEL_USE;
+		$delegated = $level >= EmailAccount::LEVEL_DELEGATED;
 		return [
 			'mayReadItems' => !$this->noSelect,
-			'mayAddItems' => $write && !$this->noSelect,
-			'mayRemoveItems' => $write && !$this->noSelect,
-			'maySetSeen' => $write && !$this->noSelect,
-			'maySetKeywords' => $write && !$this->noSelect,
-			'mayCreateChild' => $write,
-			'mayRename' => $write && $this->role === null,
-			'mayDelete' => $write && $this->role === null,
-			'maySubmit' => $write,
+			'mayAddItems' => $use && !$this->noSelect,
+			'mayRemoveItems' => $use && !$this->noSelect,
+			// marking as unread needs "Use account"
+			'maySetSeen' => $delegated && !$this->noSelect,
+			'maySetKeywords' => $delegated && !$this->noSelect,
+			'mayCreateChild' => $use,
+			'mayRename' => $use && $this->role === null,
+			'mayDelete' => $use && $this->role === null,
+			'maySubmit' => $use,
 		];
 	}
 

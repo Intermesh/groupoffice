@@ -147,7 +147,8 @@ class MailboxWriterTest extends TestCase
 			$this->create('Projects/Clients/Sub'),
 		));
 
-		$this->actAs('writer');
+		// "Use account" is enough, as in the old e-mail module
+		$this->actAs('user');
 		$state = Mailbox::getState();
 		$result = $this->set(['create' => [
 			'clients' => ['name' => 'Clients', 'parentId' => (string) $this->mailboxes['Projects']],
@@ -316,7 +317,7 @@ class MailboxWriterTest extends TestCase
 	public function testPermissions(): void
 	{
 		$projects = (string) $this->mailboxes['Projects'];
-		foreach (['reader' => ['forbidden', 'forbidden'], 'stranger' => ['invalidProperties', 'notFound']] as $role => [$createError, $error]) {
+		foreach (['delegate' => ['forbidden', 'forbidden'], 'reader' => ['forbidden', 'forbidden'], 'stranger' => ['invalidProperties', 'notFound']] as $role => [$createError, $error]) {
 			$this->actAs($role);
 			$result = $this->set([
 				'create' => [
