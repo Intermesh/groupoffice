@@ -219,8 +219,41 @@ class File extends FileSystemObject {
 	public function putContents($data, int $flags = 0, $context = null) {
 		
 		$this->create();
+
+		self::breakHardLink($this->path);
 		
 		return file_put_contents($this->path, $data, $flags, $context);
+	}
+
+	/**
+	 * Give a file with more than one hard link a copy of its own, so a write to it leaves the other links as they are
+	 *
+	 * The files module links its files into the blob store, see GO\Files\Cron\PrehashJob. A blob's content must stay
+	 * equal to its hash, so call this before writing into an existing file instead of replacing it. Nothing happens to a
+	 * file with one link or to a path that doesn't exist.
+	 *
+	 * @param string $path
+	 * @return void
+	 * @throws Exception When the copy can't be made
+	 */
+	public static function breakHardLink(string $path): void
+	{
+		clearstatcache(true, $path);
+		$stat = is_file($path) ? stat($path) : false;
+		if ($stat === false || $stat['nlink'] < 2) {
+			return;
+		}
+
+		// In the same folder, so the rename replaces the file in one step
+		$tmp = dirname($path) . DIRECTORY_SEPARATOR . '.go-unlink-' . bin2hex(random_bytes(8)) . '.tmp';
+		if (!copy($path, $tmp)) {
+			throw new Exception("Could not copy '" . $path . "' to break its hard link");
+		}
+		chmod($tmp, $stat['mode'] & 0777);
+		if (!rename($tmp, $path)) {
+			unlink($tmp);
+			throw new Exception("Could not replace '" . $path . "' to break its hard link");
+		}
 	}
 
   /**
