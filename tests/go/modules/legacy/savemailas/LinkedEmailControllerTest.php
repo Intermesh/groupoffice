@@ -9,6 +9,7 @@ use go\core\model\Acl;
 use go\core\model\User;
 use go\modules\community\addressbook\model\AddressBook;
 use go\modules\community\addressbook\model\Contact;
+use go\modules\community\files\service\FilesService;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -84,5 +85,25 @@ class LinkedEmailControllerTest extends TestCase
 			'mailbox' => 'INBOX',
 			'uid' => 1
 		]);
+	}
+
+	/**
+	 * A saved e-mail is only shown to a user who may read the file
+	 */
+	public function testLoadFileNeedsReadPermission(): void
+	{
+		$folder = FilesService::system()->entityFolder($this->contact);
+		try {
+			$file = FilesService::system()->add($folder->id, "Subject: Private\r\n\r\nPrivate", 'private.eml');
+
+			go()->setAuthState(new TemporaryState($this->user->id));
+			\GO::session()->setCurrentUser($this->user->id);
+
+			$this->expectException(\go\core\exception\Forbidden::class);
+			(new \ReflectionMethod(LinkedEmailController::class, 'actionLoadFile'))->invoke(new LinkedEmailController(), ['id' => $file->id]);
+		} finally {
+			go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
+			FilesService::system()->deleteFolders([$folder->id]);
+		}
 	}
 }
