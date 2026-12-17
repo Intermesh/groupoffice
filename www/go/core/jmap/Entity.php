@@ -878,41 +878,40 @@ abstract class Entity  extends OrmEntity {
   /**
    * Find's JMAP entities that have the given table name mapped
    *
+   * The entity class it's called on is left out.
+   *
    * @param string $tableName
    * @return array[] [['cls'=>'jmap\Entity', 'paths' => 'contactId']]
    */
 	protected static function findEntitiesByTable(string $tableName): array
 	{
-		$cacheKey = "findEntitiesByTable-" . $tableName;
-		$cached = go()->getCache()->get($cacheKey);
-		if(isset($cached)) {
-			return $cached;
+		// The cache holds every entity, because the result depends on the class it's called on
+		$cacheKey = "findEntitiesByTable-all-" . $tableName;
+		$result = go()->getCache()->get($cacheKey);
+		if(!isset($result)) {
+			$cf = new ClassFinder();
+			$allEntities = $cf->findByParent(Entity::class);
+
+			$mapped = array_map(function($e) use ($tableName) {
+				$paths = $e::getMapping()->hasTable($tableName);
+				return [
+					'cls' => $e,
+					'paths' => $paths
+				];
+
+			}, $allEntities);
+
+			$result = array_filter($mapped, function($m) {
+				return !empty($m['paths']);
+			});
+
+			go()->getCache()->set($cacheKey, $result);
 		}
 
-		$cf = new ClassFinder();
-		$allEntities = $cf->findByParent(Entity::class);
-
 		//don't find the entity itself
-    $allEntities = array_filter($allEntities, function($e) {
-			return $e != static::class;
+		return array_filter($result, function($m) {
+			return $m['cls'] != static::class;
 		});
-
-		$mapped = array_map(function($e) use ($tableName) {
-			$paths = $e::getMapping()->hasTable($tableName);
-			return [
-				'cls' => $e,
-				'paths' => $paths
-			];
-
-		}, $allEntities);
-
-		$result = array_filter($mapped, function($m) {
-			return !empty($m['paths']);
-		});
-
-		go()->getCache()->set($cacheKey, $result);
-
-		return $result;
 	}
 
 	public function jsonSerialize() : mixed
