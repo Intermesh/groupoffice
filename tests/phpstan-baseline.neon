@@ -9197,24 +9197,6 @@ parameters:
 			path: ../www/go/modules/community/tasks/model/UserSettings.php
 
 		-
-			message: '#^Access to an undefined property GO\\Files\\Model\\File\:\:\$isNew\.$#'
-			identifier: property.notFound
-			count: 1
-			path: ../www/go/modules/community/wopi/controller/Wopi.php
-
-		-
-			message: '#^Access to an undefined property GO\\Files\\Model\\File\:\:\$version\.$#'
-			identifier: property.notFound
-			count: 4
-			path: ../www/go/modules/community/wopi/controller/Wopi.php
-
-		-
-			message: '#^Property GO\\Files\\Model\\File\:\:\$locked_user_id \(int\) does not accept string\|null\.$#'
-			identifier: assign.propertyType
-			count: 1
-			path: ../www/go/modules/community/wopi/controller/Wopi.php
-
-		-
 			message: '#^Method go\\modules\\community\\wopi\\filehandler\\Collabora\:\:getName\(\) should return string but returns go\\modules\\community\\wopi\\model\\Service\.$#'
 			identifier: return.type
 			count: 1
