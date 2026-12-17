@@ -17,6 +17,7 @@ use go\modules\community\email\body\EmailBodyReader;
 use go\modules\community\email\model;
 use go\modules\community\email\sync\AccountSync;
 use go\modules\community\email\sync\EmailIndex;
+use go\modules\community\email\write\DraftBuilder;
 use go\modules\community\email\write\EmailWriter;
 use go\modules\community\email\write\InvalidPatch;
 
@@ -144,7 +145,9 @@ class Email extends EntityController
 	 * An update may change "keywords" and "mailboxIds", as a whole or per item ("keywords/$seen", "mailboxIds/12"). The
 	 * other properties of an Email can't be changed (RFC 8621). The keywords are changed before the mailboxes, see
 	 * {@see EmailWriter::setMailboxes()} for moving. Destroying deletes the message for good, see
-	 * {@see EmailWriter::destroy()}: a client moves it to the trash with an update. Creating isn't supported yet.
+	 * {@see EmailWriter::destroy()}: a client moves it to the trash with an update. Creating makes a message, like a
+	 * draft, from the properties a composer gives, see {@see DraftBuilder}, and adds it to its mailboxes as Email/import
+	 * does.
 	 *
 	 * The changes are made on the IMAP server, then in the index, see {@see EmailWriter}. IMAP isn't transactional, so
 	 * an update that the server refused gets an error of its own, and the others are done. It doesn't hold the lock
@@ -174,9 +177,12 @@ class Email extends EntityController
 			'notDestroyed' => null,
 		]);
 
-		foreach (array_keys($p['create']) as $clientId) {
-			$result['notCreated'][$clientId] = new SetError('forbidden', "Creating messages isn't supported yet");
-		}
+		// new messages, like drafts
+		$createWriters = [];
+		[$result['created'], $result['notCreated']] = $this->addMessages($p['create'], DraftBuilder::PROPERTIES,
+			fn(array $email) => DraftBuilder::build(array_intersect_key($email, array_flip(DraftBuilder::PROPERTIES))),
+			$createWriters);
+
 		// account ID => e-mail IDs
 		$destroy = [];
 		foreach ($p['destroy'] as $id) {
@@ -276,6 +282,14 @@ class Email extends EntityController
 			}
 		}
 
+		foreach ($createWriters as $accountId => $writer) {
+			$writer->close();
+			$indexes[] = $writer->getIndex();
+			if ($writer->syncNeeded) {
+				AccountSync::requestSync(model\EmailAccount::findById($accountId), 0);
+			}
+		}
+
 		[$result['oldState'], $result['newState']] = EmailIndex::flushWithStates($indexes, fn() => $this->getState());
 
 		return $result;
@@ -309,50 +323,14 @@ class Email extends EntityController
 
 		$result = new ArrayObject(['accountId' => $accountId, 'created' => null, 'notCreated' => null]);
 
-		/** @var array<int, EmailWriter> $writers By account ID */
 		$writers = [];
-		foreach ($emails as $clientId => $import) {
-			$import = (array) $import;
-			try {
-				[$account, $mailboxIds, $keywords, $receivedAt] = $this->validImport($import);
-				// before the blob: a routed blob ID connects to the mail server of its message
-				if (!$account->hasPermissionLevel(model\EmailAccount::LEVEL_USE)) {
-					$result['notCreated'][$clientId] = new SetError('forbidden', go()->t("Permission denied"));
-					continue;
-				}
-				$blob = is_string($import['blobId'] ?? null) ? Blob::findById($import['blobId']) : null;
-				if (!$blob instanceof Blob) {
-					throw new InvalidPatch("Unknown blob", ['blobId']);
-				}
-			} catch (InvalidPatch $e) {
-				$result['notCreated'][$clientId] = new SetError('invalidProperties', $e->getMessage(), $e->properties);
-				continue;
-			} catch (\Throwable $e) {
-				// eg. the mail server of a message in a routed blob ID can't be reached
-				ErrorHandler::logException($e, "Reading the blob of an imported message failed");
-				$result['notCreated'][$clientId] = new SetError('serverFail', "The message couldn't be read");
-				continue;
+		[$result['created'], $result['notCreated']] = $this->addMessages($emails, ['blobId'], function (array $import): Blob {
+			$blob = is_string($import['blobId'] ?? null) ? Blob::findById($import['blobId']) : null;
+			if (!$blob instanceof Blob) {
+				throw new InvalidPatch("Unknown blob", ['blobId']);
 			}
-
-			$writer = $writers[$account->id] ??= new EmailWriter($account);
-			try {
-				$emailId = $writer->import($blob, $mailboxIds, $keywords, $receivedAt);
-			} catch (\Throwable $e) {
-				ErrorHandler::logException($e, "Importing a message into e-mail account " . $account->id . " failed");
-				$emailId = new SetError('serverFail', "The mail server couldn't be reached");
-			}
-			if ($emailId instanceof SetError) {
-				$result['notCreated'][$clientId] = $emailId;
-				continue;
-			}
-			$email = model\Email::findById($emailId);
-			$result['created'][$clientId] = [
-				'id' => (string) $emailId,
-				'blobId' => $email->getBlobId(),
-				'threadId' => (string) $email->threadId,
-				'size' => (int) $email->size,
-			];
-		}
+			return $blob;
+		}, $writers);
 
 		foreach ($writers as $accountId => $writer) {
 			$writer->close();
@@ -369,29 +347,87 @@ class Email extends EntityController
 	}
 
 	/**
-	 * The values of an EmailImport object
+	 * Add messages to mailboxes on the IMAP server and to the index, for Email/import and Email/set create
 	 *
-	 * A mailbox or blob that the user may not read is reported as unknown, so it doesn't tell that it exists.
+	 * The mailboxes must be of one account per message, on which the user has "Use account". The permission is checked
+	 * before the source is made: a routed blob ID connects to the mail server of its message.
 	 *
-	 * @param array<string, mixed> $import
+	 * @param array<string, mixed> $messages By creation ID: mailboxIds, keywords, receivedAt and $properties
+	 * @param string[] $properties The other properties a message may have
+	 * @param \Closure(array<string, mixed>): Blob $source The MIME source of a message
+	 * @param array<int, EmailWriter> $writers By account ID. The caller closes them and writes the index changes.
+	 * @return array{array<string, array>|null, array<string, SetError>|null} created and notCreated
+	 */
+	private function addMessages(array $messages, array $properties, \Closure $source, array &$writers): array
+	{
+		$created = null;
+		$notCreated = null;
+		foreach ($messages as $clientId => $message) {
+			$message = (array) $message;
+			try {
+				[$account, $mailboxIds, $keywords, $receivedAt] = $this->validMessage($message, $properties);
+				if (!$account->hasPermissionLevel(model\EmailAccount::LEVEL_USE)) {
+					$notCreated[$clientId] = new SetError('forbidden', go()->t("Permission denied"));
+					continue;
+				}
+				$blob = $source($message);
+			} catch (InvalidPatch $e) {
+				$notCreated[$clientId] = new SetError('invalidProperties', $e->getMessage(), $e->properties);
+				continue;
+			} catch (\Throwable $e) {
+				// eg. the mail server of a message in a routed blob ID can't be reached
+				ErrorHandler::logException($e, "Making the source of a new message failed");
+				$notCreated[$clientId] = new SetError('serverFail', "The message couldn't be made");
+				continue;
+			}
+
+			$writer = $writers[(int) $account->id] ??= new EmailWriter($account);
+			try {
+				$emailId = $writer->import($blob, $mailboxIds, $keywords, $receivedAt);
+			} catch (\Throwable $e) {
+				ErrorHandler::logException($e, "Adding a message to e-mail account " . $account->id . " failed");
+				$emailId = new SetError('serverFail', "The mail server couldn't be reached");
+			}
+			if ($emailId instanceof SetError) {
+				$notCreated[$clientId] = $emailId;
+				continue;
+			}
+			$email = model\Email::findById($emailId);
+			$created[$clientId] = [
+				'id' => (string) $emailId,
+				'blobId' => $email->getBlobId(),
+				'threadId' => (string) $email->threadId,
+				'size' => (int) $email->size,
+			];
+		}
+		return [$created, $notCreated];
+	}
+
+	/**
+	 * The mailboxIds, keywords and receivedAt of a new message, from Email/import or Email/set create
+	 *
+	 * A mailbox that the user may not read is reported as unknown, so it doesn't tell that it exists.
+	 *
+	 * @param array<string, mixed> $message
+	 * @param string[] $properties The other properties the message may have
 	 * @return array{model\EmailAccount, int[], string[], \DateTimeInterface}
 	 * @throws InvalidPatch
 	 */
-	private function validImport(array $import): array
+	private function validMessage(array $message, array $properties): array
 	{
-		$invalid = array_values(array_diff(array_keys($import), ['blobId', 'mailboxIds', 'keywords', 'receivedAt']));
+		$invalid = array_values(array_diff(array_keys($message), array_merge(['mailboxIds', 'keywords', 'receivedAt'], $properties)));
 		if ($invalid) {
 			throw new InvalidPatch("Unknown properties", $invalid);
 		}
 
 		$mailboxIds = [];
-		foreach ((array) ($import['mailboxIds'] ?? []) as $mailboxId => $set) {
+		foreach ((array) ($message['mailboxIds'] ?? []) as $mailboxId => $set) {
 			if ($set !== true || !ctype_digit((string) $mailboxId)) {
 				throw new InvalidPatch("mailboxIds must have mailbox IDs with the value true", ['mailboxIds']);
 			}
 			$mailboxIds[] = (int) $mailboxId;
 		}
-		if (!$mailboxIds || (!is_array($import['mailboxIds']) && !is_object($import['mailboxIds']))) {
+		if (!$mailboxIds || (!is_array($message['mailboxIds']) && !is_object($message['mailboxIds']))) {
 			throw new InvalidPatch("A message must be in at least one mailbox", ['mailboxIds']);
 		}
 		$mailboxIds = array_values(array_unique($mailboxIds));
@@ -405,11 +441,11 @@ class Email extends EntityController
 		}
 
 		$keywords = [];
-		if (isset($import['keywords'])) {
-			if (!is_array($import['keywords']) && !is_object($import['keywords'])) {
+		if (isset($message['keywords'])) {
+			if (!is_array($message['keywords']) && !is_object($message['keywords'])) {
 				throw new InvalidPatch("keywords must be an object", ['keywords']);
 			}
-			foreach ((array) $import['keywords'] as $keyword => $set) {
+			foreach ((array) $message['keywords'] as $keyword => $set) {
 				if ($set !== true) {
 					throw new InvalidPatch("The value of a keyword must be true", ['keywords']);
 				}
@@ -418,13 +454,13 @@ class Email extends EntityController
 		}
 
 		$receivedAt = new DateTime();
-		if (isset($import['receivedAt'])) {
+		if (isset($message['receivedAt'])) {
 			// a UTCDate (RFC 8620), also with fractions of a second like JavaScript's toISOString() gives
-			if (!is_string($import['receivedAt']) || !preg_match('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z\z/', $import['receivedAt'])) {
+			if (!is_string($message['receivedAt']) || !preg_match('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z\z/', $message['receivedAt'])) {
 				throw new InvalidPatch("receivedAt must be a UTCDate like 2026-12-17T10:00:00Z", ['receivedAt']);
 			}
 			try {
-				$receivedAt = new DateTime($import['receivedAt']);
+				$receivedAt = new DateTime($message['receivedAt']);
 			} catch (\Exception $e) {
 				throw new InvalidPatch("receivedAt must be a UTCDate like 2026-12-17T10:00:00Z", ['receivedAt']);
 			}

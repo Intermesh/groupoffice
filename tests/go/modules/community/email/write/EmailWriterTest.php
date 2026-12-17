@@ -531,17 +531,19 @@ class EmailWriterTest extends TestCase
 	}
 
 	/**
-	 * The commands of the APPEND of {@see IMPORT_SOURCE} and the FETCH of the new message, UID 9
+	 * The commands of the APPEND of a message, {@see IMPORT_SOURCE} by default, and the FETCH of the new message, UID 9
+	 *
+	 * The FETCH gives the headers of {@see IMPORT_SOURCE}, so the new message has the subject "Imported".
 	 */
-	private function append(string $flags, string $date): array
+	private function append(string $flags, string $date, string $source = self::IMPORT_SOURCE): array
 	{
 		$tag = 'A' . ++$this->tag;
 		$headers = "Subject: Imported\r\nFrom: bob@example.com\r\nMessage-ID: <imported@example.com>\r\n\r\n";
 		return array_merge(
-			[['C', "$tag APPEND \"INBOX\" ($flags) \"$date\" {" . strlen(self::IMPORT_SOURCE) . "}\r\n"], ['S', "+ Ready for literal data\r\n"],
-				['C', self::IMPORT_SOURCE . "\r\n"], ['S', "$tag OK [APPENDUID 1 9] Append completed.\r\n"]],
+			[['C', "$tag APPEND \"INBOX\" ($flags) \"$date\" {" . strlen($source) . "}\r\n"], ['S', "+ Ready for literal data\r\n"],
+				['C', $source . "\r\n"], ['S', "$tag OK [APPENDUID 1 9] Append completed.\r\n"]],
 			$this->command('UID FETCH 9 (FLAGS INTERNALDATE RFC822.SIZE BODYSTRUCTURE BODY.PEEK[HEADER.FIELDS (SUBJECT FROM DATE TO CC BCC REPLY-TO MESSAGE-ID REFERENCES IN-REPLY-TO)])',
-				"* 4 FETCH (UID 9 FLAGS ($flags) INTERNALDATE \"$date\" RFC822.SIZE " . strlen(self::IMPORT_SOURCE) .
+				"* 4 FETCH (UID 9 FLAGS ($flags) INTERNALDATE \"$date\" RFC822.SIZE " . strlen($source) .
 				" BODYSTRUCTURE (\"TEXT\" \"PLAIN\" (\"CHARSET\" \"utf-8\") NIL NIL \"7BIT\" 7 1 NIL NIL NIL NIL)" .
 				" BODY[HEADER.FIELDS (SUBJECT FROM DATE TO CC BCC REPLY-TO MESSAGE-ID REFERENCES IN-REPLY-TO)] {" . strlen($headers) . "}\r\n" . $headers . ")\r\n"),
 		);
@@ -579,6 +581,72 @@ class EmailWriterTest extends TestCase
 		$this->assertSame([(string) $this->inboxId => true], (array) $email->getMailboxIds());
 		$this->assertSame(['$seen'], array_keys((array) $email->getKeywords()));
 		Blob::delete(['id' => $blob->id]);
+	}
+
+	/**
+	 * Email/set create makes the source of a draft and adds it like Email/import does
+	 */
+	public function testCreateDraft(): void
+	{
+		$draft = [
+			'from' => [['name' => 'Writer', 'email' => 'writer@example.com']],
+			'to' => [['email' => 'bob@example.com']],
+			'bcc' => [['email' => 'hidden@example.com']],
+			'subject' => 'Draft',
+			'sentAt' => '2026-12-01T10:30:00+01:00',
+			'messageId' => ['draft@example.com'],
+			'textBody' => [['partId' => 't', 'type' => 'text/plain']],
+			'bodyValues' => ['t' => ['value' => 'Hello Bob']],
+		];
+		// the same properties give the same source
+		$expected = DraftBuilder::build($draft);
+		$source = $expected->getFile()->getContents();
+		Blob::delete(['id' => $expected->id]);
+		$this->assertStringContainsString("Bcc: hidden@example.com\r\n", $source);
+
+		$this->serve(fn() => array_merge(
+			$this->select('INBOX'),
+			$this->append('\\Seen \\Draft', '01-Dec-2026 09:30:00 +0000', $source),
+		));
+
+		$this->actAs('user');
+		$result = $this->set(['create' => ['d1' => $draft + [
+			'mailboxIds' => [$this->inboxId => true],
+			'keywords' => ['$seen' => true, '$draft' => true],
+			'receivedAt' => '2026-12-01T09:30:00Z',
+		]]]);
+		$this->assertReplayComplete();
+
+		$this->assertNull($result['notCreated'], var_export($result['notCreated'], true));
+		$this->assertNotSame($result['oldState'], $result['newState']);
+		$email = Email::findById($result['created']['d1']['id']);
+		$this->assertSame([(string) $this->inboxId => true], (array) $email->getMailboxIds());
+		$this->assertSame(['$draft', '$seen'], array_keys((array) $email->getKeywords()));
+	}
+
+	/**
+	 * Only "Use account" may create a message, an invalid one is refused, and neither connects
+	 */
+	public function testCreatePermissionsAndInvalidDraft(): void
+	{
+		$draft = [
+			'from' => [['email' => 'writer@example.com']],
+			'mailboxIds' => [$this->inboxId => true],
+			'keywords' => ['$draft' => true],
+		];
+
+		$this->actAs('delegate');
+		$this->assertSetError($this->set(['create' => ['d1' => $draft]]), 'notCreated', 'd1', 'forbidden');
+
+		$this->actAs('stranger');
+		$result = $this->set(['create' => ['d1' => $draft]]);
+		$this->assertSetError($result, 'notCreated', 'd1', 'invalidProperties');
+		$this->assertSame(['mailboxIds'], $result['notCreated']['d1']->properties);
+
+		$this->actAs('user');
+		$result = $this->set(['create' => ['d1' => ['subject' => "Hi\r\nBcc: evil@example.com", 'bodyStructure' => []] + $draft]]);
+		$this->assertSetError($result, 'notCreated', 'd1', 'invalidProperties');
+		$this->assertSame(['bodyStructure'], $result['notCreated']['d1']->properties);
 	}
 
 	/**
