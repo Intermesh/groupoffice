@@ -223,10 +223,12 @@ class ConnectionSessionTest extends TestCase
 		$debugger = go()->getDebugger();
 		$enabled = $debugger->enabled;
 		$debugger->enable(false);
+		// only the entries of this test: those of other tests may hold objects that var_export() can't handle
+		$before = count($debugger->getEntries());
 		try {
 			$connection = $this->connect([['C', "A1 LOGIN \"user\" {12}\r\n"], ['S', "+ OK\r\n"], ['C', "pä\"ss\\wörd\r\n"], ['S', "A1 OK Logged in\r\n"]]);
 			$this->assertTrue($connection->authenticate('user', 'pä"ss\\wörd'));
-			$entries = var_export($debugger->getEntries(), true);
+			$entries = var_export(array_slice($debugger->getEntries(), $before), true);
 		} finally {
 			$debugger->enabled = $enabled;
 		}

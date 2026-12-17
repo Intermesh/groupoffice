@@ -94,9 +94,11 @@ class ConnectionTest extends TestCase
 		$debugger = go()->getDebugger();
 		$enabled = $debugger->enabled;
 		$debugger->enable(false);
+		// only the entries of this test: those of other tests may hold objects that var_export() can't handle
+		$before = count($debugger->getEntries());
 		try {
 			$this->connection->sendCommand('LOGIN "user" "s3cret"');
-			$entries = var_export($debugger->getEntries(), true);
+			$entries = var_export(array_slice($debugger->getEntries(), $before), true);
 		} finally {
 			$debugger->enabled = $enabled;
 		}
@@ -111,12 +113,13 @@ class ConnectionTest extends TestCase
 		$enabled = $debugger->enabled;
 		$debugger->enable(false);
 		$credentials = base64_encode("user=user\x01auth=Bearer s3cret-token\x01\x01");
+		$before = count($debugger->getEntries());
 		try {
 			$this->connection->authenticateXOAuth2('user', 's3cret-token');
 		} catch (\Exception) {
 			// there is no server that answers
 		} finally {
-			$entries = var_export($debugger->getEntries(), true);
+			$entries = var_export(array_slice($debugger->getEntries(), $before), true);
 			$debugger->enabled = $enabled;
 		}
 		$this->assertStringContainsString("A1 AUTHENTICATE XOAUTH2 ***", $entries);
