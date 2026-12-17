@@ -1755,13 +1755,19 @@ abstract class Property extends Model {
 	 */
 	private function checkBlobReferences(string $tableName, array $record, ?string $propertyName = null): bool
 	{
-		if (empty(go()->getUserId()) || $this instanceof Blob) {
+		if ($this instanceof Blob) {
 			return true;
 		}
 
 		foreach (Blob::getReferences() as $ref) {
 			if ($ref['table'] !== $tableName || empty($record[$ref['column']])) {
 				continue;
+			}
+
+			// Ask for the user only now. Loading the token saves it (Token::activity()), and asking for the user during that
+			// save would load the token again without end.
+			if (empty(go()->getUserId())) {
+				return true;
 			}
 
 			$blob = Blob::findById($record[$ref['column']]);
