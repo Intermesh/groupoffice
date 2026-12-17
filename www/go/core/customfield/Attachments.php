@@ -4,6 +4,7 @@ namespace go\core\customfield;
 
 use Exception;
 use go\core\db\Criteria;
+use go\core\db\Table;
 use go\core\orm\CustomFieldsModel;
 use go\core\orm\Filters;
 use go\core\orm\Query;
@@ -46,7 +47,16 @@ final class Attachments extends MultiSelect
 		   CONSTRAINT `" . $multiSelectTableName . "_ibfk_2` FOREIGN KEY (`blobId`) REFERENCES `core_blob` (`id`) ON DELETE CASCADE
 		) ENGINE=InnoDB;";
 
-		return go()->getDbConnection()->query($sql);
+		$result = go()->getDbConnection()->query($sql);
+		Table::getInstance('core_blob')->clearReferencesCache();
+		return $result;
+	}
+
+	public function onFieldDelete(): bool
+	{
+		$success = parent::onFieldDelete();
+		Table::getInstance('core_blob')->clearReferencesCache();
+		return $success;
 	}
 
 	public function beforeSave($value, CustomFieldsModel $model, $entity, &$record): bool
