@@ -151,7 +151,16 @@ class GarbageCollection extends CronJob
 			)->execute();
 		}
 
-		go()->getDbConnection()->delete('core_change', (new Query)->where('createdAt', '<', $date))->execute();
+		// In chunks, so pushes of changes don't wait for one long delete. With millions of changes, like the e-mail module
+		// can have, one delete of a day took seconds. The oldest changes come first in the primary key, so each chunk
+		// stops at the first rows that it may delete.
+		// The delete method of the connection builds a DELETE with USING, which can't have a LIMIT.
+		$chunkSize = 1000;
+		$stmt = go()->getDbConnection()->getPDO()->prepare("DELETE FROM core_change WHERE createdAt < ? ORDER BY id LIMIT " . $chunkSize);
+		$before = (clone $date)->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d H:i:s');
+		do {
+			$stmt->execute([$before]);
+		} while ($stmt->rowCount() === $chunkSize);
 		go()->debug("Done");
 	}
 
