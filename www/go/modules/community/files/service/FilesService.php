@@ -154,6 +154,16 @@ abstract class FilesService
 	abstract public function ensureFolder(string $path, ?int $aclId = null): FolderInfo;
 
 	/**
+	 * Pick up the files and folders that were put in a folder on disk, outside GroupOffice, like icons that a module
+	 * installs. The new files module keeps no files on disk: there this does nothing.
+	 *
+	 * As the current user, the user must be able to read the folder.
+	 *
+	 * @param int $folderId
+	 */
+	abstract public function syncFolder(int $folderId): void;
+
+	/**
 	 * The content of a file, for small files that a module reads, like a vCard
 	 *
 	 * Use blob() for files that are sent or downloaded.

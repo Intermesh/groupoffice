@@ -212,6 +212,20 @@ class LegacyFilesServiceTest extends TestCase
 	}
 
 	/**
+	 * A file that was put in the folder on disk is picked up
+	 */
+	public function testSyncFolder(): void
+	{
+		$file = $this->file('existing.txt');
+		$path = \GO::config()->file_storage_path . FilesService::system()->folderPath($file->folderId);
+		file_put_contents($path . '/ondisk.txt', 'put there');
+
+		$this->assertNull(FilesService::system()->findFileInFolder($file->folderId, 'ondisk.txt'));
+		FilesService::system()->syncFolder($file->folderId);
+		$this->assertSame('put there', FilesService::system()->contents(FilesService::system()->findFileInFolder($file->folderId, 'ondisk.txt')->id));
+	}
+
+	/**
 	 * Deleting moves the file to the trash
 	 */
 	public function testDeleteMovesToTrash(): void
