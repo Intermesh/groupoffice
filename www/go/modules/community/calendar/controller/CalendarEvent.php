@@ -406,18 +406,14 @@ class CalendarEvent extends EntityController {
 	 * @apiParam string number Number of the message part with the ICS data
 	 * @apiParam string encoding Encoding of the message part
 	 * @apiResponse {success: bool, data: CalendarEvent} The event. It is not saved, unless it was already in a calendar the user can read.
-	 * @apiPermission Checked in ActiveRecord::findByPk(): read permission on the folder of the file, or on the e-mail account. The event is parsed but not saved.
+	 * @apiPermission Checked in FilesService::contents() and ActiveRecord::findByPk(): read permission on the folder of the file, or on the e-mail account. The event is parsed but not saved.
 	 * @param array $params
 	 * @return array
 	 */
 	public function loadICS( array $params) :array
 	{
 		if(!empty($params['fileId'])) {
-			$file = \GO\Files\Model\File::model()->findByPk($params['fileId']);
-			if(!$file) {
-				throw new \go\core\exception\NotFound();
-			}
-			$data = $file->fsFile->getContents();
+			$data = \go\modules\community\files\service\FilesService::get()->contents((int) $params['fileId']);
 		} else {
 			$account = Account::model()->findByPk($params['account_id'] ?? 0);
 			if(!$account) {

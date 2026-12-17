@@ -6,6 +6,7 @@ namespace GO\Email\Model;
 use GO\Base\Fs\File;
 use go\core\ErrorHandler;
 use GO\Base\Util\StringHelper;
+use go\modules\community\files\service\FilesService;
 
 class SavedMessage extends ComposerMessage
 {
@@ -84,7 +85,11 @@ class SavedMessage extends ComposerMessage
 		}
 
 		if(!$isTempFile) {
-			$path = $this->findReadableMimeFilePath($path);
+			$mimeData = $this->readableFilesModuleContents($path);
+			if ($mimeData !== null) {
+				return $this->createFromMimeData($mimeData, $preserveHtmlStyle);
+			}
+			$path = $this->findReadableLinkedEmailPath($path);
 			(new \GO\Base\Fs\File(\GO::config()->file_storage_path . $path))->checkFileStoragePath();
 		}
 
@@ -92,21 +97,34 @@ class SavedMessage extends ComposerMessage
 	}
 
 	/**
-	 * Get the path of a MIME file in the file storage that the current user may read
+	 * The content of a file in the files module that the current user may read
+	 *
+	 * @param string $path Path in the files module
+	 * @return string|null Null when it isn't such a file, like a linked e-mail
+	 */
+	private function readableFilesModuleContents(string $path): ?string
+	{
+		if(!FilesService::isAvailable()) {
+			return null;
+		}
+
+		$files = FilesService::get();
+		try {
+			return $files->contents($files->findFileByPath($path)->id);
+		} catch(\go\core\exception\NotFound|\go\core\exception\Forbidden $e) {
+			return null;
+		}
+	}
+
+	/**
+	 * Get the path of a linked e-mail (savemailas module) that the current user may read
 	 *
 	 * @param string $path Relative path from file_storage_path
-	 * @return string The path of the file or linked e-mail, relative from file_storage_path
+	 * @return string The path of the linked e-mail, relative from file_storage_path
 	 * @throws \GO\Base\Exception\AccessDenied Also when the file doesn't exist, so it can't be used to find files
 	 */
-	private function findReadableMimeFilePath(string $path): string
+	private function findReadableLinkedEmailPath(string $path): string
 	{
-		if(\GO::modules()->isInstalled('files')) {
-			try {
-				return \GO\Files\Model\File::model()->findReadableByPath($path)->path;
-			} catch(\GO\Base\Exception\AccessDenied $e) {
-				// may be a linked e-mail
-			}
-		}
 
 		// The same message can be linked more than once with different permissions. findByAttribute() ignores them, so
 		// check every link.

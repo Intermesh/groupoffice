@@ -124,6 +124,46 @@ abstract class FilesService
 	abstract public function path(int $fileId): string;
 
 	/**
+	 * Find a folder by its path in the files module, like "addressbook/Customers"
+	 *
+	 * As the current user, the user must be able to read the folder.
+	 *
+	 * @param string $path
+	 * @return FolderInfo
+	 */
+	abstract public function findFolderByPath(string $path): FolderInfo;
+
+	/**
+	 * The path of a folder in the files module, as findFolderByPath() takes it
+	 *
+	 * @param int $folderId
+	 * @return string
+	 */
+	abstract public function folderPath(int $folderId): string;
+
+	/**
+	 * Get a folder by its path and create the missing folders of the path, like the root folder of a module
+	 *
+	 * As the current user, creating needs create permission on the deepest folder of the path that exists. Only
+	 * system() may give the folder an ACL.
+	 *
+	 * @param string $path Like "billing/product_images"
+	 * @param int|null $aclId The ACL that the folder must have
+	 * @return FolderInfo
+	 */
+	abstract public function ensureFolder(string $path, ?int $aclId = null): FolderInfo;
+
+	/**
+	 * The content of a file, for small files that a module reads, like a vCard
+	 *
+	 * Use blob() for files that are sent or downloaded.
+	 *
+	 * @param int $fileId
+	 * @return string
+	 */
+	abstract public function contents(int $fileId): string;
+
+	/**
 	 * The files in a folder, without the subfolders, sorted by name
 	 *
 	 * @param int $folderId
@@ -154,6 +194,18 @@ abstract class FilesService
 	 * @throws FileExists With {@see OnExists::Fail}
 	 */
 	abstract public function add(int $folderId, Blob|string|File $content, string $name, OnExists $onExists = OnExists::Rename): FileInfo;
+
+	/**
+	 * Replace the content of a file. The old content is kept as a version.
+	 *
+	 * As the current user, this needs write permission on the folder of the file.
+	 *
+	 * @param int $fileId
+	 * @param Blob|string|File $content The new content, which is copied
+	 * @return FileInfo
+	 * @throws FileLocked When another user has locked the file
+	 */
+	abstract public function replace(int $fileId, Blob|string|File $content): FileInfo;
 
 	/**
 	 * Move the files and folders of one folder into another, like when entities are merged

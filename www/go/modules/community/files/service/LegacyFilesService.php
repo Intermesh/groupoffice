@@ -329,38 +329,24 @@ class LegacyFilesService extends FilesService
 			throw new FileExists($name);
 		}
 
-		$tmp = \GO\Base\Fs\File::tempFile();
+		if ($existing) {
+			$this->checkLevel($folder, Acl::LEVEL_WRITE);
+			return $this->replaceFile($existing, $content);
+		}
+
+		$tmp = self::tempCopy($content);
 		$tmpPath = $tmp->path();
 		try {
-			if (is_string($content)) {
-				$tmp->putContents($content);
-			} else {
-				$source = $content instanceof Blob ? $content->getFile() : $content;
-				if (!copy($source->getPath(), $tmpPath)) {
-					throw new Exception("Could not copy the content of " . $name);
-				}
+			if ($this->checkPermissions && !$this->checkQuota(filesize($tmpPath))) {
+				throw new QuotaExceeded();
 			}
-
-			if ($existing) {
-				$this->checkLevel($folder, Acl::LEVEL_WRITE);
-				$file = self::withoutAcl(function() use ($existing, $tmp) {
-					if (!$existing->replace($tmp)) {
-						throw new Exception("Could not replace file " . $existing->id);
-					}
-					return $existing;
-				});
-			} else {
-				if ($this->checkPermissions && !$this->checkQuota(filesize($tmpPath))) {
-					throw new QuotaExceeded();
+			$file = self::withoutAcl(function() use ($folder, $tmp, $name) {
+				if (!$tmp->move($folder->fsFolder, $name, false, true)) {
+					throw new Exception("Could not move " . $name . " to folder " . $folder->id);
 				}
-				$file = self::withoutAcl(function() use ($folder, $tmp, $name) {
-					if (!$tmp->move($folder->fsFolder, $name, false, true)) {
-						throw new Exception("Could not move " . $name . " to folder " . $folder->id);
-					}
-					$tmp->setDefaultPermissions();
-					return $folder->addFile($tmp->name(), true);
-				});
-			}
+				$tmp->setDefaultPermissions();
+				return $folder->addFile($tmp->name(), true);
+			});
 		} finally {
 			if (is_file($tmpPath)) {
 				unlink($tmpPath);
@@ -368,6 +354,127 @@ class LegacyFilesService extends FilesService
 		}
 
 		return self::fileInfo($file);
+	}
+
+	/**
+	 * A temporary file with a copy of the content
+	 */
+	private static function tempCopy(Blob|string|File $content): \GO\Base\Fs\File
+	{
+		$tmp = \GO\Base\Fs\File::tempFile();
+		if (is_string($content)) {
+			$tmp->putContents($content);
+		} else {
+			$source = $content instanceof Blob ? $content->getFile() : $content;
+			if (!copy($source->getPath(), $tmp->path())) {
+				$tmp->delete();
+				throw new Exception("Could not copy the content of " . $source->getName());
+			}
+		}
+
+		return $tmp;
+	}
+
+	private function replaceFile(LegacyFile $file, Blob|string|File $content): FileInfo
+	{
+		$lockedBy = self::fileInfo($file)->lockedBy;
+		if ($lockedBy && $lockedBy != go()->getUserId()) {
+			throw new FileLocked($file->name);
+		}
+
+		$tmp = self::tempCopy($content);
+		// replace() moves the file and changes the path of $tmp to its new place
+		$tmpPath = $tmp->path();
+		try {
+			self::withoutAcl(function() use ($file, $tmp) {
+				// The lock is checked above with the user of this service. The model checks it with the user of the old
+				// session, which may be another user or none.
+				$lockedUserId = $file->locked_user_id;
+				$file->locked_user_id = 0;
+				try {
+					if (!$file->replace($tmp)) {
+						throw new Exception("Could not replace file " . $file->id);
+					}
+				} finally {
+					if ($lockedUserId) {
+						// replace() saved the file without the lock
+						$file->locked_user_id = $lockedUserId;
+						go()->getDbConnection()->update('fs_files', ['locked_user_id' => $lockedUserId], ['id' => $file->id])->execute();
+					}
+				}
+			});
+		} finally {
+			if (is_file($tmpPath)) {
+				unlink($tmpPath);
+			}
+		}
+
+		return self::fileInfo($file);
+	}
+
+	public function replace(int $fileId, Blob|string|File $content): FileInfo
+	{
+		return $this->replaceFile($this->findFile($fileId, Acl::LEVEL_WRITE), $content);
+	}
+
+	public function findFolderByPath(string $path): FolderInfo
+	{
+		$folder = $path === '' ? false : self::withoutAcl(fn() => LegacyFolder::model()->findByPath($path));
+		if (!$folder) {
+			throw new NotFound("Folder not found");
+		}
+		$this->checkLevel($folder, Acl::LEVEL_READ);
+
+		return self::folderInfo($folder);
+	}
+
+	public function folderPath(int $folderId): string
+	{
+		$folder = $this->findFolder($folderId, Acl::LEVEL_READ);
+
+		return (string) self::withoutAcl(fn() => $folder->path);
+	}
+
+	public function ensureFolder(string $path, ?int $aclId = null): FolderInfo
+	{
+		$parts = explode('/', trim($path, '/'));
+		foreach ($parts as $part) {
+			if (!\go\core\fs\FileSystemObject::isValidName($part) || $part === '.' || $part === '..') {
+				throw new \InvalidArgumentException("Invalid path");
+			}
+		}
+		$path = implode('/', $parts);
+		if ($aclId !== null && $this->checkPermissions) {
+			throw new \LogicException("Only the system may give a folder an ACL");
+		}
+
+		$folder = self::withoutAcl(fn() => LegacyFolder::model()->findByPath($path));
+		if (!$folder) {
+			if ($this->checkPermissions) {
+				$parent = self::withoutAcl(fn() => LegacyFolder::model()->findByPath($path, false, [], true));
+				if (!$parent) {
+					throw new Forbidden();
+				}
+				$this->checkLevel($parent, Acl::LEVEL_CREATE);
+			}
+			$folder = self::withoutAcl(fn() => LegacyFolder::model()->findByPath($path, true));
+		} else {
+			$this->checkLevel($folder, Acl::LEVEL_READ);
+		}
+
+		if ($aclId !== null && $folder->acl_id != $aclId) {
+			$folder->acl_id = $aclId;
+			self::withoutAcl(fn() => $folder->save(true));
+		}
+
+		return self::folderInfo($folder);
+	}
+
+	public function contents(int $fileId): string
+	{
+		$file = $this->findFile($fileId, Acl::LEVEL_READ);
+
+		return self::withoutAcl(fn() => $file->fsFile->getContents());
 	}
 
 	public function moveContents(int $fromFolderId, int $toFolderId): void

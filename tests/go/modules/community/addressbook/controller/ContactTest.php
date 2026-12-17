@@ -243,6 +243,29 @@ class ContactTest extends TestCase
 		(new Contact())->loadVCF(['fileId' => 999999999]);
 	}
 
+	public function testLoadVcfFromUnreadableFile(): void
+	{
+		go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
+		$noteBook = new \go\modules\community\notes\model\NoteBook();
+		$noteBook->name = uniqid('vcf');
+		$this->assertTrue($noteBook->save(), $noteBook->getValidationErrorsAsString());
+		try {
+			$files = \go\modules\community\files\service\FilesService::system();
+			$file = $files->add($files->entityFolder($noteBook)->id, "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Private\r\nN:Private;;;;\r\nEND:VCARD\r\n", 'private.vcf');
+
+			go()->setAuthState(new TemporaryState($this->attacker->id));
+			try {
+				(new Contact())->loadVCF(['fileId' => $file->id]);
+				$this->fail('Loaded a file the user may not read');
+			} catch (\go\core\exception\Forbidden $e) {
+				$this->assertStringNotContainsString('address book', $e->getMessage(), 'refused for the file, not for the address book');
+			}
+		} finally {
+			go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
+			\go\modules\community\notes\model\NoteBook::delete(['id' => $noteBook->id]);
+		}
+	}
+
 	public function testLoadVcfNeedsCreatePermissionOnTheDefaultAddressBook(): void
 	{
 		go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
