@@ -18,5 +18,8 @@
     "test": "npx tsc --noEmit",
     "prepare": "npm run build",
     "start": "npm run build:clean && concurrently --kill-others \"npm run start:esbuild\"  \"npm run start:sass\""
+  },
+  "dependencies": {
+    "dompurify": "^3.4.16"
   }
 }

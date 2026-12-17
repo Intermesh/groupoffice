@@ -29,3 +29,24 @@
 		}
 	}
 }
+
+#mail {
+	.email-body-frame {
+		border: 0;
+		width: 100%;
+		min-height: dp(120);
+		background: #fff;
+	}
+
+	.email-images-bar {
+		background: $colorBackgroundDarker;
+		gap: dp(8);
+	}
+
+	.email-attachments {
+		display: flex;
+		flex-wrap: wrap;
+		gap: dp(4);
+		padding: dp(8) dp(16);
+	}
+}

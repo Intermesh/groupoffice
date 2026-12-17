@@ -1,15 +1,17 @@
 import {comp, Component, E, EntityID, Format, h3, t, tbar, Toolbar} from "@intermesh/goui";
 import {Email, EmailAddress, emailDS, formatAddress, formatNames, mailboxDS, threadDS} from "./Index.js";
+import {MessageBody} from "./MessageBody.js";
 
 /**
- * What the index knows of a message: the headers, the mailboxes, the keywords and the thread
+ * A message: what the index knows of it (the headers, the mailboxes, the keywords and the thread), and its body and
+ * attachments from the IMAP server, see {@see MessageBody}
  *
- * The body isn't there yet: it comes from the IMAP server with Email/get of the body properties, in a later step.
- * Everything of the message is set as text, never as HTML.
+ * The headers are set as text, never as HTML.
  */
 export class EmailDetail extends Component {
 	public readonly toolbar: Toolbar;
 	private readonly content: Component;
+	private readonly body = new MessageBody();
 
 	constructor() {
 		super();
@@ -49,8 +51,9 @@ export class EmailDetail extends Component {
 				["In-Reply-To", (email.inReplyTo ?? []).join(" ")],
 				["ID", email.id + " / " + t("Thread") + " " + email.threadId]
 			]),
-			comp({cls: "pad", text: t("The body of the message isn't shown yet.")})
+			this.body
 		);
+		void this.body.load(email.id);
 
 		if (threadEmails.length) {
 			this.content.items.add(
