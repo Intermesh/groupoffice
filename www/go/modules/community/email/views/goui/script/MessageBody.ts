@@ -1,6 +1,6 @@
 import {btn, comp, Component, EntityID, Format, t, tbar} from "@intermesh/goui";
 import {client} from "@intermesh/groupoffice-core";
-import DOMPurify from "dompurify";
+import {escapeHtml, frameDocument, hasExternalContent, sanitizeHtml, textToHtml} from "./MessageHtml.js";
 
 interface EmailBodyPart {
 	partId: string,
@@ -22,24 +22,10 @@ interface EmailBodyValue {
  */
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
 
-// Its own instance, so the hooks don't change how the rest of GroupOffice sanitizes
-const purify = DOMPurify(window);
-purify.addHook("afterSanitizeAttributes", (node) => {
-	if (node.tagName === "A" || node.tagName === "AREA") {
-		// open links in a new window, without access to GroupOffice
-		node.setAttribute("target", "_blank");
-		node.setAttribute("rel", "noopener noreferrer");
-	}
-});
-
 /**
  * The body of a message and its attachments
  *
- * The message is shown in an iframe:
- * - the HTML is sanitized with DOMPurify. Its style elements are kept, as the frame keeps them away from GroupOffice;
- * - a Content Security Policy allows no scripts, frames, forms or plugins, and no images, styles and fonts from
- *   other servers until the user allows them: they can tell the sender that the message was read;
- * - links get target="_blank" and rel="noopener noreferrer", so they can't open in place of GroupOffice.
+ * The message is shown in an iframe, see {@see MessageHtml} for the sanitizer and the Content Security Policy.
  * The frame isn't sandboxed, like in the old e-mail module: Safari runs no event listeners (and observers) of this
  * page on a document sandboxed without "allow-scripts".
  * Text parts are escaped, never parsed as HTML.
@@ -122,7 +108,7 @@ export class MessageBody extends Component {
 			const email = response.list[0];
 			let html: string, style = "";
 			if (!email || !email.htmlBody) {
-				html = this.textToHtml(t("The message isn't on the mail server anymore."));
+				html = textToHtml(t("The message isn't on the mail server anymore."));
 			} else {
 				({html, style} = await this.buildHtml(email.htmlBody, email.attachments ?? [], email.bodyValues ?? {}));
 			}
@@ -140,7 +126,7 @@ export class MessageBody extends Component {
 				return;
 			}
 			console.error(e);
-			this.messageHtml = this.textToHtml(t("The message could not be loaded."));
+			this.messageHtml = textToHtml(t("The message could not be loaded."));
 		}
 		this.showMessage();
 	}
@@ -150,32 +136,23 @@ export class MessageBody extends Component {
 		for (const part of parts) {
 			const value = values[part.partId];
 			if (part.type === "text/html" && value) {
-				const doc = purify.sanitize(value.value, {
-					WHOLE_DOCUMENT: true,
-					RETURN_DOM: true,
-					FORBID_TAGS: ["form", "input", "button", "textarea", "select", "base", "meta", "link"]
-				});
-				// newsletters often have their styles in the head
-				doc?.querySelectorAll("style").forEach(el => {
-					style.push(el.textContent ?? "");
-					el.remove();
-				});
-				html.push(doc?.querySelector("body")?.innerHTML ?? "");
+				const sanitized = sanitizeHtml(value.value);
+				html.push(sanitized.html);
+				style.push(sanitized.style);
 			} else if (part.type.startsWith("text/") && value) {
-				html.push(this.textToHtml(value.value));
+				html.push(textToHtml(value.value));
 			} else if (part.type.startsWith("image/")) {
 				// an image between two text parts
-				html.push('<img src="cid:' + this.escape(part.partId) + '" data-part-id="' + this.escape(part.partId) + '">');
+				html.push('<img src="cid:' + escapeHtml(part.partId) + '" data-part-id="' + escapeHtml(part.partId) + '">');
 			}
 			if (value?.isTruncated) {
-				html.push(this.textToHtml(t("The message is too large to show completely.")));
+				html.push(textToHtml(t("The message is too large to show completely.")));
 			}
 		}
 
 		return {
 			html: await this.replaceCids(html.join(""), [...parts, ...attachments]),
-			// a style element can't contain its end tag, but its text is put in one again
-			style: style.join("\n").replace(/<\/style/gi, "<\\/style")
+			style: style.filter(s => s).join("\n")
 		};
 	}
 
@@ -200,46 +177,13 @@ export class MessageBody extends Component {
 		return doc.body.innerHTML;
 	}
 
-	private escape(text: string): string {
-		const div = document.createElement("div");
-		div.textContent = text;
-		return div.innerHTML.replace(/"/g, "&quot;");
-	}
-
-	private textToHtml(text: string): string {
-		return '<div class="text-part">' + this.escape(text) + '</div>';
-	}
-
-	/**
-	 * Whether the message loads something from another server, like images and styles. Links aren't loaded, so they
-	 * don't count.
-	 */
-	private hasExternalContent(): boolean {
-		const external = /(?:src|srcset|background|poster)\s*=\s*["']?\s*(?:https?:)?\/\/|url\(\s*["']?\s*(?:https?:)?\/\/|@import/i;
-		return external.test(this.messageHtml) || external.test(this.messageStyle);
-	}
-
-	private contentSecurityPolicy(): string {
-		const external = this.allowExternal ? " https: http:" : "";
-		return "default-src 'none'; script-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'; " +
-			"img-src blob: data:" + external + "; media-src blob: data:" + external + "; " +
-			"style-src 'unsafe-inline'" + external + "; font-src data:" + external;
-	}
-
 	private showMessage() {
-		this.imagesBar.hidden = this.allowExternal || !this.hasExternalContent();
+		this.imagesBar.hidden = this.allowExternal || !hasExternalContent(this.messageHtml, this.messageStyle);
 		this.resizeObserver?.disconnect();
 
 		const iframe = this.frame.el as HTMLIFrameElement;
 		iframe.onload = () => this.fitFrame(iframe);
-		// the CSP comes first, so it applies to all of the message
-		iframe.srcdoc = '<!DOCTYPE html><html><head>' +
-			'<meta http-equiv="Content-Security-Policy" content="' + this.contentSecurityPolicy() + '">' +
-			'<meta charset="utf-8"><base target="_blank">' +
-			'<style>body{margin:0;padding:16px;font-family:system-ui,sans-serif;font-size:14px;line-height:1.4;color:#000;background:#fff;overflow-wrap:anywhere}' +
-			'img{max-width:100%;height:auto}.text-part{white-space:pre-wrap}</style>' +
-			(this.messageStyle ? '<style>' + this.messageStyle + '</style>' : '') +
-			'</head><body>' + this.messageHtml + '</body></html>';
+		iframe.srcdoc = frameDocument(this.messageHtml, this.messageStyle, this.allowExternal);
 	}
 
 	/**
