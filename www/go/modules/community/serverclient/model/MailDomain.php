@@ -74,7 +74,7 @@ class MailDomain
 		}
 
 		$data[] = [
-			'MailBox/set',
+			'community/maildomains/Mailbox/set',
 			['create' => [
 				'mb' => [
 					'active' => true,
@@ -157,7 +157,7 @@ class MailDomain
 
 
 		$data = [
-			['MailBox/query',
+			['community/maildomains/Mailbox/query',
 				[
 					'filter' => ['username' => $username]
 				],
@@ -174,7 +174,7 @@ class MailDomain
 		}
 
 		$data = [
-			['MailBox/set',
+			['community/maildomains/Mailbox/set',
 				[
 					'update' => [
 						$mailboxId => [

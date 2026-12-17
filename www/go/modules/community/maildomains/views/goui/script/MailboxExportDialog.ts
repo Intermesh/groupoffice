@@ -41,7 +41,7 @@ export class MailboxExportDialog extends Window {
 					extension: "csv",
 					columns: cols
 				};
-				client.jmap("MailBox/export", params).then(async (response) => {
+				client.jmap("MaildomainsMailbox/export", params).then(async (response) => {
 					if(response.blobId) {
 						await client.downloadBlobId(response.blobId, response.blob.name);
 					} else {

@@ -1,6 +1,8 @@
 <?php
 namespace go\modules\community\maildomains\model;
 
+use go\core\jmap\Response;
+use go\core\jmap\Router;
 use go\core\orm\exception\SaveException;
 use go\modules\community\maildomains\Module;
 use PHPUnit\Framework\TestCase;
@@ -91,5 +93,28 @@ class MailboxTest extends TestCase
 
 		$this->assertSame("30d", $mailbox->autoExpunge);
 		$this->assertFalse($mailbox->fts);
+	}
+
+	/**
+	 * The serverclient module of other servers uses the module's route, which works with the old client name "MailBox"
+	 * and the new one. "MailBox" itself is gone, and must not reach the "Mailbox" of the e-mail module.
+	 */
+	public function testRoutes(): void
+	{
+		$mailbox = $this->createMailbox([]);
+		$filter = ['filter' => ['username' => $mailbox->username]];
+
+		ob_start();
+		(new Router())->run([
+			['community/maildomains/Mailbox/query', $filter, 'c1'],
+			['MaildomainsMailbox/query', $filter, 'c2'],
+			['MailBox/query', $filter, 'c3'],
+		], false);
+		ob_end_clean();
+		[$route, $clientName, $oldName] = array_slice(Response::get()->getData(), -3);
+
+		$this->assertSame([$mailbox->id], $route[1]['ids']);
+		$this->assertSame([$mailbox->id], $clientName[1]['ids']);
+		$this->assertSame('error', $oldName[0]);
 	}
 }

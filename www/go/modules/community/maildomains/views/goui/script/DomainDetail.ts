@@ -214,7 +214,7 @@ export class DomainDetail extends DetailPanel<MailDomain> {
 
 		mailboxTable.on("delete", async ({target}) => {
 			const ids = target.rowSelection!.getSelected().map(row => row.id);
-			await jmapds("MailBox")
+			await jmapds("MaildomainsMailbox")
 				.confirmDestroy(ids);
 		});
 
@@ -259,7 +259,7 @@ export class DomainDetail extends DetailPanel<MailDomain> {
 
 							const ids = mailboxTable.rowSelection!.getSelected().map(row =>row.record.id);
 
-							const result = await jmapds("MailBox")
+							const result = await jmapds("MaildomainsMailbox")
 								.confirmDestroy(ids);
 
 							if(result != false) {

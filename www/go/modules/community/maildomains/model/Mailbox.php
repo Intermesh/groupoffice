@@ -99,9 +99,14 @@ final class Mailbox extends AclItemEntity
 		return ['domainId' => 'id'];
 	}
 
+	/**
+	 * Not "Mailbox": that is the mailbox (folder) of the e-mail module, as RFC 8621 names it. It used to be
+	 * "MailBox". Other servers call it with the module's route "community/maildomains/Mailbox/<method>", which works with
+	 * both names.
+	 */
 	public static function getClientName(): string
 	{
-		return "MailBox";
+		return "MaildomainsMailbox";
 	}
 
 	/**

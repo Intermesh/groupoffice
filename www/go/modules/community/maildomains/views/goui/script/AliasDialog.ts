@@ -64,7 +64,7 @@ export class AliasDialog extends FormWindow {
 					list: table({
 						headers: false,
 						store: datasourcestore({
-							dataSource: jmapds("MailBox"),
+							dataSource: jmapds("MaildomainsMailbox"),
 							queryParams: {
 								limit: 50
 							},

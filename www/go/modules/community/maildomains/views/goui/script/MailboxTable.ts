@@ -5,7 +5,7 @@ import {MailboxDialog} from "./MailboxDialog.js";
 export class MailboxTable extends Table<DataSourceStore> {
 	constructor() {
 		const store = datasourcestore({
-			dataSource: jmapds("MailBox"),
+			dataSource: jmapds("MaildomainsMailbox"),
 			sort: [{property: "username", isAscending: true}],
 			relations: {
 				creator: {path: "createdBy", dataSource: principalDS},
@@ -110,7 +110,7 @@ export class MailboxTable extends Table<DataSourceStore> {
 						text: t("Delete"),
 						handler: async (btn) => {
 							const book = btn.parent!.dataSet.table.store.get(btn.parent!.dataSet.rowIndex)!;
-							jmapds("MailBox").confirmDestroy([book.id]);
+							jmapds("MaildomainsMailbox").confirmDestroy([book.id]);
 						}
 					})
 

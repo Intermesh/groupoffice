@@ -9,7 +9,7 @@ modules.register(  {
 	entities: [
 		"MailDomain",
 		"MailAlias",
-		"MailBox"
+		"MaildomainsMailbox"
 	],
 	panels: {
 		maildomains: {

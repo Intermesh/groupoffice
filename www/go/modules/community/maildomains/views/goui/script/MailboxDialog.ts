@@ -19,7 +19,7 @@ export class MailboxDialog extends FormWindow {
 	private domainFld: TextField;
 
 	constructor() {
-		super("MailBox");
+		super("MaildomainsMailbox");
 		this.title = t("Mailbox");
 
 		this.maximizable = false;
