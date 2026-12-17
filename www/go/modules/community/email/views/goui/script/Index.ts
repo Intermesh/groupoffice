@@ -46,7 +46,14 @@ export interface Mailbox extends AclItemEntity {
 	totalEmails: number,
 	unreadEmails: number,
 	totalThreads: number,
-	unreadThreads: number
+	unreadThreads: number,
+	myRights: {
+		mayReadItems: boolean,
+		mayAddItems: boolean,
+		mayRemoveItems: boolean,
+		maySetSeen: boolean,
+		maySetKeywords: boolean
+	}
 }
 
 export interface Email extends AclItemEntity {

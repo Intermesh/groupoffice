@@ -1,17 +1,25 @@
-import {comp, Component, E, EntityID, Format, h3, t, tbar, Toolbar} from "@intermesh/goui";
-import {Email, EmailAddress, emailDS, formatAddress, formatNames, mailboxDS, threadDS} from "./Index.js";
+import {btn, Button, comp, Component, E, EntityID, Format, h3, menu, Menu, t, tbar, Toolbar} from "@intermesh/goui";
+import {Email, EmailAddress, emailDS, formatAddress, formatNames, Mailbox, mailboxDS, threadDS} from "./Index.js";
 import {MessageBody} from "./MessageBody.js";
 
 /**
  * A message: what the index knows of it (the headers, the mailboxes, the keywords and the thread), and its body and
  * attachments from the IMAP server, see {@see MessageBody}
  *
- * The headers are set as text, never as HTML.
+ * The headers are set as text, never as HTML. A message is marked as read when it's opened.
  */
 export class EmailDetail extends Component {
 	public readonly toolbar: Toolbar;
 	private readonly content: Component;
 	private readonly body = new MessageBody();
+	private readonly seenButton: Button;
+	private readonly flagButton: Button;
+	private readonly moveMenu: Menu;
+	private readonly moveButton: Button;
+	private readonly deleteButton: Button;
+	private email?: Email;
+	/** The mailboxes of the account of the message, for moving it */
+	private accountMailboxes: Mailbox[] = [];
 
 	constructor() {
 		super();
@@ -19,17 +27,27 @@ export class EmailDetail extends Component {
 		this.width = 500;
 
 		this.items.add(
-			this.toolbar = tbar({cls: "border-bottom"}),
+			this.toolbar = tbar({cls: "border-bottom"},
+				this.seenButton = btn({icon: "mark_email_unread", disabled: true, handler: () => this.toggleKeyword("$seen")}),
+				this.flagButton = btn({icon: "flag", disabled: true, handler: () => this.toggleKeyword("$flagged")}),
+				this.moveButton = btn({icon: "drive_file_move", title: t("Move to"), disabled: true, menu: this.moveMenu = menu()}),
+				this.deleteButton = btn({icon: "delete", title: t("Delete"), disabled: true, handler: () => this.delete()}),
+				"->"
+			),
 			this.content = comp({cls: "pad scroll", flex: 1})
 		);
 	}
 
 	public async load(id: EntityID) {
 		const email = await emailDS.single(id);
-		const [mailboxes, thread] = await Promise.all([
+		const [mailboxes, thread, accountMailboxIds] = await Promise.all([
 			mailboxDS.get(Object.keys(email.mailboxIds)),
-			threadDS.single(email.threadId)
+			threadDS.single(email.threadId),
+			mailboxDS.query({filter: {emailAccountId: email.emailAccountId}} as any)
 		]);
+		this.email = email;
+		this.accountMailboxes = (await mailboxDS.get(accountMailboxIds.ids)).list;
+		this.updateActions(mailboxes.list);
 		const threadEmails = thread.emailIds.length > 1 ? (await emailDS.get(thread.emailIds)).list : [];
 
 		this.content.items.clear();
@@ -55,6 +73,10 @@ export class EmailDetail extends Component {
 		);
 		void this.body.load(email.id);
 
+		if (!email.keywords["$seen"] && !this.seenButton.disabled) {
+			void emailDS.update(email.id, {"keywords/$seen": true}).then(() => this.setKeyword("$seen", true));
+		}
+
 		if (threadEmails.length) {
 			this.content.items.add(
 				h3(t("Thread")),
@@ -63,6 +85,103 @@ export class EmailDetail extends Component {
 					formatNames(e.from) + ": " + (e.subject || t("No subject")) + (e.id == email.id ? " ◀" : "")
 				]))
 			);
+		}
+	}
+
+	/**
+	 * Enable the actions that the user may do on the message, and show its state
+	 */
+	private updateActions(mailboxes: Mailbox[]) {
+		const rights = mailboxes[0]?.myRights;
+		this.seenButton.disabled = !rights?.maySetSeen;
+		this.flagButton.disabled = !rights?.maySetKeywords;
+		this.deleteButton.disabled = !rights?.mayRemoveItems;
+		this.moveButton.disabled = !rights?.mayRemoveItems;
+		this.showKeywords();
+
+		this.moveMenu.items.clear();
+		for (const mailbox of this.accountMailboxes) {
+			if (mailbox.myRights.mayAddItems && !this.email!.mailboxIds[mailbox.id]) {
+				this.moveMenu.items.add(btn({
+					text: this.path(mailbox),
+					handler: () => this.moveTo(mailbox.id)
+				}));
+			}
+		}
+	}
+
+	/**
+	 * The name of a mailbox with the names of its parents, eg. "Projects / 2026"
+	 */
+	private path(mailbox: Mailbox): string {
+		const parent = mailbox.parentId ? this.accountMailboxes.find(m => m.id == mailbox.parentId) : undefined;
+		return parent ? this.path(parent) + " / " + mailbox.name : mailbox.name;
+	}
+
+	private showKeywords() {
+		const keywords = this.email?.keywords ?? {};
+		this.seenButton.icon = keywords["$seen"] ? "mark_email_unread" : "mark_email_read";
+		this.seenButton.title = keywords["$seen"] ? t("Mark as unread") : t("Mark as read");
+		this.flagButton.title = keywords["$flagged"] ? t("Remove flag") : t("Flag");
+		this.flagButton.el.classList.toggle("email-flagged", !!keywords["$flagged"]);
+	}
+
+	private setKeyword(keyword: string, value: boolean) {
+		if (!this.email) {
+			return;
+		}
+		const keywords = {...this.email.keywords};
+		if (value) {
+			keywords[keyword] = true;
+		} else {
+			delete keywords[keyword];
+		}
+		this.email.keywords = keywords;
+		this.showKeywords();
+	}
+
+	private async toggleKeyword(keyword: string) {
+		const email = this.email;
+		if (!email) {
+			return;
+		}
+		const value = !email.keywords[keyword];
+		await emailDS.update(email.id, {["keywords/" + keyword]: value ? true : null});
+		if (this.email === email) {
+			this.setKeyword(keyword, value);
+		}
+	}
+
+	private async moveTo(mailboxId: EntityID) {
+		const email = this.email;
+		if (!email) {
+			return;
+		}
+		await emailDS.update(email.id, {mailboxIds: {[mailboxId]: true}});
+		this.clear();
+	}
+
+	/**
+	 * Move the message to the trash, or delete it for good when it's in the trash already or there is no trash
+	 */
+	private async delete() {
+		const email = this.email;
+		if (!email) {
+			return;
+		}
+		const trash = this.accountMailboxes.find(m => m.role === "trash");
+		if (trash && !email.mailboxIds[trash.id]) {
+			await this.moveTo(trash.id);
+		} else if (await emailDS.confirmDestroy([email.id]) !== false) {
+			this.clear();
+		}
+	}
+
+	private clear() {
+		this.email = undefined;
+		this.content.items.clear();
+		for (const button of [this.seenButton, this.flagButton, this.moveButton, this.deleteButton]) {
+			button.disabled = true;
 		}
 	}
 
