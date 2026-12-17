@@ -842,7 +842,7 @@ class MimeDecode
 					}else
 					{
 						$attachment = Attachment::fromString ($part->body, $filename,$mime_type);
-						$this->attach($attachment);
+						$msg->attach($attachment);
 					}
 				}
 
