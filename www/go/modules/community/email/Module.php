@@ -4,6 +4,8 @@ namespace go\modules\community\email;
 
 use Exception;
 use go\core;
+use go\core\fs\Blob;
+use go\core\fs\File;
 use go\core\http\Request;
 use go\core\http\Response;
 use go\core\imap\SinglePart;
@@ -145,15 +147,6 @@ class Module extends core\Module
 	}
 
 	/**
-	 * Takes over the entity type of the e-mail accounts of the old module
-	 *
-	 * The old module registered the accounts as entity "Account". Its ID is kept, so the ACLs, links and the JMAP
-	 * change log of the accounts stay valid. Only the module, name and client name change. This must happen before
-	 * the entities of this module are registered, otherwise a new "EmailAccount" entity type would be created.
-	 *
-	 * @throws Exception
-	 */
-	/**
 	 * Download a part of a message, like an attachment or an inline image
 	 *
 	 * The blob ID is "community-email-part-<emailId>-<section>", see {@see EmailBodyReader::partBlobId()}. Parts
@@ -255,6 +248,98 @@ class Module extends core\Module
 	}
 
 	/**
+	 * Store a part of a message, like an attachment, as a blob
+	 *
+	 * Called by {@see Blob::findById()} for the blob ID "community-email-part-<emailId>-<section>", so a part can be
+	 * forwarded, imported or saved like any other blob.
+	 *
+	 * @param string $partId The IMAP section with "_" for ".", eg. "2_1"
+	 * @apiPermission Read permission on the e-mail account of the message, checked here
+	 * @throws Exception
+	 */
+	public function blobPart(string $emailId, string $partId): ?Blob
+	{
+		$section = EmailBodyReader::sectionOf($partId);
+		$email = isset($section) ? self::findReadableEmail($emailId) : null;
+		if (!$email) {
+			return null;
+		}
+
+		$reader = new EmailBodyReader();
+		try {
+			$part = $reader->findMessage($email)?->getStructure()?->getPart($section);
+			if (!$part instanceof SinglePart) {
+				return null;
+			}
+			return self::storeBlob(
+				fn($fp) => $part->getData(true, new Streamer($fp, $part->encoding)),
+				$part->getFilename() ?? ('part-' . $part->partNumber),
+				$part->getContentType()
+			);
+		} finally {
+			$reader->close();
+		}
+	}
+
+	/**
+	 * Store a whole message as a blob
+	 *
+	 * Called by {@see Blob::findById()} for the blob ID "community-email-message-<emailId>" ({@see model\Email::getBlobId()}).
+	 *
+	 * @apiPermission Read permission on the e-mail account of the message, checked here
+	 * @throws Exception
+	 */
+	public function blobMessage(string $emailId): ?Blob
+	{
+		$email = self::findReadableEmail($emailId);
+		if (!$email) {
+			return null;
+		}
+
+		$reader = new EmailBodyReader();
+		try {
+			$message = $reader->findMessage($email);
+			if (!$message) {
+				return null;
+			}
+			return self::storeBlob(fn($fp) => $message->getSource($fp), ($email->subject ?: 'message') . '.eml', 'message/rfc822');
+		} finally {
+			$reader->close();
+		}
+	}
+
+	/**
+	 * Store data as a blob, by way of a temporary file so a large attachment isn't held in memory
+	 *
+	 * A blob with the same content keeps its name and type: it may be someone else's.
+	 *
+	 * @param \Closure(resource): mixed $write Writes the data to the file pointer
+	 * @throws Exception
+	 */
+	private static function storeBlob(\Closure $write, string $name, string $type): ?Blob
+	{
+		$file = File::tempFile('tmp');
+		$fp = fopen($file->getPath(), 'w');
+		try {
+			$write($fp);
+		} finally {
+			fclose($fp);
+		}
+
+		try {
+			$blob = Blob::fromTmp($file);
+			$blob->name = mb_substr($name, 0, 255);
+			$blob->type = strlen($type) > 127 ? 'application/octet-stream' : $type;
+			return $blob->save() ? $blob : null;
+		} finally {
+			// an existing blob doesn't take the file
+			if ($file->exists()) {
+				$file->delete();
+			}
+		}
+	}
+
+	/**
 	 * The message, when the user may read its account. Download methods can be called by every user with any arguments.
 	 */
 	private static function findReadableEmail(string $emailId): ?model\Email
@@ -277,6 +362,15 @@ class Module extends core\Module
 		echo "Not found";
 	}
 
+	/**
+	 * Takes over the entity type of the e-mail accounts of the old module
+	 *
+	 * The old module registered the accounts as entity "Account". Its ID is kept, so the ACLs, links and the JMAP
+	 * change log of the accounts stay valid. Only the module, name and client name change. This must happen before
+	 * the entities of this module are registered, otherwise a new "EmailAccount" entity type would be created.
+	 *
+	 * @throws Exception
+	 */
 	public function registerEntities(): bool
 	{
 		self::adoptLegacyAccountEntityType($this->getModel(['id'])->id);

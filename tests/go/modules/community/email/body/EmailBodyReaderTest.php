@@ -13,6 +13,7 @@ use go\modules\community\email\AccountFixtureTrait;
 use go\modules\community\email\controller\Email as EmailController;
 use go\modules\community\email\Module;
 use go\modules\community\email\sync\EmailIndex;
+use go\core\fs\Blob;
 use PHPUnit\Framework\TestCase;
 
 require_once __DIR__ . '/../fixtures/AccountFixtureTrait.php';
@@ -236,5 +237,63 @@ class EmailBodyReaderTest extends TestCase
 		$result = (new EmailController())->get(['ids' => [$this->emailId], 'properties' => ['htmlBody', 'bodyValues'], 'fetchHTMLBodyValues' => true])->getArray();
 		$this->assertSame([], $result['list']);
 		$this->assertEquals([$this->emailId], $result['notFound']);
+	}
+
+	/**
+	 * A routed blob ID stores the part as a blob, so it can be forwarded, imported or saved like other blobs
+	 */
+	public function testBlobOfAPart(): void
+	{
+		$data = "%PDF-1.4 " . uniqid();
+		$this->serve(fn() => $this->command('UID FETCH 5 BODY.PEEK[2]', "* 1 FETCH (UID 5 BODY[2] " . self::literal(base64_encode($data) . "\r\n") . ")\r\n"));
+
+		$this->actAs('reader');
+		$blob = Blob::findById('community-email-part-' . $this->emailId . '-2');
+		$this->assertReplayComplete();
+
+		$this->assertInstanceOf(Blob::class, $blob);
+		$this->assertSame(sha1($data), $blob->id);
+		$this->assertSame($data, $blob->getFile()->getContents());
+		$this->assertSame('order.pdf', $blob->name);
+		$this->assertSame('application/pdf', $blob->type);
+		Blob::delete(['id' => $blob->id]);
+	}
+
+	public function testBlobOfAMessage(): void
+	{
+		$header = "Subject: Order " . uniqid() . "\r\n\r\n";
+		$this->serve(fn() => array_merge(
+			$this->command('UID FETCH 5 BODY.PEEK[HEADER]', "* 1 FETCH (UID 5 BODY[HEADER] " . self::literal($header) . ")\r\n"),
+			$this->command('UID FETCH 5 BODY.PEEK[TEXT]', "* 1 FETCH (UID 5 BODY[TEXT] " . self::literal("Hello\r\n") . ")\r\n"),
+		));
+
+		$this->actAs('reader');
+		$blob = Blob::findById('community-email-message-' . $this->emailId);
+		$this->assertReplayComplete();
+
+		$this->assertSame($header . "Hello\r\n", $blob->getFile()->getContents());
+		$this->assertSame('Order.eml', $blob->name);
+		$this->assertSame('message/rfc822', $blob->type);
+		Blob::delete(['id' => $blob->id]);
+	}
+
+	public static function strangerBlobs(): array
+	{
+		return [
+			'part' => ['community-email-part-{emailId}-2'],
+			'message' => ['community-email-message-{emailId}'],
+			'no section' => ['community-email-part-{emailId}'],
+			'bad section' => ['community-email-part-{emailId}-x'],
+		];
+	}
+
+	/**
+	 * A user without access to the account gets no blob, without a connection to the server
+	 */
+	#[\PHPUnit\Framework\Attributes\DataProvider('strangerBlobs')]
+	public function testStrangerGetsNoBlob(string $id): void
+	{
+		$this->actAs('stranger');
+		$this->assertNull(Blob::findById(str_replace('{emailId}', $this->emailId, $id)));
 	}
 }
