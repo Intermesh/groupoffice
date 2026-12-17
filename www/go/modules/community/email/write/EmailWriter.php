@@ -165,6 +165,10 @@ final class EmailWriter
 	 * Expunging needs UID EXPUNGE (UIDPLUS): a plain EXPUNGE would also remove the messages that another client marked
 	 * as deleted.
 	 *
+	 * A message isn't removed from a mailbox with the role "all", like Gmail's "All Mail": the server keeps every
+	 * message there, and an expunge from it would delete the message or archive it, depending on the Gmail settings. A
+	 * client that replaces mailboxIds with only the new mailbox, which leaves out "All Mail", moves the message.
+	 *
 	 * @param array<int, int[]> $mailboxIds The new mailbox IDs by e-mail ID: mailboxes of this account, not empty
 	 * @return array<int, SetError> The errors by e-mail ID. The e-mails without an error were changed.
 	 * @throws \Exception When the connection fails: then nothing was changed after that
@@ -174,6 +178,7 @@ final class EmailWriter
 		$errors = [];
 		$locations = $this->index->findLocations(array_keys($mailboxIds));
 		$imapNames = $this->findImapNames();
+		$allMailboxIds = $this->findMailboxIdsWithRole('all');
 
 		/** @var array<string, array{from: int, to: int, uids: array<int, int>}> $copies By "from-to", e-mail ID by UID */
 		$copies = [];
@@ -190,7 +195,7 @@ final class EmailWriter
 			$uids = array_column($locations[$emailId], 'uid', 'mailboxId');
 			$current = array_keys($uids);
 			$add = array_values(array_diff($target, $current));
-			$remove = array_values(array_diff($current, $target));
+			$remove = array_values(array_diff($current, $target, $allMailboxIds));
 
 			// a mailbox that it stays in is the best source of a copy
 			$source = array_values(array_intersect($current, $target))[0] ?? $current[0];
@@ -345,6 +350,17 @@ final class EmailWriter
 			}
 		}
 		return $errors;
+	}
+
+	/**
+	 * The mailboxes of the account with a role
+	 *
+	 * @return int[]
+	 */
+	private function findMailboxIdsWithRole(string $role): array
+	{
+		return array_map('intval', (new Query())->selectSingleValue('id')->from('email_mailbox')
+			->where(['emailAccountId' => $this->index->accountId, 'role' => $role])->all());
 	}
 
 	/**

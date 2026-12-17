@@ -491,4 +491,29 @@ class EmailWriterTest extends TestCase
 		$this->actAs('admin');
 		$this->assertNotNull(Email::findById($this->emails['first']));
 	}
+
+	/**
+	 * Gmail keeps every message in "All Mail": a client that replaces mailboxIds with the new mailbox moves the message,
+	 * it doesn't expunge it from "All Mail"
+	 */
+	public function testMoveLeavesAllMail(): void
+	{
+		$allMailId = $this->addMailbox('[Gmail]/All Mail', 'all');
+		$index = new EmailIndex((int) $this->account->id, (int) $this->account->getAclId());
+		$this->emails['gmail'] = $index->addMessage($this->inboxId, $this->message(8, [], 'gmail-8'));
+		$index->addMessage($allMailId, $this->message(20, [], 'gmail-8'));
+		$index->flush();
+
+		$this->serve(fn() => array_merge(
+			$this->select('INBOX'),
+			$this->command('UID MOVE 8 "Archive"', "* OK [COPYUID 1 8 30] Moved\r\n* 4 EXPUNGE\r\n"),
+		), 'IMAP4rev1 UIDPLUS MOVE X-GM-EXT-1');
+
+		$this->actAs('writer');
+		$result = $this->set(['update' => [$this->emails['gmail'] => ['mailboxIds' => [$this->archiveId => true]]]]);
+		$this->assertReplayComplete();
+
+		$this->assertArrayHasKey($this->emails['gmail'], $result['updated']);
+		$this->assertSame([$this->archiveId => 30, $allMailId => 20], $this->locations('gmail'));
+	}
 }
