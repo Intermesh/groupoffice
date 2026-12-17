@@ -113,11 +113,11 @@ class EmailWriterTest extends TestCase
 	 *
 	 * @param \Closure(): array $commands The commands after the login, see {@see command()}
 	 */
-	private function serve(\Closure $commands): void
+	private function serve(\Closure $commands, string $capabilities = 'IMAP4rev1 UIDPLUS MOVE'): void
 	{
 		$this->tag = 1;
 		$this->server = ReplayServer::forTranscript(array_merge(
-			[['S', self::GREETING], ['C', "A1 LOGIN \"owner\" \"imap-secret\"\r\n"], ['S', "A1 OK [CAPABILITY IMAP4rev1 UIDPLUS MOVE] Logged in\r\n"]],
+			[['S', self::GREETING], ['C', "A1 LOGIN \"owner\" \"imap-secret\"\r\n"], ['S', "A1 OK [CAPABILITY $capabilities] Logged in\r\n"]],
 			$commands(),
 			$this->command('LOGOUT', "* BYE Logging out\r\n"),
 		));
@@ -309,11 +309,15 @@ class EmailWriterTest extends TestCase
 		));
 
 		$this->actAs('writer');
+		$state = Email::getState();
 		$result = $this->set(['update' => [
 			$this->emails['first'] => ['mailboxIds/' . $this->archiveId => true],
 			$this->emails['both'] => ['mailboxIds/' . $this->inboxId => null],
 		]]);
 		$this->assertReplayComplete();
+		// the changes are written after the old state is taken, so a client misses none of them
+		$this->assertSame($state, $result['oldState']);
+		$this->assertNotSame($state, $result['newState']);
 
 		$this->assertNull($result['notUpdated'], var_export($result['notUpdated'], true));
 		$this->assertSame([$this->inboxId => 5, $this->archiveId => 12], $this->locations('first'));
@@ -332,9 +336,12 @@ class EmailWriterTest extends TestCase
 		go()->getDbConnection()->insert('email_account_sync', ['emailAccountId' => $this->account->id, 'status' => 'ok'])->execute();
 
 		$this->actAs('writer');
+		$state = Email::getState();
 		$result = $this->set(['update' => [$this->emails['first'] => ['mailboxIds' => [$this->archiveId => true]]]]);
 		$this->assertReplayComplete();
 
+		$this->assertSame($state, $result['oldState']);
+		$this->assertNotSame($state, $result['newState']);
 		$this->assertArrayHasKey($this->emails['first'], $result['updated']);
 		$this->assertNull(Email::findById($this->emails['first']));
 		$this->assertCount(1, (new \ReflectionProperty(PostResponseProcessor::class, 'tasks'))->getValue(PostResponseProcessor::get()));
@@ -394,5 +401,94 @@ class EmailWriterTest extends TestCase
 			\go\modules\community\email\model\EmailAccount::delete(['id' => $other->id]);
 		}
 		$this->assertSame([$this->inboxId => 5], $this->locations('first'));
+	}
+
+	public function testDestroyExpungesFromEveryMailbox(): void
+	{
+		$this->serve(fn() => array_merge(
+			$this->select('INBOX'),
+			$this->command('UID STORE 7 +FLAGS.SILENT (\Deleted)'),
+			$this->command('UID EXPUNGE 7', "* 3 EXPUNGE\r\n"),
+			$this->select('Archive'),
+			$this->command('UID STORE 3 +FLAGS.SILENT (\Deleted)'),
+			$this->command('UID EXPUNGE 3', "* 1 EXPUNGE\r\n"),
+		));
+
+		$this->actAs('writer');
+		$state = Email::getState();
+		$result = $this->set(['destroy' => [(string) $this->emails['both']]]);
+		$this->assertReplayComplete();
+		$this->assertSame($state, $result['oldState']);
+
+		$this->assertSame([(string) $this->emails['both']], $result['destroyed']);
+		$this->assertNull($result['notDestroyed']);
+		$this->assertNull(Email::findById($this->emails['both']));
+		$this->assertNotSame($result['oldState'], $result['newState']);
+	}
+
+	/**
+	 * Gmail: an expunge from a label only removes the label, so the message goes to the trash and is expunged there
+	 */
+	public function testDestroyOnGmailGoesThroughTheTrash(): void
+	{
+		$trashId = $this->addMailbox('[Gmail]/Trash', 'trash');
+		$this->serve(fn() => array_merge(
+			$this->select('INBOX'),
+			$this->command('UID MOVE 5,7 "[Gmail]/Trash"', "* OK [COPYUID 9 5,7 40:41] Moved\r\n* 1 EXPUNGE\r\n* 2 EXPUNGE\r\n"),
+			$this->select('[Gmail]/Trash'),
+			$this->command('UID STORE 40:41 +FLAGS.SILENT (\Deleted)'),
+			$this->command('UID EXPUNGE 40:41', "* 1 EXPUNGE\r\n* 1 EXPUNGE\r\n"),
+		), 'IMAP4rev1 UIDPLUS MOVE X-GM-EXT-1');
+
+		$this->actAs('writer');
+		$result = $this->set(['destroy' => [(string) $this->emails['first'], (string) $this->emails['both']]]);
+		$this->assertReplayComplete();
+
+		$this->assertSame([(string) $this->emails['first'], (string) $this->emails['both']], $result['destroyed']);
+		$this->assertNull(Email::findById($this->emails['first']));
+		// also gone from the Archive label
+		$this->assertNull(Email::findById($this->emails['both']));
+		$this->assertSame(0, (int) (new \go\core\db\Query())->selectSingleValue('COUNT(*)')->from('email_map')->where('mailboxId', '=', $trashId)->single());
+	}
+
+	public function testDestroyRefused(): void
+	{
+		$this->serve(fn() => array_merge(
+			$this->select('INBOX'),
+			$this->command('UID STORE 5 +FLAGS.SILENT (\Deleted)', '', 'NO Permission denied'),
+		));
+
+		$this->actAs('writer');
+		$result = $this->set(['destroy' => [(string) $this->emails['first']]]);
+		$this->assertReplayComplete();
+
+		$this->assertSetError($result, 'notDestroyed', (string) $this->emails['first'], 'serverFail');
+		$this->assertNotNull(Email::findById($this->emails['first']));
+	}
+
+	/**
+	 * Without UIDPLUS a plain EXPUNGE would remove the messages that other clients marked as deleted: nothing is sent
+	 */
+	public function testDestroyWithoutUidPlus(): void
+	{
+		$this->serve(fn() => [], 'IMAP4rev1');
+
+		$this->actAs('writer');
+		$result = $this->set(['destroy' => [(string) $this->emails['first']]]);
+		$this->assertReplayComplete();
+
+		$this->assertSetError($result, 'notDestroyed', (string) $this->emails['first'], 'serverFail');
+	}
+
+	public function testDestroyPermissions(): void
+	{
+		foreach (['reader' => 'forbidden', 'stranger' => 'notFound'] as $role => $type) {
+			$this->actAs($role);
+			$result = $this->set(['destroy' => [(string) $this->emails['first']]]);
+			$this->assertSetError($result, 'notDestroyed', (string) $this->emails['first'], $type);
+			$this->assertNull($result['destroyed']);
+		}
+		$this->actAs('admin');
+		$this->assertNotNull(Email::findById($this->emails['first']));
 	}
 }

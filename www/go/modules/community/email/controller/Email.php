@@ -138,8 +138,9 @@ class Email extends EntityController
 	 * Handles Email/set
 	 *
 	 * An update may change "keywords" and "mailboxIds", as a whole or per item ("keywords/$seen", "mailboxIds/12"). The
-	 * other properties of an Email can't be changed (RFC 8621). Creating and destroying aren't supported yet. The
-	 * keywords are changed before the mailboxes, see {@see EmailWriter::setMailboxes()} for moving.
+	 * other properties of an Email can't be changed (RFC 8621). The keywords are changed before the mailboxes, see
+	 * {@see EmailWriter::setMailboxes()} for moving. Destroying deletes the message for good, see
+	 * {@see EmailWriter::destroy()}: a client moves it to the trash with an update. Creating isn't supported yet.
 	 *
 	 * The changes are made on the IMAP server, then in the index, see {@see EmailWriter}. IMAP isn't transactional, so
 	 * an update that the server refused gets an error of its own, and the others are done. It doesn't hold the lock
@@ -158,6 +159,7 @@ class Email extends EntityController
 			throw new StateMismatch("State mismatch. The server state " . $this->getState() . ' does not match your state ' . $p['ifInState']);
 		}
 
+		$accounts = [];
 		$result = new ArrayObject([
 			'accountId' => $p['accountId'],
 			'created' => null,
@@ -171,14 +173,21 @@ class Email extends EntityController
 		foreach (array_keys($p['create']) as $clientId) {
 			$result['notCreated'][$clientId] = new SetError('forbidden', "Creating messages isn't supported yet");
 		}
+		// account ID => e-mail IDs
+		$destroy = [];
 		foreach ($p['destroy'] as $id) {
-			$result['notDestroyed'][$id] = new SetError('forbidden', "Destroying messages isn't supported yet");
+			$email = $this->findWritableEmail((string) $id, $error);
+			if (!$email) {
+				$result['notDestroyed'][$id] = $error;
+				continue;
+			}
+			$destroy[$email->emailAccountId][] = (int) $email->id;
+			$accounts[$email->emailAccountId] ??= model\EmailAccount::findById($email->emailAccountId);
 		}
 
 		// account ID => [e-mail ID => keywords], and the same for mailbox IDs
 		$keywords = [];
 		$mailboxIds = [];
-		$accounts = [];
 		foreach ($p['update'] as $id => $patch) {
 			$email = $this->findWritableEmail((string) $id, $error);
 			if (!$email) {
@@ -212,8 +221,10 @@ class Email extends EntityController
 		foreach ($accounts as $accountId => $account) {
 			$accountKeywords = $keywords[$accountId] ?? [];
 			$accountMailboxIds = $mailboxIds[$accountId] ?? [];
+			$accountDestroy = $destroy[$accountId] ?? [];
 			$writer = new EmailWriter($account);
 			$errors = [];
+			$destroyErrors = [];
 			try {
 				if ($accountKeywords) {
 					$errors = $writer->setKeywords($accountKeywords);
@@ -222,10 +233,15 @@ class Email extends EntityController
 					// one error per e-mail is enough: the first
 					$errors += $writer->setMailboxes(array_diff_key($accountMailboxIds, $errors));
 				}
+				if ($accountDestroy) {
+					$destroyErrors = $writer->destroy($accountDestroy);
+				}
 			} catch (\Throwable $e) {
 				ErrorHandler::logException($e, "Changing messages of e-mail account " . $accountId . " failed");
 				// what was done before the connection failed is in the index, the rest is reported as failed
-				$errors += array_fill_keys(array_keys($accountKeywords + $accountMailboxIds), new SetError('serverFail', "The mail server couldn't be reached"));
+				$fail = new SetError('serverFail', "The mail server couldn't be reached");
+				$errors += array_fill_keys(array_keys($accountKeywords + $accountMailboxIds), $fail);
+				$destroyErrors += array_fill_keys($accountDestroy, $fail);
 			}
 			$writer->close();
 			$indexes[] = $writer->getIndex();
@@ -238,6 +254,13 @@ class Email extends EntityController
 					$result['notUpdated'][$emailId] = $errors[$emailId];
 				} else {
 					$result['updated'][$emailId] = null;
+				}
+			}
+			foreach ($accountDestroy as $emailId) {
+				if (isset($destroyErrors[$emailId])) {
+					$result['notDestroyed'][$emailId] = $destroyErrors[$emailId];
+				} else {
+					$result['destroyed'][] = (string) $emailId;
 				}
 			}
 		}

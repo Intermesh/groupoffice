@@ -238,7 +238,7 @@ final class EmailWriter
 				if (is_array($newUids) && isset($newUids[$uid])) {
 					$this->index->moveLocation($move['from'], $uid, $move['to'], $newUids[$uid]);
 				} else {
-					$this->index->removeUids($move['from'], [$uid]);
+					$this->index->removeUids($move['from'], [$uid], false);
 					$this->index->mailboxChanged($move['from']);
 					$syncNeeded = true;
 				}
@@ -254,7 +254,7 @@ final class EmailWriter
 				$failed += array_fill_keys($mailboxUids, true);
 				continue;
 			}
-			$this->index->removeUids($mailboxId, array_keys($mailboxUids));
+			$this->index->removeUids($mailboxId, array_keys($mailboxUids), false);
 			$this->index->mailboxChanged($mailboxId);
 		}
 
@@ -266,6 +266,95 @@ final class EmailWriter
 			}
 		}
 		return $errors;
+	}
+
+	/**
+	 * Delete e-mails for good: \Deleted and UID EXPUNGE in every mailbox of the e-mail
+	 *
+	 * On Gmail an expunge only removes a label and the message stays in "All Mail". There it's moved to the trash first
+	 * and expunged from the trash, as Gmail documents.
+	 *
+	 * @param int[] $emailIds
+	 * @return array<int, SetError> The errors by e-mail ID. The e-mails without an error were deleted.
+	 * @throws \Exception When the connection fails: then nothing was changed after that
+	 */
+	public function destroy(array $emailIds): array
+	{
+		$errors = [];
+		$locations = $this->index->findLocations($emailIds);
+		$imapNames = $this->findImapNames();
+		$gmail = $this->connection()->hasCapability('X-GM-EXT-1');
+		$trashId = $gmail ? $this->findTrashId() : null;
+
+		/** @var array<int, array<int, int>> $expunges E-mail ID by UID by mailbox ID */
+		$expunges = [];
+		/** @var array<int, array<int, int>> $toTrash E-mail ID by UID by mailbox ID, the messages that Gmail moves to the trash first */
+		$toTrash = [];
+		foreach ($emailIds as $emailId) {
+			if (empty($locations[$emailId])) {
+				$errors[$emailId] = new SetError('notFound', "The message isn't in a mailbox");
+				continue;
+			}
+			$uids = array_column($locations[$emailId], 'uid', 'mailboxId');
+			if (!$gmail) {
+				foreach ($uids as $mailboxId => $uid) {
+					$expunges[$mailboxId][$uid] = $emailId;
+				}
+			} else if (!isset($trashId)) {
+				$errors[$emailId] = new SetError('serverFail', "The account has no trash mailbox");
+			} else if (isset($uids[$trashId])) {
+				$expunges[$trashId][$uids[$trashId]] = $emailId;
+			} else {
+				$mailboxId = array_key_first($uids);
+				$toTrash[$mailboxId][$uids[$mailboxId]] = $emailId;
+			}
+		}
+
+		$failed = [];
+		foreach ($toTrash as $mailboxId => $mailboxUids) {
+			$newUids = $this->move($imapNames[$mailboxId], array_keys($mailboxUids), $imapNames[$trashId]);
+			foreach ($mailboxUids as $uid => $emailId) {
+				if (is_array($newUids) && isset($newUids[$uid])) {
+					$expunges[$trashId][$newUids[$uid]] = $emailId;
+				} else {
+					// moved without the new UID it can't be expunged: it's in the trash, which the sync shows
+					$failed[$emailId] = true;
+					$this->syncNeeded = $this->syncNeeded || $newUids !== false;
+				}
+			}
+		}
+
+		foreach ($expunges as $mailboxId => $mailboxUids) {
+			if (!$this->expunge($imapNames[$mailboxId], array_keys($mailboxUids))) {
+				$failed += array_fill_keys($mailboxUids, true);
+			}
+		}
+
+		$deleted = array_diff(array_keys($locations), array_keys($failed));
+		foreach ($deleted as $emailId) {
+			// in every mailbox, also the Gmail labels that the move to the trash removed
+			foreach ($locations[$emailId] as $location) {
+				$this->index->removeUids($location['mailboxId'], [$location['uid']], false);
+				$this->index->mailboxChanged($location['mailboxId']);
+			}
+		}
+
+		foreach ($emailIds as $emailId) {
+			if (!isset($errors[$emailId]) && isset($failed[$emailId])) {
+				$errors[$emailId] = new SetError('serverFail', "The mail server refused to delete the message");
+			}
+		}
+		return $errors;
+	}
+
+	/**
+	 * The trash mailbox of the account
+	 */
+	private function findTrashId(): ?int
+	{
+		$id = (new Query())->selectSingleValue('id')->from('email_mailbox')
+			->where(['emailAccountId' => $this->index->accountId, 'role' => 'trash'])->single();
+		return $id ? (int) $id : null;
 	}
 
 	/**

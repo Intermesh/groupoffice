@@ -483,8 +483,10 @@ final class EmailIndex
 	 * per chunk, so this can remove a mailbox of any size.
 	 *
 	 * @param int[] $uids
+	 * @param bool $flush Flush the changes per chunk. A set method doesn't, as it flushes with its states
+	 *   ({@see flushWithStates()}).
 	 */
-	public function removeUids(int $mailboxId, array $uids): void
+	public function removeUids(int $mailboxId, array $uids, bool $flush = true): void
 	{
 		$db = go()->getDbConnection();
 		foreach (array_chunk($uids, 500) as $chunk) {
@@ -495,7 +497,9 @@ final class EmailIndex
 			}
 			$db->delete('email_map', (new Query())->where('mailboxId', '=', $mailboxId)->andWhere('uid', 'IN', $chunk))->execute();
 			$this->removeEmailsWithoutMailbox($emailIds);
-			$this->flush();
+			if ($flush) {
+				$this->flush();
+			}
 		}
 	}
 
@@ -541,7 +545,7 @@ final class EmailIndex
 		if ($statement->rowCount() > 0) {
 			$this->emailChanges[(int) $emailId] ??= false;
 		} else {
-			$this->removeUids($fromMailboxId, [$uid]);
+			$this->removeUids($fromMailboxId, [$uid], false);
 		}
 	}
 
