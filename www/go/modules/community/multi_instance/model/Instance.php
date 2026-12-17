@@ -962,7 +962,12 @@ class Instance extends Entity {
 	 */
 	private function runInstanceCli(string $route, array $args = []): void
 	{
-		$cmd = escapeshellarg(PHP_BINARY) . ' ' .
+		$php = go()->getEnvironment()->getPhpCliBinary();
+		if (!isset($php)) {
+			throw new Exception("Could not find the PHP " . PHP_MAJOR_VERSION . "." . PHP_MINOR_VERSION . " command line binary");
+		}
+
+		$cmd = escapeshellarg($php) . ' ' .
 			escapeshellarg(go()->getEnvironment()->getInstallFolder()->getFile('cli.php')->getPath()) . ' ' .
 			escapeshellarg($route) . ' -c=' . escapeshellarg($this->getConfigFile()->getPath());
 
