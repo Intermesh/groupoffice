@@ -130,3 +130,6 @@ $updates['202612171800'][] = "ALTER TABLE `email_account_sync` ADD `alertSent` t
 $updates['202612171900'][] = function () {
 	\go\modules\community\email\Module::createSyncCronJob(\go\modules\community\email\Module::get()->getModel(['id'])->id);
 };
+
+// The login settings at the last failure: when they change, an account that needs attention is tried again
+$updates['202612172000'][] = "ALTER TABLE `email_account_sync` ADD `fingerprint` char(64) CHARACTER SET ascii COLLATE ascii_bin DEFAULT NULL AFTER `alertSent`";

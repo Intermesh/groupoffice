@@ -11,6 +11,8 @@ use go\core\imap\Connection;
 use go\core\imap\ConnectionLostException;
 use go\core\imap\LoginRefusedException;
 use go\core\imap\Mailbox as ImapMailbox;
+use go\core\imap\ReadTimeoutException;
+use go\core\imap\TimeLimitException;
 use go\core\model\Alert;
 use go\core\orm\exception\SaveException;
 use go\core\util\DateTime;
@@ -27,8 +29,8 @@ use Throwable;
  *
  * The state is in email_account_sync. Only accounts with a row there are synced by the cron job: {@see enable()} adds
  * it. When the sync fails, it tells a refused login from a temporary problem. A refused login stops the sync of the
- * account until the account is saved again ({@see reset()}): many mail servers block an IP address after a few failed
- * logins, and all syncs come from the same GroupOffice server. A temporary problem is retried after 1, 2, 4 and up to
+ * account until its login settings change ({@see EmailAccount::loginFingerprint()}): many mail servers block an IP
+ * address after a few failed logins, and all syncs come from the same GroupOffice server. A temporary problem is retried after 1, 2, 4 and up to
  * 60 minutes. The owner of the account gets one alert, at once for a refused login and after a day for temporary ones.
  */
 final class AccountSync
@@ -73,8 +75,15 @@ final class AccountSync
 
 	private readonly int $accountId;
 
-	public function __construct(private readonly EmailAccount $account)
-	{
+	/**
+	 * @param \Closure(): Connection|null $connect Returns a logged in connection. Defaults to the settings of the account.
+	 * @param int $batchSize Messages per FETCH, see {@see MailboxSync}
+	 */
+	public function __construct(
+		private readonly EmailAccount $account,
+		private readonly ?\Closure $connect = null,
+		private readonly int $batchSize = MailboxSync::BATCH_SIZE
+	) {
 		$this->accountId = (int) $account->id;
 		$this->index = new EmailIndex($this->accountId, (int) $account->getAclId());
 	}
@@ -100,25 +109,25 @@ final class AccountSync
 		}
 
 		$deadline = microtime(true) + $timeLimit;
-		$ids = (new Query())
-			->selectSingleValue('emailAccountId')
+		$states = (new Query())
+			->select('*')
 			->from('email_account_sync')
-			->where('status', '!=', self::STATUS_NEEDS_ATTENTION)
-			->andWhere((new Criteria())
+			->where((new Criteria())
 				->where('nextAttemptAt', 'IS', null)
 				->orWhere('nextAttemptAt', '<=', new DateTime()))
 			// NULL, never synced, comes first
 			->orderBy(['lastSyncAt' => 'ASC'])
+			->fetchMode(\PDO::FETCH_ASSOC)
 			->all();
 
 		$count = 0;
-		foreach ($ids as $id) {
+		foreach ($states as $state) {
 			$remaining = $deadline - microtime(true);
 			if ($remaining < 1) {
 				break;
 			}
-			$account = EmailAccount::findById($id);
-			if (!$account) {
+			$account = EmailAccount::findById($state['emailAccountId']);
+			if (!$account || !self::isDue($state, $account)) {
 				continue;
 			}
 			(new self($account))->run($remaining);
@@ -146,6 +155,7 @@ final class AccountSync
 			'status' => self::STATUS_OK,
 			'failCount' => 0,
 			'nextAttemptAt' => null,
+			'fingerprint' => null,
 		], ['emailAccountId' => $accountId])->execute();
 	}
 
@@ -160,13 +170,20 @@ final class AccountSync
 	}
 
 	/**
-	 * Whether the account may be synced now: it's enabled, it doesn't need attention and it's not waiting for a retry
+	 * Whether the account may be synced now: it's enabled and not waiting for a retry
+	 *
+	 * An account that needs attention is only tried again when its login settings changed since the failure, see
+	 * {@see EmailAccount::loginFingerprint()}.
 	 */
-	public static function isDue(?array $state): bool
+	public static function isDue(?array $state, EmailAccount $account): bool
 	{
-		return isset($state)
-			&& $state['status'] !== self::STATUS_NEEDS_ATTENTION
-			&& (!isset($state['nextAttemptAt']) || new DateTime($state['nextAttemptAt'], new \DateTimeZone('UTC')) <= new DateTime());
+		if (!isset($state)) {
+			return false;
+		}
+		if ($state['status'] === self::STATUS_NEEDS_ATTENTION) {
+			return $state['fingerprint'] !== $account->loginFingerprint();
+		}
+		return !isset($state['nextAttemptAt']) || new DateTime($state['nextAttemptAt'], new \DateTimeZone('UTC')) <= new DateTime();
 	}
 
 	/**
@@ -177,7 +194,7 @@ final class AccountSync
 	public static function requestSync(EmailAccount $account, int $minSeconds = 30, float $timeLimit = 25): void
 	{
 		$state = self::findState((int) $account->id);
-		if (!self::isDue($state)) {
+		if (!self::isDue($state, $account)) {
 			return;
 		}
 		if (isset($state['lastSyncAt']) && strtotime($state['lastSyncAt'] . ' UTC') > time() - $minSeconds) {
@@ -205,7 +222,7 @@ final class AccountSync
 		$state = self::findState($this->accountId);
 
 		try {
-			$this->connection = $this->account->getImapConnectionSettings()->connect();
+			$this->connection = isset($this->connect) ? ($this->connect)() : $this->account->getImapConnectionSettings()->connect();
 			// QRESYNC reports expunged messages too, CONDSTORE only changed ones
 			$this->connection->enable('QRESYNC', 'CONDSTORE');
 
@@ -261,7 +278,7 @@ final class AccountSync
 			}
 
 			try {
-				$sync = new MailboxSync($this->connection, $this->index, $row, $deadline);
+				$sync = new MailboxSync($this->connection, $this->index, $row, $deadline, $this->batchSize);
 				if (!$sync->run()) {
 					$complete = false;
 				}
@@ -481,6 +498,7 @@ final class AccountSync
 			'nextAttemptAt' => null,
 			'failingSince' => null,
 			'alertSent' => false,
+			'fingerprint' => null,
 			'lastSyncAt' => new DateTime(),
 		], ['emailAccountId' => $this->accountId])->execute();
 
@@ -495,7 +513,7 @@ final class AccountSync
 	private function failed(array $state, Throwable $e): void
 	{
 		$permanent = $this->isPermanent($e);
-		if (!$permanent && !$e instanceof ConnectionLostException && !str_starts_with($e->getMessage(), 'Could not connect')) {
+		if (!self::isAccountError($e)) {
 			// not a problem of the account or its server, eg. a bug or the database
 			ErrorHandler::logException($e, "Sync of e-mail account " . $this->accountId . " failed");
 		}
@@ -506,22 +524,47 @@ final class AccountSync
 		$alert = empty($state['alertSent'])
 			&& ($permanent || $failingSince <= (clone $now)->modify('-' . self::ALERT_AFTER_HOURS . ' hours'));
 
+		$error = self::describeError($e);
 		go()->getDbConnection()->update('email_account_sync', [
 			'status' => $permanent ? self::STATUS_NEEDS_ATTENTION : self::STATUS_RETRYING,
-			'lastError' => mb_substr($e->getMessage(), 0, 1000),
+			'lastError' => mb_substr($error, 0, 1000),
 			'failCount' => $failCount,
 			'nextAttemptAt' => $permanent ? null : (clone $now)->modify('+' . self::retryMinutes($failCount) . ' minutes'),
 			'failingSince' => $failingSince,
 			'alertSent' => $alert || !empty($state['alertSent']),
+			'fingerprint' => $this->account->loginFingerprint(),
 		], ['emailAccountId' => $this->accountId])->execute();
 
 		if ($alert) {
 			try {
-				$this->sendAlert($e);
+				$this->sendAlert($error);
 			} catch (Throwable $alertError) {
 				ErrorHandler::logException($alertError, "Alert for the failing sync of e-mail account " . $this->accountId);
 			}
 		}
+	}
+
+	/**
+	 * Whether the error is about the account or its server, like a refused login or a lost connection
+	 */
+	private static function isAccountError(Throwable $e): bool
+	{
+		return $e instanceof LoginRefusedException
+			|| $e instanceof ConnectionLostException
+			|| $e instanceof ReadTimeoutException
+			|| $e instanceof TimeLimitException
+			|| str_starts_with($e->getMessage(), 'Could not connect to IMAP server')
+			|| str_starts_with($e->getMessage(), 'Failed to enable TLS');
+	}
+
+	/**
+	 * The error for the owner of the account. Other errors, like those of the database, aren't shown: they're logged.
+	 */
+	private static function describeError(Throwable $e): string
+	{
+		return self::isAccountError($e)
+			? $e->getMessage()
+			: go()->t("The sync failed because of an error in GroupOffice. The administrator can find it in the error log.", "community", "email");
 	}
 
 	/**
@@ -549,7 +592,7 @@ final class AccountSync
 	 *
 	 * @throws SaveException
 	 */
-	private function sendAlert(Throwable $e): void
+	private function sendAlert(string $error): void
 	{
 		$userId = $this->account->getUserId();
 		if (!$userId || !Alert::$enabled) {
@@ -558,7 +601,7 @@ final class AccountSync
 		$alert = $this->account->createAlert(new DateTime(), self::ALERT_TAG, $userId)
 			->setData([
 				'type' => self::ALERT_TAG,
-				'error' => mb_substr($e->getMessage(), 0, 500),
+				'error' => mb_substr($error, 0, 500),
 			]);
 		if (!$alert->save()) {
 			throw new SaveException($alert);

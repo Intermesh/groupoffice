@@ -263,6 +263,23 @@ class EmailAccount extends AclOwnerEntity
 		return parent::internalDelete($query);
 	}
 
+	/**
+	 * A hash of what the sync uses to log in: the IMAP settings, the encrypted password and the OAuth tokens. Not a getter,
+	 * so it is no API property.
+	 *
+	 * The sync compares it to try an account again after its login was refused, also when the settings were changed in
+	 * the old module or the account was authorized again with OAuth, which don't save this entity.
+	 */
+	public function loginFingerprint(): string
+	{
+		$values = [$this->host, $this->port, $this->username, $this->password, $this->imap_encryption, $this->imap_allow_self_signed];
+		if (!$this->isNew() && go()->getModule('community', 'oauth2client') && ($oauth = $this->oauth2_account)) {
+			$values[] = $oauth->token;
+			$values[] = $oauth->refreshToken;
+		}
+		return hash('sha256', json_encode($values));
+	}
+
 	private function findSyncState(): ?array
 	{
 		if (!isset($this->syncState)) {

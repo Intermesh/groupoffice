@@ -42,12 +42,14 @@ final class MailboxSync
 	/**
 	 * @param array $row The record of email_mailbox
 	 * @param float $deadline Stop after the batch that passes this time, see microtime()
+	 * @param int $batchSize Messages per FETCH and per write to the change log
 	 */
 	public function __construct(
 		private readonly Connection $connection,
 		private readonly EmailIndex $index,
 		private array $row,
-		private readonly float $deadline
+		private readonly float $deadline,
+		private readonly int $batchSize = self::BATCH_SIZE
 	) {
 	}
 
@@ -67,7 +69,9 @@ final class MailboxSync
 			$known = $this->index->findUids($mailboxId);
 			$changes = $imap->getChanges((int) $this->row['uidValidity'], (int) $this->row['highestModSeq'], array_keys($known));
 			if (!$changes->reset) {
-				return $this->applyChanges($imap, $known, $changes->changed, $changes->getVanishedUids() ?? [], $changes->highestModSeq);
+				// only the indexed ones: the vanished set can cover every UID below UIDNEXT
+				$vanished = $changes->getVanishedUidsIn(array_keys($known)) ?? [];
+				return $this->applyChanges($imap, $known, $changes->changed, $vanished, $changes->highestModSeq);
 			}
 			// the UID validity changed or the server lost the mod sequences: read the mailbox again
 		}
@@ -80,16 +84,15 @@ final class MailboxSync
 	 *
 	 * @param array<int, int> $known Email ID by indexed UID
 	 * @param array<int, array{flags: string[], modseq: int}> $changed
-	 * @param int[] $vanished
+	 * @param int[] $vanished The indexed UIDs that were expunged
 	 * @throws Exception
 	 */
 	private function applyChanges(ImapMailbox $imap, array $known, array $changed, array $vanished, ?int $highestModSeq): bool
 	{
 		$mailboxId = (int) $this->row['id'];
 
-		$gone = array_values(array_filter($vanished, fn(int $uid) => isset($known[$uid])));
-		if ($gone) {
-			$this->index->removeUids($mailboxId, $gone);
+		if ($vanished) {
+			$this->index->removeUids($mailboxId, $vanished);
 		}
 
 		$vanished = array_fill_keys($vanished, true);
@@ -274,7 +277,7 @@ final class MailboxSync
 		$mailboxId = (int) $this->row['id'];
 		$fillUid = isset($this->row['fillUid']) ? (int) $this->row['fillUid'] : null;
 
-		foreach (array_chunk($uids, self::BATCH_SIZE) as $i => $chunk) {
+		foreach (array_chunk($uids, $this->batchSize) as $i => $chunk) {
 			if ($i > 0 && microtime(true) > $this->deadline) {
 				return false;
 			}

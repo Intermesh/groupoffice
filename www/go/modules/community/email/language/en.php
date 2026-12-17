@@ -9,4 +9,5 @@ return [
 	'The account of an identity can\'t be changed' => 'The account of an identity can\'t be changed',
 	'Sync e-mail accounts' => 'Sync e-mail accounts',
 	'Keeps the index of the mailboxes and messages up to date' => 'Keeps the index of the mailboxes and messages up to date',
+	'The sync failed because of an error in GroupOffice. The administrator can find it in the error log.' => 'The sync failed because of an error in GroupOffice. The administrator can find it in the error log.',
 ];
