@@ -37,4 +37,20 @@ class MimeDecodeTest extends TestCase
 		$this->assertSame('plan.pdf', $attachment->getFilename());
 		$this->assertSame('%PDF-1.4 plan', $attachment->getString());
 	}
+
+	/**
+	 * Text after the closing boundary (the epilogue) isn't a part, and a message without a closing boundary keeps its
+	 * last part
+	 */
+	public function testEpilogueIsNoPart(): void
+	{
+		$body = "--b1\r\nContent-Type: text/plain\r\n\r\nOne\r\n--b1\r\nContent-Type: text/plain\r\n\r\nTwo\r\n";
+		$header = "Subject: Parts\r\nContent-Type: multipart/mixed; boundary=\"b1\"\r\n\r\n";
+
+		$closed = (new MimeDecode($header . $body . "--b1--\r\nThe epilogue\r\n"))->decodeToArray();
+		$this->assertSame(["One", "Two"], array_map(fn($part) => trim($part->body), $closed->parts));
+
+		$unclosed = (new MimeDecode($header . $body))->decodeToArray();
+		$this->assertSame(["One", "Two"], array_map(fn($part) => trim($part->body), $unclosed->parts));
+	}
 }

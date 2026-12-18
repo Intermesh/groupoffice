@@ -623,6 +623,8 @@ class MimeDecode
 			$boundary = $bs_possible;
 		}
 		$tmp = preg_split("/--" . preg_quote($boundary, '/') . "((?=\s)|--)/", $input);
+		// the split takes the "--" of the closing delimiter, so the text after it, the epilogue, isn't a part
+		$closed = preg_match("/--" . preg_quote($boundary, '/') . "--/", $input) === 1;
 
 		$len = count($tmp) - 1;
 		for ($i = 1; $i < $len; $i++) {
@@ -632,7 +634,7 @@ class MimeDecode
 		}
 
 		// add the last part on if it does not end with the 'closing indicator'
-		if (!empty($tmp[$len]) && strlen(trim($tmp[$len])) && $tmp[$len][0] != '-') {
+		if (!$closed && !empty($tmp[$len]) && strlen(trim($tmp[$len]))) {
 			$parts[] = $tmp[$len];
 		}
 		return $parts;
