@@ -160,8 +160,9 @@ interface ContactName {
  * @param name The parts of the name, or the full name. Of a full name the first word becomes the first name and the rest
  *   the last name.
  * @param email
+ * @param countryCode Adds an address in this country, for example the country of the e-mail domain
  */
-function createContact(name: string | ContactName, email: string) {
+function createContact(name: string | ContactName, email: string, countryCode?: string) {
 	const dlg = new ContactDialog();
 
 	if (typeof name === "string") {
@@ -176,6 +177,9 @@ function createContact(name: string | ContactName, email: string) {
 		}
 	}
 	dlg.form.findField("emailAddresses")!.value = [{type: "work", email}];
+	if (countryCode) {
+		dlg.form.findField("addresses")!.value = [{type: "work", countryCode}];
+	}
 	dlg.show();
 }
 
