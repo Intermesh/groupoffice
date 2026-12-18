@@ -2015,3 +2015,22 @@ $updates['202612171400'][] = "CREATE TABLE `core_blob_grant` (
   KEY `userId` (`userId`),
   CONSTRAINT `core_blob_grant_core_user` FOREIGN KEY (`userId`) REFERENCES `core_user` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB";
+
+// JMAP Quota (RFC 9425): the quotas of a user, which modules keep up to date. See go\core\model\Quota.
+$updates['202612181400'][] = "CREATE TABLE `core_quota` (
+  `id` INT(11) NOT NULL AUTO_INCREMENT,
+  `userId` INT(11) NOT NULL,
+  `provider` VARCHAR(190) NOT NULL,
+  `name` VARCHAR(255) NOT NULL,
+  `description` TEXT DEFAULT NULL,
+  `resourceType` ENUM('count','octets') NOT NULL DEFAULT 'octets',
+  `scope` ENUM('account','domain','global') NOT NULL DEFAULT 'account',
+  `types` VARCHAR(255) NOT NULL,
+  `used` BIGINT(20) UNSIGNED NOT NULL DEFAULT 0,
+  `hardLimit` BIGINT(20) UNSIGNED NOT NULL,
+  `warnLimit` BIGINT(20) UNSIGNED DEFAULT NULL,
+  `softLimit` BIGINT(20) UNSIGNED DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `core_quota_user_provider` (`userId`, `provider`),
+  CONSTRAINT `core_quota_core_user` FOREIGN KEY (`userId`) REFERENCES `core_user` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci";
