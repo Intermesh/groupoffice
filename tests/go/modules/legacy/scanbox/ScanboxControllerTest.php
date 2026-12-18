@@ -26,6 +26,9 @@ class ScanboxControllerTest extends TestCase
 
 	public static function setUpBeforeClass(): void
 	{
+		if (!class_exists(ScanboxController::class)) {
+			self::markTestSkipped('The scanbox module is not available');
+		}
 		$authState = go()->getAuthState();
 		go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
 		try {
@@ -65,6 +68,11 @@ class ScanboxControllerTest extends TestCase
 				$homeFolder = Folder::model()->findByPath(self::$$name->homeDir);
 				if ($homeFolder) {
 					$homeFolder->delete(true);
+				}
+				// and the scan folder of testEmailBlobs() in it, also when the home folder isn't in the files module
+				$homeDir = new \go\core\fs\Folder(\GO::config()->file_storage_path . self::$$name->homeDir);
+				if ($homeDir->exists()) {
+					$homeDir->delete();
 				}
 			}
 		}
@@ -192,6 +200,25 @@ class ScanboxControllerTest extends TestCase
 		$this->action('Link', [
 			'files' => json_encode([['name' => 'scan', 'extension' => 'pdf', 'checked' => false]]),
 			'model_name' => 'Note',
+			'model_id' => self::$note->id
+		]);
+	}
+
+	public static function linkModelNames(): array
+	{
+		return [
+			'a class that is no entity' => ['ArrayObject'],
+			'an unknown name' => ['NoSuchEntity'],
+		];
+	}
+
+	#[DataProvider('linkModelNames')]
+	public function testLinkOnlyToAnEntityType(string $modelName): void
+	{
+		$this->expectException(AccessDenied::class);
+		$this->action('Link', [
+			'files' => json_encode([['name' => 'scan', 'extension' => 'pdf', 'checked' => false]]),
+			'model_name' => $modelName,
 			'model_id' => self::$note->id
 		]);
 	}
