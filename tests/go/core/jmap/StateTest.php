@@ -226,4 +226,23 @@ class StateTest extends TestCase
 			go()->setAuthState($authState);
 		}
 	}
+
+	public function testTheSessionNamesThePrincipalOfTheUser()
+	{
+		$user = $this->newUser();
+		$_COOKIE['accessToken'] = $this->newToken($user)->accessToken;
+
+		$authState = go()->getAuthState();
+		$state = new State();
+		go()->setAuthState($state);
+		try {
+			$session = json_decode(json_encode($state->getSession()), true);
+		} finally {
+			go()->setAuthState($authState);
+		}
+		$this->assertSame([], $session['capabilities']['urn:ietf:params:jmap:principals']);
+		$principalId = $session['accounts']['1']['accountCapabilities']['urn:ietf:params:jmap:principals']['currentUserPrincipalId'];
+		$this->assertEquals($user->id, $principalId);
+		$this->assertSame($user->displayName, \go\core\model\Principal::findById($principalId)?->name, 'It is a principal');
+	}
 }

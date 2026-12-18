@@ -195,6 +195,8 @@ namespace go\core {
 			$capabilities['urn:ietf:params:jmap:core'] = Capabilities::get();
 			// RFC 9425: an empty object
 			$capabilities['urn:ietf:params:jmap:quota'] = new \stdClass();
+			// RFC 9670: Principal/get and Principal/query, an empty object here and currentUserPrincipalId in the account
+			$capabilities['urn:ietf:params:jmap:principals'] = new \stdClass();
 			return $capabilities;
 		}
 

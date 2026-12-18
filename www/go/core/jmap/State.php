@@ -304,7 +304,11 @@ class State extends AbstractState {
 				'name'=>'Virtual',
 				'isPrimary' => true,
 				'isReadOnly' => false,
-				'hasDataFor' => []
+				'hasDataFor' => [],
+				// RFC 9670: the principal of a user has the id of the user
+				'accountCapabilities' => [
+					'urn:ietf:params:jmap:principals' => ['currentUserPrincipalId' => $this->getUserId()],
+				],
 			]],
 			"auth" => [
 				"domains" => User::getAuthenticationDomains()
