@@ -105,70 +105,23 @@ GO.email.EmailComposer = function(config) {
 	});
 
 
-	var fillMultipleRecipients = function(combo, ids, entityName) {
-		var me = this, v = combo.getValue();
-
-		me.getEl().mask(t("Loading..."));
-
-		switch(entityName) {
-			case "Contact":
-					go.Jmap.request({
-						method: "Contact/get",
-						params: {
-							properties: ["name", "emailAddresses", 'addressBookId'],
-							ids: ids
-						}
-					}).then(function(result) {										
-						if(!result.list) {
-							return;
-						}
-						result.list.forEach(function(contact) {
-							if(!contact.emailAddresses[0]) {
-								return;
-							}
-							if(!go.util.empty(v)) {
-								v += ", ";
-							}							
-							v += '"' + go.util.addSlashes(contact.name) + '" <' + contact.emailAddresses[0].email + '>';
-							combo.setValue(v);
-						});
-					}).finally(function(){
-						me.getEl().unmask();
-					});		
-			break;
-
-			case "User":
-					go.Jmap.request({
-						method: "Principal/get",
-						params: {
-							properties: ["name", "email"],
-							ids: ids
-						}
-					}).then(function(result) {
-						if(!result.list) {
-							return;
-						}
-
-						result.list.forEach(function(user) {
-							if(!go.util.empty(v)) {
-								v += ", ";
-							}							
-							v += '"' + go.util.addSlashes(user.name) + '" <' + user.email + '>';
-							combo.setValue(v);
-						});
-					}).finally(function(){
-						me.getEl().unmask();
-					});		
-			break;
-		}
-
-	}, fillSingleRecipient = function(combo, name, email, id, entityName) {
-		var v = combo.getValue();
-		if(!go.util.empty(v)) {
-			v += ", ";
-		}	
-		v += '"' + go.util.addSlashes(name) + '" <' + email + '>';
-		combo.setValue(v);
+	// Opens the GOUI recipient picker and adds the picked people to the combo
+	var pickRecipients = function(combo) {
+		const picker = new window.groupofficeCore.RecipientPicker();
+		picker.on("select", ({recipients}) => {
+			let v = combo.getValue();
+			recipients.forEach(recipient => {
+				if(!recipient.email) {
+					return;
+				}
+				if(!go.util.empty(v)) {
+					v += ", ";
+				}
+				v += '"' + go.util.addSlashes(recipient.name) + '" <' + recipient.email + '>';
+			});
+			combo.setValue(v);
+		});
+		picker.show();
 	};
 
 
@@ -185,20 +138,7 @@ GO.email.EmailComposer = function(config) {
 			new Ext.Button({				
 				iconCls : 'ic-add',
 				handler: function() {
-					var select = new go.util.SelectDialog({
-						entities: ["Contact", "User"],
-
-						scope: this,
-						
-						selectSingleEmail: function(name, email, id, entityName) {
-							fillSingleRecipient.call(this, this.toCombo, name, email, id, entityName);							
-						},
-
-						selectMultiple: function(ids, entityName) {
-							fillMultipleRecipients.call(this, this.toCombo, ids, entityName);
-						}
-					});
-					select.show();
+					pickRecipients(this.toCombo);
 				},
 				scope: this
 			})
@@ -216,21 +156,7 @@ GO.email.EmailComposer = function(config) {
 		new Ext.Button({				
 				iconCls : 'ic-add',
 				handler: function() {
-					var select = new go.util.SelectDialog ({
-
-						entities: ["Contact", "User"],
-						
-						scope: this,
-						
-						selectSingleEmail: function(name, email, id, entityName) {
-							fillSingleRecipient.call(this, this.ccCombo, name, email, id, entityName);							
-						},
-
-						selectMultiple: function(ids, entityName) {
-							fillMultipleRecipients.call(this, this.ccCombo, ids, entityName);
-						}
-					});
-					select.show();
+					pickRecipients(this.ccCombo);
 				},
 				scope: this
 			})
@@ -249,21 +175,7 @@ GO.email.EmailComposer = function(config) {
 			new Ext.Button({				
 				iconCls : 'ic-add',
 				handler: function() {
-					var select = new go.util.SelectDialog ({
-
-						entities: ["Contact", "User"],
-
-						scope: this,
-						
-						selectSingleEmail: function(name, email, id, entityName) {
-							fillSingleRecipient.call(this, this.bccCombo, name, email, id, entityName);							
-						},
-
-						selectMultiple: function(ids, entityName) {
-							fillMultipleRecipients.call(this, this.bccCombo, ids, entityName);
-						}
-					});
-					select.show();
+					pickRecipients(this.bccCombo);
 				},
 				scope: this
 			})	
