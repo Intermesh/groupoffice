@@ -56,6 +56,32 @@ class Module extends core\Module
 		http\NodeContent::handle($id);
 	}
 
+	public function defineListeners()
+	{
+		core\model\Quota::on(core\model\Quota::EVENT_REFRESH, static::class, 'onQuotaRefresh');
+	}
+
+	/**
+	 * The quota of the files of a user, as JMAP Quota, when the user has a disk quota. It goes through the files service,
+	 * so it counts the files of the module that's in use.
+	 */
+	public static function onQuotaRefresh(int $userId): void
+	{
+		$diskQuota = go()->getDbConnection()->selectSingleValue('disk_quota')->from('core_user')
+			->where('id', '=', $userId)->single();
+		if (empty($diskQuota)) {
+			core\model\Quota::remove($userId, 'community/files');
+			return;
+		}
+		core\model\Quota::put($userId, 'community/files', [
+			'name' => go()->t("Files", "community", "files"),
+			'types' => ['FileNode'],
+			'used' => service\FilesService::system()->usage($userId),
+			// in MB, as in the old module
+			'hardLimit' => (int) $diskQuota * 1024 * 1024,
+		]);
+	}
+
 	public function autoInstall(): bool
 	{
 		return true;
