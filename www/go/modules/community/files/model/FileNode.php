@@ -310,7 +310,12 @@ class FileNode extends AclOwnerEntity
 	/**
 	 * Properties that only one type has
 	 */
-	const DIRECTORY_PROPERTIES = ['role', 'myRights', 'hasOwnAcl', 'acl', 'notify'];
+	const DIRECTORY_PROPERTIES = ['role', 'myRights', 'hasOwnAcl', 'acl', 'shareWith', 'notify'];
+
+	/**
+	 * The levels that shareWith can give, from high to low, see {@see rightsForLevel()}
+	 */
+	const SHARE_LEVELS = [Acl::LEVEL_MANAGE, Acl::LEVEL_DELETE, Acl::LEVEL_WRITE, Acl::LEVEL_READ];
 	const FILE_PROPERTIES = ['blobId', 'size', 'mediaType', 'lockedBy', 'lockExpiresAt'];
 
 	/**
@@ -473,10 +478,146 @@ class FileNode extends AclOwnerEntity
 	 */
 	public function setAcl(array|\go\core\util\ArrayObject|null $acl): void
 	{
+		$this->aclSetDirectly = $acl !== null;
+		$this->applyAcl($acl);
+	}
+
+	private function applyAcl(array|\go\core\util\ArrayObject|null $acl): void
+	{
 		parent::setAcl($acl);
 		if ($acl !== null) {
 			$this->hasOwnAcl = true;
 		}
+	}
+
+	private bool $aclSetDirectly = false;
+
+	private bool $shareWithSet = false;
+
+	/**
+	 * @var array<string, array<string, bool>>|null
+	 */
+	private ?array $pendingShareWith = null;
+
+	/**
+	 * Why the last shareWith could not be set, for the validation
+	 */
+	private ?string $shareWithError = null;
+
+	/**
+	 * Who the folder is shared with, as JMAP FileNode shareWith: principal ids of users with their FileNodeRights
+	 *
+	 * Only users: a group has no principal, so it's left out here, and stays as it is when shareWith is set. It's null
+	 * for files, for folders that have the ACL of their parent, and for users who may not share the folder.
+	 *
+	 * @return array<string, array<string, bool>>|null
+	 */
+	public function getShareWith(): ?array
+	{
+		// a patch of several entries sets them one by one
+		if ($this->shareWithSet) {
+			return $this->pendingShareWith;
+		}
+		if (!$this->isDirectory() || $this->isNew() || $this->getPermissionLevel() < Acl::LEVEL_MANAGE) {
+			return null;
+		}
+		$shareWith = [];
+		foreach ($this->userLevels() as $userId => $level) {
+			$shareWith[$userId] = static::rightsForLevel($level, $this->isEntityAcl());
+		}
+		return $shareWith ?: null;
+	}
+
+	/**
+	 * The levels of the users in the own ACL, by user id
+	 *
+	 * @return array<string, int>
+	 */
+	private function userLevels(): array
+	{
+		if (!$this->hasOwnAcl || !isset($this->aclId)) {
+			return [];
+		}
+		$rows = go()->getDbConnection()->select('g.isUserGroupFor, ag.level')->from('core_acl_group', 'ag')
+			->join('core_group', 'g', 'g.id = ag.groupId')
+			->where('ag.aclId', '=', $this->aclId)->andWhere('g.isUserGroupFor', 'IS NOT', null)->all();
+		$levels = [];
+		foreach ($rows as $row) {
+			$levels[(string) $row['isUserGroupFor']] = (int) $row['level'];
+		}
+		return $levels;
+	}
+
+	/**
+	 * Share the folder with users, as JMAP FileNode shareWith. It replaces the entries of users: users that it leaves out
+	 * lose their entry. A folder that has the ACL of its parent gets its own, a copy, so nobody else loses access.
+	 *
+	 * Each value has to be the rights of one level, as {@see rightsForLevel()} gives them, because the ACL keeps one level
+	 * per user. Rights that are all false remove the entry.
+	 *
+	 * @param array<string, array<string, bool>>|null $shareWith
+	 */
+	public function setShareWith(?array $shareWith): void
+	{
+		$this->shareWithSet = true;
+		$this->pendingShareWith = $shareWith;
+		$this->shareWithError = null;
+		$current = $this->getPermissionLevel() >= Acl::LEVEL_MANAGE || $this->isNew() ? $this->userLevels() : [];
+		$changes = [];
+		foreach ($shareWith ?? [] as $principalId => $rights) {
+			$principalId = (string) $principalId;
+			$groupId = ctype_digit($principalId) ? go()->getDbConnection()->selectSingleValue('id')->from('core_group')
+				->where('isUserGroupFor', '=', $principalId)->single() : null;
+			if (!$groupId) {
+				$this->shareWithError = sprintf(go()->t("Principal %s is not a user", "community", "files"), $principalId);
+				return;
+			}
+			$level = $this->levelForRights(is_array($rights) ? $rights : [], $current[$principalId] ?? null);
+			if ($level === false) {
+				$this->shareWithError = sprintf(go()->t("The rights for %s are not the rights of one permission level", "community", "files"), $principalId);
+				return;
+			}
+			if (($current[$principalId] ?? null) !== $level) {
+				$changes[(int) $groupId] = $level;
+			}
+		}
+		foreach ($current as $userId => $level) {
+			if (!isset($shareWith[$userId])) {
+				$changes[(int) go()->getDbConnection()->selectSingleValue('id')->from('core_group')
+					->where('isUserGroupFor', '=', $userId)->single()] = null;
+			}
+		}
+		if ($changes) {
+			$this->applyAcl($changes);
+		}
+	}
+
+	/**
+	 * The level that gives these rights, the current one when it does, null when they're all false, false when no level
+	 * gives them
+	 */
+	private function levelForRights(array $rights, ?int $current): int|false|null
+	{
+		$entityAcl = $this->isEntityAcl();
+		$keys = array_keys(static::rightsForLevel(Acl::LEVEL_READ));
+		// an unknown right matches no level
+		if (array_filter($rights, fn($v) => !is_bool($v))) {
+			return false;
+		}
+		$rights = array_merge(array_fill_keys($keys, false), $rights);
+		if (!in_array(true, $rights, true)) {
+			return null;
+		}
+		// a level that reads back as the same rights, like create as read, stays
+		if ($current !== null && static::rightsForLevel($current, $entityAcl) === $rights) {
+			return $current;
+		}
+		foreach (self::SHARE_LEVELS as $level) {
+			if (static::rightsForLevel($level, $entityAcl) === $rights) {
+				return $level;
+			}
+		}
+		return false;
 	}
 
 	/**
@@ -1086,6 +1227,16 @@ class FileNode extends AclOwnerEntity
 
 	protected function internalValidate()
 	{
+		if ($this->shareWithError !== null) {
+			$this->setValidationError('shareWith', \go\core\validate\ErrorCode::INVALID_INPUT, $this->shareWithError);
+		}
+		if ($this->shareWithSet && $this->aclSetDirectly) {
+			$this->setValidationError('shareWith', \go\core\validate\ErrorCode::INVALID_INPUT, go()->t("Set acl or shareWith, not both", "community", "files"));
+		}
+		if ($this->isAclModified() && $this->hasOwnAcl && $this->isEntityAcl()) {
+			// it's the ACL of the entity, like the address book of a contact
+			$this->setValidationError('acl', \go\core\validate\ErrorCode::FORBIDDEN, go()->t("The permissions of this folder are changed at its item", "community", "files"));
+		}
 		$this->validateName();
 		$this->validateLock();
 		if ($this->notify && $this->isModified(['notify']) && (!$this->isDirectory() || $this->role === self::ROLE_TRASH || $this->isInTrash())) {
