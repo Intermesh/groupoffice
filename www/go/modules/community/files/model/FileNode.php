@@ -11,6 +11,7 @@ use go\core\orm\exception\SaveException;
 use go\core\orm\Filters;
 use go\core\orm\Mapping;
 use go\core\orm\Query;
+use go\core\orm\SearchableTrait;
 use go\core\util\DateTime;
 use go\modules\community\files\service\FileLock;
 use go\modules\community\files\service\FileExists;
@@ -33,6 +34,10 @@ use Normalizer;
  */
 class FileNode extends AclOwnerEntity
 {
+	use SearchableTrait {
+		deleteSearchAndLinks as private deleteOwnSearchAndLinks;
+	}
+
 	const TYPE_DIRECTORY = 'Directory';
 	const TYPE_FILE = 'File';
 
@@ -221,11 +226,6 @@ class FileNode extends AclOwnerEntity
 	protected static function defaultSort(): array
 	{
 		return ['type' => 'ASC', 'name' => 'ASC'];
-	}
-
-	protected static function textFilterColumns(): array
-	{
-		return ['name'];
 	}
 
 	public function title(): string
@@ -1125,6 +1125,8 @@ class FileNode extends AclOwnerEntity
 
 		$isNewOrMoved = $this->isNew() || $this->isModified(['parentId']);
 		$oldParentId = $this->isNew() ? null : $this->getOldValue('parentId');
+		$wasSearchable = $this->isNew() ? null : $this->isSearchableIn($oldParentId);
+		$this->subtreeSearchWas = $wasSearchable;
 
 		$oldContent = null;
 		if (!$this->isDirectory() && ($this->isNew() || $this->isModified(['blobId']))) {
@@ -1166,6 +1168,10 @@ class FileNode extends AclOwnerEntity
 
 		if ($this->oldAclId !== null && $this->oldAclId !== $this->aclId) {
 			$this->copyAclToSubtree($this->oldAclId);
+		}
+
+		if (!$this->isNew() && $this->isDirectory()) {
+			$this->updateSubtreeSearch($isNewOrMoved && $oldParentId !== $this->parentId);
 		}
 
 		if ($intoTrash) {
@@ -1454,6 +1460,153 @@ class FileNode extends AclOwnerEntity
 			. "SET n.aclId = " . (int) $this->aclId . " "
 			. "WHERE t.ancestorId = " . (int) $this->id . " AND n.aclId = " . $oldAclId
 		);
+	}
+
+	/**
+	 * Whether the nodes in the subtree were searchable before this save, see {@see updateSubtreeSearch()}
+	 */
+	private ?bool $subtreeSearchWas = null;
+
+	/**
+	 * Entities whose files folder must not be searched: their ACL gives more than the entity, like the ticket type
+	 * that every agent and customer of a ticket can read. The same as in the old module.
+	 */
+	const SEARCH_EXCLUDED_ENTITIES = ['Ticket'];
+
+	protected function getSearchDescription(): string
+	{
+		return $this->parentId === null ? '' : (string) go()->getDbConnection()->getPDO()
+			->query('SELECT ' . self::pathSql((string) (int) $this->parentId))->fetchColumn();
+	}
+
+	/**
+	 * The path of the folder with this ID, by name from the top, as SQL
+	 */
+	private static function pathSql(string $folderIdSql): string
+	{
+		return "(SELECT LEFT(GROUP_CONCAT(pa.name ORDER BY pt.depth DESC SEPARATOR '/'), 190) FROM files_node_tree pt "
+			. "JOIN files_node pa ON pa.id = pt.ancestorId WHERE pt.nodeId = $folderIdSql)";
+	}
+
+	/**
+	 * When the admin left files out of the search, they have no words, so the text filter falls back to the name
+	 */
+	protected static function useSearchableTraitForSearch(Query $query): bool
+	{
+		return !\go\core\model\Search::isExcluded(static::entityType()) && parent::useSearchableTraitForSearch($query);
+	}
+
+	protected static function textFilterColumns(): array
+	{
+		return ['name'];
+	}
+
+	/**
+	 * The name and comment: the path is in the description, but the words of a whole subtree would change with a rename
+	 */
+	protected function getSearchKeywords(): ?array
+	{
+		return array_filter([$this->name, $this->comment]);
+	}
+
+	/**
+	 * "File" or "Directory", for the entities filter of a search
+	 */
+	protected function getSearchFilter(): ?string
+	{
+		return $this->type;
+	}
+
+	protected function getSearchModifiedAt(): \DateTimeInterface
+	{
+		return $this->modified ?? new DateTime();
+	}
+
+	/**
+	 * Not top-level folders, which would show too much, and not what's in the trash or in an excluded entity folder.
+	 * Their search entry stays, without words, for the links of the node.
+	 */
+	protected function includeInSearch(): bool
+	{
+		// the search entry is saved before the tree, so the node itself is checked here and its parent in the tree
+		return $this->parentId !== null && !in_array($this->entityTypeId, self::searchExcludedEntityTypeIds())
+			&& $this->isSearchableIn($this->parentId);
+	}
+
+	/**
+	 * Whether what's in this folder is searchable
+	 */
+	private function isSearchableIn(?string $folderId): bool
+	{
+		if ($folderId === null) {
+			return true;
+		}
+		$query = go()->getDbConnection()->selectSingleValue('a.id')->from('files_node_tree', 't')
+			->join('files_node', 'a', 'a.id = t.ancestorId')
+			->where('t.nodeId', '=', $folderId);
+		$excluded = (new Criteria())->where('a.role', '=', self::ROLE_TRASH);
+		$typeIds = self::searchExcludedEntityTypeIds();
+		if ($typeIds) {
+			$excluded->orWhere('a.entityTypeId', 'IN', $typeIds);
+		}
+		return !$query->andWhere($excluded)->single();
+	}
+
+	private static ?array $searchExcludedEntityTypeIds = null;
+
+	/**
+	 * The IDs of {@see SEARCH_EXCLUDED_ENTITIES} that are installed
+	 */
+	private static function searchExcludedEntityTypeIds(): array
+	{
+		return self::$searchExcludedEntityTypeIds ??= array_map('intval', go()->getDbConnection()->selectSingleValue('id')
+			->from('core_entity')->where('name', 'IN', self::SEARCH_EXCLUDED_ENTITIES)->all());
+	}
+
+	/**
+	 * Saving a folder saves its own search entry, and this updates those of the nodes in it with SQL: the ACL that a
+	 * new own ACL or a move copied down, and the path after a rename or a move. Moved into the trash or an excluded
+	 * folder, they lose their words; moved out, they get them back.
+	 */
+	private function updateSubtreeSearch(bool $moved): void
+	{
+		$id = (int) $this->id;
+		$typeId = (int) static::entityType()->getId();
+		$subtree = "JOIN files_node_tree sub ON sub.nodeId = s.entityId AND sub.ancestorId = $id AND sub.depth > 0 "
+			. "JOIN files_node n ON n.id = s.entityId";
+		$where = "WHERE s.entityTypeId = $typeId";
+
+		if ($this->oldAclId !== null && $this->oldAclId !== $this->aclId) {
+			go()->getDbConnection()->exec("UPDATE core_search s $subtree SET s.aclId = n.aclId $where AND s.aclId != n.aclId");
+		}
+		if ($moved || $this->isModified(['name'])) {
+			go()->getDbConnection()->exec("UPDATE core_search s $subtree SET s.description = COALESCE(" . self::pathSql('n.parentId') . ", '') $where");
+		}
+		if (!$moved) {
+			return;
+		}
+		$searchable = $this->isSearchableIn($this->parentId);
+		if ($this->subtreeSearchWas && !$searchable) {
+			go()->getDbConnection()->exec("DELETE w FROM core_search_word w JOIN core_search s ON s.id = w.searchId $subtree $where");
+		} else if (!$this->subtreeSearchWas && $searchable) {
+			$nodes = static::find()->join('files_node_tree', 'sub', 'sub.nodeId = node.id')
+				->where('sub.ancestorId', '=', $id)->andWhere('sub.depth', '>', 0);
+			foreach ($nodes as $node) {
+				$node->saveSearch();
+			}
+		}
+	}
+
+	/**
+	 * Deleting a folder deletes its subtree through the foreign key, so the search entries and links of the subtree
+	 * go too
+	 */
+	public static function deleteSearchAndLinks(Query $query): bool
+	{
+		$ids = clone $query;
+		$ids->selectSingleValue($query->getTableAlias() . '.id');
+		return self::deleteOwnSearchAndLinks((new Query())->selectSingleValue('t.nodeId')->from('files_node_tree', 't')
+			->where('t.ancestorId', 'IN', $ids));
 	}
 
 	/**
