@@ -63,19 +63,28 @@ class Mailbox extends EntityController
 	}
 
 	/**
-	 * The properties that Mailbox/set takes on create. "emailAccountId" is a GroupOffice extension: the account of a
-	 * mailbox without a parent.
+	 * The properties that Mailbox/set takes on create: the writable properties of the model, except the ID, and "role",
+	 * which is only accepted as null. "emailAccountId" is a GroupOffice extension: the account of a mailbox without a
+	 * parent.
 	 *
-	 * Mailbox/set doesn't save the entity with setValues(), but changes the IMAP server (see {@see MailboxWriter}), so
-	 * these lists say what a client may set instead of the writable properties of the model, which also has the setters
-	 * of Entity. "role" is only accepted as null.
+	 * Mailbox/set doesn't save the entity with setValues(), but changes the IMAP server (see {@see MailboxWriter}).
+	 *
+	 * @return string[]
 	 */
-	private const CREATE_PROPERTIES = ['name', 'parentId', 'isSubscribed', 'emailAccountId', 'role'];
+	private static function createProperties(): array
+	{
+		return [...array_diff(model\Mailbox::getWritableProperties(), ['id']), 'role'];
+	}
 
 	/**
-	 * The properties that Mailbox/set can change
+	 * The properties that Mailbox/set can change: a mailbox stays in its account
+	 *
+	 * @return string[]
 	 */
-	private const UPDATE_PROPERTIES = ['name', 'parentId', 'isSubscribed'];
+	private static function updateProperties(): array
+	{
+		return array_diff(model\Mailbox::getWritableProperties(), ['id', 'emailAccountId']);
+	}
 
 	/**
 	 * The server-set properties of a created mailbox
@@ -132,7 +141,7 @@ class Mailbox extends EntityController
 
 		foreach ($p['create'] as $clientId => $properties) {
 			$properties = (array) $properties;
-			$invalid = array_values(array_diff(array_keys($properties), self::CREATE_PROPERTIES));
+			$invalid = array_values(array_diff(array_keys($properties), self::createProperties()));
 			if (isset($properties['role'])) {
 				$invalid[] = 'role';
 			}
@@ -186,7 +195,7 @@ class Mailbox extends EntityController
 				$result['notUpdated'][$id] = $error;
 				continue;
 			}
-			$invalid = array_values(array_diff(array_keys($patch), self::UPDATE_PROPERTIES));
+			$invalid = array_values(array_diff(array_keys($patch), self::updateProperties()));
 			if ((isset($patch['name']) && !is_string($patch['name'])) || (isset($patch['isSubscribed']) && !is_bool($patch['isSubscribed']))) {
 				$invalid[] = isset($patch['name']) && !is_string($patch['name']) ? 'name' : 'isSubscribed';
 			}
