@@ -125,32 +125,25 @@ GO.email.AddressContextMenu = function(config)
 		this.updateItem = new Ext.menu.Item({
 			iconCls: 'ic-add',
 			text: t("Add to contact", "email"),
-			handler: function() {
+			handler: async function() {
+				const address = this.address;
 
-				var me = this;
-				
-				var select = new go.util.SelectDialog({
-					entities: ['Contact'],
-					query: me.personal,
-					mode: 'id',				
-					singleSelect: true,
-					selectMultiple: function (ids) {
-						var dlg = new go.modules.community.addressbook.ContactDialog();
-						dlg.on("load", function() {
-							dlg.setValues({
-								emailAddresses: [...dlg.formPanel.entity.emailAddresses, {
-									type: "work",
-									email: me.address
-								}]
-							}, false);
-						});
-						dlg.load(ids[0]).show();
+				// the GOUI recipient picker, with the sender's name as search
+				const id = await go.modules.community.addressbook.selectContact(this.personal);
+				if(!id) {
+					return;
+				}
 
-						
-					}					
+				const dlg = new go.modules.community.addressbook.ContactDialog();
+				dlg.on("load", function() {
+					dlg.setValues({
+						emailAddresses: [...dlg.formPanel.entity.emailAddresses, {
+							type: "work",
+							email: address
+						}]
+					}, false);
 				});
-				select.show();
-				
+				dlg.load(id).show();
 			},
 			scope: this
 		});
