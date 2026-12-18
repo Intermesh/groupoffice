@@ -194,10 +194,23 @@ class ScanboxControllerTest extends TestCase
 		$this->action('Rename', ['originalName' => '../../config.php', 'newName' => 'scan.pdf']);
 	}
 
+	/**
+	 * Call an action that must be refused. Linking and moving refuse in the files service, which throws its own
+	 * exceptions: a folder the user can't see is not found.
+	 */
+	private function assertRefused(string $action, array $params): void
+	{
+		try {
+			$this->action($action, $params);
+			$this->fail($action . ' was not refused');
+		} catch (AccessDenied|\go\core\exception\Forbidden|\go\core\exception\NotFound $e) {
+			$this->addToAssertionCount(1);
+		}
+	}
+
 	public function testLinkOnlyToAnItemTheUserMayWrite(): void
 	{
-		$this->expectException(AccessDenied::class);
-		$this->action('Link', [
+		$this->assertRefused('Link', [
 			'files' => json_encode([['name' => 'scan', 'extension' => 'pdf', 'checked' => false]]),
 			'model_name' => 'Note',
 			'model_id' => self::$note->id
@@ -242,8 +255,7 @@ class ScanboxControllerTest extends TestCase
 			go()->setAuthState(new TemporaryState(self::$user->id));
 			\GO::session()->setCurrentUser(self::$user->id);
 		}
-		$this->expectException(AccessDenied::class);
-		$this->action('Move', [
+		$this->assertRefused('Move', [
 			'files' => json_encode([['name' => 'scan', 'extension' => 'pdf', 'checked' => false]]),
 			'target' => $target
 		]);
