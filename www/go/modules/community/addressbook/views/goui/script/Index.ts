@@ -1,16 +1,16 @@
-import {AclOwnerEntity, customFields, JmapDataSource, modules, GroupCombo} from "@intermesh/groupoffice-core";
+import {AclOwnerEntity, customFields, JmapDataSource, modules, GroupCombo, RecipientPicker} from "@intermesh/groupoffice-core";
 import {Settings} from "./Settings.js";
 import {UserAddressbookSettingsPanel} from "./UserAddressbookSettingsPanel.js";
 import {UserProfileSettingsPanel} from "./UserProfileSettingsPanel.js";
-import {BaseEntity, t, translate} from "@intermesh/goui";
+import {BaseEntity, EntityID, t, translate} from "@intermesh/goui";
 import {Main} from "./Main.js";
 import {ContactCustomField} from "./ContactCustomField.js";
 import {MultiContactCustomField} from "./MultiContactCustomField.js";
 import {AddressBookCombo} from "./AddressBookCombo.js";
 import {ContactDialog} from "./ContactDialog.js";
 import {ContactDetail} from "./ContactDetail.js";
-// adds the address book to the recipient picker of core
-import "./ContactPicker.js";
+// also adds the address book to the recipient picker of core
+import {ContactPicker} from "./ContactPicker.js";
 
 export * from "./AddressBookCombo.js";
 export * from "./ContactCombo.js";
@@ -115,9 +115,42 @@ function linkWindow(isOrganization: boolean, data: any) {
 customFields.registerType(new ContactCustomField());
 customFields.registerType(new MultiContactCustomField());
 
+/**
+ * Lets the user pick one contact, also one without an e-mail address. Used by the ExtJS e-mail module, see
+ * go.modules.community.addressbook.selectContact.
+ *
+ * @param query Search for this text in all address books when the picker opens
+ * @return The id of the contact, or undefined when the picker was closed without picking one
+ */
+function selectContact(query = ""): Promise<EntityID | undefined> {
+	return new Promise(resolve => {
+		const picker = new RecipientPicker([
+			class extends ContactPicker {
+				constructor() {
+					super({emailRequired: false, multiSelect: false, query});
+				}
+			}
+		]);
+
+		let picked: EntityID | undefined;
+		picker.on("select", ({recipients}) => {
+			// the recipient id is "Contact:<id>"
+			picked = recipients[0]?.id.toString().replace("Contact:", "");
+		});
+		picker.on("close", () => {
+			resolve(picked);
+		});
+		picker.show();
+	});
+}
+
 modules.register({
 	name:  "addressbook",
 	package: "community",
+
+	init() {
+		go.modules.community.addressbook.selectContact = selectContact;
+	},
 
 	panels: {
 		addressbook: {

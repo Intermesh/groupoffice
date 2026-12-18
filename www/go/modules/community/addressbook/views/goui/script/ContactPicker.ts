@@ -29,7 +29,27 @@ import {Contact, contactDS, typeStoreData} from "./Index.js";
 import {AddressBookTree, AddressBookTreeRecord} from "./AddressBookTree.js";
 
 /**
- * Contacts with an e-mail address, to pick as recipients in the {@link RecipientPicker}
+ * Options of the {@link ContactPicker}
+ */
+export interface ContactPickerOptions {
+	/**
+	 * Only contacts with an e-mail address, to pick as recipients. Default true.
+	 */
+	emailRequired?: boolean;
+
+	/**
+	 * Pick more than one contact, with checkboxes and "Add all results". Default true.
+	 */
+	multiSelect?: boolean;
+
+	/**
+	 * Search for this text in all address books when the picker opens
+	 */
+	query?: string;
+}
+
+/**
+ * Contacts to pick in the {@link RecipientPicker}. By default contacts with an e-mail address, as recipients.
  *
  * Select contacts with the checkboxes and "Add selection", which uses the first e-mail address of each contact. Click a
  * contact with more than one address to choose the address and add it right away. Double click a contact with one address
@@ -38,9 +58,17 @@ import {AddressBookTree, AddressBookTreeRecord} from "./AddressBookTree.js";
 export class ContactPicker extends Component implements RecipientPickerComponent {
 	private readonly table: Table<DataSourceStore<JmapDataSource<Contact>, Contact>>;
 	private readonly tree: AddressBookTree;
+	private readonly query: string;
 
-	constructor() {
+	/**
+	 * Adds all contacts of the list. Only when more than one contact can be picked.
+	 */
+	public getAll?: () => Promise<Recipient[]>;
+
+	constructor({emailRequired = true, multiSelect = true, query = ""}: ContactPickerOptions = {}) {
 		super();
+
+		this.query = query;
 
 		this.cls = "fit hbox";
 		this.title = t("Address book");
@@ -51,13 +79,11 @@ export class ContactPicker extends Component implements RecipientPickerComponent
 				queryParams: {
 					limit: 50
 				},
-				filters: {
-					required: {hasEmailAddresses: true}
-				},
+				filters: emailRequired ? {required: {hasEmailAddresses: true}} : {},
 				sort: [{property: client.user.addressBookSettings?.sortBy ?? "name", isAscending: true}]
 			}),
 			[
-				checkboxselectcolumn(),
+				...(multiSelect ? [checkboxselectcolumn()] : []),
 				column({
 					id: "photoBlobId",
 					width: 64,
@@ -81,14 +107,18 @@ export class ContactPicker extends Component implements RecipientPickerComponent
 				})
 			]
 		);
-		this.table.rowSelectionConfig = {multiSelect: true};
+		this.table.rowSelectionConfig = {multiSelect};
+
+		if (multiSelect) {
+			this.getAll = () => this.queryAll();
+		}
 		this.table.scrollLoad = true;
 
 		// Like the ExtJS picker: a click on a contact with more than one address shows the addresses to choose from.
 		// Clicks on the checkbox or with ctrl or shift only select.
 		this.table.on("rowclick", ({storeIndex, row, ev}) => {
 			const contact = this.table.store.get(storeIndex)!;
-			if (ev.ctrlKey || ev.metaKey || ev.shiftKey ||
+			if (!emailRequired || ev.ctrlKey || ev.metaKey || ev.shiftKey ||
 				(ev.target as HTMLElement).closest(".checkbox-select-column") ||
 				(contact.emailAddresses ?? []).length < 2) {
 				return;
@@ -101,7 +131,7 @@ export class ContactPicker extends Component implements RecipientPickerComponent
 		// a contact with one address is added right away. The click shows the menu for the others.
 		this.table.on("rowdblclick", ({storeIndex}) => {
 			const contact = this.table.store.get(storeIndex)!;
-			if ((contact.emailAddresses ?? []).length < 2) {
+			if (!emailRequired || (contact.emailAddresses ?? []).length < 2) {
 				this.select([contactToRecipient(contact)]);
 			}
 		});
@@ -148,14 +178,7 @@ export class ContactPicker extends Component implements RecipientPickerComponent
 				tbar({cls: "border-bottom"},
 					slideOut.openButton({icon: "import_contacts", title: t("Address books")}),
 					"->",
-					searchbtn({
-						listeners: {
-							input: ({text}) => {
-								this.table.store.setFilter("search", {text});
-								void this.table.store.load();
-							}
-						}
-					})
+					this.createSearchButton()
 				),
 				comp({flex: 1, cls: "scroll bg-lowest"}, this.table)
 			)
@@ -166,11 +189,36 @@ export class ContactPicker extends Component implements RecipientPickerComponent
 		});
 	}
 
+	private createSearchButton() {
+		const button = searchbtn({
+			listeners: {
+				input: ({text}) => {
+					this.table.store.setFilter("search", {text});
+					void this.table.store.load();
+				}
+			}
+		});
+
+		if (this.query) {
+			button.searchField.value = this.query;
+			button.text = this.query;
+			this.table.store.setFilter("search", {text: this.query});
+		}
+
+		return button;
+	}
+
 	/**
-	 * Starts in the default address book of the user, like the address book itself
+	 * Starts in the default address book of the user, like the address book itself. With a query it searches all address
+	 * books.
 	 */
 	private async init() {
 		await this.tree.store.load();
+
+		if (this.query) {
+			await this.table.store.load();
+			return;
+		}
 
 		const defaultAddressBookId = client.user.addressBookSettings?.defaultAddressBookId;
 		if (defaultAddressBookId) {
@@ -185,9 +233,6 @@ export class ContactPicker extends Component implements RecipientPickerComponent
 		await this.table.store.load();
 	}
 
-	/**
-	 * Adds the contact right away. When it has more than one e-mail address the user chooses one.
-	 */
 	/**
 	 * Shows the e-mail addresses of the contact. Choosing one adds the contact with that address.
 	 */
@@ -210,7 +255,7 @@ export class ContactPicker extends Component implements RecipientPickerComponent
 		picker.close();
 	}
 
-	public async getAll(): Promise<Recipient[]> {
+	private async queryAll(): Promise<Recipient[]> {
 		const query = await contactDS.query({
 			filter: structuredClone(this.table.store.queryParams.filter),
 			sort: this.table.store.sort
