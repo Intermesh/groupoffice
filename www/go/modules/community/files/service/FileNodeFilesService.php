@@ -219,65 +219,136 @@ class FileNodeFilesService extends FilesService
 			?? FileNode::normalizeMediaType($blob->type) ?? 'application/octet-stream';
 	}
 
-	public function entityFolder(Entity|ActiveRecord $entity, bool $create = true): ?FolderInfo
+	/**
+	 * The ID of the folder that an entity or model stores, 0 when it has none
+	 */
+	private static function storedFolderId(Entity|ActiveRecord $entity): int
+	{
+		return (int) ($entity instanceof ActiveRecord ? $entity->getAttribute('files_folder_id') : ($entity->filesFolderId ?? 0));
+	}
+
+	/**
+	 * The stored folder of an entity, null when it has none or it's gone
+	 */
+	private static function storedFolder(Entity|ActiveRecord $entity): ?FileNode
+	{
+		$folderId = self::storedFolderId($entity);
+		$folder = $folderId > 0 ? FileNode::findById((string) $folderId) : null;
+		return $folder && $folder->isDirectory() ? $folder : null;
+	}
+
+	/**
+	 * The path of the folder of an entity, as names, or null when the entity has no path, like a model of the old framework
+	 * without the properties for it
+	 *
+	 * @return string[]|null
+	 */
+	private static function entityPath(Entity|ActiveRecord $entity): ?array
+	{
+		$path = $entity->buildFilesPath();
+		if (!is_string($path) || $path === '') {
+			return null;
+		}
+		// the old module drops a trailing dot, which Windows doesn't allow
+		$parts = self::pathParts(\go\core\util\StringUtil::normalize(rtrim($path, '.')));
+		if ($parts === null || count($parts) < 2) {
+			throw new \LogicException("Invalid files path of " . get_class($entity) . ": " . $path);
+		}
+		return $parts;
+	}
+
+	private function checkEntityLevel(Entity|ActiveRecord $entity, int $level): void
 	{
 		if ($entity instanceof ActiveRecord) {
-			// the models of the old framework move with the old module
-			throw new \LogicException("The folders of models of the old framework aren't supported yet");
-		}
-
-		if ($this->checkPermissions && !$entity->hasPermissionLevel(Acl::LEVEL_READ)) {
+			$this->checkModelLevel($entity, $level);
+		} else if ($this->checkPermissions && !$entity->hasPermissionLevel($level)) {
 			throw new Forbidden();
 		}
+	}
 
-		$oldFolderId = $entity->filesFolderId ?? null;
-		$folder = empty($oldFolderId) ? null : FileNode::findById((string) $oldFolderId);
-		if ($folder && !$folder->isDirectory()) {
-			$folder = null;
+	public function entityFolder(Entity|ActiveRecord $entity, bool $create = true): ?FolderInfo
+	{
+		if ($entity instanceof ActiveRecord && !$entity->hasFiles()) {
+			throw new \InvalidArgumentException(get_class($entity) . " has no files");
 		}
+		$this->checkEntityLevel($entity, Acl::LEVEL_READ);
+
+		$folder = self::storedFolder($entity);
 		if (!$folder) {
 			if (!$create) {
 				return null;
 			}
-			if ($this->checkPermissions && !$entity->hasPermissionLevel(Acl::LEVEL_WRITE)) {
-				throw new Forbidden();
-			}
+			$this->checkEntityLevel($entity, Acl::LEVEL_WRITE);
 		}
 
-		$folder = self::placeEntityFolder($entity, $folder);
-		$entity->setValues(['filesFolderId' => (int) $folder->id]);
-		self::storeFolderId($entity, $oldFolderId === null ? null : (int) $oldFolderId);
+		$parts = self::entityPath($entity);
+		if ($parts === null) {
+			throw new \LogicException(get_class($entity) . " has no files path");
+		}
+		$folder = self::placeEntityFolder($entity, $parts, $folder);
+		self::storeEntityFolderId($entity, (int) $folder->id, true);
 
 		return self::folderInfo($folder);
 	}
 
 	/**
-	 * Put the folder of an entity at the path of the entity, with the ACL of the entity, and create it when $folder is
-	 * null. A folder at that path that belongs to no other entity is taken over.
+	 * Store the folder ID in the entity. A model of the old framework that is being saved stores it itself.
 	 */
-	private static function placeEntityFolder(Entity $entity, ?FileNode $folder): FileNode
+	private static function storeEntityFolderId(Entity|ActiveRecord $entity, int $folderId, bool $saveModel): void
 	{
-		$parts = self::pathParts(\go\core\util\StringUtil::normalize($entity->buildFilesPath()));
-		if ($parts === null || count($parts) < 2) {
-			throw new \LogicException("Invalid files path of " . get_class($entity));
+		$oldFolderId = self::storedFolderId($entity);
+		if ($entity instanceof ActiveRecord) {
+			if ($oldFolderId === $folderId) {
+				return;
+			}
+			$entity->setAttribute('files_folder_id', $folderId);
+			if ($saveModel && !$entity->getIsNew()) {
+				// only the column: saving the model would run its save logic again
+				$pk = $entity->primaryKey();
+				$condition = is_array($pk) ? $entity->getPk() : [$pk => $entity->getPk()];
+				go()->getDbConnection()->update($entity->tableName(), ['files_folder_id' => $folderId], $condition)->execute();
+			}
+			return;
 		}
+
+		$entity->setValues(['filesFolderId' => $folderId]);
+		self::storeFolderId($entity, $oldFolderId ?: null);
+	}
+
+	/**
+	 * Put the folder of an entity at its path, with the ACL of the entity, and create it when $folder is null. A folder at
+	 * that path that belongs to no other entity is taken over.
+	 *
+	 * @param string[] $parts The path of the folder
+	 */
+	private static function placeEntityFolder(Entity|ActiveRecord $entity, array $parts, ?FileNode $folder): FileNode
+	{
 		$name = array_pop($parts);
 		$parent = self::ensureFolderSystem($parts);
 		$entityTypeId = $entity::entityType()->getId();
+		// a new model of the old framework gets its folder while it's saved, before it has an ID
+		$entityId = $entity instanceof ActiveRecord
+			? ($entity->getIsNew() || !is_scalar($entity->getPk()) ? null : (int) $entity->getPk())
+			: (int) $entity->id();
+		$aclId = $entity instanceof ActiveRecord ? (int) self::withoutAcl(fn() => $entity->findAclId()) : $entity->filesFolderAclId();
+		if (!$aclId) {
+			throw new \LogicException(get_class($entity) . " has no ACL for its folder");
+		}
 
 		$atPath = self::findChild($parent->id, $name);
-		if ($atPath && $folder && $atPath->id !== $folder->id) {
-			if (!$atPath->isDirectory() || ($atPath->getEntityTypeId() !== null && ($atPath->getEntityTypeId() !== $entityTypeId || $atPath->getEntityId() != $entity->id()))) {
-				throw new \LogicException("The path of " . get_class($entity) . " " . $entity->id() . " is taken");
+		if ($atPath && $atPath->id !== $folder?->id) {
+			$taken = !$atPath->isDirectory() || ($atPath->getEntityTypeId() !== null
+				&& ($atPath->getEntityTypeId() !== $entityTypeId || ($atPath->getEntityId() !== null && $atPath->getEntityId() !== $entityId)));
+			if ($taken) {
+				throw new \LogicException("The path of " . get_class($entity) . " " . ($entityId ?? 'new') . " is taken");
 			}
-			// a folder that was left at the path: its content joins the folder of the entity
-			self::asAdmin(fn() => self::moveChildren($atPath, $folder));
-			self::asAdmin(fn() => FileNode::delete(['id' => $atPath->id]));
-		} else if ($atPath && !$folder) {
-			if (!$atPath->isDirectory() || ($atPath->getEntityTypeId() !== null && ($atPath->getEntityTypeId() !== $entityTypeId || $atPath->getEntityId() != $entity->id()))) {
-				throw new \LogicException("The path of " . get_class($entity) . " " . $entity->id() . " is taken");
+			if ($folder) {
+				// a folder that was left at the path: its content joins the folder of the entity
+				self::asAdmin(fn() => self::moveChildren($atPath, $folder));
+				self::asAdmin(fn() => FileNode::delete(['id' => $atPath->id]));
+			} else {
+				$folder = $atPath;
 			}
-			$folder = $atPath;
 		}
 
 		if (!$folder) {
@@ -286,8 +357,7 @@ class FileNodeFilesService extends FilesService
 		}
 		$folder->parentId = $parent->id;
 		$folder->name = $name;
-		$folder->setEntityInternal($entityTypeId, (int) $entity->id());
-		$aclId = $entity->filesFolderAclId();
+		$folder->setEntityInternal($entityTypeId, $entityId);
 		if (!$folder->getHasOwnAcl() || (int) $folder->findAclId() !== $aclId) {
 			$folder->setAclIdInternal($aclId);
 		}
@@ -299,24 +369,27 @@ class FileNodeFilesService extends FilesService
 
 	public function checkEntityFolder(Entity|ActiveRecord $entity, bool $repair = false): void
 	{
-		if ($entity instanceof ActiveRecord) {
-			throw new \LogicException("The folders of models of the old framework aren't supported yet");
-		}
-
-		$folder = empty($entity->filesFolderId) ? null : FileNode::findById((string) $entity->filesFolderId);
-		if (!$folder) {
-			// pick up a folder at the path of the entity, like after a restore of the database without the folder IDs
-			$parts = $repair ? self::pathParts(\go\core\util\StringUtil::normalize($entity->buildFilesPath())) : null;
-			if ($parts !== null && self::findFolderByParts($parts)) {
-				$this->entityFolder($entity);
-			}
+		$folder = self::storedFolder($entity);
+		// A model of the old framework with an ACL of its own always has a folder, as in the old module. Its path can't have
+		// the ID, because a new model gets the folder before it is inserted. Other entities only get one when it's needed.
+		$always = $entity instanceof ActiveRecord && $entity->alwaysCreateFilesFolder();
+		if (!$folder && !$always && !$repair) {
+			// the path isn't built: it may need what a new entity doesn't have yet
 			return;
 		}
 
-		$oldFolderId = (int) $entity->filesFolderId;
-		$folder = self::placeEntityFolder($entity, $folder);
-		$entity->setValues(['filesFolderId' => (int) $folder->id]);
-		self::storeFolderId($entity, $oldFolderId);
+		$parts = self::entityPath($entity);
+		if ($parts === null) {
+			return;
+		}
+		// pick up a folder at the path of the entity, like after a restore of the database without the folder IDs
+		if (!$folder && !$always && !self::findFolderByParts($parts)) {
+			return;
+		}
+
+		$folder = self::placeEntityFolder($entity, $parts, $folder);
+		// a model of the old framework is saved with the ID, also in the database check
+		self::storeEntityFolderId($entity, (int) $folder->id, !($entity instanceof ActiveRecord));
 	}
 
 	public function deleteFolders(array $folderIds): void
