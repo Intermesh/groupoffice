@@ -290,7 +290,9 @@ export interface ComposerConfig {
 	/**
 	 * Files to attach that the module made, like an export: blobs as core gives them, with "id", or with "blobId"
 	 */
-	blobs?: {id?: string, blobId?: string, name?: string, type?: string, size?: number}[]
+	blobs?: {id?: string, blobId?: string, name?: string, type?: string, size?: number}[],
+	/** More items that the message is linked to, like the invoice it sends */
+	links?: {entity: string, entityId: EntityID | number}[]
 }
 
 /**
@@ -305,7 +307,9 @@ export interface ComposerStart {
 	/** HTML for above the signature */
 	html?: string,
 	autoLinks?: AutoLink[],
-	attachments?: DraftAttachment[]
+	attachments?: DraftAttachment[],
+	/** The blobs of the images in html, as "cid:" + blob ID, for the composer to show and send inline */
+	inlineBlobIds?: string[]
 }
 
 /**
@@ -375,15 +379,31 @@ export function composerStart(cfg: ComposerConfig): ComposerStart {
 		bcc: parseAddressList(values?.bcc ?? cfg.bcc),
 		subject: String(values?.subject ?? cfg.subject ?? "")
 	};
-	const body = values ? (values.body ? editableHtml(String(values.body)) : "") : (cfg.body ? textToEditableHtml(String(cfg.body)) : "");
+	let body = "";
+	if (values?.body) {
+		const images = blobImages(String(values.body));
+		body = editableHtml(images.html);
+		if (images.blobIds.length) {
+			start.inlineBlobIds = images.blobIds;
+		}
+	} else if (!values && cfg.body) {
+		body = textToEditableHtml(String(cfg.body));
+	}
 	if (body) {
 		start.html = "<div>" + body + "</div>";
 	}
 	if (cfg.account_id) {
 		start.accountId = String(cfg.account_id);
 	}
-	if (typeof cfg.entity === "string" && cfg.entity && (typeof cfg.entityId === "string" || typeof cfg.entityId === "number") && cfg.entityId !== "") {
-		start.autoLinks = [{entity: cfg.entity, entityId: String(cfg.entityId)}];
+	const links: AutoLink[] = [];
+	for (const l of [{entity: cfg.entity, entityId: cfg.entityId}, ...(Array.isArray(cfg.links) ? cfg.links : [])]) {
+		if (typeof l?.entity === "string" && l.entity && (typeof l.entityId === "string" || typeof l.entityId === "number") && l.entityId !== ""
+			&& !links.some(e => e.entity === l.entity && e.entityId === String(l.entityId))) {
+			links.push({entity: l.entity, entityId: String(l.entityId)});
+		}
+	}
+	if (links.length) {
+		start.autoLinks = links;
 	}
 	const attachments: DraftAttachment[] = [];
 	for (const b of Array.isArray(cfg.blobs) ? cfg.blobs : []) {
@@ -404,3 +424,33 @@ export function composerStart(cfg: ComposerConfig): ComposerStart {
 	}
 	return start;
 }
+
+/**
+ * A blob that GroupOffice serves in HTML, like an image of an e-mail template
+ */
+const BLOB_URL = /(?:^|\/)api\/download\.php\?(?:[^"#]*&(?:amp;)?)?blob=([0-9a-f]{40})(?:[&#]|$)/i;
+
+/**
+ * The images of GroupOffice blobs in HTML, like those of an e-mail template, as "cid:" + blob ID
+ *
+ * An image whose URL is that of a blob, or that has the blob in data-blob-id, is a blob of this server: it's loaded by
+ * its ID, whatever server the URL names, so that the composer can send it inline. Other images are left as they are.
+ */
+export function blobImages(html: string): {html: string, blobIds: string[]} {
+	const template = document.createElement("template");
+	template.innerHTML = html;
+	const blobIds: string[] = [];
+	for (const img of Array.from(template.content.querySelectorAll("img"))) {
+		const dataId = img.getAttribute("data-blob-id") ?? "";
+		const blobId = /^[0-9a-f]{40}$/i.test(dataId) ? dataId : BLOB_URL.exec(img.getAttribute("src") ?? "")?.[1];
+		if (!blobId) {
+			continue;
+		}
+		img.setAttribute("src", "cid:" + blobId);
+		if (!blobIds.includes(blobId)) {
+			blobIds.push(blobId);
+		}
+	}
+	return {html: template.innerHTML, blobIds};
+}
+

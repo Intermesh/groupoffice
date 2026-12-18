@@ -117,8 +117,22 @@ export function composeNew(options: ComposeOptions = {}) {
 /**
  * Write an e-mail that another module starts with go.showComposer(), when the user chose this module for it
  */
-export function composeFromConfig(cfg: ComposerConfig) {
-	composeNew(composerStart(cfg));
+export async function composeFromConfig(cfg: ComposerConfig) {
+	const start = composerStart(cfg);
+	if (start.html && start.inlineBlobIds?.length) {
+		// the images of a template: the composer sends them inline, like the images the user adds
+		const parts: EmailBodyPart[] = [];
+		for (const blobId of start.inlineBlobIds) {
+			try {
+				const type = (await (await fetch(await client.getBlobURL(blobId))).blob()).type;
+				parts.push({partId: blobId, blobId, size: 0, name: null, type, cid: blobId, disposition: "inline"});
+			} catch (e) {
+				// an image that can't be loaded is left out, see showImages()
+			}
+		}
+		start.html = (await showImages(start.html, parts)).html;
+	}
+	composeNew(start);
 }
 
 export async function composeReply(email: Email, all: boolean) {

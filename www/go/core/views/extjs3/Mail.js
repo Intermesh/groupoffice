@@ -30,12 +30,15 @@ go.mailClient = function(cfg) {
 /**
  * Send email using internal or dssktop email client
  * @param cfg
- * - loadUrl
- * - loadParams
- * - to
- * - name
- * - body
+ * - to, cc, bcc: addresses
+ * - name: of a single "to"
  * - subject
+ * - body: text
+ * - values: {to, cc, bcc, subject, body}, with the body in HTML
+ * - blobs: files to attach, like an export: [{id, name, type, size}]
+ * - entity, entityId: the item that the message is written from, which it's linked to
+ * - links: more items to link it to: [{entity, entityId}]
+ * - loadUrl, loadParams: only the old e-mail module loads the message from a module
  */
 go.showComposer = function(cfg) {
 
@@ -53,7 +56,11 @@ go.showComposer = function(cfg) {
 			body: cfg.body || '',
 			subject: cfg.subject|| ''
 		}
-		GO.email.showComposer(cfg);
+		var composer = GO.email.showComposer(cfg);
+		// its show() clears the links of the window, which is reused, before it returns
+		(cfg.links || []).forEach(function(link) {
+			composer.createLinkButton.addLink(link.entity, link.entityId);
+		});
 		return;
 	}
 

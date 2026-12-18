@@ -1,5 +1,6 @@
 import {expect} from "chai";
 import {
+	blobImages,
 	composerStart,
 	draftProperties,
 	FORWARDED_MESSAGE_ID,
@@ -240,8 +241,36 @@ describe("compose", () => {
 			]);
 		});
 
+		it("Links the message to more items, once each", () => {
+			expect(composerStart({entity: "Contact", entityId: 2, links: [{entity: "FinanceDocument", entityId: "7"}, {entity: "Contact", entityId: "2"}]}).autoLinks)
+				.to.deep.equal([{entity: "Contact", entityId: "2"}, {entity: "FinanceDocument", entityId: "7"}]);
+		});
+
+		it("Keeps the blob images of a template, to send them inline", () => {
+			const id = "a".repeat(40);
+			const start = composerStart({values: {body: '<p>Hi</p><img src="https://go.example.com/api/download.php?blob=' + id + '">'}});
+			expect(start.inlineBlobIds).to.deep.equal([id]);
+			expect(start.html).to.contain('src="cid:' + id + '"');
+		});
+
 		it("Starts empty without a body", () => {
 			expect(composerStart({to: "a@example.com"})).to.deep.equal({to: [{name: null, email: "a@example.com"}], cc: [], bcc: [], subject: ""});
 		});
 	});
+
+	describe("blobImages", () => {
+		const id = "0123456789abcdef0123456789abcdef01234567";
+
+		it("Gives images of blobs their blob ID as cid", () => {
+			const r = blobImages('<img src="api/download.php?blob=' + id + '"><img src="https://other.example.com/api/download.php?foo=1&amp;blob=' + id + '"><img data-blob-id="' + id + '" src="blob:x">');
+			expect(r.blobIds).to.deep.equal([id]);
+			expect(r.html).to.equal('<img src="cid:' + id + '"><img src="cid:' + id + '"><img data-blob-id="' + id + '" src="cid:' + id + '">');
+		});
+
+		it("Leaves other images alone", () => {
+			const html = '<img src="https://example.com/logo.png"><img src="https://example.com/download.php?blob=' + id + '"><img src="api/download.php?blob=short">';
+			expect(blobImages(html)).to.deep.equal({html, blobIds: []});
+		});
+	});
 });
+
