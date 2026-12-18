@@ -1,3 +1,8 @@
+- Calendar: A reminder relative to the end of an event was saved as relative to the start. CalDAV clients now also get and send RELATED=END
+- Core: Expired reminders, like a reminder of a calendar event that has ended, are no longer shown at login while they wait for the nightly clean up #1666
+- Calendar: A reminder that is shown after the event started, for example at the next login, says "Started: ..." instead of looking like a reminder for an upcoming event #1666
+- Calendar: A reminder at a fixed time, for example from a CalDAV client, expires when the event ends like other reminders #1666
+- Calendar: Setting a reminder at a fixed time through the API failed
 - Calendar: The split view scrolls when there are many calendars. Every calendar shows up to 5 events per day and "+ x more" for the rest
 - Calendar: When composing a view, the calendars are sorted by name, a click on a row no longer deselects the other calendars and a checkbox selects all calendars. The split view also shows the calendars sorted by name
 - Projects: When invoicing hours, the invoice line and the attached time registration PDF are in the language of the customer set in the address book
