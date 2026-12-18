@@ -3,8 +3,8 @@
  *
  * - A load of other rows, like the first load or a load after a filter changed, hides the rows and shows placeholders.
  * - Loading more rows when scrolling down adds a few placeholders below the rows.
- * - A reload of the same rows, like Store.reload() or a reload after a change on the server, shows the mask, so the
- *   rows and the selection stay visible.
+ * - A reload of the same rows, like Store.reload(), a reload after a change on the server or the load of
+ *   GO.deleteItems(), shows the mask, so the rows and the selection stay visible.
  *
  * Every grid gets it when it has a load mask. Turn the placeholders off with the grid config "loadingSkeleton: false".
  * The placeholders use the .goui-skeleton style of GOUI.
@@ -65,7 +65,8 @@ go.grid.LoadMask = Ext.extend(Ext.LoadMask, {
 	},
 
 	/**
-	 * The parameters, filter and sort of a load, without the number of rows
+	 * The parameters, filter and sort of a load, without the number of rows and the parameters of a delete
+	 * (options.deleteParams, set by GO.deleteItems()), so a delete counts as a reload of the same rows
 	 *
 	 * @param {object} options The options of Store.load()
 	 * @return {string}
@@ -73,6 +74,9 @@ go.grid.LoadMask = Ext.extend(Ext.LoadMask, {
 	getQuery: function(options) {
 		const params = Ext.apply({}, options.params, this.store.baseParams);
 		delete params.limit;
+		(options.deleteParams || []).forEach(function(name) {
+			delete params[name];
+		});
 
 		return JSON.stringify({params: params, sort: this.store.sortInfo || null});
 	},

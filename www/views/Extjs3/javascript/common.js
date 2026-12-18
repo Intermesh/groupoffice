@@ -477,6 +477,8 @@ GO.deleteItems = function (config) {
 
 			config.store.load({
 				params: params,
+				// go.grid.LoadMask leaves these out of the query, so the grid keeps its rows like on a reload
+				deleteParams: Object.keys(config.params || {}),
 				callback: function () {
 
 					if (config.maskEl) {
