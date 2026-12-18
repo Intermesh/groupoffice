@@ -120,6 +120,8 @@ trait ModuleTablesTrait
 			go()->getCache()->delete('module-' . ($package ?? 'legacy') . '/' . $name);
 		}
 		\go\core\orm\Entity::clearCache();
+		// \GO::modules()->isInstalled() of a legacy module reads the model cache
+		\GO::modelCache()->remove(\GO\Base\Model\Module::class);
 	}
 
 	private static function findAllTables(): array
