@@ -42,6 +42,7 @@ export interface Contact extends BaseEntity {
 	groups?: string[];
 	starred?: boolean | null;
 	vatNo?: string;
+	vatReverseCharge?: boolean;
 	IBAN?: string;
 	registrationNumber?: string;
 	debtorNumber?: string;

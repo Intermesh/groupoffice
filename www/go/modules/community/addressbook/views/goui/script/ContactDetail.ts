@@ -2,7 +2,6 @@ import {
 	addbutton,
 	client,
 	DetailPanel,
-	Export,
 	filesbutton,
 	img,
 	linkbrowsebutton,
@@ -10,7 +9,6 @@ import {
 } from "@intermesh/groupoffice-core";
 import {addressBookDS, addressBookGroupDS, Contact, contactDS, ContactUrl} from "./Index.js";
 import {
-	a,
 	arrayfield,
 	avatar,
 	btn,
@@ -19,8 +17,8 @@ import {
 	comp,
 	Component,
 	containerfield,
-	datasourceform,
 	DataSourceForm,
+	datasourceform,
 	DateField,
 	datefield,
 	displayfield,
@@ -31,299 +29,83 @@ import {
 	menu,
 	Notifier,
 	t,
-	tbar
+	tbar,
+	Window
 } from "@intermesh/goui";
 import {CommentsPanel} from "@intermesh/community-comments";
-import {HistoryDetailPanel} from "@intermesh/community-history";
 import {ContactDialog} from "./ContactDialog.js";
+
+/**
+ * Translated text of a gender value
+ */
+export function genderText(gender: string | null | undefined): string {
+	switch (gender) {
+		case 'M':
+			return t("Male");
+		case 'F':
+			return t("Female");
+		case 'N':
+			return t("Non-binary");
+		case 'P':
+			return t("Won't say");
+		default:
+			return "";
+	}
+}
 
 export class ContactDetail extends DetailPanel<Contact> {
 	private readonly form: DataSourceForm;
 
-	private addressBook?: Record<string, any>;
+	private photo!: Component;
+	private emailSection!: Component;
+	private phoneSection!: Component;
+	private addressSeparator!: Component;
+	private addressSection!: Component;
+	private dateSeparator!: Component;
+	private dateSection!: Component;
+	private addressBookName!: Component;
+	private genderLabel!: Component;
+	private genderField!: Component;
+	private companyHeader!: Component;
+	private companySection!: Component;
+	private notesCard!: Component;
 	private actionAtField!: DateField;
 
-	private starButton: Button;
-	private removeFromGroupButton: Button;
+	private starButton!: Button;
+	private removeFromGroupButton!: Button;
+	private sendButton!: Button;
+
+	/**
+	 * Incremented on every load, so the result of a request for a contact that is no longer shown is ignored
+	 */
+	private loadCount = 0;
 
 	constructor() {
 		super("Contact");
 
 		this.form = datasourceform({
-			dataSource: contactDS
-		});
+				dataSource: contactDS
+			},
+			this.createGeneralCard(),
+			this.notesCard = comp({cls: "normalized card", hidden: true},
+				tbar({}, h3({text: t("Notes")})),
+				displayfield({
+					name: "notes",
+					cls: "pad",
+					tagName: "div",
+					flex: 1
+				})
+			)
+		);
 
 		this.scroller.items.add(this.form);
 
-		this.on("load", async ({entity}) => {
-			void this.form.load(entity.id);
-
-			this.addressBook = await addressBookDS.single(entity.addressBookId!);
-
-			this.form.items.clear();
-
-			this.form.items.add(
-				comp({cls: "normalized card pad"},
-					comp({cls: "hbox"},
-						displayfield({
-							name: "name",
-							renderer: () => comp({cls: "meta"},
-								entity.photoBlobId
-									? img({
-										cls: "goui-avatar",
-										blobId: entity.photoBlobId,
-										title: entity.name,
-										style: {cursor: "pointer"},
-										listeners: {
-											render: ({target}) => {
-												target.el.addEventListener("click", () => {
-													window.open(client.downloadUrl(entity.photoBlobId!) + "&inline=1");
-												});
-											}
-										}
-									})
-									: avatar({
-										...(entity.isOrganization
-											? {displayName: entity.name, icon: "business"}
-											: {displayName: entity.name})
-									})
-							)
-						}),
-						comp({cls: "vbox gap", style: {padding: "2.4rem 0"}, flex: 1},
-							displayfield({
-								tagName: "div",
-								name: "name",
-								renderer: () => {
-									const fullName = [entity.prefixes, entity.name, entity.suffixes]
-										.filter(Boolean)
-										.join(" ");
-									return entity.color
-										? comp({style: {color: "#" + entity.color}, text: fullName})
-										: fullName;
-								}
-							}),
-							displayfield({
-								tagName: "div",
-								name: "jobTitle",
-								renderer: (v) => (v && entity.department) ? `${v} - ${entity.department}` : v ?? ""
-							})
-						),
-						displayfield({
-							name: "urls",
-							tagName: "div",
-							flex: 1,
-							renderer: (v) => comp({}, ...this.buildUrlLinks(v))
-						})
-					),
-
-					comp({cls: "hbox", flex: 1, hidden: !entity.emailAddresses?.length},
-						comp({tagName: "i", cls: "icon ic-email", style: {marginRight: "1.8rem"}}),
-						arrayfield({
-							flex: 1,
-							name: "emailAddresses",
-							buildField: (value) => containerfield({},
-								comp({
-										style: {cursor: "pointer"},
-										cls: "vbox",
-										listeners: {
-											render: (ev) => {
-												ev.target.el.on('click', (clickEvent) => {
-													clickEvent.preventDefault();
-													if (window.getSelection()!.toString().length > 0) return;
-													go.showComposer({
-														to: value.email,
-														name: entity.name,
-														entity: "Contact",
-														entityId: entity.id
-													});
-												});
-											}
-										}
-									},
-									comp({
-										tagName: "h5",
-										text: t("emailTypes", "community", "addressbook")[value.type]
-									}),
-									comp({text: value.email})
-								)
-							)
-						})
-					),
-
-					comp({cls: "hbox", flex: 1, hidden: !entity.phoneNumbers?.length},
-						comp({tagName: "i", cls: "icon ic-phone", style: {marginRight: "1.8rem"}}),
-						arrayfield({
-							flex: 1,
-							name: "phoneNumbers",
-							buildField: (value) => containerfield({},
-								comp({
-										style: {cursor: "pointer"},
-										cls: "vbox",
-										listeners: {
-											render: (ev) => {
-												ev.target.el.on('click', (clickEvent) => {
-													clickEvent.preventDefault();
-													window.location.href = `tel:${value.number.replace(/[^0-9+]/g, '')}`;
-												});
-											}
-										}
-									},
-									comp({
-										tagName: "h5",
-										text: t("phoneTypes", "community", "addressbook")[value.type]
-									}),
-									comp({text: value.number})
-								)
-							)
-						})
-					),
-
-					hr({hidden: !entity.addresses?.length}),
-					comp({cls: "hbox", flex: 1, hidden: !entity.addresses?.length},
-						comp({tagName: "i", cls: "icon ic-location-on", style: {marginRight: "1.8rem"}}),
-						arrayfield({
-							flex: 1,
-							name: "addresses",
-							buildField: (value) => containerfield({},
-								comp({
-										style: {cursor: "pointer"},
-										cls: "vbox",
-										listeners: {
-											render: (ev) => {
-												ev.target.el.on('click', (clickEvent) => {
-													clickEvent.preventDefault();
-													if (window.getSelection()!.toString().length > 0) return;
-													go.util.streetAddress(value);
-												});
-											}
-										}
-									},
-									comp({
-										tagName: "h5",
-										text: t("addressTypes", "community", "addressbook")[value.type] ?? value.type
-									}),
-									comp({text: value.formatted})
-								)
-							)
-						})
-					),
-
-					hr({hidden: !entity.dates?.length}),
-					comp({cls: "hbox", flex: 1, hidden: !entity.dates?.length},
-						comp({tagName: "i", cls: "icon ic-cake", style: {marginRight: "1.8rem"}}),
-						arrayfield({
-							flex: 1,
-							name: "dates",
-							buildField: (value) => containerfield({},
-								comp({cls: "vbox"},
-									comp({
-										tagName: "h5",
-										text: t("dateTypes", "community", "addressbook")[value.type] ?? value.type
-									}),
-									comp({text: Format.date(value.date)})
-								)
-							)
-						})
-					),
-
-					hr(),
-					comp({cls: "hbox", flex: 1},
-						comp({tagName: "i", cls: "icon ic-import-contacts", style: {marginRight: "1.8rem"}}),
-						comp({cls: "vbox"},
-							comp({tagName: "h5", text: t("Address book")}),
-							comp({text: this.addressBook.name}),
-							...(entity.gender !== undefined ? [
-								comp({tagName: "h5", text: t("Gender")}),
-								displayfield({
-									name: "gender",
-									tagName: "div",
-									renderer: v => {
-										switch (v) {
-											case 'M':
-												return t("Male");
-											case 'F':
-												return t("Female");
-											case 'N':
-												return t("Non-binary");
-											case 'P':
-												return t("Won't say");
-											default:
-												return "";
-										}
-									}
-								})
-							] : [])
-						)
-					),
-
-					...(entity.IBAN || entity.registrationNumber || entity.debtorNumber ? [
-						tbar({cls: "border-top"},
-							h4({text: t("Company")}),
-							'->',
-							collapsebtn({target: btn => btn.parent!.nextSibling()!})
-						),
-						comp({cls: "vbox"},
-							displayfield({name: "IBAN", label: t("IBAN"), hideWhenEmpty: true}),
-							displayfield({name: "vatNo", label: t("VAT number"), hideWhenEmpty: true}),
-							displayfield({
-								name: "vatReverseCharge",
-								label: t("Reverse charge VAT"),
-								renderer: (v) => v ? t("Yes") : t("No"),
-								hideWhenEmpty: true
-							}),
-							displayfield({
-								name: "registrationNumber",
-								label: t("Registration number"),
-								hideWhenEmpty: true
-							}),
-							displayfield({name: "debtorNumber", label: t("Debtor number"), hideWhenEmpty: true}),
-						)
-					] : []),
-				),
-
-				...(entity.notes ? [
-					comp({cls: "normalized card"},
-						tbar({}, h3({text: t("Notes")})),
-						displayfield({
-							name: "notes",
-							cls: "pad",
-							tagName: "div",
-							flex: 1
-						})
-					)
-				] : []),
-			);
-
-			this.actionAtField.value = entity.actionAt ?? undefined;
-			this.starButton.text = entity.starred ? t("Unstar") : t("Star");
-
-			this.removeFromGroupButton.menu = undefined;
-			this.removeFromGroupButton.disabled = true;
-
-			if (entity.groups?.length) {
-				const groupMenu = menu({});
-				const response = await addressBookGroupDS.get(entity.groups);
-
-				response.list.forEach((group) => {
-					groupMenu.items.add(
-						btn({
-							text: group.name,
-							handler: () => {
-								const updateGroups = entity.groups!;
-								const i = updateGroups.indexOf(group.id);
-								if (i > -1) updateGroups.splice(i, 1);
-								contactDS.update(entity.id, {groups: updateGroups});
-							}
-						})
-					);
-				});
-
-				this.removeFromGroupButton.menu = groupMenu;
-				this.removeFromGroupButton.disabled = false;
-			}
+		this.on("load", ({entity}) => {
+			void this.onEntityLoad(entity);
 		});
 
 		this.on("reset", () => {
+			this.loadCount++;
 			this.form.reset();
 		});
 
@@ -338,10 +120,6 @@ export class ContactDetail extends DetailPanel<Contact> {
 		this.addFiles();
 		this.addHistory();
 
-		if (modules.isAvailable("community", "history")) {
-			this.scroller.items.add(new HistoryDetailPanel(this.entityName));
-		}
-
 		this.toolbar.items.add(
 			btn({
 				icon: "edit",
@@ -349,7 +127,7 @@ export class ContactDetail extends DetailPanel<Contact> {
 				handler: () => {
 					const dlg = new ContactDialog(this.entity!.isOrganization);
 
-					dlg.load(this.entity!.id);
+					void dlg.load(this.entity!.id);
 					dlg.show();
 				}
 			}),
@@ -360,12 +138,12 @@ export class ContactDetail extends DetailPanel<Contact> {
 				menu: menu({},
 					this.starButton = btn({
 						icon: "star",
-						handler: async () => {
+						handler: () => {
 							contactDS.update(this.entity!.id, {
 								starred: !this.entity!.starred
-							}).then(() => {
-								this.load(this.entity!.id);
-							});
+							})
+								.then(() => this.reload())
+								.catch((e) => Window.error(e));
 						}
 					}),
 					hr(),
@@ -383,25 +161,22 @@ export class ContactDetail extends DetailPanel<Contact> {
 					}),
 					btn({
 						icon: "cloud_download",
-						text: t("Export (vCard)"),
+						text: t("Export") + " (vCard)",
 						handler: () => {
-							Export.toFile(
-								"Contact",
-								{
-									id: this.entity!.id
-								},
-								"vcf"
-							);
+							void this.exportVCard();
 						}
 					}),
-					btn({
+					this.sendButton = btn({
 						icon: "attach_file",
-						text: t("Send (vCard)"),
+						text: t("Send") + " (vCard)",
+						hidden: !modules.isAvailable("legacy", "email"),
 						handler: async () => {
-							client.jmap("Contact/export", {extension: "vcf", ids: [this.entity!.id]})
-								.then((result) => {
-									GO.email.showComposer({blobs: [result.blob]});
-								});
+							try {
+								const result = await client.jmap("Contact/export", {extension: "vcf", ids: [this.entity!.id]});
+								GO.email.showComposer({blobs: [result.blob]});
+							} catch (e) {
+								void Window.error(e);
+							}
 						}
 					}),
 					hr(),
@@ -419,7 +194,263 @@ export class ContactDetail extends DetailPanel<Contact> {
 		if (modules.isAvailable("legacy", "files")) {
 			this.toolbar.items.insert(-1, filesbutton());
 		}
+	}
 
+	private createGeneralCard() {
+		return comp({cls: "normalized card pad"},
+			comp({cls: "hbox"},
+				this.photo = comp({cls: "meta"}),
+				comp({cls: "vbox gap addressbook-detail-name", flex: 1},
+					displayfield({
+						tagName: "div",
+						name: "name",
+						renderer: () => {
+							const entity = this.entity;
+							if (!entity) {
+								return "";
+							}
+
+							const fullName = comp({
+								text: [entity.prefixes, entity.name, entity.suffixes].filter(Boolean).join(" ")
+							});
+
+							// the color is chosen per contact, so it can't be a class
+							if (entity.color && /^[0-9a-f]{6}$/i.test(entity.color)) {
+								fullName.el.style.color = "#" + entity.color;
+							}
+
+							return fullName;
+						}
+					}),
+					displayfield({
+						tagName: "div",
+						name: "jobTitle",
+						renderer: (v) => (v && this.entity?.department) ? `${v} - ${this.entity.department}` : v ?? ""
+					})
+				),
+				displayfield({
+					name: "urls",
+					tagName: "div",
+					flex: 1,
+					renderer: (v) => comp({}, ...this.buildUrlLinks(v))
+				})
+			),
+
+			this.emailSection = comp({cls: "hbox", flex: 1, hidden: true},
+				comp({tagName: "i", cls: "icon ic-email addressbook-detail-icon"}),
+				arrayfield({
+					flex: 1,
+					name: "emailAddresses",
+					buildField: (value) => containerfield({},
+						this.clickable(
+							comp({cls: "vbox addressbook-detail-link"},
+								comp({
+									tagName: "h5",
+									text: t("emailTypes", "community", "addressbook")[value.type] ?? value.type
+								}),
+								comp({text: value.email})
+							),
+							() => {
+								go.showComposer({
+									to: value.email,
+									name: this.entity!.name,
+									entity: "Contact",
+									entityId: this.entity!.id
+								});
+							}
+						)
+					)
+				})
+			),
+
+			this.phoneSection = comp({cls: "hbox", flex: 1, hidden: true},
+				comp({tagName: "i", cls: "icon ic-phone addressbook-detail-icon"}),
+				arrayfield({
+					flex: 1,
+					name: "phoneNumbers",
+					buildField: (value) => containerfield({},
+						this.clickable(
+							comp({cls: "vbox addressbook-detail-link"},
+								comp({
+									tagName: "h5",
+									text: t("phoneTypes", "community", "addressbook")[value.type] ?? value.type
+								}),
+								comp({text: value.number})
+							),
+							() => {
+								window.location.href = `tel:${value.number.replace(/[^0-9+]/g, '')}`;
+							}
+						)
+					)
+				})
+			),
+
+			this.addressSeparator = hr({hidden: true}),
+			this.addressSection = comp({cls: "hbox", flex: 1, hidden: true},
+				comp({tagName: "i", cls: "icon ic-location-on addressbook-detail-icon"}),
+				arrayfield({
+					flex: 1,
+					name: "addresses",
+					buildField: (value) => containerfield({},
+						this.clickable(
+							comp({cls: "vbox addressbook-detail-link"},
+								comp({
+									tagName: "h5",
+									text: t("addressTypes", "community", "addressbook")[value.type] ?? value.type
+								}),
+								comp({cls: "addressbook-detail-address", text: value.formatted})
+							),
+							() => {
+								go.util.streetAddress(value);
+							}
+						)
+					)
+				})
+			),
+
+			this.dateSeparator = hr({hidden: true}),
+			this.dateSection = comp({cls: "hbox", flex: 1, hidden: true},
+				comp({tagName: "i", cls: "icon ic-cake addressbook-detail-icon"}),
+				arrayfield({
+					flex: 1,
+					name: "dates",
+					buildField: (value) => containerfield({},
+						comp({cls: "vbox"},
+							comp({
+								tagName: "h5",
+								text: t("dateTypes", "community", "addressbook")[value.type] ?? value.type
+							}),
+							comp({text: Format.date(value.date)})
+						)
+					)
+				})
+			),
+
+			hr(),
+			comp({cls: "hbox", flex: 1},
+				comp({tagName: "i", cls: "icon ic-import-contacts addressbook-detail-icon"}),
+				comp({cls: "vbox"},
+					comp({tagName: "h5", text: t("Address book")}),
+					this.addressBookName = comp(),
+					this.genderLabel = comp({tagName: "h5", text: t("Gender"), hidden: true}),
+					this.genderField = displayfield({
+						name: "gender",
+						tagName: "div",
+						renderer: v => genderText(v)
+					})
+				)
+			),
+
+			this.companyHeader = tbar({cls: "border-top", hidden: true},
+				h4({text: t("Company")}),
+				'->',
+				collapsebtn({target: btn => btn.parent!.nextSibling()!})
+			),
+			this.companySection = comp({cls: "vbox", hidden: true},
+				displayfield({name: "IBAN", label: t("IBAN"), hideWhenEmpty: true}),
+				displayfield({name: "vatNo", label: t("VAT number"), hideWhenEmpty: true}),
+				displayfield({
+					name: "vatReverseCharge",
+					label: t("Reverse charge VAT"),
+					renderer: (v) => v ? t("Yes") : "",
+					hideWhenEmpty: true
+				}),
+				displayfield({
+					name: "registrationNumber",
+					label: t("Registration number"),
+					hideWhenEmpty: true
+				}),
+				displayfield({name: "debtorNumber", label: t("Debtor number"), hideWhenEmpty: true}),
+			)
+		);
+	}
+
+	/**
+	 * Runs the handler when the component is clicked, unless the user selected text in it
+	 */
+	private clickable(cmp: Component, handler: () => void): Component {
+		cmp.el.addEventListener("click", (ev) => {
+			ev.preventDefault();
+			if (window.getSelection()!.toString().length > 0) {
+				return;
+			}
+			handler();
+		});
+		return cmp;
+	}
+
+	private async onEntityLoad(entity: Contact) {
+		const loadCount = ++this.loadCount;
+
+		this.photo.items.replace(
+			entity.photoBlobId
+				? this.clickable(img({
+					cls: "goui-avatar addressbook-detail-link",
+					blobId: entity.photoBlobId,
+					title: entity.name
+				}), () => {
+					window.open(client.downloadUrl(entity.photoBlobId!) + "&inline=1");
+				})
+				: avatar(entity.isOrganization ? {displayName: entity.name, icon: "business"} : {displayName: entity.name})
+		);
+
+		this.emailSection.hidden = !entity.emailAddresses?.length;
+		this.phoneSection.hidden = !entity.phoneNumbers?.length;
+		this.addressSeparator.hidden = this.addressSection.hidden = !entity.addresses?.length;
+		this.dateSeparator.hidden = this.dateSection.hidden = !entity.dates?.length;
+		this.genderLabel.hidden = this.genderField.hidden = !genderText(entity.gender);
+		this.companyHeader.hidden = this.companySection.hidden =
+			!(entity.IBAN || entity.vatNo || entity.vatReverseCharge || entity.registrationNumber || entity.debtorNumber);
+		this.notesCard.hidden = !entity.notes;
+
+		this.form.value = entity;
+
+		this.actionAtField.value = entity.actionAt ?? undefined;
+		this.starButton.text = entity.starred ? t("Unstar") : t("Star");
+
+		this.removeFromGroupButton.menu = undefined;
+		this.removeFromGroupButton.disabled = true;
+
+		this.addressBookName.text = "";
+
+		const [addressBook, groups] = await Promise.all([
+			addressBookDS.single(entity.addressBookId!).catch(() => undefined),
+			entity.groups?.length ? addressBookGroupDS.get(entity.groups) : undefined
+		]);
+
+		if (loadCount !== this.loadCount) {
+			// another contact was loaded in the meantime
+			return;
+		}
+
+		this.addressBookName.text = addressBook?.name ?? "";
+
+		if (groups?.list.length) {
+			this.removeFromGroupButton.menu = menu({},
+				...groups.list.map((group) => btn({
+					text: group.name,
+					handler: () => {
+						contactDS.update(entity.id, {
+							groups: (entity.groups ?? []).filter(id => id != group.id)
+						})
+							.then(() => this.reload())
+							.catch((e) => Window.error(e));
+					}
+				}))
+			);
+			this.removeFromGroupButton.disabled = false;
+		}
+	}
+
+	private async exportVCard() {
+		const entity = this.entity!;
+
+		try {
+			const result = await client.jmap("Contact/export", {extension: "vcf", ids: [entity.id]});
+			await client.downloadBlobId(result.blob.id, (entity.name || t("Contact")) + ".vcf");
+		} catch (e) {
+			void Window.error(e);
+		}
 	}
 
 	private buildUrlLinks(contactUrls: ContactUrl[] | undefined) {
