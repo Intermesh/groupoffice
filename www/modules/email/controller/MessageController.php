@@ -28,7 +28,7 @@ use GO\Email\Model\Alias;
 use GO\Email\Model\Account;
 use GO\Email\Model\ImapMessage;
 use GO\Email\Model\Label;
-use GO\Email\Util\AutoLinkTags;
+use go\modules\community\email\write\AutoLinkTags;
 use go\modules\community\addressbook\model\Contact;
 use go\modules\community\calendar\model\Scheduler;
 

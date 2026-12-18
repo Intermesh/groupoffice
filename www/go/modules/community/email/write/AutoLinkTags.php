@@ -1,6 +1,6 @@
 <?php
 
-namespace GO\Email\Util;
+namespace go\modules\community\email\write;
 
 /**
  * Autolink tags in the body of a message that is composed.

@@ -6,7 +6,7 @@ use GO\Email\Model\Account;
 use GO\Email\Model\Alias;
 use GO\Email\Model\ImapMessage;
 use GO\Email\Model\SavedMessage;
-use GO\Email\Util\AutoLinkTags;
+use go\modules\community\email\write\AutoLinkTags;
 use GO\Base\Exception\AccessDenied;
 use GO\Base\Model\Template;
 use go\core\mail\Attachment;

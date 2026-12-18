@@ -16,7 +16,7 @@ use GO\Email\Mcp\LinkedGet;
 use GO\Email\Mcp\Link;
 use GO\Email\Mcp\Query;
 use GO\Email\Model\Account;
-use GO\Email\Util\AutoLinkTags;
+use go\modules\community\email\write\AutoLinkTags;
 use go\modules\business\mcp\model\McpKey;
 use go\modules\business\mcp\model\McpKeyEntity;
 use go\modules\business\mcp\Server;

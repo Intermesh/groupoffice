@@ -1,8 +1,7 @@
 <?php
 
-namespace go\modules\legacy\email;
+namespace go\modules\community\email\write;
 
-use GO\Email\Util\AutoLinkTags;
 use PHPUnit\Framework\TestCase;
 
 /**

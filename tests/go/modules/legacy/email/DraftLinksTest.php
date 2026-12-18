@@ -7,7 +7,7 @@ use go\core\model\User;
 use go\modules\community\addressbook\model\AddressBook;
 use go\modules\community\addressbook\model\Contact;
 use GO\Email\Controller\MessageController;
-use GO\Email\Util\AutoLinkTags;
+use go\modules\community\email\write\AutoLinkTags;
 use PHPUnit\Framework\TestCase;
 
 require_once __DIR__ . '/fixtures/SharedAccountTrait.php';
