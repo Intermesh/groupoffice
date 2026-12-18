@@ -60,94 +60,7 @@ export class ContactDialog extends FormWindow {
 						icon: isOrganization ? "business" : "person"
 					})
 				),
-				comp({cls: "vbox gap",},
-					comp({cls: "hbox gap"},
-						textfield({
-							name: "jobTitle",
-							label: t("Job title"),
-							flex: 2,
-							hidden: isOrganization,
-							disabled: isOrganization
-						}),
-						colorfield({
-							name: "color",
-							label: t("Color"),
-							flex: 1,
-							hidden: isOrganization,
-							disabled: isOrganization
-						})
-					),
-					comp({cls: "hbox gap"},
-						textfield({
-							name: "department",
-							label: t("Department"),
-							flex: 2,
-							hidden: isOrganization,
-							disabled: isOrganization
-						}),
-						select({
-							name: "gender",
-							label: t("Gender"),
-							options: [
-								{value: null, name: t("Unknown")},
-								{value: "M", name: t("Male")},
-								{value: "F", name: t("Female")},
-								{value: "N", name: t("Non-binary")},
-								{value: "P", name: t("Won't say")}
-							],
-							flex: 1,
-							hidden: isOrganization,
-							disabled: isOrganization
-						})
-					)
-				),
-				autocompletechips({
-					name: "organizationIds",
-					label: t("Organizations"),
-					hidden: isOrganization,
-					disabled: isOrganization,
-					list: table({
-						headers: false,
-						rowSelectionConfig: {
-							multiSelect: true
-						},
-						store: datasourcestore({
-							dataSource: contactDS,
-							filters: {
-								organization: {
-									isOrganization: true
-								}
-							},
-							sort: [{property: "name", isAscending: true}]
-						}),
-						columns: [
-							checkboxselectcolumn(),
-							column({
-								id: "name",
-								sortable: true
-							})
-						]
-					}),
-					chipRenderer: async (chip, value) => {
-						chip.text = (await contactDS.single(value)).name!;
-					},
-					pickerRecordToValue(field, record): any {
-						return record.id;
-					},
-					listeners: {
-						autocomplete: ({target, input}) => {
-							target.list.store.setFilter("autocomplete", {text: input});
-							void target.list.store.load();
-						}
-					}
-				}),
-				addressbookcombo({
-					name: "addressBookId",
-					label: t("Address book"),
-					value: client.user.addressBookSettings ? client.user.addressBookSettings.defaultAddressBookId : null,
-					hidden: isOrganization,
-					disabled: isOrganization,
-				}),
+				...(isOrganization ? [] : this.buildContactFields()),
 				hr(),
 				h3({text: t("Communications")}),
 				comp({cls: "hbox gap"},
@@ -235,7 +148,7 @@ export class ContactDialog extends FormWindow {
 					name: "addresses",
 					buildField: value => {
 						return containerfield({},
-							comp({cls: "hbox gap", style: {marginBottom: "20px"}},
+							comp({cls: "hbox gap addressbook-address-row"},
 								comp({cls: "flow gap", flex: 1},
 									select({
 										name: "type",
@@ -299,7 +212,7 @@ export class ContactDialog extends FormWindow {
 						comp({flex: 1, cls: "vbox gap"},
 							datefield({
 								name: "actionAt",
-								label: t("Action at"),
+								label: t("Action date"),
 								width: 200
 							}),
 							arrayfield({
@@ -333,7 +246,7 @@ export class ContactDialog extends FormWindow {
 								text: t("Add date"),
 								width: "auto",
 								handler: (button) => {
-									(button.previousSibling() as ArrayField).addValue({type: "work"});
+									(button.previousSibling() as ArrayField).addValue({type: "birthday"});
 								}
 							})
 						),
@@ -367,9 +280,9 @@ export class ContactDialog extends FormWindow {
 								}
 							}),
 							btn({
-								text: t("Add  online url"),
+								text: t("Add online url"),
 								handler: (button) => {
-									(button.previousSibling() as ArrayField).addValue({type: "work"});
+									(button.previousSibling() as ArrayField).addValue({type: "homepage"});
 								}
 							})
 						)
@@ -389,19 +302,10 @@ export class ContactDialog extends FormWindow {
 						name: "icd",
 						listeners: {
 							focus: (ev) => {
-								const addresses: Record<string, any>[] | undefined = this.form.value.addresses;
+								const addresses: Record<string, any>[] = this.form.value.addresses ?? [];
+								const countryCodes = addresses.map(address => address.countryCode).filter(Boolean);
 
-								if (addresses) {
-									let countryCodes: string[] = [];
-
-									addresses.forEach((address) => {
-										if (address.countryCode) {
-											countryCodes.push(address.countryCode);
-										}
-									});
-
-									(ev.target as ICDSelectField).filterCountries(countryCodes);
-								}
+								(ev.target as ICDSelectField).filterCountries(countryCodes);
 							}
 						}
 					}),
@@ -451,6 +355,94 @@ export class ContactDialog extends FormWindow {
 				})
 			)
 		);
+	}
+
+	/**
+	 * The fields of a person, not of an organization
+	 */
+	private buildContactFields() {
+		return [
+			comp({cls: "vbox gap"},
+				comp({cls: "hbox gap"},
+					textfield({
+						name: "jobTitle",
+						label: t("Job title"),
+						flex: 2
+					}),
+					colorfield({
+						name: "color",
+						label: t("Color"),
+						flex: 1
+					})
+				),
+				comp({cls: "hbox gap"},
+					textfield({
+						name: "department",
+						label: t("Department"),
+						flex: 2
+					}),
+					select({
+						name: "gender",
+						label: t("Gender"),
+						options: [
+							{value: null, name: t("Unknown")},
+							{value: "M", name: t("Male")},
+							{value: "F", name: t("Female")},
+							{value: "N", name: t("Non-binary")},
+							{value: "P", name: t("Won't say")}
+						],
+						flex: 1
+					})
+				)
+			),
+			autocompletechips({
+				name: "organizationIds",
+				label: t("Organizations"),
+				list: table({
+					headers: false,
+					rowSelectionConfig: {
+						multiSelect: true
+					},
+					store: datasourcestore({
+						dataSource: contactDS,
+						queryParams: {
+							limit: 20
+						},
+						filters: {
+							organization: {
+								isOrganization: true
+							}
+						},
+						sort: [{property: "name", isAscending: true}]
+					}),
+					columns: [
+						checkboxselectcolumn(),
+						column({
+							id: "name",
+							sortable: true
+						})
+					]
+				}),
+				chipRenderer: async (chip, value) => {
+					const organization = await contactDS.single(value);
+					chip.text = organization?.name ?? "?";
+				},
+				pickerRecordToValue(field, record): any {
+					return record.id;
+				},
+				listeners: {
+					autocomplete: ({target, input}) => {
+						target.list.store.setFilter("autocomplete", {text: input});
+						void target.list.store.load();
+					}
+				}
+			}),
+			addressbookcombo({
+				name: "addressBookId",
+				label: t("Address book"),
+				value: client.user.addressBookSettings ? client.user.addressBookSettings.defaultAddressBookId : null
+			})
+		];
 	}
 
 	private buildContactNameFields() {

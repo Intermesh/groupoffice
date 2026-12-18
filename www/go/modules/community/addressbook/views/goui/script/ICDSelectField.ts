@@ -8,14 +8,22 @@ export class ICDSelectField extends SelectField {
 		this.label = t("ICD");
 
 		this.store = new Store();
+		this.store.loadData(icdList);
 		this.valueField = "iso6523";
 		this.textRenderer = (record) => {
 			return record["scheme-name"];
 		};
 	}
 
+	/**
+	 * Only offer the schemes of the given countries. Without countries all schemes are offered. The selected scheme
+	 * stays available, so a value of another country isn't lost.
+	 */
 	public filterCountries(countryCodes: string[]) {
-		const filtered = icdList.filter(i => countryCodes.includes(i.country));
+		const current = this.value;
+		const filtered = countryCodes.length
+			? icdList.filter(i => countryCodes.includes(i.country) || i.iso6523 === current)
+			: icdList;
 
 		this.store!.clear();
 		this.store!.loadData(filtered);
