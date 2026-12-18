@@ -1,6 +1,6 @@
 import {
 	btn,
-	checkboxselectcolumn,
+	checkboxSelectColumnRenderer,
 	Component,
 	Config,
 	createComponent,
@@ -9,8 +9,9 @@ import {
 	menu,
 	menucolumn,
 	t,
+	Table,
 	Tree,
-	treecolumn,
+	TreeColumn,
 	TreeRecord
 } from "@intermesh/goui";
 import {addressBookDS, addressBookGroupDS} from "./Index.js";
@@ -32,6 +33,33 @@ export interface AddressBookTreeRecord extends TreeRecord {
 	 */
 	addressBookId: EntityID,
 	name: string
+}
+
+/**
+ * The name column with the checkbox that selects the row between the expand arrow and the name, so the space for the
+ * arrow isn't between the checkbox and the name
+ */
+class AddressBookTreeColumn extends TreeColumn {
+	constructor() {
+		super("name");
+
+		const treeRenderer = this.renderer;
+
+		this.renderer = (columnValue, record, td, table, storeIndex, column) => {
+			const node = treeRenderer(columnValue, record, td, table, storeIndex, column);
+
+			// before the label, which is the last item
+			node.items.insert(-1, checkboxSelectColumnRenderer(false, record, td, table, storeIndex, column) as Component);
+
+			return node;
+		};
+	}
+
+	init(table: Table) {
+		super.init(table);
+		// keeps the checkboxes in sync with the selection, like a checkbox select column
+		table.enableCheckboxSelectColumnListeners();
+	}
 }
 
 export class AddressBookTree extends Tree {
@@ -83,10 +111,7 @@ export class AddressBookTree extends Tree {
 				}));
 			},
 			[
-				checkboxselectcolumn(),
-				treecolumn({
-					id: "name"
-				}),
+				new AddressBookTreeColumn(),
 				menucolumn({
 					menu: menu({
 							listeners: {
