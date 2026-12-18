@@ -533,6 +533,19 @@ class FileNode extends AclOwnerEntity
 	/**
 	 * Link this folder to an entity, like the folder of a contact. Server side only.
 	 */
+	/**
+	 * Give the folder an ACL that exists, like the ACL of its entity, without a copy. Server side only: the folder shares
+	 * the ACL, and changes go through the entity.
+	 */
+	public function setAclIdInternal(int $aclId): void
+	{
+		$this->aclId = $aclId;
+		$this->hasOwnAcl = true;
+		$this->aclIdSetInternally = true;
+	}
+
+	private bool $aclIdSetInternally = false;
+
 	public function setEntityInternal(?int $entityTypeId, ?int $entityId): void
 	{
 		$this->entityTypeId = $entityTypeId;
@@ -1149,7 +1162,7 @@ class FileNode extends AclOwnerEntity
 	/**
 	 * Whether the current user may move the node to the trash: as deleting it, with everything in it
 	 */
-	public function mayMoveToTrash(): bool
+	public function mayMoveToTrash(?string $lockId = null): bool
 	{
 		if ($this->isProtected() || $this->isInTrash() || !$this->getMyRights()['mayDelete']) {
 			return false;
@@ -1157,22 +1170,51 @@ class FileNode extends AclOwnerEntity
 		if ($this->isDirectory() && !$this->subtreeMayBeDeleted()) {
 			return false;
 		}
-		return go()->getAuthState()?->isAdmin() || static::findLockedIn([(int) $this->id]) === null;
+		return !$this->isLockedInside($lockId);
+	}
+
+	/**
+	 * Whether a file, or a file in the folder, is locked by another user. The lock ID opens the lock of the file itself.
+	 */
+	private function isLockedInside(?string $lockId): bool
+	{
+		if (!$this->isDirectory()) {
+			return $this->isLockedFor($lockId);
+		}
+		return !go()->getAuthState()?->isAdmin() && static::findLockedIn([(int) $this->id]) !== null;
 	}
 
 	/**
 	 * Move the node to the trash. It keeps its ACL, so only those who had access where it was find it, and it still counts
 	 * for the same quota. A node with the same name in the trash gets a number.
 	 *
+	 * @param string|null $lockId The ID of the lock of the file, like an editor that shares the lock of another user
 	 * @throws Forbidden
 	 * @throws SaveException
 	 */
-	public function moveToTrash(): void
+	public function moveToTrash(?string $lockId = null): void
 	{
-		if (!$this->mayMoveToTrash()) {
+		if (!$this->mayMoveToTrash($lockId)) {
+			throw new Forbidden();
+		}
+		$this->moveToTrashInternal($lockId);
+	}
+
+	/**
+	 * Move the node to the trash without checking the permissions of the current user, for the server itself. A locked
+	 * file still needs the ID of its lock.
+	 *
+	 * @internal
+	 * @throws Forbidden
+	 * @throws SaveException
+	 */
+	public function moveToTrashInternal(?string $lockId = null): void
+	{
+		if ($this->isProtected() || $this->isInTrash() || $this->isLockedInside($lockId)) {
 			throw new Forbidden();
 		}
 		$this->parentId = static::trash()->id;
+		$this->useLock($lockId);
 		if (!$this->save()) {
 			throw new SaveException($this);
 		}
@@ -1322,7 +1364,7 @@ class FileNode extends AclOwnerEntity
 		if ($this->shareWithSet && $this->aclSetDirectly) {
 			$this->setValidationError('shareWith', \go\core\validate\ErrorCode::INVALID_INPUT, go()->t("Set acl or shareWith, not both", "community", "files"));
 		}
-		if ($this->isAclModified() && $this->hasOwnAcl && $this->isEntityAcl()) {
+		if ($this->isAclModified() && $this->hasOwnAcl && $this->isEntityAcl() && !$this->aclIdSetInternally) {
 			// it's the ACL of the entity, like the address book of a contact
 			$this->setValidationError('acl', \go\core\validate\ErrorCode::FORBIDDEN, go()->t("The permissions of this folder are changed at its item", "community", "files"));
 		}
@@ -1520,7 +1562,7 @@ class FileNode extends AclOwnerEntity
 			if (!$intoTrash && ($this->isNew() || $this->isModified(['parentId', 'hasOwnAcl']))) {
 				$this->inheritAcl();
 			}
-		} else if (!$this->isNew() && $this->isModified(['hasOwnAcl'])) {
+		} else if (!$this->isNew() && $this->isModified(['hasOwnAcl']) && !$this->aclIdSetInternally) {
 			// a copy of the ACL it had, so nobody loses or gains access
 			$this->aclId = null;
 		}
@@ -1610,6 +1652,7 @@ class FileNode extends AclOwnerEntity
 		}
 
 		$this->queueNotifications($intoTrash, $outOfTrash, $isNewOrMoved && $oldParentId !== $this->parentId, $oldParentId, $oldName, $renamed, $contentChanged);
+		$this->aclIdSetInternally = false;
 
 		if (!$this->isNew() && $oldQuotaUserId !== $this->quotaUserId) {
 			go()->getDbConnection()->update('files_node', ['quotaUserId' => $this->quotaUserId],

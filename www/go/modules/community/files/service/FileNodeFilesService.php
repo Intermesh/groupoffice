@@ -1,0 +1,740 @@
+<?php
+
+namespace go\modules\community\files\service;
+
+use go\core\auth\TemporaryState;
+use go\core\exception\Forbidden;
+use go\core\exception\NotFound;
+use go\core\fs\Blob;
+use go\core\fs\File;
+use go\core\jmap\Entity;
+use go\core\model\Acl;
+use go\core\model\User;
+use go\core\orm\exception\SaveException;
+use GO\Base\Db\ActiveRecord;
+use go\modules\community\files\http\NodeContent;
+use go\modules\community\files\model\FileNode;
+
+/**
+ * The files service on the new files module (FileNode)
+ *
+ * The behaviour of a single node is on FileNode: this class checks the permissions of the service, maps the value
+ * objects and does the work that spans several nodes or entities.
+ */
+class FileNodeFilesService extends FilesService
+{
+	/**
+	 * Run a function as the administrator, for what system() does that the model checks for the current user, like
+	 * deleting a folder with files that other users locked
+	 *
+	 * @template T
+	 * @param callable(): T $fn
+	 * @return T
+	 */
+	private static function asAdmin(callable $fn): mixed
+	{
+		$authState = go()->getAuthState();
+		go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
+		try {
+			return $fn();
+		} finally {
+			go()->setAuthState($authState);
+		}
+	}
+
+	/**
+	 * The level of the current user on a node, every level for system()
+	 */
+	private function levelOf(FileNode $node): int
+	{
+		return $this->checkPermissions ? $node->getPermissionLevel() : Acl::LEVEL_MANAGE;
+	}
+
+	private function check(FileNode $node, int $level): void
+	{
+		if ($this->levelOf($node) < $level) {
+			throw new Forbidden();
+		}
+	}
+
+	private function findNode(int $id, string $type, int $level): FileNode
+	{
+		$node = $id > 0 ? FileNode::findById((string) $id) : null;
+		if (!$node || $node->getType() !== $type) {
+			throw new NotFound($type === FileNode::TYPE_FILE ? "File not found" : "Folder not found");
+		}
+		$this->check($node, $level);
+		return $node;
+	}
+
+	private function findFile(int $fileId, int $level): FileNode
+	{
+		return $this->findNode($fileId, FileNode::TYPE_FILE, $level);
+	}
+
+	private function findFolder(int $folderId, int $level): FileNode
+	{
+		return $this->findNode($folderId, FileNode::TYPE_DIRECTORY, $level);
+	}
+
+	private static function folderInfo(FileNode $folder): FolderInfo
+	{
+		return new FolderInfo((int) $folder->id, $folder->parentId === null ? null : (int) $folder->parentId, $folder->name,
+			(int) $folder->findAclId());
+	}
+
+	private static function fileInfo(FileNode $file): FileInfo
+	{
+		$version = go()->getDbConnection()->selectSingleValue('MAX(version)')->from('files_version')
+			->where('nodeId', '=', $file->id)->single();
+		return new FileInfo(
+			(int) $file->id,
+			(int) $file->parentId,
+			$file->name,
+			$file->getSize(),
+			$file->mediaType ?? 'application/octet-stream',
+			$file->modified ?? $file->created ?? new \go\core\util\DateTime(),
+			$file->activeLock(),
+			(int) $version,
+			$file->createdBy === null ? null : (int) $file->createdBy,
+			$file->expiresAt !== null
+		);
+	}
+
+	/**
+	 * The child of a folder with this name, or at the top level when $parentId is null
+	 */
+	private static function findChild(?string $parentId, string $name, ?string $type = null): ?FileNode
+	{
+		$query = FileNode::find()->where('node.name', '=', $name)
+			->andWhere('node.parentId', $parentId === null ? 'IS' : '=', $parentId);
+		if ($type !== null) {
+			$query->andWhere('node.type', '=', $type);
+		}
+		return $query->single() ?: null;
+	}
+
+	/**
+	 * The names of a path, or null when it isn't a valid path
+	 *
+	 * @return string[]|null
+	 */
+	private static function pathParts(string $path): ?array
+	{
+		$parts = explode('/', trim($path, '/'));
+		foreach ($parts as $part) {
+			if (!FileNode::isValidName($part) || $part === '.' || $part === '..') {
+				return null;
+			}
+		}
+		return $parts;
+	}
+
+	private static function findFolderByParts(array $parts): ?FileNode
+	{
+		$folder = null;
+		foreach ($parts as $part) {
+			$folder = self::findChild($folder?->id, $part, FileNode::TYPE_DIRECTORY);
+			if (!$folder) {
+				return null;
+			}
+		}
+		return $folder;
+	}
+
+	/**
+	 * The folders of a path, created when they're missing, without permission checks. A folder at the top level is the
+	 * administrator's, so the user who happens to trigger it doesn't own its ACL.
+	 */
+	private static function ensureFolderSystem(array $parts): FileNode
+	{
+		$folder = null;
+		foreach ($parts as $part) {
+			$child = self::findChild($folder?->id, $part, FileNode::TYPE_DIRECTORY);
+			if (!$child) {
+				$parentId = $folder?->id;
+				$child = self::asAdmin(fn() => self::newFolder($parentId, $part));
+			}
+			$folder = $child;
+		}
+		if (!$folder) {
+			throw new \InvalidArgumentException("Invalid path");
+		}
+		return $folder;
+	}
+
+	private static function newFolder(?string $parentId, string $name): FileNode
+	{
+		$folder = new FileNode();
+		$folder->setValues(['@type' => FileNode::TYPE_DIRECTORY, 'name' => $name, 'parentId' => $parentId]);
+		self::save($folder);
+		return $folder;
+	}
+
+	/**
+	 * Save a node, with the errors of the model as the exceptions of the service
+	 */
+	private static function save(FileNode $node): void
+	{
+		if ($node->save()) {
+			return;
+		}
+		if ($node->getValidationError(FileNode::QUOTA_ERROR)) {
+			throw new QuotaExceeded();
+		}
+		$exists = $node->getValidationError(FileNode::EXISTS_ERROR);
+		if ($exists) {
+			// a node the user can't see isn't revealed
+			throw ($exists['setError'] ?? null) === 'alreadyExists' ? new FileExists($node->name) : new Forbidden();
+		}
+		if ($node->getValidationError('lockedBy')) {
+			throw new FileLocked($node->name);
+		}
+		throw new SaveException($node);
+	}
+
+	/**
+	 * A blob with the content, readable for the current user
+	 */
+	private static function blobOf(Blob|string|File $content, string $name): Blob
+	{
+		if ($content instanceof Blob) {
+			$content->grantCurrentUser();
+			return $content;
+		}
+		$blob = is_string($content) ? Blob::fromString($content) : Blob::fromFile($content);
+		$blob->name = $name;
+		if (empty($blob->type)) {
+			$blob->type = File::contentTypeOfExtension(strtolower(pathinfo($name, PATHINFO_EXTENSION))) ?? 'application/octet-stream';
+		}
+		if (!$blob->save()) {
+			throw new SaveException($blob);
+		}
+		return $blob;
+	}
+
+	private static function mediaTypeOf(string $name, Blob $blob): string
+	{
+		return File::contentTypeOfExtension(strtolower(pathinfo($name, PATHINFO_EXTENSION)))
+			?? FileNode::normalizeMediaType($blob->type) ?? 'application/octet-stream';
+	}
+
+	public function entityFolder(Entity|ActiveRecord $entity, bool $create = true): ?FolderInfo
+	{
+		if ($entity instanceof ActiveRecord) {
+			// the models of the old framework move with the old module
+			throw new \LogicException("The folders of models of the old framework aren't supported yet");
+		}
+
+		if ($this->checkPermissions && !$entity->hasPermissionLevel(Acl::LEVEL_READ)) {
+			throw new Forbidden();
+		}
+
+		$oldFolderId = $entity->filesFolderId ?? null;
+		$folder = empty($oldFolderId) ? null : FileNode::findById((string) $oldFolderId);
+		if ($folder && !$folder->isDirectory()) {
+			$folder = null;
+		}
+		if (!$folder) {
+			if (!$create) {
+				return null;
+			}
+			if ($this->checkPermissions && !$entity->hasPermissionLevel(Acl::LEVEL_WRITE)) {
+				throw new Forbidden();
+			}
+		}
+
+		$folder = self::placeEntityFolder($entity, $folder);
+		$entity->setValues(['filesFolderId' => (int) $folder->id]);
+		self::storeFolderId($entity, $oldFolderId === null ? null : (int) $oldFolderId);
+
+		return self::folderInfo($folder);
+	}
+
+	/**
+	 * Put the folder of an entity at the path of the entity, with the ACL of the entity, and create it when $folder is
+	 * null. A folder at that path that belongs to no other entity is taken over.
+	 */
+	private static function placeEntityFolder(Entity $entity, ?FileNode $folder): FileNode
+	{
+		$parts = self::pathParts(\go\core\util\StringUtil::normalize($entity->buildFilesPath()));
+		if ($parts === null || count($parts) < 2) {
+			throw new \LogicException("Invalid files path of " . get_class($entity));
+		}
+		$name = array_pop($parts);
+		$parent = self::ensureFolderSystem($parts);
+		$entityTypeId = $entity::entityType()->getId();
+
+		$atPath = self::findChild($parent->id, $name);
+		if ($atPath && $folder && $atPath->id !== $folder->id) {
+			if (!$atPath->isDirectory() || ($atPath->getEntityTypeId() !== null && ($atPath->getEntityTypeId() !== $entityTypeId || $atPath->getEntityId() != $entity->id()))) {
+				throw new \LogicException("The path of " . get_class($entity) . " " . $entity->id() . " is taken");
+			}
+			// a folder that was left at the path: its content joins the folder of the entity
+			self::asAdmin(fn() => self::moveChildren($atPath, $folder));
+			self::asAdmin(fn() => FileNode::delete(['id' => $atPath->id]));
+		} else if ($atPath && !$folder) {
+			if (!$atPath->isDirectory() || ($atPath->getEntityTypeId() !== null && ($atPath->getEntityTypeId() !== $entityTypeId || $atPath->getEntityId() != $entity->id()))) {
+				throw new \LogicException("The path of " . get_class($entity) . " " . $entity->id() . " is taken");
+			}
+			$folder = $atPath;
+		}
+
+		if (!$folder) {
+			$folder = new FileNode();
+			$folder->setValues(['@type' => FileNode::TYPE_DIRECTORY]);
+		}
+		$folder->parentId = $parent->id;
+		$folder->name = $name;
+		$folder->setEntityInternal($entityTypeId, (int) $entity->id());
+		$aclId = $entity->filesFolderAclId();
+		if (!$folder->getHasOwnAcl() || (int) $folder->findAclId() !== $aclId) {
+			$folder->setAclIdInternal($aclId);
+		}
+		if ($folder->isNew() || $folder->isModified()) {
+			self::asAdmin(fn() => self::save($folder));
+		}
+		return $folder;
+	}
+
+	public function checkEntityFolder(Entity|ActiveRecord $entity, bool $repair = false): void
+	{
+		if ($entity instanceof ActiveRecord) {
+			throw new \LogicException("The folders of models of the old framework aren't supported yet");
+		}
+
+		$folder = empty($entity->filesFolderId) ? null : FileNode::findById((string) $entity->filesFolderId);
+		if (!$folder) {
+			// pick up a folder at the path of the entity, like after a restore of the database without the folder IDs
+			$parts = $repair ? self::pathParts(\go\core\util\StringUtil::normalize($entity->buildFilesPath())) : null;
+			if ($parts !== null && self::findFolderByParts($parts)) {
+				$this->entityFolder($entity);
+			}
+			return;
+		}
+
+		$oldFolderId = (int) $entity->filesFolderId;
+		$folder = self::placeEntityFolder($entity, $folder);
+		$entity->setValues(['filesFolderId' => (int) $folder->id]);
+		self::storeFolderId($entity, $oldFolderId);
+	}
+
+	public function deleteFolders(array $folderIds): void
+	{
+		// An ID of 0 or null must never get here: a root folder with ID 0 once wiped all data
+		$folderIds = array_values(array_filter($folderIds, fn($id) => !empty($id)));
+		if (empty($folderIds)) {
+			return;
+		}
+
+		$ids = FileNode::find()->selectSingleValue('node.id')->where('node.id', 'IN', $folderIds)
+			->andWhere('node.type', '=', FileNode::TYPE_DIRECTORY)->all();
+		if ($ids) {
+			self::asAdmin(function () use ($ids) {
+				// what's in them first, deepest first
+				$rows = go()->getDbConnection()->select('t.nodeId, MAX(t.depth) AS deepest')->from('files_node_tree', 't')
+					->where('t.ancestorId', 'IN', $ids)->groupBy(['t.nodeId'])->orderBy(['deepest' => 'DESC'])->all();
+				$subtree = array_column($rows, 'nodeId');
+				if (!FileNode::delete(['id' => $subtree])) {
+					throw new \Exception("Could not delete folders " . implode(', ', $ids));
+				}
+			});
+		}
+	}
+
+	public function getFile(int $fileId): FileInfo
+	{
+		return self::fileInfo($this->findFile($fileId, Acl::LEVEL_READ));
+	}
+
+	public function getFolder(int $folderId): FolderInfo
+	{
+		return self::folderInfo($this->findFolder($folderId, Acl::LEVEL_READ));
+	}
+
+	/**
+	 * The path of a node by its names from the top
+	 */
+	private static function pathOf(FileNode $node): string
+	{
+		$names = go()->getDbConnection()->selectSingleValue('n.name')->from('files_node_tree', 't')
+			->join('files_node', 'n', 'n.id = t.ancestorId')
+			->where('t.nodeId', '=', $node->id)->orderBy(['t.depth' => 'DESC'])->all();
+		return implode('/', $names);
+	}
+
+	public function findFileByPath(string $path): FileInfo
+	{
+		$parts = $path === '' ? null : self::pathParts($path);
+		$name = $parts === null ? null : array_pop($parts);
+		$folder = $parts ? self::findFolderByParts($parts) : null;
+		$file = $folder && $name !== null ? self::findChild($folder->id, $name, FileNode::TYPE_FILE) : null;
+		if (!$file) {
+			throw new NotFound("File not found");
+		}
+		$this->check($file, Acl::LEVEL_READ);
+
+		return self::fileInfo($file);
+	}
+
+	public function path(int $fileId): string
+	{
+		return self::pathOf($this->findFile($fileId, Acl::LEVEL_READ));
+	}
+
+	public function findFolderByPath(string $path): FolderInfo
+	{
+		$parts = $path === '' ? null : self::pathParts($path);
+		$folder = $parts === null ? null : self::findFolderByParts($parts);
+		if (!$folder) {
+			throw new NotFound("Folder not found");
+		}
+		$this->check($folder, Acl::LEVEL_READ);
+
+		return self::folderInfo($folder);
+	}
+
+	public function folderPath(int $folderId): string
+	{
+		return self::pathOf($this->findFolder($folderId, Acl::LEVEL_READ));
+	}
+
+	public function ensureFolder(string $path, ?int $aclId = null): FolderInfo
+	{
+		$parts = self::pathParts($path);
+		if ($parts === null) {
+			throw new \InvalidArgumentException("Invalid path");
+		}
+		if ($aclId !== null && $this->checkPermissions) {
+			throw new \LogicException("Only the system may give a folder an ACL");
+		}
+
+		$folder = self::findFolderByParts($parts);
+		if ($folder) {
+			$this->check($folder, Acl::LEVEL_READ);
+		} else if (!$this->checkPermissions) {
+			$folder = self::ensureFolderSystem($parts);
+		} else {
+			// as the user: create permission on the deepest folder that exists
+			$parent = null;
+			$missing = $parts;
+			while ($missing && ($child = self::findChild($parent?->id, $missing[0], FileNode::TYPE_DIRECTORY))) {
+				$parent = $child;
+				array_shift($missing);
+			}
+			if (!$parent) {
+				throw new Forbidden();
+			}
+			$this->check($parent, Acl::LEVEL_CREATE);
+			$folder = $parent;
+			foreach ($missing as $name) {
+				$folder = self::newFolder($folder->id, $name);
+			}
+		}
+
+		if ($aclId !== null && (int) $folder->findAclId() !== $aclId) {
+			$folder->setAclIdInternal($aclId);
+			self::save($folder);
+		}
+
+		return self::folderInfo($folder);
+	}
+
+	public function isEmpty(int $folderId): bool
+	{
+		return !$this->findFolder($folderId, Acl::LEVEL_READ)->hasChildren();
+	}
+
+	public function syncFolder(int $folderId): void
+	{
+		// nothing on disk to pick up
+		$this->findFolder($folderId, Acl::LEVEL_READ);
+	}
+
+	public function contents(int $fileId): string
+	{
+		return $this->blobOfNode($this->findFile($fileId, Acl::LEVEL_READ))->getFile()->getContents();
+	}
+
+	private function blobOfNode(FileNode $file): Blob
+	{
+		$blob = $file->blobId === null ? null : Blob::findById($file->blobId);
+		if (!$blob) {
+			throw new NotFound("The content of file " . $file->id . " is missing");
+		}
+		return $blob;
+	}
+
+	public function listFiles(int $folderId): array
+	{
+		$folder = $this->findFolder($folderId, Acl::LEVEL_READ);
+		$files = FileNode::find()->where('node.parentId', '=', $folder->id)->andWhere('node.type', '=', FileNode::TYPE_FILE)
+			->orderBy(['node.name' => 'ASC'])->all();
+		return array_map(fn(FileNode $f) => self::fileInfo($f), $files);
+	}
+
+	public function blob(int $fileId): Blob
+	{
+		$blob = $this->blobOfNode($this->findFile($fileId, Acl::LEVEL_READ));
+		if ($this->checkPermissions) {
+			$blob->grantCurrentUser();
+		}
+		return $blob;
+	}
+
+	public function add(int $folderId, Blob|string|File $content, string $name, OnExists $onExists = OnExists::Rename): FileInfo
+	{
+		if (!FileNode::isValidName($name)) {
+			throw new \InvalidArgumentException("Invalid file name");
+		}
+		$folder = $this->findFolder($folderId, Acl::LEVEL_CREATE);
+
+		$existing = $onExists === OnExists::Rename ? null : self::findChild($folder->id, $name);
+		if ($existing && ($onExists === OnExists::Fail || $existing->isDirectory())) {
+			if ($this->checkPermissions && !$existing->getMyRights()['mayRead']) {
+				throw new Forbidden();
+			}
+			throw new FileExists($name);
+		}
+		if ($existing) {
+			$this->check($folder, Acl::LEVEL_WRITE);
+			return $this->replaceNode($existing, $content, null);
+		}
+
+		$blob = self::blobOf($content, $name);
+		if ($this->checkPermissions && !$this->checkQuota((int) $blob->size)) {
+			throw new QuotaExceeded();
+		}
+		$file = new FileNode();
+		$file->setValues([
+			'@type' => FileNode::TYPE_FILE,
+			'parentId' => $folder->id,
+			'name' => $name,
+			'blobId' => $blob->id,
+			'mediaType' => self::mediaTypeOf($name, $blob),
+		]);
+		$file->setOnExists(FileNode::ON_EXISTS_RENAME);
+		self::save($file);
+
+		return self::fileInfo(FileNode::findById($file->id));
+	}
+
+	private function replaceNode(FileNode $file, Blob|string|File $content, ?string $lockId): FileInfo
+	{
+		if ($file->isLockedFor($lockId)) {
+			throw new FileLocked($file->name);
+		}
+		$blob = self::blobOf($content, $file->name);
+		if (!$file->replaceContent($blob->id, null, null, $lockId)) {
+			throw new \Exception("Could not replace file " . $file->id);
+		}
+		return self::fileInfo(FileNode::findById($file->id));
+	}
+
+	public function replace(int $fileId, Blob|string|File $content, ?string $lockId = null): FileInfo
+	{
+		return $this->replaceNode($this->findFile($fileId, Acl::LEVEL_WRITE), $content, $lockId);
+	}
+
+	public function permissionLevel(int $fileId): int
+	{
+		return $this->levelOf($this->findFile($fileId, 0));
+	}
+
+	public function folderPermissionLevel(int $folderId): int
+	{
+		return $this->levelOf($this->findFolder($folderId, 0));
+	}
+
+	public function findFileInFolder(int $folderId, string $name): ?FileInfo
+	{
+		$folder = $this->findFolder($folderId, Acl::LEVEL_READ);
+		$file = $name === '' ? null : self::findChild($folder->id, $name, FileNode::TYPE_FILE);
+
+		return $file ? self::fileInfo($file) : null;
+	}
+
+	public function output(int $fileId): void
+	{
+		$file = $this->findFile($fileId, Acl::LEVEL_READ);
+		$blob = $this->blobOfNode($file);
+		// the download event and history, as for a download over HTTP
+		if (!NodeContent::beforeDownload($file, 'GET', null)) {
+			throw new Forbidden();
+		}
+		$handle = fopen($blob->getFile()->getPath(), 'rb');
+		if ($handle === false) {
+			throw new \Exception("Could not read file " . $file->id);
+		}
+		try {
+			fpassthru($handle);
+		} finally {
+			fclose($handle);
+		}
+	}
+
+	public function lock(int $fileId, string $lockId, ?string $oldLockId = null, ?int $userId = null): FileInfo
+	{
+		$file = $this->findFile($fileId, Acl::LEVEL_READ);
+		$file->lock($lockId, $oldLockId, $userId);
+
+		return self::fileInfo($file);
+	}
+
+	public function unlock(int $fileId, string $lockId): FileInfo
+	{
+		$file = $this->findFile($fileId, Acl::LEVEL_READ);
+		$file->unlock($lockId);
+
+		return self::fileInfo($file);
+	}
+
+	public function rename(int $fileId, string $name, ?string $lockId = null): FileInfo
+	{
+		if (!FileNode::isValidName($name)) {
+			throw new \InvalidArgumentException("Invalid file name");
+		}
+		$file = $this->findFile($fileId, Acl::LEVEL_WRITE);
+		if ($file->isLockedFor($lockId)) {
+			throw new FileLocked($file->name);
+		}
+		if ($file->name !== $name) {
+			$file->name = $name;
+			$file->useLock($lockId);
+			self::save($file);
+		}
+
+		return self::fileInfo(FileNode::findById($file->id));
+	}
+
+	public function delete(int $fileId, ?string $lockId = null): void
+	{
+		$file = $this->findFile($fileId, Acl::LEVEL_READ);
+		if ($file->isLockedFor($lockId)) {
+			throw new FileLocked($file->name);
+		}
+		if ($this->checkPermissions) {
+			// in the folder of a contact, project and such, write permission is enough to delete, as in the old module
+			$file->moveToTrash($lockId);
+		} else {
+			$file->moveToTrashInternal($lockId);
+		}
+	}
+
+	/**
+	 * Move what's in one folder into another, with a number for names that are there already
+	 */
+	private static function moveChildren(FileNode $from, FileNode $to): void
+	{
+		foreach (FileNode::find()->where('node.parentId', '=', $from->id)->orderBy(['node.name' => 'ASC'])->all() as $child) {
+			/** @var FileNode $child */
+			$child->parentId = $to->id;
+			$child->setOnExists(FileNode::ON_EXISTS_RENAME);
+			self::save($child);
+		}
+	}
+
+	public function moveContents(int $fromFolderId, int $toFolderId): void
+	{
+		$from = $this->findFolder($fromFolderId, Acl::LEVEL_READ);
+		if ($this->checkPermissions && !$from->getMyRights()['mayDelete']) {
+			throw new Forbidden();
+		}
+		$to = $this->findFolder($toFolderId, Acl::LEVEL_CREATE);
+
+		go()->getDbConnection()->beginTransaction();
+		try {
+			self::moveChildren($from, $to);
+			go()->getDbConnection()->commit();
+		} catch (\Throwable $e) {
+			go()->getDbConnection()->rollBack();
+			throw $e;
+		}
+	}
+
+	public function copyContents(int $fromFolderId, int $toFolderId): void
+	{
+		$from = $this->findFolder($fromFolderId, Acl::LEVEL_READ);
+		$to = $this->findFolder($toFolderId, Acl::LEVEL_CREATE);
+		if ($to->id === $from->id || $from->isAncestorOf($to->id)) {
+			throw new \InvalidArgumentException("A folder can't be copied into itself");
+		}
+
+		go()->getDbConnection()->beginTransaction();
+		try {
+			self::copyChildren($from, $to);
+			go()->getDbConnection()->commit();
+		} catch (\Throwable $e) {
+			go()->getDbConnection()->rollBack();
+			throw $e;
+		}
+	}
+
+	/**
+	 * Copy what's in one folder into another. Folders with a name that's there merge, files get a number. A copy has the
+	 * same content, which is stored once.
+	 */
+	private static function copyChildren(FileNode $from, FileNode $to): void
+	{
+		foreach (FileNode::find()->where('node.parentId', '=', $from->id)->orderBy(['node.name' => 'ASC'])->all() as $child) {
+			/** @var FileNode $child */
+			if ($child->isDirectory()) {
+				$existing = self::findChild($to->id, $child->name, FileNode::TYPE_DIRECTORY);
+				self::copyChildren($child, $existing ?? self::newFolderLike($child, $to));
+				continue;
+			}
+			$copy = new FileNode();
+			$copy->setValues([
+				'@type' => FileNode::TYPE_FILE,
+				'parentId' => $to->id,
+				'name' => $child->name,
+				'blobId' => $child->blobId,
+				'mediaType' => $child->mediaType,
+				'comment' => $child->comment,
+			]);
+			$copy->setOnExists(FileNode::ON_EXISTS_RENAME);
+			self::save($copy);
+		}
+	}
+
+	private static function newFolderLike(FileNode $folder, FileNode $parent): FileNode
+	{
+		$copy = new FileNode();
+		$copy->setValues(['@type' => FileNode::TYPE_DIRECTORY, 'name' => $folder->name, 'parentId' => $parent->id, 'comment' => $folder->comment]);
+		$copy->setOnExists(FileNode::ON_EXISTS_RENAME);
+		self::save($copy);
+		return $copy;
+	}
+
+	public function usage(int $userId): int
+	{
+		return FileNode::usage($userId);
+	}
+
+	public function checkQuota(int $bytes): bool
+	{
+		$userId = go()->getUserId();
+		return FileNode::hasRoomFor($userId ? (int) $userId : null, $bytes);
+	}
+
+	public function moveHomeFolder(string $oldHomeDir, string $newHomeDir): void
+	{
+		$oldParts = self::pathParts($oldHomeDir);
+		$folder = $oldParts === null ? null : self::findFolderByParts($oldParts);
+		if (!$folder) {
+			return;
+		}
+		$newParts = self::pathParts($newHomeDir);
+		if ($newParts === null || count($newParts) < 2) {
+			throw new \InvalidArgumentException("Invalid home directory. It must be in a parent directory like users/username");
+		}
+		$name = array_pop($newParts);
+		$parent = self::ensureFolderSystem($newParts);
+
+		self::asAdmin(function () use ($folder, $parent, $name) {
+			$folder->parentId = $parent->id;
+			$folder->name = $name;
+			self::save($folder);
+		});
+	}
+}

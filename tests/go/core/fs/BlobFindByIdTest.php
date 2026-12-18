@@ -29,6 +29,7 @@ class BlobFindByIdTest extends TestCase
 		'go/core/model/PdfTemplate.php' => [2, 'Stored columns of the template'],
 		'go/modules/community/addressbook/convert/VCard.php' => [2, 'Stored columns of the contact'],
 		'go/modules/community/carddav/Backend.php' => [1, 'Stored column of the contact'],
+		'go/modules/community/files/service/FileNodeFilesService.php' => [1, 'Stored column of the file, after the read check of the file'],
 		'go/modules/community/files/http/SharedPage.php' => [1, 'Stored column of the node that the share link gives'],
 		'go/modules/community/tasks/model/Task.php' => [1, 'Stored column of the task'],
 		'go/modules/community/tasks/convert/VCalendar.php' => [1, 'Stored column of the task'],
