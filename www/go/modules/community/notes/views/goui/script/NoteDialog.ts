@@ -64,7 +64,7 @@ export class NoteDialog extends FormWindow<Note> {
 
 		this.generalTab.cls = "fit";
 		this.generalTab.items.add(
-			hiddenfield({name: "tmpFiles"}), //savemailas module uses this.
+			hiddenfield({name: "attachments"}), // blobs to add to the files of the note, like "save as note" of an e-mail
 			this.typeFld = hiddenfield({name: "type"}),
 			this.contentFieldset = fieldset({cls: "fit vbox gap"},
 				comp({cls: "hbox gap wrap"},
