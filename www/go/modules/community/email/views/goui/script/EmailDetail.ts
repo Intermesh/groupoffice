@@ -2,6 +2,22 @@ import {btn, Button, comp, Component, E, EntityID, Format, h3, menu, Menu, t, tb
 import {Email, EmailAddress, emailDS, formatAddress, formatNames, Mailbox, mailboxDS, threadDS} from "./Index.js";
 import {MessageBody} from "./MessageBody.js";
 import {composeForward, composeReply, editDraft} from "./composeActions.js";
+import {modules} from "@intermesh/groupoffice-core";
+
+/**
+ * The extension point of the actions on an e-mail: another module adds an action with
+ * `modules.register({..., extensions: {[EMAIL_ACTIONS]: [{icon, text, handler}]}})`.
+ */
+export const EMAIL_ACTIONS = "community/email/emailActions";
+
+/**
+ * An action that another module adds to an e-mail, see {@link EMAIL_ACTIONS}
+ */
+export interface EmailAction {
+	icon?: string
+	text: string
+	handler: (email: Email) => void
+}
 
 /**
  * A message: what the index knows of it (the headers, the mailboxes, the keywords and the thread), and its body and
@@ -22,6 +38,8 @@ export class EmailDetail extends Component {
 	private readonly replyAllButton: Button;
 	private readonly forwardButton: Button;
 	private readonly editButton: Button;
+	private readonly moreMenu: Menu;
+	private readonly moreButton: Button;
 	private email?: Email;
 	/** The mailboxes of the account of the message, for moving it */
 	private accountMailboxes: Mailbox[] = [];
@@ -41,6 +59,7 @@ export class EmailDetail extends Component {
 				this.flagButton = btn({icon: "flag", disabled: true, handler: () => this.toggleKeyword("$flagged")}),
 				this.moveButton = btn({icon: "drive_file_move", title: t("Move to"), disabled: true, menu: this.moveMenu = menu()}),
 				this.deleteButton = btn({icon: "delete", title: t("Delete"), disabled: true, handler: () => this.delete()}),
+				this.moreButton = btn({icon: "more_vert", title: t("More"), hidden: true, menu: this.moreMenu = menu()}),
 				"->"
 			),
 			this.content = comp({cls: "pad scroll", flex: 1})
@@ -111,6 +130,13 @@ export class EmailDetail extends Component {
 		}
 		this.editButton.hidden = !this.email?.keywords["$draft"] || !rights?.maySubmit;
 		this.showKeywords();
+
+		this.moreMenu.items.clear();
+		const email = this.email!;
+		for (const action of modules.getExtensions<EmailAction>(EMAIL_ACTIONS)) {
+			this.moreMenu.items.add(btn({icon: action.icon as any, text: action.text, handler: () => action.handler(email)}));
+		}
+		this.moreButton.hidden = this.moreMenu.items.count() === 0;
 
 		this.moveMenu.items.clear();
 		for (const mailbox of this.accountMailboxes) {
@@ -197,6 +223,7 @@ export class EmailDetail extends Component {
 			button.disabled = true;
 		}
 		this.editButton.hidden = true;
+		this.moreButton.hidden = true;
 	}
 
 	private addresses(addresses: EmailAddress[] | null): string {
