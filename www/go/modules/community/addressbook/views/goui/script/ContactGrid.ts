@@ -341,7 +341,6 @@ export class ContactGrid extends Table<DataSourceStore<JmapDataSource<Contact>, 
 
 		super(store, columns);
 		this.headers = true;
-		this.fitParent = true;
 		this.scrollLoad = true;
 	}
 }

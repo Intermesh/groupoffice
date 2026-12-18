@@ -48,7 +48,8 @@ export class Main extends MainThreeColumnPanel {
 			},
 			tbar({},
 				'->',
-				this.showCenterButton()
+				this.hideWestButton(),
+				this.closeWestButton()
 			),
 			radio({
 				flex: 1,
@@ -117,7 +118,6 @@ export class Main extends MainThreeColumnPanel {
 				cls: "no-row-lines",
 				dropOn: true,
 				sortableGroup: "contactgrid-addressbooktree",
-				fitParent:true,
 				rowSelectionConfig: {
 					multiSelect: true,
 					listeners: {

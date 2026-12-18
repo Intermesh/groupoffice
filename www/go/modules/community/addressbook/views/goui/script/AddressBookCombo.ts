@@ -28,7 +28,6 @@ export class AddressBookCombo extends AutocompleteField<Table<DataSourceStore>> 
 	constructor() {
 		super(table({
 			headers: false,
-			fitParent: true,
 			store: datasourcestore({
 				dataSource: addressBookDS,
 				queryParams: {

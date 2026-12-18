@@ -107,7 +107,6 @@ export class ContactDialog extends FormWindow {
 					hidden: isOrganization,
 					disabled: isOrganization,
 					list: table({
-						fitParent: true,
 						headers: false,
 						rowSelectionConfig: {
 							multiSelect: true

@@ -58,7 +58,7 @@ export class ContactDetail extends DetailPanel<Contact> {
 		this.on("load", async ({entity}) => {
 			void this.form.load(entity.id);
 
-			this.addressBook = await addressBookDS.single(entity.addressBookId);
+			this.addressBook = await addressBookDS.single(entity.addressBookId!);
 
 			this.form.items.clear();
 
