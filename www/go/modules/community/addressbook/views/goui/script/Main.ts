@@ -326,6 +326,7 @@ export class Main extends MainThreeColumnPanel {
 			},
 			tbar({cls: "bg-mid border-bottom"},
 				this.showWestButton(),
+				this.openWestButton(),
 				'->',
 				searchbtn({
 					listeners: {
@@ -374,6 +375,8 @@ export class Main extends MainThreeColumnPanel {
 					menu: menu({
 							isDropdown: true
 						},
+						this.contactGrid.getVisibleColumnButton(),
+						hr(),
 						btn({
 							icon: "cloud_upload",
 							text: t("Import"),
