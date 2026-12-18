@@ -18,7 +18,7 @@
 
 			this.store = new go.data.Store({
 				entityStore: "Alert",
-				fields: ['id', 'entity', 'entityId', 'data', 'tag','recurrenceId', 'triggerAt', 'userId', 'title', 'body', 'createdBy'],
+				fields: ['id', 'entity', 'entityId', 'data', 'tag','recurrenceId', 'triggerAt', 'staleAt', 'userId', 'title', 'body', 'createdBy'],
 				filters: {
 					user: {userId: go.User.id}
 				},
@@ -78,6 +78,18 @@
 			const now = new Date(), triggerDate = new Date (alert.triggerAt), id = 'core-alert-' + alert.id;
 
 			if(triggerDate > now) return;
+
+			if(alert.staleAt && new Date(alert.staleAt) <= now) {
+				// Expired, for example because the event ended. The garbage collection deletes it on the server.
+				const panel = go.Notifier.getById(id);
+				if(panel) {
+					// don't delete it on the server when the panel is destroyed
+					panel.replaced = true;
+					panel.destroy();
+					go.Notifier.updateStatusIcons();
+				}
+				return;
+			}
 
 			const store = go.Db.store(alert.entity);
 
