@@ -5,7 +5,6 @@ import {
 	Form,
 	form,
 	h3,
-	Notifier,
 	numberfield,
 	QueryParams,
 	select,
@@ -105,21 +104,25 @@ export class LabelsDialog extends Window {
 					cls: "filled primary",
 					text: t("Download"),
 					handler: async () => {
-						const response = await contactDS.query(this.queryParams);
 						const formValues = this.form.value;
 
 						localStorage.setItem("addressBookLabelValues", JSON.stringify(formValues));
 
-						client.jmap("Contact/labels", {
-							formValues,
-							ids: response.ids
-						}).then(async (value) => {
-							await client.downloadBlobId(value.blobId, t("Labels"));
-						}).catch((reason) => {
-							Notifier.notify({text: reason, category: "error"});
-						}).finally(() => {
+						this.mask();
+
+						try {
+							const response = await contactDS.query(this.queryParams);
+							const value = await client.jmap("Contact/labels", {
+								formValues,
+								ids: response.ids
+							});
+
+							await client.downloadBlobId(value.blobId, t("Labels") + ".pdf");
+						} catch (e) {
+							void Window.error(e);
+						} finally {
 							this.unmask();
-						});
+						}
 					}
 				})
 			)

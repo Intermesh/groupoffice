@@ -18,7 +18,7 @@ export class DuplicateDialog extends Window {
 		this.items.add(
 			comp({cls: "scroll", flex: 1},
 				comp({cls: "vbox fit"},
-					this.checkboxContainer = comp({cls: "hbox gap", style: {padding: "16px"}},
+					this.checkboxContainer = comp({cls: "hbox gap pad"},
 						checkbox({
 							itemId: "name",
 							label: t("Name"),
@@ -27,7 +27,7 @@ export class DuplicateDialog extends Window {
 						}),
 						checkbox({
 							itemId: "isOrganization",
-							label: t("Organisation or contact"),
+							label: t("Organization or contact"),
 							value: true,
 							listeners: {change: () => this.applyFilter()}
 						}),
@@ -70,13 +70,18 @@ export class DuplicateDialog extends Window {
 
 						const ids = this.grid.rowSelection!.getSelected().map((row) => row.record.id);
 
-						void contactDS.merge(ids);
+						try {
+							await contactDS.merge(ids);
+							void this.grid.store.load();
+						} catch (e) {
+							void Window.error(e);
+						}
 					}
 				})
 			)
 		);
 
-		void this.grid.store.load();
+		this.applyFilter();
 	}
 
 	private applyFilter() {
