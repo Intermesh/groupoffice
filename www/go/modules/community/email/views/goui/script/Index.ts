@@ -3,6 +3,7 @@ import {UserSettingsPanel} from "./UserSettingsPanel.js";
 import {EntityID, t} from "@intermesh/goui";
 import {Main} from "./Main.js";
 import {composeFromConfig} from "./composeActions.js";
+import {showMessageBlob} from "./MessageWindow.js";
 
 modules.register({
 	package: "community",
@@ -11,6 +12,8 @@ modules.register({
 		// go.showComposer() of the ExtJS code writes with this module when the user chose it, see the user setting
 		// mailClient. Not when the bundle loads: the ExtJS code may not have made go yet.
 		go.composeMail = composeFromConfig;
+		// a message in a blob, like a linked e-mail, for the modules that keep messages, see MessageWindow
+		go.showEmailBlob = showMessageBlob;
 	},
 	panels: {
 		// not "email": that is the panel of the old e-mail module, which runs next to this one

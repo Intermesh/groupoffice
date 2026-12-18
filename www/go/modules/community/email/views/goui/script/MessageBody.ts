@@ -1,5 +1,6 @@
 import {btn, comp, Component, EntityID, Format, t, tbar} from "@intermesh/goui";
 import {client} from "@intermesh/groupoffice-core";
+import type {EmailAddress} from "./Index.js";
 import {escapeHtml, frameDocument, hasExternalContent, sanitizeHtml, textToHtml} from "./MessageHtml.js";
 
 interface EmailBodyPart {
@@ -15,6 +16,26 @@ interface EmailBodyPart {
 interface EmailBodyValue {
 	value: string,
 	isTruncated: boolean
+}
+
+/**
+ * The body properties of an Email
+ */
+interface BodyOf {
+	htmlBody?: EmailBodyPart[] | null,
+	attachments?: EmailBodyPart[] | null,
+	bodyValues?: Record<string, EmailBodyValue>
+}
+
+/**
+ * An Email of Email/parse, as {@link MessageBody.loadParsed} asks for it
+ */
+export interface ParsedEmail extends BodyOf {
+	subject: string,
+	from: EmailAddress[] | null,
+	to: EmailAddress[] | null,
+	cc: EmailAddress[] | null,
+	sentAt: string | null
 }
 
 /**
@@ -34,7 +55,8 @@ export class MessageBody extends Component {
 	private readonly frame: Component;
 	private readonly imagesBar: Component;
 	private readonly attachmentList: Component;
-	private emailId?: EntityID;
+	/** What is shown: the e-mail ID or the blob ID of a parsed message, to ignore what an earlier load returns */
+	private loading?: string;
 	private messageHtml = "";
 	private messageStyle = "";
 	private allowExternal = false;
@@ -69,7 +91,7 @@ export class MessageBody extends Component {
 		);
 
 		this.on("remove", () => {
-			this.emailId = undefined;
+			this.loading = undefined;
 			this.resizeObserver?.disconnect();
 			this.releaseImages();
 		});
@@ -83,8 +105,40 @@ export class MessageBody extends Component {
 	/**
 	 * Show a message. Until it's loaded the previous message is cleared, so it's never shown under the headers of another.
 	 */
-	public async load(emailId: EntityID) {
-		this.emailId = emailId;
+	public load(emailId: EntityID) {
+		return this.loadWith("email-" + emailId, t("The message isn't on the mail server anymore."), async () => {
+			const response = await client.jmap("Email/get", {
+				ids: [emailId],
+				properties: ["htmlBody", "attachments", "bodyValues"],
+				fetchHTMLBodyValues: true,
+				maxBodyValueBytes: MAX_BODY_BYTES
+			});
+			return response.list[0];
+		});
+	}
+
+	/**
+	 * Show a message in a blob, like a linked e-mail, through Email/parse
+	 *
+	 * @return The parsed Email with its subject, from, to, cc and sentAt, undefined when it can't be read
+	 */
+	public loadParsed(blobId: string): Promise<ParsedEmail | undefined> {
+		return this.loadWith("blob-" + blobId, t("The message could not be loaded."), async () => {
+			const response = await client.jmap("Email/parse", {
+				blobIds: [blobId],
+				properties: ["subject", "from", "to", "cc", "sentAt", "htmlBody", "attachments", "bodyValues"],
+				fetchHTMLBodyValues: true,
+				maxBodyValueBytes: MAX_BODY_BYTES
+			});
+			return response.parsed[blobId];
+		});
+	}
+
+	/**
+	 * @param missing The text when there's no such message
+	 */
+	private async loadWith<T extends BodyOf>(key: string, missing: string, fetch: () => Promise<T | undefined>): Promise<T | undefined> {
+		this.loading = key;
 		this.allowExternal = false;
 		this.messageHtml = "";
 		this.messageStyle = "";
@@ -92,43 +146,40 @@ export class MessageBody extends Component {
 		this.renderAttachments([]);
 		this.showMessage();
 
+		let email: T | undefined;
 		try {
-			const response = await client.jmap("Email/get", {
-				ids: [emailId],
-				properties: ["htmlBody", "attachments", "bodyValues"],
-				fetchHTMLBodyValues: true,
-				maxBodyValueBytes: MAX_BODY_BYTES
-			});
+			email = await fetch();
 
 			// another message was opened in the meantime
-			if (this.emailId !== emailId) {
-				return;
+			if (this.loading !== key) {
+				return email;
 			}
 
-			const email = response.list[0];
 			let html: string, style = "";
 			if (!email || !email.htmlBody) {
-				html = textToHtml(t("The message isn't on the mail server anymore."));
+				html = textToHtml(missing);
 			} else {
 				({html, style} = await this.buildHtml(email.htmlBody, email.attachments ?? [], email.bodyValues ?? {}));
 			}
 
 			// the images took time as well
-			if (this.emailId !== emailId) {
-				return;
+			if (this.loading !== key) {
+				return email;
 			}
 
 			this.messageHtml = html;
 			this.messageStyle = style;
 			this.renderAttachments(email?.attachments ?? []);
 		} catch (e) {
-			if (this.emailId !== emailId) {
-				return;
+			if (this.loading !== key) {
+				return undefined;
 			}
 			console.error(e);
+			email = undefined;
 			this.messageHtml = textToHtml(t("The message could not be loaded."));
 		}
 		this.showMessage();
+		return email;
 	}
 
 	private async buildHtml(parts: EmailBodyPart[], attachments: EmailBodyPart[], values: Record<string, EmailBodyValue>): Promise<{html: string, style: string}> {

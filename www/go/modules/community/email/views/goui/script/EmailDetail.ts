@@ -81,7 +81,7 @@ export class EmailDetail extends Component {
 		this.content.items.clear();
 		this.content.items.add(
 			h3(email.subject || t("No subject")),
-			this.fields([
+			fieldList([
 				[t("From"), this.addresses(email.from)],
 				[t("To"), this.addresses(email.to)],
 				[t("CC"), this.addresses(email.cc)],
@@ -108,7 +108,7 @@ export class EmailDetail extends Component {
 		if (threadEmails.length) {
 			this.content.items.add(
 				h3(t("Thread")),
-				this.fields(threadEmails.map((e: Email) => [
+				fieldList(threadEmails.map((e: Email) => [
 					Format.dateTime(e.receivedAt),
 					formatNames(e.from) + ": " + (e.subject || t("No subject")) + (e.id == email.id ? " ◀" : "")
 				]))
@@ -230,16 +230,17 @@ export class EmailDetail extends Component {
 		return (addresses ?? []).map(formatAddress).join(", ");
 	}
 
-	/**
-	 * A definition list of the fields that have a value
-	 */
-	private fields(rows: [string, string][]): Component {
-		const dl = comp({tagName: "dl"});
-		for (const [label, value] of rows) {
-			if (value) {
-				dl.items.add(comp({tagName: "dt", text: label}), comp({tagName: "dd", text: value}));
-			}
+}
+
+/**
+ * A definition list of the fields that have a value
+ */
+export function fieldList(rows: [string, string][]): Component {
+	const dl = comp({tagName: "dl"});
+	for (const [label, value] of rows) {
+		if (value) {
+			dl.items.add(comp({tagName: "dt", text: label}), comp({tagName: "dd", text: value}));
 		}
-		return dl;
 	}
+	return dl;
 }
