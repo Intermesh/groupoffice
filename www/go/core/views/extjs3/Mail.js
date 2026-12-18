@@ -3,8 +3,8 @@
  * or "desktop" for the mail program of the computer, as the user chose in the setting mailSettings.mailClient of the
  * e-mail module. When the chosen module isn't available to the user, another one writes it.
  *
- * @param {Object} [cfg] The configuration of go.showComposer(): the new module can't write one with blobs yet, so the
- *   old one does, or else the desktop program
+ * @param {Object} [cfg] The configuration of go.showComposer(): the desktop program can't attach the files of "blobs",
+ *   so then a module writes it
  * @return {string}
  */
 go.mailClient = function(cfg) {
@@ -14,11 +14,14 @@ go.mailClient = function(cfg) {
 			? go.User.mailSettings.mailClient
 			: (go.User.emailSettings && go.User.emailSettings.use_desktop_composer ? "desktop" : "legacy");
 
-	if(client === "email" && (!email || (cfg && cfg.blobs))) {
+	if(client === "desktop" && cfg && cfg.blobs && cfg.blobs.length && (email || legacy)) {
+		client = email ? "email" : "legacy";
+	}
+	if(client === "email" && !email) {
 		client = "legacy";
 	}
 	if(client === "legacy" && !legacy) {
-		client = email && !(cfg && cfg.blobs) ? "email" : "desktop";
+		client = email ? "email" : "desktop";
 	}
 	return client;
 };

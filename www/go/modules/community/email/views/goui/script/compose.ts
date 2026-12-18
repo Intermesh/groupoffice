@@ -288,6 +288,10 @@ export interface ComposerConfig {
 	entity?: string,
 	entityId?: EntityID | number,
 	/**
+	 * Files to attach that the module made, like an export: blobs as core gives them, with "id", or with "blobId"
+	 */
+	blobs?: {id?: string, blobId?: string, name?: string, type?: string, size?: number}[],
+	/**
 	 * What the "loadUrl" of the config gave: go.showComposer() loads it from the module of the old framework, see
 	 * {@see legacyMessage()}
 	 */
@@ -305,7 +309,8 @@ export interface ComposerStart {
 	subject: string,
 	/** HTML for above the signature */
 	html?: string,
-	autoLinks?: AutoLink[]
+	autoLinks?: AutoLink[],
+	attachments?: DraftAttachment[]
 }
 
 /**
@@ -384,6 +389,23 @@ export function composerStart(cfg: ComposerConfig): ComposerStart {
 	}
 	if (typeof cfg.entity === "string" && cfg.entity && (typeof cfg.entityId === "string" || typeof cfg.entityId === "number") && cfg.entityId !== "") {
 		start.autoLinks = [{entity: cfg.entity, entityId: String(cfg.entityId)}];
+	}
+	const attachments: DraftAttachment[] = [];
+	for (const b of Array.isArray(cfg.blobs) ? cfg.blobs : []) {
+		const blobId = typeof b?.blobId === "string" ? b.blobId : typeof b?.id === "string" ? b.id : "";
+		if (!blobId) {
+			continue;
+		}
+		attachments.push({
+			blobId,
+			type: typeof b.type === "string" && b.type ? b.type : "application/octet-stream",
+			name: typeof b.name === "string" && b.name ? b.name : null,
+			size: typeof b.size === "number" ? b.size : undefined,
+			disposition: "attachment"
+		});
+	}
+	if (attachments.length) {
+		start.attachments = attachments;
 	}
 	return start;
 }

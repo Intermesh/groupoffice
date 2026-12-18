@@ -229,6 +229,18 @@ describe("compose", () => {
 			expect(composerStart({to: "a@example.com", entity: "Contact"})).to.not.have.key("autoLinks");
 		});
 
+		it("Attaches the blobs that a module made, as core gives them or with blobId", () => {
+			const start = composerStart({blobs: [
+				{id: "b1", name: "contacts.vcf", type: "text/vcard", size: 120},
+				{blobId: "b2", name: "plan.pdf"},
+				{name: "no blob"} as any
+			]});
+			expect(start.attachments).to.deep.equal([
+				{blobId: "b1", type: "text/vcard", name: "contacts.vcf", size: 120, disposition: "attachment"},
+				{blobId: "b2", type: "application/octet-stream", name: "plan.pdf", size: undefined, disposition: "attachment"}
+			]);
+		});
+
 		it("Starts empty without a body", () => {
 			expect(composerStart({to: "a@example.com"})).to.deep.equal({to: [{name: null, email: "a@example.com"}], cc: [], bcc: [], subject: ""});
 		});

@@ -135,7 +135,7 @@ export async function composeFromConfig(cfg: ComposerConfig) {
 		bcc: message.bcc.length ? message.bcc : start.bcc,
 		subject: message.subject || start.subject,
 		html: html ? "<div>" + html + "</div>" : start.html,
-		attachments: parts.filter(p => !used.has(p.blobId)).map(p => ({blobId: p.blobId, type: p.type, name: p.name, size: p.size, disposition: "attachment"}))
+		attachments: [...(start.attachments ?? []), ...parts.filter(p => !used.has(p.blobId)).map(p => ({blobId: p.blobId, type: p.type, name: p.name, size: p.size, disposition: "attachment" as const}))]
 	});
 	if (missing.length) {
 		void Window.error(t("These attachments couldn't be added:") + " " + missing.map(escapeHtml).join(", "));
