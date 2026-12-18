@@ -16,45 +16,43 @@ export class DuplicateDialog extends Window {
 		this.height = 800;
 
 		this.items.add(
-			comp({cls: "scroll", flex: 1},
-				comp({cls: "vbox fit"},
-					this.checkboxContainer = comp({cls: "hbox gap pad"},
-						checkbox({
-							itemId: "name",
-							label: t("Name"),
-							value: true,
-							listeners: {change: () => this.applyFilter()}
-						}),
-						checkbox({
-							itemId: "isOrganization",
-							label: t("Organization or contact"),
-							value: true,
-							listeners: {change: () => this.applyFilter()}
-						}),
-						checkbox({
-							itemId: "emailAddresses",
-							label: t("E-mail addresses"),
-							listeners: {change: () => this.applyFilter()}
-						}),
-						checkbox({
-							itemId: "phoneNumbers",
-							label: t("Phone numbers"),
-							listeners: {change: () => this.applyFilter()}
-						}),
-						checkbox({
-							itemId: "addressBookId",
-							label: t("Address book"),
-							listeners: {change: () => this.applyFilter()}
-						})
-					),
-					this.grid = contactgrid({
-						flex: 1,
-						stateId: "contact-duplicate",
-						rowSelectionConfig: {
-							multiSelect: true
-						}
-					})
-				)
+			this.checkboxContainer = comp({cls: "hbox gap pad"},
+				checkbox({
+					itemId: "name",
+					label: t("Name"),
+					value: true,
+					listeners: {change: () => this.applyFilter()}
+				}),
+				checkbox({
+					itemId: "isOrganization",
+					label: t("Organization or contact"),
+					value: true,
+					listeners: {change: () => this.applyFilter()}
+				}),
+				checkbox({
+					itemId: "emailAddresses",
+					label: t("E-mail addresses"),
+					listeners: {change: () => this.applyFilter()}
+				}),
+				checkbox({
+					itemId: "phoneNumbers",
+					label: t("Phone numbers"),
+					listeners: {change: () => this.applyFilter()}
+				}),
+				checkbox({
+					itemId: "addressBookId",
+					label: t("Address book"),
+					listeners: {change: () => this.applyFilter()}
+				})
+			),
+			// the grid scrolls in here, so the window doesn't grow with it
+			comp({cls: "scroll border-top", flex: 1},
+				this.grid = contactgrid({
+					stateId: "contact-duplicate",
+					rowSelectionConfig: {
+						multiSelect: true
+					}
+				})
 			),
 			tbar({cls: "border-top"},
 				"->",
