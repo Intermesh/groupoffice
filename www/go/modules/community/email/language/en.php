@@ -61,4 +61,8 @@ return [
 	'The Mail module' => 'The Mail module',
 	'The mail program of your computer' => 'The mail program of your computer',
 	'The E-mail module' => 'The E-mail module',
+	'No template' => 'No template',
+	'Replace the text of the message with the template?' => 'Replace the text of the message with the template?',
+	'Default template' => 'Default template',
+	'For a new message, a reply and a forward, unless the account has a template of its own.' => 'For a new message, a reply and a forward, unless the account has a template of its own.',
 ];

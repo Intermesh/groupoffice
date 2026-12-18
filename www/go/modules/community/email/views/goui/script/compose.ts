@@ -454,3 +454,40 @@ export function blobImages(html: string): {html: string, blobIds: string[]} {
 	return {html: template.innerHTML, blobIds};
 }
 
+
+/**
+ * The part of a message that a template fills, which the composer replaces when another template is chosen
+ *
+ * The text that the message starts with goes in the place of "{body}" of the template, or above it when the template
+ * has none, as in the old e-mail module.
+ *
+ * @param templateHtml The filled template, or null for none
+ * @param body The text that the message starts with
+ */
+export function templateBlock(templateHtml: string | null, body: string): string {
+	let html = body;
+	if (templateHtml !== null) {
+		const at = templateHtml.indexOf("{body}");
+		html = at < 0 ? body + templateHtml : templateHtml.substring(0, at) + body + templateHtml.substring(at + 6).replaceAll("{body}", "");
+	}
+	return '<div data-template="1">' + html + "</div>";
+}
+
+/**
+ * The subject when a template is chosen: the subject of the template, unless the user typed one or it's a reply
+ *
+ * @param subject The subject now
+ * @param previous The subject of the template that was chosen before
+ * @param next The subject of the chosen template
+ */
+export function templateSubject(subject: string, previous: string | undefined, next: string): string {
+	return !subject.trim() || subject === previous ? next : subject;
+}
+
+/**
+ * The attachments when a template is chosen: those of the template that was chosen before make way for the new ones
+ */
+export function templateAttachments(attachments: DraftAttachment[], previous: string[], next: DraftAttachment[]): DraftAttachment[] {
+	const kept = attachments.filter(a => !previous.includes(a.blobId));
+	return kept.concat(next.filter(n => !kept.some(a => a.blobId === n.blobId)));
+}

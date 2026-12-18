@@ -12,6 +12,8 @@ import {
 	Format,
 	HtmlField,
 	htmlfield,
+	Menu,
+	menu,
 	Notifier,
 	select,
 	SelectField,
@@ -24,8 +26,20 @@ import {
 } from "@intermesh/goui";
 import {client, CreateLinkButton, createlinkbutton, jmapds, modules, validateEmail} from "@intermesh/groupoffice-core";
 import {EmailAccount, EmailAddress, emailAccountDS, emailDS, formatAddress, Identity, identityDS, Mailbox, mailboxDS} from "./Index.js";
-import {AutoLink, Draft, DraftAttachment, draftProperties, sentCopyMailbox, sentCopyPatch, submissionArguments} from "./compose.js";
+import {
+	AutoLink,
+	Draft,
+	DraftAttachment,
+	draftProperties,
+	sentCopyMailbox,
+	sentCopyPatch,
+	submissionArguments,
+	templateAttachments,
+	templateBlock,
+	templateSubject
+} from "./compose.js";
 import {editableHtml} from "./MessageHtml.js";
+import {FilledTemplate, fillTemplate, templates} from "./templates.js";
 
 /**
  * "Use account": the permission level to send with the identities of an account
@@ -57,7 +71,12 @@ export interface ComposeOptions {
 	/** The draft that is edited: it's deleted when the message is saved or sent */
 	draftId?: EntityID,
 	/** The message that this one answers or forwards: it gets the keyword when the message is sent */
-	original?: {emailId: EntityID, mailboxId?: EntityID, keyword: "$answered" | "$forwarded"}
+	original?: {emailId: EntityID, mailboxId?: EntityID, keyword: "$answered" | "$forwarded"},
+	/**
+	 * The e-mail template the message starts with, or true for the default one of the account or user. The text in
+	 * html goes in its place of "{body}". Not for a draft.
+	 */
+	template?: EntityID | true
 }
 
 /**
@@ -169,6 +188,8 @@ export class Composer extends Window {
 	private readonly ccButton: Button;
 	private readonly bccButton: Button;
 	private readonly linkButton: CreateLinkButton;
+	private readonly templateButton: Button;
+	private readonly templateMenu: Menu;
 
 	private identities: Identity[] = [];
 	private accounts: Record<string, EmailAccount> = {};
@@ -185,6 +206,10 @@ export class Composer extends Window {
 	 */
 	private imageUrls: string[] = [];
 	private uploads = 0;
+	/** The template that was chosen last */
+	private template?: FilledTemplate;
+	/** The part that the template filled, as it was filled, to see whether the user changed it */
+	private templateHtml = "";
 
 	constructor() {
 		super();
@@ -227,6 +252,7 @@ export class Composer extends Window {
 				this.attachmentList = comp({cls: "pad email-attachments"}),
 				tbar({cls: "border-top"},
 					btn({icon: "attach_file", title: t("Attach files"), handler: () => void this.pickFiles()}),
+					this.templateButton = btn({icon: "description", text: t("Template"), hidden: true, menu: this.templateMenu = menu()}),
 					// not in a form, so it doesn't make links itself: the savemailas module links the message when it's sent,
 					// so only with that module
 					this.linkButton = createlinkbutton({hidden: !mayLinkMessages()}),
@@ -273,6 +299,10 @@ export class Composer extends Window {
 		this.identityField.options = this.identities.map(i => ({value: i.id, name: formatAddress(i)}));
 		this.identityField.value = this.chooseIdentity(options).id;
 
+		if (options.body === undefined && options.template !== undefined) {
+			this.template = await this.fillTemplate(options.template === true ? undefined : options.template, options.to?.[0]?.email);
+		}
+
 		this.toField.value = options.to ?? [];
 		this.ccField.value = options.cc ?? [];
 		this.bccField.value = options.bcc ?? [];
@@ -281,13 +311,15 @@ export class Composer extends Window {
 				this.showField(field, button);
 			}
 		}
-		this.subjectField.value = options.subject ?? "";
-		this.attachments = [...(options.attachments ?? [])];
+		this.subjectField.value = templateSubject(options.subject ?? "", undefined, this.template?.subject ?? "");
+		this.attachments = templateAttachments(options.attachments ?? [], [], this.template?.attachments ?? []);
 		this.renderAttachments();
 		this.linkButton.createLinkField.value = (options.autoLinks ?? []).map(l => ({entityName: l.entity, entityId: l.entityId}));
 
 		this.show();
 		this.bodyField.value = options.body ?? this.initialBody(options.quote ?? "");
+		this.templateHtml = this.templateElement()?.innerHTML ?? "";
+		void this.loadTemplates();
 		// it counts as changed only when the user changes something
 		this.savedState = this.state();
 		if (!this.toField.value.length) {
@@ -322,7 +354,76 @@ export class Composer extends Window {
 		const account = this.accounts[this.identity().emailAccountId];
 		const signature = '<div data-signature="1">' + this.signatureHtml() + '</div>';
 		const parts = account?.signatureBelowReply ? [quote, signature] : [signature, quote];
-		return (this.options.html ?? "<p><br></p>") + parts.filter(p => p).join("");
+		return this.templateBlock() + parts.filter(p => p).join("");
+	}
+
+	/**
+	 * The part of the message that the template fills, with the text that the message starts with
+	 */
+	private templateBlock(): string {
+		return templateBlock(this.template?.html ?? null, this.options.html ?? "<p><br></p>");
+	}
+
+	private templateElement(): HTMLElement | null {
+		return this.bodyField.getEditor().querySelector<HTMLElement>("[data-template]");
+	}
+
+	/**
+	 * @param templateId Undefined for the default template
+	 * @param to The address the message is written to, whose contact fills the template
+	 */
+	private async fillTemplate(templateId: EntityID | undefined, to: string | undefined): Promise<FilledTemplate | undefined> {
+		try {
+			return (await fillTemplate(this.identity().id, templateId, to)) ?? undefined;
+		} catch (e: any) {
+			void Window.error(e.message ?? e);
+			return undefined;
+		}
+	}
+
+	/**
+	 * The templates in the menu of the template button, which shows when there are any
+	 */
+	private async loadTemplates() {
+		const list = await templates();
+		this.templateMenu.items.clear();
+		this.templateMenu.items.add(btn({text: t("No template"), handler: () => void this.chooseTemplate(null)}));
+		for (const tpl of list) {
+			this.templateMenu.items.add(btn({text: tpl.name, handler: () => void this.chooseTemplate(tpl.id)}));
+		}
+		this.templateButton.hidden = !list.length;
+	}
+
+	/**
+	 * Replace the part of the message that the template filled, its attachments and its subject
+	 *
+	 * @param templateId Null for no template
+	 */
+	private async chooseTemplate(templateId: EntityID | null) {
+		const element = this.templateElement();
+		if (element && element.innerHTML !== this.templateHtml && !await Window.confirm(t("Replace the text of the message with the template?"))) {
+			return;
+		}
+		this.toField.addTyped();
+		let template: FilledTemplate | undefined;
+		if (templateId !== null) {
+			template = await this.fillTemplate(templateId, this.toField.addresses()[0]?.email);
+			if (!template) {
+				return;
+			}
+		}
+		const previous = this.template;
+		this.template = template;
+		this.subjectField.value = templateSubject(this.subjectField.value as string, previous?.subject, template?.subject ?? "");
+		this.attachments = templateAttachments(this.attachments, previous?.attachments.map(a => a.blobId) ?? [], template?.attachments ?? []);
+		this.renderAttachments();
+
+		if (element) {
+			element.outerHTML = this.templateBlock();
+		} else {
+			this.bodyField.getEditor().insertAdjacentHTML("afterbegin", this.templateBlock());
+		}
+		this.templateHtml = this.templateElement()?.innerHTML ?? "";
 	}
 
 	private signatureHtml(): string {

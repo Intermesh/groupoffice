@@ -11,6 +11,9 @@ import {
 	replySubject,
 	sentCopyMailbox,
 	submissionArguments,
+	templateAttachments,
+	templateBlock,
+	templateSubject,
 	threadHeaders
 } from "../script/compose.js";
 
@@ -272,5 +275,52 @@ describe("compose", () => {
 			expect(blobImages(html)).to.deep.equal({html, blobIds: []});
 		});
 	});
-});
 
+	describe("templateBlock", () => {
+		it("puts the text in the place of {body}", () => {
+			expect(templateBlock("<p>Hi,</p>{body}<p>Bye</p>", "<p>Text</p>"))
+				.to.equal('<div data-template="1"><p>Hi,</p><p>Text</p><p>Bye</p></div>');
+		});
+
+		it("puts the text above a template without {body}", () => {
+			expect(templateBlock("<p>Bye</p>", "<p><br></p>")).to.equal('<div data-template="1"><p><br></p><p>Bye</p></div>');
+		});
+
+		it("puts the text in once, and doesn't read it as a pattern", () => {
+			expect(templateBlock("{body}<hr>{body}", "<p>$& $1</p>")).to.equal('<div data-template="1"><p>$& $1</p><hr></div>');
+		});
+
+		it("is only the text without a template", () => {
+			expect(templateBlock(null, "<p>Text</p>")).to.equal('<div data-template="1"><p>Text</p></div>');
+		});
+	});
+
+	describe("templateSubject", () => {
+		it("takes the subject of the template for an empty subject", () => {
+			expect(templateSubject(" ", undefined, "Offer")).to.equal("Offer");
+		});
+
+		it("replaces the subject of the previous template", () => {
+			expect(templateSubject("Offer", "Offer", "Invoice")).to.equal("Invoice");
+			expect(templateSubject("Offer", "Offer", "")).to.equal("");
+		});
+
+		it("keeps a subject that the user typed or of a reply", () => {
+			expect(templateSubject("Re: Question", undefined, "Offer")).to.equal("Re: Question");
+			expect(templateSubject("Typed", "Offer", "Invoice")).to.equal("Typed");
+		});
+	});
+
+	describe("templateAttachments", () => {
+		const file = (blobId: string) => ({blobId, type: "application/pdf", name: blobId + ".pdf", disposition: "attachment" as const});
+
+		it("replaces the attachments of the previous template and keeps the others", () => {
+			expect(templateAttachments([file("own"), file("old")], ["old"], [file("new")]).map(a => a.blobId))
+				.to.deep.equal(["own", "new"]);
+		});
+
+		it("doesn't add an attachment twice", () => {
+			expect(templateAttachments([file("same")], [], [file("same")]).map(a => a.blobId)).to.deep.equal(["same"]);
+		});
+	});
+});

@@ -67,9 +67,9 @@ export function editableHtml(html: string, keepExternal = false): string {
 		el.removeAttribute("id");
 		el.removeAttribute("class");
 		// the composer keeps its own data in data attributes, like the blob of an image and the signature. A draft of
-		// the user keeps its signature, to replace it when the user chooses another identity.
+		// the user keeps its signature and template, to replace them when the user chooses another identity or template.
 		for (const name of el.getAttributeNames()) {
-			if (name.startsWith("data-") && !(keepExternal && name === "data-signature")) {
+			if (name.startsWith("data-") && !(keepExternal && (name === "data-signature" || name === "data-template"))) {
 				el.removeAttribute(name);
 			}
 		}

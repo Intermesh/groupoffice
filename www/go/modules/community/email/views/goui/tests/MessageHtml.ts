@@ -41,8 +41,10 @@ describe("MessageHtml", () => {
 			expect(html).to.equal('<img src="https://example.com/logo.png"><p style="background:url(https://example.com/bg.png)">x</p>');
 		});
 
-		it("Keeps the signature of a draft of the user, to replace it with that of another identity", () => {
+		it("Keeps the signature and template of a draft of the user, to replace them", () => {
 			expect(editableHtml('<div data-signature="1" data-blob-id="x">Sig</div>', true)).to.equal('<div data-signature="1">Sig</div>');
+			expect(editableHtml('<div data-template="1">Text</div>', true)).to.equal('<div data-template="1">Text</div>');
+			expect(editableHtml('<div data-template="1">Text</div>')).to.equal('<div>Text</div>');
 		});
 
 		it("Keeps the images of the message", () => {

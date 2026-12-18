@@ -4,21 +4,12 @@ import {Email, emailDS, formatAddress, identityDS, mailboxDS} from "./Index.js";
 import {Composer, ComposeOptions} from "./Composer.js";
 import {AutoLink, ComposerConfig, composerStart, DraftAttachment, FORWARDED_MESSAGE_ID, forwardSubject, replyRecipients, replySubject, threadHeaders} from "./compose.js";
 import {editableHtml, escapeHtml, textToEditableHtml} from "./MessageHtml.js";
+import {EmailBodyPart, showImages} from "./images.js";
 
 /**
  * The largest body that is quoted, in bytes, as in the reading pane
  */
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
-
-interface EmailBodyPart {
-	partId: string,
-	blobId: string,
-	size: number,
-	name: string | null,
-	type: string,
-	cid: string | null,
-	disposition: string | null
-}
 
 /**
  * The body of a message as HTML for the editor, with its images, and its attachments
@@ -65,40 +56,6 @@ async function loadBody(emailId: EntityID, keepExternal: boolean, withAutoLinks 
 }
 
 /**
- * Show the images of a message (cid: URLs) in the editor through blob URLs, with their blobs in data attributes so
- * that they become inline parts again, see {@see embedImages()}
- */
-async function showImages(html: string, parts: EmailBodyPart[]): Promise<{html: string, used: Set<string>}> {
-	const template = document.createElement("template");
-	template.innerHTML = html;
-	const used = new Set<string>();
-	for (const img of Array.from(template.content.querySelectorAll("img"))) {
-		const src = img.getAttribute("src") ?? "";
-		if (!/^cid:/i.test(src)) {
-			// an image from another server, which editableHtml() keeps only in a draft of the user
-			continue;
-		}
-		const cid = src.substring(4);
-		const part = parts.find(p => p.cid === cid) ?? parts.find(p => p.partId === cid);
-		if (!part || !part.type.startsWith("image/")) {
-			img.remove();
-			continue;
-		}
-		used.add(part.blobId);
-		img.setAttribute("src", await client.getBlobURL(part.blobId));
-		img.dataset.blobId = part.blobId;
-		img.dataset.type = part.type;
-		if (part.name) {
-			img.dataset.name = part.name;
-		}
-		if (part.cid) {
-			img.dataset.cid = part.cid;
-		}
-	}
-	return {html: template.innerHTML, used};
-}
-
-/**
  * The addresses of the user in the account of a message
  */
 async function ownAddresses(accountId: EntityID): Promise<string[]> {
@@ -132,7 +89,8 @@ export async function composeFromConfig(cfg: ComposerConfig) {
 		}
 		start.html = (await showImages(start.html, parts)).html;
 	}
-	composeNew(start);
+	// a module that brings its own text, like an invoice, has filled its own template
+	composeNew({...start, template: start.html ? undefined : true});
 }
 
 export async function composeReply(email: Email, all: boolean) {
@@ -149,7 +107,8 @@ export async function composeReply(email: Email, all: boolean) {
 		subject: replySubject(email.subject ?? ""),
 		quote: "<p>" + escapeHtml(header) + '</p><blockquote type="cite">' + body.html + "</blockquote>",
 		...threadHeaders(email),
-		original: {emailId: email.id, mailboxId: firstMailbox(email), keyword: "$answered"}
+		original: {emailId: email.id, mailboxId: firstMailbox(email), keyword: "$answered"},
+		template: true
 	});
 }
 
@@ -170,7 +129,8 @@ export async function composeForward(email: Email) {
 		quote: header + body.html,
 		attachments: body.attachments,
 		forwardedMessageId: email.messageId?.[0] ?? null,
-		original: {emailId: email.id, mailboxId: firstMailbox(email), keyword: "$forwarded"}
+		original: {emailId: email.id, mailboxId: firstMailbox(email), keyword: "$forwarded"},
+		template: true
 	});
 }
 

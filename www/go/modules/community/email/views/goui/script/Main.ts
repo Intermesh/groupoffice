@@ -202,7 +202,7 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 					icon: "edit",
 					cls: "filled primary",
 					text: t("New message"),
-					handler: () => composeNew({accountId: this.selectedNode().accountId})
+					handler: () => composeNew({accountId: this.selectedNode().accountId, template: true})
 				}),
 				"->",
 				this.mailboxMenuButton = btn({
