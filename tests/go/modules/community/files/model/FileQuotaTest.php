@@ -109,4 +109,39 @@ class FileQuotaTest extends FileNodeTestCase
 		$this->assertSame('overQuota', $set['notUpdated'][$folder]['type'] ?? null, json_encode($set));
 		$this->assertSame((int) self::$reader->id, FileNode::findById($sub)->getQuotaUserId());
 	}
+
+	/**
+	 * Set the config, with the quota of the installation in KB as "quota"
+	 */
+	private function setConfig(array $config): void
+	{
+		go()->setConfig($config);
+		// the free space is calculated once per request
+		$property = new \ReflectionProperty(go(), 'storageFreeSpace');
+		$property->setValue(go(), null);
+	}
+
+	public function testTheInstallationQuotaOnlyCountsNewContent(): void
+	{
+		$this->setDiskQuota((int) self::$writer->id, null);
+		$other = $this->folder('other');
+		$otherNode = FileNode::findById($other);
+		$otherNode->setQuotaUserIdInternal((int) self::$reader->id);
+		$this->assertTrue($otherNode->save());
+		$folder = $this->folder('moving');
+		$this->createFile('a.txt', self::content('a'), $folder);
+
+		// room for 100 KB more
+		$config = go()->getConfig();
+		$this->setConfig(['quota' => intdiv(go()->getSettings()->fileStorageUsage, 1024) + 100] + $config);
+		try {
+			$set = $this->createFile('b.txt', self::content('b'));
+			$this->assertSame('overQuota', $set['notCreated']['f']['type'] ?? null, json_encode($set));
+
+			$set = $this->call(self::$manager->id, 'FileNode/set', ['update' => [$folder => ['parentId' => $other]]]);
+			$this->assertArrayHasKey($folder, $set['updated'] ?? [], 'A move adds nothing to the disk: ' . json_encode($set));
+		} finally {
+			$this->setConfig($config);
+		}
+	}
 }

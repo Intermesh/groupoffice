@@ -681,13 +681,14 @@ class FileNode extends AclOwnerEntity
 	 * config sets a quota for it
 	 *
 	 * @param int|null $userId The user whose quota counts, null for none
+	 * @param bool $onDisk False for bytes that are on disk already, like those of a move, which only count for the user
 	 */
-	public static function hasRoomFor(?int $userId, int $bytes): bool
+	public static function hasRoomFor(?int $userId, int $bytes, bool $onDisk = true): bool
 	{
 		if ($bytes <= 0) {
 			return true;
 		}
-		if ((int) (go()->getConfig()['quota'] ?? 0) > 0 && go()->getStorageFreeSpace() < $bytes) {
+		if ($onDisk && (int) (go()->getConfig()['quota'] ?? 0) > 0 && go()->getStorageFreeSpace() < $bytes) {
 			return false;
 		}
 		if ($userId === null) {
@@ -730,7 +731,8 @@ class FileNode extends AclOwnerEntity
 	 */
 	private function checkQuota(): bool
 	{
-		if (!static::hasRoomFor($this->quotaUserId, $this->addedBytes())) {
+		$isMove = !$this->isNew() && $this->isModified(['quotaUserId']);
+		if (!static::hasRoomFor($this->quotaUserId, $this->addedBytes(), !$isMove)) {
 			$this->setValidationError(self::QUOTA_ERROR, \go\core\validate\ErrorCode::FORBIDDEN, (new QuotaExceeded())->getMessage());
 			return false;
 		}
