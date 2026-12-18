@@ -469,6 +469,15 @@ class FileNode extends AclOwnerEntity
 			$this->setValidationError('name', \go\core\validate\ErrorCode::UNIQUE, 'A node with this name already exists');
 		}
 
+		if (!$this->isDirectory() && $this->isModified(['mediaType']) && $this->mediaType !== null) {
+			$type = static::normalizeMediaType($this->mediaType);
+			if ($type === null) {
+				$this->setValidationError('mediaType', \go\core\validate\ErrorCode::INVALID_INPUT, 'Invalid media type');
+			} else {
+				$this->mediaType = $type;
+			}
+		}
+
 		if ($this->hasOwnAcl && !$this->isDirectory()) {
 			$this->setValidationError('hasOwnAcl', \go\core\validate\ErrorCode::INVALID_INPUT, 'Only a folder can have its own ACL');
 		}
@@ -536,6 +545,28 @@ class FileNode extends AclOwnerEntity
 		$isNewOrMoved = $this->isNew() || $this->isModified(['parentId']);
 		$oldParentId = $this->isNew() ? null : $this->getOldValue('parentId');
 
+		$oldContent = null;
+		if (!$this->isDirectory() && ($this->isNew() || $this->isModified(['blobId']))) {
+			if (!$this->isNew()) {
+				$oldContent = [
+					'blobId' => $this->getOldValue('blobId'),
+					'size' => $this->getOldValue('size'),
+					'mediaType' => $this->getOldValue('mediaType'),
+					'createdAt' => $this->getOldValue('modified'),
+					'createdBy' => $this->getOldValue('modifiedBy'),
+				];
+				if (!$this->isModified(['modified'])) {
+					$this->modified = $now;
+				}
+			}
+			$this->takeContentFromBlob();
+		}
+
+		// before the node gets the new content, while the old one is still the node's to reference
+		if (isset($oldContent)) {
+			$this->keepVersion($oldContent);
+		}
+
 		if (!parent::internalSave()) {
 			return false;
 		}
@@ -551,6 +582,123 @@ class FileNode extends AclOwnerEntity
 		}
 
 		return true;
+	}
+
+	/**
+	 * Replace the content of a file, keeping the old content as a version
+	 *
+	 * Checking $ifMatch and saving happen in one transaction, with the row locked, so two writers that both expect the
+	 * same content can't both win.
+	 *
+	 * @param string $blobId The new content
+	 * @param string|null $mediaType The new media type, or null to keep the one it has
+	 * @param string|null $ifMatch The blob ID that the content must still have, or null to replace it anyway
+	 * @return bool False when the content isn't $ifMatch anymore
+	 * @throws SaveException
+	 */
+	public function replaceContent(string $blobId, ?string $mediaType = null, ?string $ifMatch = null): bool
+	{
+		$db = go()->getDbConnection();
+		$db->beginTransaction();
+		try {
+			$current = $db->selectSingleValue('blobId')->from('files_node')
+				->where('id', '=', $this->id)->forUpdate()->single();
+			if ($ifMatch !== null && $current !== $ifMatch) {
+				$db->rollBack();
+				return false;
+			}
+			$this->blobId = $blobId;
+			if ($mediaType !== null) {
+				$this->mediaType = $mediaType;
+			}
+			if (!$this->save()) {
+				throw new SaveException($this);
+			}
+			$db->commit();
+			return true;
+		} catch (\Throwable $e) {
+			if ($db->inTransaction()) {
+				$db->rollBack();
+			}
+			throw $e;
+		}
+	}
+
+	/**
+	 * Size and media type of new content. The media type stays when the client gives one or the content is replaced.
+	 */
+	private function takeContentFromBlob(): void
+	{
+		// a missing blob, or one the user may not read, fails the validation, which runs later in the save
+		$blob = $this->blobId === null ? null : \go\core\fs\Blob::findReadable($this->blobId);
+		if (!$blob) {
+			return;
+		}
+		$this->size = (int) $blob->size;
+		if ($this->isNew() && $this->mediaType === null) {
+			$this->mediaType = static::normalizeMediaType($blob->type) ?? 'application/octet-stream';
+		}
+	}
+
+	/**
+	 * The type/subtype part of a media type in lower case, without parameters, or null when it isn't valid
+	 */
+	public static function normalizeMediaType(?string $type): ?string
+	{
+		if ($type === null) {
+			return null;
+		}
+		$type = strtolower(trim(explode(';', $type, 2)[0]));
+		$token = "[a-z0-9!#$&^_.+-]+";
+		return preg_match('~^' . $token . '/' . $token . '$~', $type) ? $type : null;
+	}
+
+	/**
+	 * How many earlier versions of a file are kept: the config option max_file_versions of the old files module, 3 by
+	 * default. 0 keeps none and -1 all of them.
+	 */
+	public static function maxVersions(): int
+	{
+		return (int) (go()->getConfig()['max_file_versions'] ?? 3);
+	}
+
+	/**
+	 * Keep the replaced content as a version, and remove the oldest versions above {@see maxVersions()}
+	 *
+	 * @param array{blobId: ?string, size: ?int, mediaType: ?string, createdAt: mixed, createdBy: mixed} $old
+	 */
+	private function keepVersion(array $old): void
+	{
+		$max = static::maxVersions();
+		if ($max === 0 || $old['blobId'] === null || $old['blobId'] === $this->blobId) {
+			return;
+		}
+
+		$last = (int) go()->getDbConnection()->selectSingleValue('MAX(version)')
+			->from('files_version')->where('nodeId', '=', $this->id)->single();
+
+		$version = new FileVersion();
+		$version->nodeId = $this->id;
+		$version->version = $last + 1;
+		$version->blobId = $old['blobId'];
+		$version->size = (int) $old['size'];
+		$version->mediaType = $old['mediaType'];
+		$version->createdAt = $old['createdAt'] instanceof DateTime ? $old['createdAt'] : new DateTime();
+		$version->createdBy = isset($old['createdBy']) ? (string) $old['createdBy'] : null;
+		if (!$version->save()) {
+			throw new SaveException($version);
+		}
+
+		if ($max > 0) {
+			$keep = go()->getDbConnection()->selectSingleValue('id')->from('files_version')
+				->where('nodeId', '=', $this->id)
+				->orderBy(['version' => 'DESC'])
+				->limit($max)
+				->all();
+			FileVersion::delete(
+				(new Query())->where('nodeId', '=', $this->id)->andWhere('id', 'NOT IN', $keep)
+			);
+		}
 	}
 
 	/**

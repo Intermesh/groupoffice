@@ -47,3 +47,21 @@ CREATE TABLE `files_node_tree` (
   CONSTRAINT `files_node_tree_ancestor` FOREIGN KEY (`ancestorId`) REFERENCES `files_node` (`id`) ON DELETE CASCADE,
   CONSTRAINT `files_node_tree_node` FOREIGN KEY (`nodeId`) REFERENCES `files_node` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB;
+
+-- Earlier content of a file. createdAt and createdBy are when and by whom it was the content.
+CREATE TABLE `files_version` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `nodeId` int(11) NOT NULL,
+  `version` int(11) NOT NULL,
+  `blobId` binary(40) NOT NULL,
+  `size` bigint(20) UNSIGNED NOT NULL DEFAULT 0,
+  `mediaType` varchar(129) DEFAULT NULL,
+  `createdAt` datetime NOT NULL,
+  `createdBy` int(11) DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `files_version_node` (`nodeId`, `version`),
+  KEY `files_version_blob` (`blobId`),
+  CONSTRAINT `files_version_node` FOREIGN KEY (`nodeId`) REFERENCES `files_node` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `files_version_blob` FOREIGN KEY (`blobId`) REFERENCES `core_blob` (`id`),
+  CONSTRAINT `files_version_created_by` FOREIGN KEY (`createdBy`) REFERENCES `core_user` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

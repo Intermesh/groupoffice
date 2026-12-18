@@ -40,9 +40,20 @@ class Module extends core\Module
 				'webTrashUrl' => null,
 				'caseInsensitiveNames' => false,
 				'webUrlTemplate' => null,
-				'webWriteUrlTemplate' => null,
+				'webWriteUrlTemplate' => http\NodeContent::urlTemplate(),
 			],
 		];
+	}
+
+	/**
+	 * The content of a file: GET downloads it, PUT replaces it (Direct HTTP Write). The request goes to
+	 * api/download.php?blob=community/files/node/{id}.
+	 *
+	 * @apiPermission Checked in NodeContent::handle(): reading needs read permission on the file, writing mayModifyContent
+	 */
+	public function downloadNode(string $id): void
+	{
+		http\NodeContent::handle($id);
 	}
 
 	public function autoInstall(): bool
