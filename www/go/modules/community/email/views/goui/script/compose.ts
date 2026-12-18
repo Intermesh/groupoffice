@@ -491,3 +491,23 @@ export function templateAttachments(attachments: DraftAttachment[], previous: st
 	const kept = attachments.filter(a => !previous.includes(a.blobId));
 	return kept.concat(next.filter(n => !kept.some(a => a.blobId === n.blobId)));
 }
+
+/**
+ * The choice in the template select of an account for the default template of the user
+ */
+export const USER_DEFAULT_TEMPLATE = "default";
+
+/**
+ * The value of the template select of an account: the property "template" of the account, which is null for the
+ * default template of the user and has a null templateId for no template
+ */
+export function accountTemplateChoice(template: {templateId: EntityID | null} | null | undefined): EntityID | null {
+	return template ? template.templateId : USER_DEFAULT_TEMPLATE;
+}
+
+/**
+ * The property "template" of an account for a choice in the template select, see {@see accountTemplateChoice()}
+ */
+export function accountTemplate(choice: EntityID | null): {templateId: EntityID | null} | null {
+	return choice === USER_DEFAULT_TEMPLATE ? null : {templateId: choice};
+}

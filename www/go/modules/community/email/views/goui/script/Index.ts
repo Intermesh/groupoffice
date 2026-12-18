@@ -50,7 +50,9 @@ export interface EmailAccount extends AclItemEntity {
 	/** The copy of a sent reply goes to the mailbox of the message it replies to */
 	ignoreSentFolder: boolean,
 	/** The signature goes below the quoted message instead of above it */
-	signatureBelowReply: boolean
+	signatureBelowReply: boolean,
+	/** The e-mail template of new messages: null for the default of the user, a null templateId for none */
+	template: {templateId: EntityID | null} | null
 }
 
 export interface Identity extends AclItemEntity {

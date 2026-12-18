@@ -1,5 +1,7 @@
 import {expect} from "chai";
 import {
+	accountTemplate,
+	accountTemplateChoice,
 	blobImages,
 	composerStart,
 	draftProperties,
@@ -14,7 +16,8 @@ import {
 	templateAttachments,
 	templateBlock,
 	templateSubject,
-	threadHeaders
+	threadHeaders,
+	USER_DEFAULT_TEMPLATE
 } from "../script/compose.js";
 
 const alice = {name: "Alice", email: "alice@example.com"};
@@ -321,6 +324,16 @@ describe("compose", () => {
 
 		it("doesn't add an attachment twice", () => {
 			expect(templateAttachments([file("same")], [], [file("same")]).map(a => a.blobId)).to.deep.equal(["same"]);
+		});
+	});
+
+	describe("accountTemplateChoice", () => {
+		it("maps the template of an account to a choice and back", () => {
+			for (const [template, choice] of [[null, USER_DEFAULT_TEMPLATE], [{templateId: null}, null], [{templateId: "24"}, "24"]] as const) {
+				expect(accountTemplateChoice(template)).to.equal(choice);
+				expect(accountTemplate(choice)).to.deep.equal(template);
+			}
+			expect(accountTemplateChoice(undefined)).to.equal(USER_DEFAULT_TEMPLATE);
 		});
 	});
 });

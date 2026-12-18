@@ -65,4 +65,9 @@ return [
 	'Replace the text of the message with the template?' => 'Replace the text of the message with the template?',
 	'Default template' => 'Default template',
 	'For a new message, a reply and a forward, unless the account has a template of its own.' => 'For a new message, a reply and a forward, unless the account has a template of its own.',
+	'Add template' => 'Add template',
+	'Templates of accounts' => 'Templates of accounts',
+	'Your default template' => 'Your default template',
+	'A template that you can\'t see' => 'A template that you can\'t see',
+	'Use {body} for the place of the text of the message, and tags like {contact:firstName} for the contact it\'s written to.' => 'Use {body} for the place of the text of the message, and tags like {contact:firstName} for the contact it\'s written to.',
 ];
