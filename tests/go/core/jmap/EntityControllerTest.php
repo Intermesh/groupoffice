@@ -107,7 +107,8 @@ class EntityControllerTest extends TestCase {
 			['B/get', ["#ids" => ["resultOf"=> "r1", "path" => "/ids"]], "r2"]
 		], false);
 
-		$data = Response::get()->getData();
+		// the responses of these calls: the response may have those of a test that ran before
+		$data = array_slice(Response::get()->getData(), -2);
 
 		$this->assertEquals("B/get", $data[1][0]);
 		$this->assertIsArray($data[1][1]['list']);
