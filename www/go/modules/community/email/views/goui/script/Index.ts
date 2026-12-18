@@ -7,6 +7,11 @@ import {composeFromConfig} from "./composeActions.js";
 modules.register({
 	package: "community",
 	name: "email",
+	async init() {
+		// go.showComposer() of the ExtJS code writes with this module when the user chose it, see the user setting
+		// mailClient. Not when the bundle loads: the ExtJS code may not have made go yet.
+		go.composeMail = composeFromConfig;
+	},
 	panels: {
 		// not "email": that is the panel of the old e-mail module, which runs next to this one
 		mail: {
@@ -29,11 +34,6 @@ modules.register({
 		{name: "EmailSubmission", title: t("Sent message")}
 	]
 });
-
-// go.showComposer() of the ExtJS code writes with this module when the user chose it, see the user setting mailClient
-if (window.go) {
-	go.composeMail = composeFromConfig;
-}
 
 export interface EmailAddress {
 	name: string | null,
