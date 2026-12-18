@@ -159,11 +159,13 @@ async function answeredMessage(draft: Email): Promise<ComposeOptions["original"]
 	if (!messageId) {
 		return undefined;
 	}
-	const ids = (await emailDS.query({filter: {emailAccountId: draft.emailAccountId, messageId}} as any)).ids;
-	const found = (await emailDS.get(ids)).list.filter(e => !e.keywords["$draft"]);
+	const [emails, mailboxes] = await Promise.all([
+		emailDS.query({filter: {emailAccountId: draft.emailAccountId, messageId}} as any).then(r => emailDS.get(r.ids)),
+		mailboxDS.query({filter: {emailAccountId: draft.emailAccountId}} as any).then(r => mailboxDS.get(r.ids))
+	]);
+	const found = emails.list.filter(e => !e.keywords["$draft"]);
 	// a message to yourself is there twice: prefer the one that was received over the sent copy
-	const mailboxIds = (await mailboxDS.query({filter: {emailAccountId: draft.emailAccountId}} as any)).ids;
-	const sentId = (await mailboxDS.get(mailboxIds)).list.find(m => m.role === "sent")?.id;
+	const sentId = mailboxes.list.find(m => m.role === "sent")?.id;
 	const original = found.find(e => !sentId || !e.mailboxIds[sentId]) ?? found[0];
 	return original ? {emailId: original.id, mailboxId: firstMailbox(original), keyword: "$answered"} : undefined;
 }
