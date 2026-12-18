@@ -1,4 +1,18 @@
-import {btn, column, Config, createComponent, EntityID, hr, menu, t, Tree, treecolumn, TreeRecord} from "@intermesh/goui";
+import {
+	btn,
+	checkboxselectcolumn,
+	Component,
+	Config,
+	createComponent,
+	EntityID,
+	hr,
+	menu,
+	menucolumn,
+	t,
+	Tree,
+	treecolumn,
+	TreeRecord
+} from "@intermesh/goui";
 import {addressBookDS, addressBookGroupDS} from "./Index.js";
 import {AddressBookDialog} from "./AddressBookDialog.js";
 import {AddressBookGroupDialog} from "./AddressBookGroupDialog.js";
@@ -69,68 +83,70 @@ export class AddressBookTree extends Tree {
 				}));
 			},
 			[
+				checkboxselectcolumn(),
 				treecolumn({
 					id: "name"
 				}),
-				column({
-					id: "btn",
-					width: 48,
-					sticky: true,
-					renderer: (columnValue, record: AddressBookTreeRecord) => {
-						const isGroup = record.type === "group";
+				menucolumn({
+					menu: menu({
+							listeners: {
+								show: ({target}) => {
+									const isGroup = this.menuRecord(target).type === "group";
+									target.findChild("addGroupSeparator")!.hidden = isGroup;
+									target.findChild("addGroup")!.hidden = isGroup;
+								}
+							}
+						},
+						btn({
+							icon: "edit",
+							text: t("Edit"),
+							handler: (b) => {
+								const record = this.menuRecord(b.parent!),
+									dlg = record.type === "group" ? new AddressBookGroupDialog() : new AddressBookDialog();
 
-						return btn({
-							icon: "more_vert",
-							menu: menu({isDropdown: true},
-								btn({
-									icon: "edit",
-									text: t("Edit"),
-									handler: () => {
-										const dlg = isGroup ? new AddressBookGroupDialog() : new AddressBookDialog();
+								dlg.form.on("save", () => {
+									void this.store.load();
+								});
 
-										dlg.form.on("save", () => {
-											void this.store.load();
-										});
+								void dlg.load(record.entityId);
+								dlg.show();
+							}
+						}),
+						btn({
+							icon: "delete",
+							text: t("Delete"),
+							handler: async (b) => {
+								const record = this.menuRecord(b.parent!),
+									ds = record.type === "group" ? addressBookGroupDS : addressBookDS;
 
-										void dlg.load(record.entityId);
-										dlg.show();
-									}
-								}),
-								btn({
-									icon: "delete",
-									text: t("Delete"),
-									handler: async () => {
-										const ds = isGroup ? addressBookGroupDS : addressBookDS;
+								if (await ds.confirmDestroy([record.entityId]) !== false) {
+									void this.store.load();
+								}
+							}
+						}),
+						hr({
+							itemId: "addGroupSeparator"
+						}),
+						btn({
+							itemId: "addGroup",
+							icon: "group",
+							text: t("Add group"),
+							handler: (b) => {
+								const record = this.menuRecord(b.parent!),
+									dlg = new AddressBookGroupDialog();
 
-										if (await ds.confirmDestroy([record.entityId]) !== false) {
-											void this.store.load();
-										}
-									}
-								}),
-								hr({
-									hidden: isGroup
-								}),
-								btn({
-									icon: "group",
-									text: t("Add group"),
-									hidden: isGroup,
-									handler: () => {
-										const dlg = new AddressBookGroupDialog();
+								dlg.form.value = {
+									addressBookId: record.entityId
+								};
 
-										dlg.form.value = {
-											addressBookId: record.entityId
-										};
+								dlg.form.on("save", () => {
+									void this.store.load();
+								});
 
-										dlg.form.on("save", () => {
-											void this.store.load();
-										});
-
-										dlg.show();
-									}
-								})
-							)
-						});
-					}
+								dlg.show();
+							}
+						})
+					)
 				})
 			]
 		);
@@ -138,6 +154,13 @@ export class AddressBookTree extends Tree {
 		this.headers = false;
 		this.draggable = false;
 		this.dropOn = true;
+	}
+
+	/**
+	 * The record of the row of which the menu of the menu column was opened
+	 */
+	private menuRecord(menu: Component): AddressBookTreeRecord {
+		return this.store.get(menu.dataSet.rowIndex) as AddressBookTreeRecord;
 	}
 
 	/**

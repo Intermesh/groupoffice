@@ -2,6 +2,7 @@ import {client, DetailPanel, Export, filterpanel, Import, MainThreeColumnPanel} 
 import {
 	btn,
 	checkbox,
+	CheckboxField,
 	comp,
 	Component,
 	EntityID,
@@ -30,6 +31,7 @@ export class Main extends MainThreeColumnPanel {
 	private addressBookTree!: AddressBookTree;
 	private contactGrid!: ContactGrid;
 	private treeLoad?: Promise<unknown>;
+	private selectAllCheckbox!: CheckboxField;
 	private routedAddressBookId?: EntityID;
 
 	constructor() {
@@ -221,7 +223,7 @@ export class Main extends MainThreeColumnPanel {
 				}
 			}),
 			tbar({},
-				checkbox({
+				this.selectAllCheckbox = checkbox({
 					listeners: {
 						change: ({newValue}) => {
 							const rs = this.addressBookTree.rowSelection!;
@@ -259,6 +261,7 @@ export class Main extends MainThreeColumnPanel {
 					multiSelect: true,
 					listeners: {
 						selectionchange: ({selected}) => {
+							this.selectAllCheckbox.value = selected.length > 0 && selected.length == this.addressBookTree.store.count();
 							this.applyAddressBookFilter(selected.map((row) => row.record as AddressBookTreeRecord));
 							void this.contactGrid.store.load();
 						}
