@@ -166,3 +166,26 @@ $updates['202612181400'][] = "CREATE TABLE IF NOT EXISTS `email_user_settings` (
 $updates['202612181400'][] = function () {
 	\go\modules\community\email\model\UserSettings::copyLegacyChoice();
 };
+
+// The e-mail templates of the old module become e-mail templates of this module, with the default templates
+$updates['202612181800'][] = "ALTER TABLE `email_user_settings` ADD COLUMN `defaultTemplateId` int(11) DEFAULT NULL,
+  ADD KEY `defaultTemplateId` (`defaultTemplateId`),
+  ADD CONSTRAINT `email_user_settings_template` FOREIGN KEY (`defaultTemplateId`) REFERENCES `core_email_template` (`id`) ON DELETE SET NULL";
+$updates['202612181800'][] = "CREATE TABLE IF NOT EXISTS `email_legacy_template` (
+  `legacyTemplateId` int(11) NOT NULL,
+  `templateId` int(11) DEFAULT NULL,
+  PRIMARY KEY (`legacyTemplateId`),
+  KEY `templateId` (`templateId`),
+  CONSTRAINT `email_legacy_template_template` FOREIGN KEY (`templateId`) REFERENCES `core_email_template` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci";
+$updates['202612181800'][] = "CREATE TABLE IF NOT EXISTS `email_account_template` (
+  `accountId` int(11) NOT NULL,
+  `templateId` int(11) DEFAULT NULL,
+  PRIMARY KEY (`accountId`),
+  KEY `templateId` (`templateId`),
+  CONSTRAINT `email_account_template_account` FOREIGN KEY (`accountId`) REFERENCES `em_accounts` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `email_account_template_template` FOREIGN KEY (`templateId`) REFERENCES `core_email_template` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci";
+$updates['202612181800'][] = function () {
+	\go\modules\community\email\install\MigrateLegacyTemplates::run();
+};

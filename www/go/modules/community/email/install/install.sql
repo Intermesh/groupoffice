@@ -232,6 +232,30 @@ CREATE TABLE IF NOT EXISTS `email_submission` (
 CREATE TABLE IF NOT EXISTS `email_user_settings` (
   `userId` int(11) NOT NULL,
   `mailClient` enum('legacy','email','desktop') CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT 'legacy',
+  `defaultTemplateId` int(11) DEFAULT NULL,
   PRIMARY KEY (`userId`),
-  CONSTRAINT `email_user_settings_user` FOREIGN KEY (`userId`) REFERENCES `core_user` (`id`) ON DELETE CASCADE
+  KEY `defaultTemplateId` (`defaultTemplateId`),
+  CONSTRAINT `email_user_settings_user` FOREIGN KEY (`userId`) REFERENCES `core_user` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `email_user_settings_template` FOREIGN KEY (`defaultTemplateId`) REFERENCES `core_email_template` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- The e-mail templates of the old module that were copied to e-mail templates of this module, see
+-- install\MigrateLegacyTemplates. A template that couldn't be read has no copy.
+CREATE TABLE IF NOT EXISTS `email_legacy_template` (
+  `legacyTemplateId` int(11) NOT NULL,
+  `templateId` int(11) DEFAULT NULL,
+  PRIMARY KEY (`legacyTemplateId`),
+  KEY `templateId` (`templateId`),
+  CONSTRAINT `email_legacy_template_template` FOREIGN KEY (`templateId`) REFERENCES `core_email_template` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- The template of new e-mail of an account. A record without a template is the choice for none; without a record the
+-- default template of the user applies.
+CREATE TABLE IF NOT EXISTS `email_account_template` (
+  `accountId` int(11) NOT NULL,
+  `templateId` int(11) DEFAULT NULL,
+  PRIMARY KEY (`accountId`),
+  KEY `templateId` (`templateId`),
+  CONSTRAINT `email_account_template_account` FOREIGN KEY (`accountId`) REFERENCES `em_accounts` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `email_account_template_template` FOREIGN KEY (`templateId`) REFERENCES `core_email_template` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

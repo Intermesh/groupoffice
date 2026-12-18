@@ -135,10 +135,19 @@ class Module extends core\Module
 		$mapping->addHasOne('mailSettings', model\UserSettings::class, ['id' => 'userId'], true);
 	}
 
+	/**
+	 * Each user makes templates of their own, which they may share, like in the old module
+	 */
+	public function emailTemplatesHaveAcl(): bool
+	{
+		return true;
+	}
+
 	protected function afterInstall(ModuleModel $model): bool
 	{
 		self::createSyncCronJob($model->id);
 		model\UserSettings::copyLegacyChoice();
+		install\MigrateLegacyTemplates::run();
 		return parent::afterInstall($model);
 	}
 

@@ -28,6 +28,11 @@ class UserSettings extends Property
 	 */
 	public string $mailClient = self::CLIENT_LEGACY;
 
+	/**
+	 * The template of new e-mail, unless the account has one ({@see \go\modules\community\email\template\Templates})
+	 */
+	public ?string $defaultTemplateId = null;
+
 	protected static function defineMapping(): Mapping
 	{
 		return parent::defineMapping()->addTable('email_user_settings', 'eus');
@@ -37,6 +42,11 @@ class UserSettings extends Property
 	{
 		if (!in_array($this->mailClient, [self::CLIENT_LEGACY, self::CLIENT_EMAIL, self::CLIENT_DESKTOP], true)) {
 			$this->setValidationError('mailClient', ErrorCode::INVALID_INPUT, "mailClient must be legacy, email or desktop");
+		}
+
+		if (isset($this->defaultTemplateId) && $this->isModified('defaultTemplateId')
+			&& !\go\modules\community\email\template\Templates::findReadable($this->defaultTemplateId)) {
+			$this->setValidationError('defaultTemplateId', ErrorCode::NOT_FOUND, "The template was not found");
 		}
 
 		parent::internalValidate();
