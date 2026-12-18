@@ -50,19 +50,12 @@ GO.email.UnknownRecipientsDialog = Ext.extend(go.Window, {
 	
 				if(action == 'btn-add')
 				{
-					this.addContactToAddresslistAtSaveContactEvent = true;
-					const dialog = new go.modules.community.addressbook.ContactDialog();
-					dialog.show();
-
-					dialog.setValues({
+					// the GOUI contact dialog
+					go.modules.community.addressbook.createContact({
 						firstName: record.data.first_name,
 						middleName: record.data.middle_name,
-						lastName: record.data.last_name,
-						emailAddresses: [{
-							type: "work",
-							email: record.data.email
-						}]
-					});
+						lastName: record.data.last_name
+					}, record.data.email);
 				}else
 				{
 					// the GOUI recipient picker, with the recipient's name as search, and the GOUI contact dialog
