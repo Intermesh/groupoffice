@@ -141,6 +141,25 @@ export class Main extends MainThreeColumnPanel {
 	}
 
 	/**
+	 * Shows the contacts of all address books: deselects the address books and groups in the tree
+	 */
+	private clearAddressBookFilter() {
+		const rs = this.addressBookTree.rowSelection!;
+
+		if (rs.getSelected().length) {
+			// clear the filter now, because the selectionchange listener that loads the contacts is buffered and the change
+			// of the type, when switching from another one, loads them before it
+			this.applyAddressBookFilter([]);
+			rs.clear();
+		} else if (this.addressBookOutsideTree) {
+			this.addressBookOutsideTree = undefined;
+			this.applyAddressBookFilter([]);
+			this.updateCreateButtons();
+			void this.contactGrid.store.load();
+		}
+	}
+
+	/**
 	 * Filters the contacts on the selected address books and groups. A contact matches when it's in one of them.
 	 */
 	private applyAddressBookFilter(records: AddressBookTreeRecord[]) {
@@ -266,6 +285,14 @@ export class Main extends MainThreeColumnPanel {
 					change: ({newValue}) => {
 						this.applyTypeFilter(newValue);
 						void this.contactGrid.store.load();
+					},
+					render: ({target}) => {
+						// a click, not change, because "All contacts" is usually selected already
+						target.el.addEventListener("click", (ev) => {
+							if (ev.target instanceof HTMLInputElement && target.value == "allcontacts") {
+								this.clearAddressBookFilter();
+							}
+						});
 					}
 				}
 			}),
