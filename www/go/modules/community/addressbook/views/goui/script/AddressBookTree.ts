@@ -12,7 +12,8 @@ import {
 	Table,
 	Tree,
 	TreeColumn,
-	TreeRecord
+	TreeRecord,
+	tbar
 } from "@intermesh/goui";
 import {AclLevel, modules} from "@intermesh/groupoffice-core";
 import {addressBookDS, addressBookGroupDS} from "./Index.js";
@@ -71,6 +72,26 @@ export class AddressBookTree extends Tree {
 	private filterText?: string;
 
 	/**
+	 * The number of address books that are loaded at once. "Show more" loads the next ones.
+	 */
+	private static readonly pageSize = 50;
+
+	private position = 0;
+
+	/**
+	 * The toolbar with the button that loads the next address books. Put it under the tree. It's hidden when all
+	 * address books are loaded.
+	 */
+	public readonly moreToolbar = tbar({hidden: true},
+		btn({
+			text: t("Show more..."),
+			handler: () => {
+				void this.loadMore();
+			}
+		})
+	);
+
+	/**
 	 * @param readOnly Without the menu to edit address books and groups, and without dropping contacts on them. For
 	 *   picking contacts.
 	 */
@@ -81,10 +102,16 @@ export class AddressBookTree extends Tree {
 					return [];
 				}
 
+				// one more than the page, to know if there are more
 				const q = await addressBookDS.query({
 					sort: [{property: "name", isAscending: true}],
-					filter: this.filterText ? {text: this.filterText} : {}
+					filter: this.filterText ? {text: this.filterText} : {},
+					position: this.position,
+					limit: AddressBookTree.pageSize + 1
 				});
+
+				this.moreToolbar.hidden = q.ids.length <= AddressBookTree.pageSize;
+				q.ids = q.ids.slice(0, AddressBookTree.pageSize);
 
 				if (!q.ids.length) {
 					return [];
@@ -211,6 +238,21 @@ export class AddressBookTree extends Tree {
 			const record = this.store.get(toIndex) as AddressBookTreeRecord | undefined;
 			return !!record && record.permissionLevel >= AclLevel.WRITE;
 		});
+
+		// a load that doesn't append, like a reload after a change, starts at the first address books again
+		this.store.on("beforeload", ({append}) => {
+			if (!append) {
+				this.position = 0;
+			}
+		});
+	}
+
+	/**
+	 * Adds the next address books to the tree
+	 */
+	private async loadMore() {
+		this.position += AddressBookTree.pageSize;
+		await this.store.load(true);
 	}
 
 	/**

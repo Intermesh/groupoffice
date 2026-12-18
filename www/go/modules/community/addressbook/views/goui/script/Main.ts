@@ -24,7 +24,7 @@ import {contactgrid, ContactGrid} from "./ContactGrid.js";
 import {ContactDetail} from "./ContactDetail.js";
 import {ContactDialog} from "./ContactDialog.js";
 import {AddressBookDialog} from "./AddressBookDialog.js";
-import {Contact, contactDS} from "./Index.js";
+import {addressBookDS, Contact, contactDS} from "./Index.js";
 import {LabelsDialog} from "./LabelsDialog.js";
 import {DuplicateDialog} from "./DuplicateDialog.js";
 
@@ -36,6 +36,11 @@ export class Main extends MainThreeColumnPanel {
 	private addButton!: Button;
 	private importButton!: Button;
 	private routedAddressBookId?: EntityID;
+
+	/**
+	 * The address book the contacts are filtered on when it isn't loaded in the tree, because it's on a later page
+	 */
+	private addressBookOutsideTree?: AddressBookTreeRecord;
 
 	constructor() {
 		super("addressbook");
@@ -57,12 +62,12 @@ export class Main extends MainThreeColumnPanel {
 
 		await this.loadTree();
 
-		if (this.routedAddressBookId && this.selectAddressBook(this.routedAddressBookId)) {
+		if (this.routedAddressBookId && await this.selectAddressBook(this.routedAddressBookId)) {
 			// selecting it loads the contacts
 			return;
 		}
 
-		if (settings?.startIn == "default" && settings.defaultAddressBookId && this.selectAddressBook(settings.defaultAddressBookId)) {
+		if (settings?.startIn == "default" && settings.defaultAddressBookId && await this.selectAddressBook(settings.defaultAddressBookId)) {
 			return;
 		}
 
@@ -101,19 +106,37 @@ export class Main extends MainThreeColumnPanel {
 	}
 
 	/**
-	 * Selects an address book in the tree, which filters the contacts on it
+	 * Selects an address book in the tree, which filters the contacts on it. When the tree hasn't loaded it, because
+	 * it's on a later page, the contacts are filtered on it without a selection in the tree.
 	 *
-	 * @return false when the address book isn't in the tree
+	 * @return false when the user can't read the address book
 	 */
-	private selectAddressBook(addressBookId: EntityID): boolean {
+	private async selectAddressBook(addressBookId: EntityID): Promise<boolean> {
 		const store = this.addressBookTree.store;
 		const node = store.findById(AddressBookTree.addressBookNodeId(addressBookId));
 
-		if (!node) {
+		if (node) {
+			this.addressBookTree.rowSelection!.selectIndex(store.indexOf(node));
+			return true;
+		}
+
+		const addressBook = await addressBookDS.single(addressBookId).catch(() => undefined);
+		if (!addressBook) {
 			return false;
 		}
 
-		this.addressBookTree.rowSelection!.selectIndex(store.indexOf(node));
+		this.addressBookTree.rowSelection!.clear();
+		this.addressBookOutsideTree = {
+			id: AddressBookTree.addressBookNodeId(addressBook.id),
+			type: "addressbook",
+			entityId: addressBook.id,
+			addressBookId: addressBook.id,
+			name: addressBook.name,
+			permissionLevel: addressBook.permissionLevel
+		};
+		this.applyAddressBookFilter([this.addressBookOutsideTree]);
+		this.updateCreateButtons();
+		void this.contactGrid.store.load();
 		return true;
 	}
 
@@ -178,7 +201,8 @@ export class Main extends MainThreeColumnPanel {
 	 * The first selected address book or group in the tree. New and imported contacts go into its address book.
 	 */
 	private selectedAddressBook(): AddressBookTreeRecord | undefined {
-		return this.addressBookTree.rowSelection?.getSelected()[0]?.record as AddressBookTreeRecord | undefined;
+		return this.addressBookTree.rowSelection?.getSelected()[0]?.record as AddressBookTreeRecord | undefined ??
+			this.addressBookOutsideTree;
 	}
 
 	/**
@@ -215,7 +239,7 @@ export class Main extends MainThreeColumnPanel {
 
 		await this.loadTree();
 
-		this.selectAddressBook(addressBookId);
+		await this.selectAddressBook(addressBookId);
 	}
 
 	protected createWest(): Component {
@@ -286,6 +310,11 @@ export class Main extends MainThreeColumnPanel {
 					listeners: {
 						selectionchange: ({selected}) => {
 							this.selectAllCheckbox.value = selected.length > 0 && selected.length == this.addressBookTree.store.count();
+							if (!selected.length && this.addressBookOutsideTree) {
+								// the selection was cleared to show an address book that isn't in the tree
+								return;
+							}
+							this.addressBookOutsideTree = undefined;
 							this.applyAddressBookFilter(selected.map((row) => row.record as AddressBookTreeRecord));
 							this.updateCreateButtons();
 							void this.contactGrid.store.load();
@@ -319,6 +348,7 @@ export class Main extends MainThreeColumnPanel {
 					}
 				}
 			}),
+			this.addressBookTree.moreToolbar,
 			filterpanel({
 				flex: 1,
 				store: this.contactGrid.store,

@@ -169,7 +169,7 @@ export class ContactPicker extends Component implements RecipientPickerComponent
 					}),
 					slideOut.closeButton()
 				),
-				comp({flex: 1, cls: "scroll bg-lowest"}, this.tree)
+				comp({flex: 1, cls: "scroll bg-lowest"}, this.tree, this.tree.moreToolbar)
 			),
 			splitter({
 				resizeComponent: s => s.previousSibling()!
