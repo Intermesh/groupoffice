@@ -102,11 +102,14 @@ class ICalendarHelper {
 
 		foreach($event->alerts() as $id => $alert) {
 			if(!empty($alert->getTrigger()['offset'])) {
-				$vevent->add('VALARM', [
+				$valarm = $vevent->add('VALARM', [
 					'TRIGGER' => $alert->getTrigger()['offset'], // 15 minutes before the event
 					'DESCRIPTION' => 'Alarm',
 					'ACTION' => $alert->action,
 				]);
+				if($alert->getTrigger()['relativeTo'] === Alert::End) {
+					$valarm->TRIGGER['RELATED'] = 'END';
+				}
 			} else if (!empty($alert->getTrigger()['when'])) {
 				$vevent->add('VALARM', [
 					'TRIGGER' => $alert->getTrigger()['when'], // 15 minutes before the event
@@ -645,7 +648,7 @@ class ICalendarHelper {
 				'action' => (string)$valarm->ACTION,
 				'trigger' => ('DATE-TIME' === (string) $valarm->TRIGGER['VALUE']) ?
 					['when' => $valarm->TRIGGER->getDateTime()] : // non-relative trigger
-					['offset' => (string)$valarm->TRIGGER, 'relativeTo' => 'start']
+					['offset' => (string)$valarm->TRIGGER, 'relativeTo' => strtoupper((string) $valarm->TRIGGER['RELATED']) === 'END' ? Alert::End : Alert::Start]
 			]);
 			if(isset($valarm->ACKNOWLEDGED))
 				$a->acknowledged = $valarm->ACKNOWLEDGED->getDateTime();
@@ -691,7 +694,7 @@ class ICalendarHelper {
 					$when = $trigger['when'] ?? null;
 					$time = 'when:' . ($when instanceof \DateTimeInterface ? $when->getTimestamp() : strtotime((string) $when));
 				}
-				return strtolower($alert->action) . '|' . $time;
+				return strtolower($alert->action) . '|' . $time . '|' . ($trigger['relativeTo'] ?? '');
 			}, $alerts);
 			sort($keys);
 			return $keys;
