@@ -39,5 +39,7 @@ export class AddressBookDialog extends FormWindow {
 				})
 			)
 		);
+
+		this.addSharePanel();
 	}
 }
