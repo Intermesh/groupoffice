@@ -826,6 +826,7 @@ class Mailbox extends Model {
 		switch ($prop) {
 			case 'messageId':
 			case 'inReplyTo':
+			case 'xForwardedMessageId':
 				$value = self::parseMessageIds($value)[0] ?? null;
 				break;
 
@@ -1353,7 +1354,7 @@ class Mailbox extends Model {
 	 * @param string[]|string $returnProperties The items to fetch: "FLAGS", "INTERNALDATE", "SIZE", "BODYSTRUCTURE" and
 	 *   header fields "SUBJECT", "FROM", "DATE", "CONTENT-TYPE", "X-PRIORITY", "TO", "CC", "BCC", "REPLY-TO",
 	 *   "DISPOSITION-NOTIFICATION-TO", "MESSAGE-ID", "REFERENCES", "IN-REPLY-TO", as an array or comma separated.
-	 *   Empty for all.
+	 *   Empty for all. "X-FORWARDED-MESSAGE-ID" is fetched only when it's named.
 	 */
 	private function buildFetchProps(array|string $returnProperties = []): string {
 		if (is_string($returnProperties)) {
@@ -1381,6 +1382,10 @@ class Mailbox extends Model {
 			if (empty($returnProperties) || in_array($field, $returnProperties)) {
 				$bodyProps[] = $field;
 			}
+		}
+		// only when named, so the FETCH for all stays as it was
+		if (in_array('X-FORWARDED-MESSAGE-ID', $returnProperties)) {
+			$bodyProps[] = 'X-FORWARDED-MESSAGE-ID';
 		}
 
 		if ($this->connection->isEnabled('CONDSTORE')) {

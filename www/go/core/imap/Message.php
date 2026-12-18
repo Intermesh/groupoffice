@@ -151,6 +151,11 @@ class Message extends Model {
 	public ?string $inReplyTo = null;
 
 	/**
+	 * X-Forwarded-Message-Id header: the message that this one forwards, without <>. Only fetched when it's asked for.
+	 */
+	public ?string $xForwardedMessageId = null;
+
+	/**
 	 * X Priority header, see the XPRIORITY constants
 	 */
 	public int $xPriority = self::XPRIORITY_NORMAL;
