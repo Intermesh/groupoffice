@@ -21,7 +21,9 @@ modules.register({
 	entities: [
 		{name: "Mailbox", title: t("Mailbox")},
 		{name: "Email", title: t("E-mail")},
-		{name: "Thread", title: t("Thread")}
+		{name: "Thread", title: t("Thread")},
+		{name: "Identity", title: t("Identity")},
+		{name: "EmailSubmission", title: t("Sent message")}
 	]
 });
 
@@ -34,7 +36,22 @@ export interface EmailAccount extends AclItemEntity {
 	username: string,
 	host: string,
 	syncStatus: "ok" | "retrying" | "needsAttention" | null,
-	syncError: string | null
+	syncError: string | null,
+	/** Keep a copy of a sent message in the sent mailbox. Off for a server that keeps one itself, like Gmail. */
+	saveSent: boolean,
+	/** The copy of a sent reply goes to the mailbox of the message it replies to */
+	ignoreSentFolder: boolean,
+	/** The signature goes below the quoted message instead of above it */
+	signatureBelowReply: boolean
+}
+
+export interface Identity extends AclItemEntity {
+	emailAccountId: EntityID,
+	name: string,
+	email: string,
+	textSignature: string,
+	htmlSignature: string,
+	isDefault: boolean
 }
 
 export interface Mailbox extends AclItemEntity {
@@ -52,7 +69,8 @@ export interface Mailbox extends AclItemEntity {
 		mayAddItems: boolean,
 		mayRemoveItems: boolean,
 		maySetSeen: boolean,
-		maySetKeywords: boolean
+		maySetKeywords: boolean,
+		maySubmit: boolean
 	}
 }
 
@@ -85,6 +103,7 @@ export const emailAccountDS = new JmapDataSource<EmailAccount>("EmailAccount");
 export const mailboxDS = new JmapDataSource<Mailbox>("Mailbox");
 export const emailDS = new JmapDataSource<Email>("Email");
 export const threadDS = new JmapDataSource<Thread>("Thread");
+export const identityDS = new JmapDataSource<Identity>("Identity");
 
 /**
  * "Name <email>", or the address alone

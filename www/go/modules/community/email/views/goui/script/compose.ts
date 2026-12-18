@@ -1,0 +1,237 @@
+import type {EntityID} from "@intermesh/goui";
+import type {Email, EmailAddress} from "./Index.js";
+
+/**
+ * What the composer sends to the server, without the user interface, so it can be tested on its own
+ *
+ * A message is created as a draft with Email/set (see DraftBuilder on the server) and sent with EmailSubmission/set
+ * in the same request. The composer decides where the copy of a sent message goes, as RFC 8621 expects of a client:
+ * see {@see submission()}.
+ */
+
+/**
+ * The prefixes of a reply in English, German, Dutch and the Scandinavian languages
+ */
+const REPLY_PREFIX = /^\s*(re|aw|antw|sv)\s*:/i;
+
+/**
+ * The prefixes of a forwarded message
+ */
+const FORWARD_PREFIX = /^\s*(fwd?|wg|doorst|tr)\s*:/i;
+
+/**
+ * The most references a reply keeps: the oldest are left out of a long thread
+ */
+const MAX_REFERENCES = 20;
+
+export interface DraftAttachment {
+	blobId: string,
+	type: string,
+	name: string | null,
+	size?: number,
+	disposition: "attachment" | "inline",
+	/** The Content-ID of an inline image, without brackets */
+	cid?: string | null
+}
+
+export interface Draft {
+	from: EmailAddress,
+	to: EmailAddress[],
+	cc: EmailAddress[],
+	bcc: EmailAddress[],
+	subject: string,
+	/** The HTML of the message, with its images as cid: URLs, see {@see embedImages()} */
+	html: string,
+	attachments: DraftAttachment[],
+	inReplyTo: string[] | null,
+	references: string[] | null
+}
+
+export function replySubject(subject: string): string {
+	return REPLY_PREFIX.test(subject) ? subject : "Re: " + subject;
+}
+
+export function forwardSubject(subject: string): string {
+	return FORWARD_PREFIX.test(subject) ? subject : "Fwd: " + subject;
+}
+
+function normalize(address: string): string {
+	return address.trim().toLowerCase();
+}
+
+/**
+ * The addresses without the ones in "without" and without doubles
+ */
+function withoutAddresses(addresses: EmailAddress[], without: Set<string>): EmailAddress[] {
+	const result: EmailAddress[] = [];
+	for (const address of addresses) {
+		const key = normalize(address.email);
+		if (!without.has(key)) {
+			without.add(key);
+			result.push(address);
+		}
+	}
+	return result;
+}
+
+/**
+ * The recipients of a reply
+ *
+ * A reply goes to the Reply-To addresses, or else to the sender. Reply all also goes to the other recipients, in CC.
+ * The addresses of the user (of all identities of the account) are left out, and a reply to a message that the user
+ * sent goes to its recipients again.
+ *
+ * @param own The addresses of the user
+ */
+export function replyRecipients(email: Pick<Email, "from" | "to" | "cc" | "replyTo">, own: string[], all: boolean): {to: EmailAddress[], cc: EmailAddress[]} {
+	const ownSet = new Set(own.map(normalize));
+	let to = email.replyTo?.length ? email.replyTo : (email.from ?? []);
+	const fromSelf = to.length > 0 && to.every(a => ownSet.has(normalize(a.email)));
+	if (fromSelf) {
+		to = email.to ?? [];
+	}
+
+	const seen = new Set(ownSet);
+	const toResult = withoutAddresses(to, seen);
+	if (!all) {
+		return {to: toResult, cc: []};
+	}
+	const others = fromSelf ? (email.cc ?? []) : [...(email.to ?? []), ...(email.cc ?? [])];
+	return {to: toResult, cc: withoutAddresses(others, seen)};
+}
+
+/**
+ * In-Reply-To and References of a reply (RFC 5322 section 3.6.4)
+ */
+export function threadHeaders(email: Pick<Email, "messageId" | "inReplyTo" | "references">): {inReplyTo: string[] | null, references: string[] | null} {
+	const messageId = email.messageId?.[0];
+	if (!messageId) {
+		return {inReplyTo: null, references: null};
+	}
+	const parents = email.references?.length ? email.references : (email.inReplyTo ?? []);
+	const references = [...parents.filter(id => id !== messageId), messageId];
+	return {inReplyTo: [messageId], references: references.slice(-MAX_REFERENCES)};
+}
+
+/**
+ * The images in the HTML of the composer as cid: URLs with their parts
+ *
+ * The editor shows an image through a blob URL and keeps its blob in data attributes: data-blob-id, data-type and
+ * optionally data-cid and data-name. The message gets "cid:" URLs, and the images become inline parts. An image
+ * without a blob, like a pasted blob: or data: URL that wasn't uploaded, is left out: its URL means nothing to the
+ * recipient.
+ */
+export function embedImages(html: string): {html: string, inline: DraftAttachment[]} {
+	const template = document.createElement("template");
+	template.innerHTML = html;
+	const inline: DraftAttachment[] = [];
+	const byBlob: Record<string, string> = {};
+	let n = 0;
+	for (const img of Array.from(template.content.querySelectorAll("img"))) {
+		const blobId = img.dataset.blobId;
+		if (!blobId) {
+			const src = img.getAttribute("src") ?? "";
+			if (src.startsWith("blob:") || src.startsWith("data:") || src.startsWith("cid:")) {
+				img.remove();
+			}
+			continue;
+		}
+		let cid = byBlob[blobId];
+		if (!cid) {
+			cid = img.dataset.cid || "image" + (++n) + "." + Date.now() + "@groupoffice";
+			byBlob[blobId] = cid;
+			inline.push({
+				blobId,
+				type: img.dataset.type || "image/png",
+				name: img.dataset.name || null,
+				disposition: "inline",
+				cid
+			});
+		}
+		img.setAttribute("src", "cid:" + cid);
+		for (const attribute of ["blobId", "type", "cid", "name"]) {
+			delete img.dataset[attribute];
+		}
+	}
+	return {html: template.innerHTML, inline};
+}
+
+/**
+ * The properties of Email/set create for a draft
+ *
+ * @param mailboxId The mailbox to create it in, normally the drafts mailbox
+ */
+export function draftProperties(draft: Draft, mailboxId: EntityID, sentAt: Date = new Date()): Record<string, any> {
+	const {html, inline} = embedImages(draft.html);
+	const properties: Record<string, any> = {
+		mailboxIds: {[mailboxId]: true},
+		keywords: {"$draft": true, "$seen": true},
+		from: [draft.from],
+		subject: draft.subject,
+		sentAt: sentAt.toISOString(),
+		htmlBody: [{partId: "html", type: "text/html"}],
+		bodyValues: {html: {value: html}},
+		attachments: [...draft.attachments, ...inline].map(a => {
+			const part: Record<string, any> = {blobId: a.blobId, type: a.type, name: a.name, disposition: a.disposition};
+			if (a.disposition === "inline" && a.cid) {
+				part.cid = a.cid;
+			}
+			return part;
+		})
+	};
+	for (const field of ["to", "cc", "bcc"] as const) {
+		if (draft[field].length) {
+			properties[field] = draft[field];
+		}
+	}
+	if (draft.inReplyTo?.length) {
+		properties.inReplyTo = draft.inReplyTo;
+	}
+	if (draft.references?.length) {
+		properties.references = draft.references;
+	}
+	return properties;
+}
+
+/**
+ * Where the copy of a sent message goes, from the settings of the account as in the old e-mail module
+ *
+ * @param sentMailboxId The mailbox with the role "sent"
+ * @param replyMailboxId The mailbox of the message that this one replies to
+ * @return The mailbox, or null when no copy is kept: with saveSent off, eg. for Gmail, which keeps one itself
+ */
+export function sentCopyMailbox(account: {saveSent: boolean, ignoreSentFolder: boolean}, sentMailboxId?: EntityID, replyMailboxId?: EntityID): EntityID | null {
+	if (!account.saveSent) {
+		return null;
+	}
+	if (account.ignoreSentFolder && replyMailboxId) {
+		return replyMailboxId;
+	}
+	return sentMailboxId ?? null;
+}
+
+/**
+ * The arguments of EmailSubmission/set that send the draft created as "#draft" in the same request
+ *
+ * On success the draft becomes the sent copy: it moves to the sent copy mailbox and loses $draft. Without a sent copy
+ * it's deleted.
+ *
+ * @param draftMailboxId The mailbox the draft is created in
+ * @param copyMailboxId From {@see sentCopyMailbox()}
+ */
+export function submissionArguments(identityId: EntityID, draftMailboxId: EntityID, copyMailboxId: EntityID | null): Record<string, any> {
+	const args: Record<string, any> = {
+		create: {send: {identityId, emailId: "#draft"}}
+	};
+	if (copyMailboxId === null) {
+		args.onSuccessDestroyEmail = ["#send"];
+		return args;
+	}
+	const patch: Record<string, any> = {"keywords/$draft": null};
+	if (copyMailboxId != draftMailboxId) {
+		patch["mailboxIds/" + draftMailboxId] = null;
+		patch["mailboxIds/" + copyMailboxId] = true;
+	}
+	args.onSuccessUpdateEmail = {"#send": patch};
+	return args;
+}

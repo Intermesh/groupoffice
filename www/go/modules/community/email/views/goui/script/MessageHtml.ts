@@ -44,6 +44,50 @@ export function sanitizeHtml(html: string): {html: string, style: string} {
 }
 
 /**
+ * The attributes that load something
+ */
+const URL_ATTRIBUTES = ["src", "srcset", "background", "poster"];
+
+/**
+ * The HTML of a message for the editor of the composer, eg. the quote of a reply
+ *
+ * The editor is part of the page of GroupOffice and has no Content Security Policy, unlike the frame that shows a
+ * message. So besides sanitizing, everything that loads from another server is removed, so the sender can't see that
+ * the message is answered or forwarded: images, backgrounds and styles with a URL. The styles of the head of the
+ * message, and IDs and classes, are left out too: they would apply to GroupOffice.
+ * Images of the message itself (cid: URLs) stay, for the composer to show.
+ */
+export function editableHtml(html: string): string {
+	const template = document.createElement("template");
+	template.innerHTML = sanitizeHtml(html).html;
+	for (const el of Array.from(template.content.querySelectorAll("*"))) {
+		el.removeAttribute("id");
+		el.removeAttribute("class");
+		// only a link may point elsewhere: an SVG image or use element loads its href
+		if (el.nodeName.toUpperCase() !== "A" && el.nodeName.toUpperCase() !== "AREA") {
+			el.removeAttribute("href");
+			el.removeAttribute("xlink:href");
+		}
+		if (/url\s*\(|@import|expression\s*\(/i.test(el.getAttribute("style") ?? "")) {
+			el.removeAttribute("style");
+		}
+		for (const name of URL_ATTRIBUTES) {
+			const value = el.getAttribute(name);
+			if (value === null || (name === "src" && /^\s*cid:/i.test(value))) {
+				continue;
+			}
+			if (name === "src" && el.nodeName === "IMG") {
+				el.remove();
+				break;
+			}
+			el.removeAttribute(name);
+		}
+	}
+	template.content.querySelectorAll("style").forEach(el => el.remove());
+	return template.innerHTML;
+}
+
+/**
  * Escape text for HTML, also for an attribute value in double quotes
  */
 export function escapeHtml(text: string): string {

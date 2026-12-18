@@ -4,11 +4,36 @@ import {existsSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {pathToFileURL} from "node:url";
-import {contentSecurityPolicy, frameDocument, hasExternalContent, sanitizeHtml, textToHtml} from "../script/MessageHtml.js";
+import {contentSecurityPolicy, editableHtml, frameDocument, hasExternalContent, sanitizeHtml, textToHtml} from "../script/MessageHtml.js";
 
 const CSP_META = /<meta http-equiv="Content-Security-Policy"[^>]*>/;
 
 describe("MessageHtml", () => {
+
+	describe("editableHtml", () => {
+		it("Removes what loads from another server, and styles that would apply to GroupOffice", () => {
+			const html = editableHtml('<style>body{display:none}</style><p id="main" class="goui-x" style="color:red">Hi</p>' +
+				'<img src="https://tracker.example.com/p.gif"><img src="//tracker.example.com/p.gif"><img src="data:image/png;base64,AA==">' +
+				'<table background="https://example.com/bg.png"><tr><td style="background:url(https://example.com/bg.png)">x</td></tr></table>' +
+				'<video poster="https://example.com/p.png"></video><svg><image href="https://example.com/a.png"></image></svg>' +
+				'<a href="https://example.com/">link</a><script>alert(1)</script>');
+			expect(html).to.not.contain("example.com/p.gif");
+			expect(html).to.not.contain("bg.png");
+			expect(html).to.not.contain("p.png");
+			expect(html).to.not.contain("a.png");
+			expect(html).to.not.contain("data:");
+			expect(html).to.not.contain("<style");
+			expect(html).to.not.contain("<script");
+			expect(html).to.not.contain("id=");
+			expect(html).to.not.contain("class=");
+			expect(html).to.contain('style="color:red"');
+			expect(html).to.contain('<a href="https://example.com/"');
+		});
+
+		it("Keeps the images of the message", () => {
+			expect(editableHtml('<img src="cid:logo@x" alt="Logo">')).to.equal('<img src="cid:logo@x" alt="Logo">');
+		});
+	});
 
 	describe("sanitizeHtml", () => {
 		it("Removes scripts and event handlers", () => {

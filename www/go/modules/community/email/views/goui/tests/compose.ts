@@ -1,0 +1,177 @@
+import {expect} from "chai";
+import {
+	draftProperties,
+	embedImages,
+	forwardSubject,
+	replyRecipients,
+	replySubject,
+	sentCopyMailbox,
+	submissionArguments,
+	threadHeaders
+} from "../script/compose.js";
+
+const alice = {name: "Alice", email: "alice@example.com"};
+const bob = {name: "Bob", email: "bob@example.com"};
+const carol = {name: null, email: "carol@example.com"};
+const me = {name: "Me", email: "me@example.com"};
+
+describe("compose", () => {
+
+	describe("replySubject", () => {
+		it("Adds Re: once", () => {
+			expect(replySubject("Plan")).to.equal("Re: Plan");
+			expect(replySubject("Re: Plan")).to.equal("Re: Plan");
+			expect(replySubject("AW: Plan")).to.equal("AW: Plan");
+			expect(replySubject("")).to.equal("Re: ");
+		});
+
+		it("Adds Fwd: once", () => {
+			expect(forwardSubject("Plan")).to.equal("Fwd: Plan");
+			expect(forwardSubject("Fwd: Plan")).to.equal("Fwd: Plan");
+			expect(forwardSubject("FW: Plan")).to.equal("FW: Plan");
+			// a reply is forwarded as such
+			expect(forwardSubject("Re: Plan")).to.equal("Fwd: Re: Plan");
+		});
+	});
+
+	describe("replyRecipients", () => {
+		const email = {from: [alice], to: [me, bob], cc: [carol], replyTo: null};
+
+		it("Replies to the sender", () => {
+			expect(replyRecipients(email, [me.email], false)).to.deep.equal({to: [alice], cc: []});
+		});
+
+		it("Replies to Reply-To instead of the sender", () => {
+			expect(replyRecipients({...email, replyTo: [bob]}, [me.email], false)).to.deep.equal({to: [bob], cc: []});
+		});
+
+		it("Replies to all others in CC, without the user and without doubles", () => {
+			const result = replyRecipients({...email, to: [me, bob, alice], cc: [carol, {name: "B", email: "BOB@example.com"}]}, ["ME@example.com"], true);
+			expect(result).to.deep.equal({to: [alice], cc: [bob, carol]});
+		});
+
+		it("Replies to the recipients of a message the user sent", () => {
+			expect(replyRecipients({from: [me], to: [bob], cc: [carol], replyTo: null}, [me.email], true))
+				.to.deep.equal({to: [bob], cc: [carol]});
+		});
+
+		it("Leaves out every address of the user", () => {
+			const result = replyRecipients({from: [alice], to: [me, {name: null, email: "alias@example.com"}], cc: null, replyTo: null}, [me.email, "alias@example.com"], true);
+			expect(result).to.deep.equal({to: [alice], cc: []});
+		});
+	});
+
+	describe("threadHeaders", () => {
+		it("Refers to the message and its references", () => {
+			expect(threadHeaders({messageId: ["c@x"], inReplyTo: ["b@x"], references: ["a@x", "b@x"]}))
+				.to.deep.equal({inReplyTo: ["c@x"], references: ["a@x", "b@x", "c@x"]});
+		});
+
+		it("Takes In-Reply-To when there are no references", () => {
+			expect(threadHeaders({messageId: ["c@x"], inReplyTo: ["b@x"], references: null}))
+				.to.deep.equal({inReplyTo: ["c@x"], references: ["b@x", "c@x"]});
+		});
+
+		it("Has nothing to refer to without a Message-ID", () => {
+			expect(threadHeaders({messageId: null, inReplyTo: ["b@x"], references: null}))
+				.to.deep.equal({inReplyTo: null, references: null});
+		});
+
+		it("Keeps the newest references of a long thread", () => {
+			const references = Array.from({length: 30}, (_, i) => i + "@x");
+			const result = threadHeaders({messageId: ["new@x"], inReplyTo: null, references});
+			expect(result.references).to.have.length(20);
+			expect(result.references![19]).to.equal("new@x");
+			expect(result.references![0]).to.equal("11@x");
+		});
+	});
+
+	describe("embedImages", () => {
+		it("Makes images of blobs inline parts with cid: URLs, once per blob", () => {
+			const {html, inline} = embedImages(
+				'<p>Hi</p><img src="blob:http://x/1" data-blob-id="b1" data-type="image/jpeg" data-name="a.jpg">' +
+				'<img src="blob:http://x/1" data-blob-id="b1" data-type="image/jpeg">' +
+				'<img src="blob:http://x/2" data-blob-id="b2" data-type="image/png" data-cid="kept@x">');
+			expect(inline).to.have.length(2);
+			expect(inline[0]).to.include({blobId: "b1", type: "image/jpeg", name: "a.jpg", disposition: "inline"});
+			expect(inline[1]).to.deep.equal({blobId: "b2", type: "image/png", name: null, disposition: "inline", cid: "kept@x"});
+			const div = document.createElement("div");
+			div.innerHTML = html;
+			const srcs = Array.from(div.querySelectorAll("img")).map(img => img.getAttribute("src"));
+			expect(srcs).to.deep.equal(["cid:" + inline[0].cid, "cid:" + inline[0].cid, "cid:kept@x"]);
+			expect(html).to.not.contain("data-blob-id");
+			expect(html).to.not.contain("blob:");
+		});
+
+		it("Leaves out images with a URL that means nothing to the recipient", () => {
+			const {html, inline} = embedImages('<img src="blob:http://x/1"><img src="data:image/png;base64,AA=="><img src="cid:x"><img src="https://example.com/a.png">');
+			expect(inline).to.deep.equal([]);
+			expect(html).to.equal('<img src="https://example.com/a.png">');
+		});
+	});
+
+	describe("draftProperties", () => {
+		const draft = {
+			from: me, to: [alice], cc: [], bcc: [carol], subject: "Plan",
+			html: '<p>Hi</p><img src="blob:x" data-blob-id="img" data-type="image/png">',
+			attachments: [{blobId: "file", type: "application/pdf", name: "plan.pdf", size: 10, disposition: "attachment" as const}],
+			inReplyTo: ["a@x"], references: ["a@x"]
+		};
+
+		it("Gives the properties that Email/set takes for a draft", () => {
+			const p = draftProperties(draft, "5", new Date("2026-12-18T10:00:00Z"));
+			expect(Object.keys(p).sort()).to.deep.equal(["attachments", "bcc", "bodyValues", "from", "htmlBody", "inReplyTo",
+				"keywords", "mailboxIds", "references", "sentAt", "subject", "to"]);
+			expect(p.mailboxIds).to.deep.equal({"5": true});
+			expect(p.keywords).to.deep.equal({"$draft": true, "$seen": true});
+			expect(p.from).to.deep.equal([me]);
+			expect(p.sentAt).to.equal("2026-12-18T10:00:00.000Z");
+			expect(p.htmlBody).to.deep.equal([{partId: "html", type: "text/html"}]);
+			expect(p.bodyValues.html.value).to.contain("cid:");
+			// no size or other properties of the part that the server refuses
+			expect(p.attachments[0]).to.deep.equal({blobId: "file", type: "application/pdf", name: "plan.pdf", disposition: "attachment"});
+			expect(p.attachments[1]).to.include({blobId: "img", disposition: "inline"});
+		});
+
+		it("Leaves out empty recipients and thread headers", () => {
+			const p = draftProperties({...draft, to: [], bcc: [], inReplyTo: null, references: []}, "5");
+			expect(p).to.not.have.any.keys("to", "cc", "bcc", "inReplyTo", "references");
+		});
+	});
+
+	describe("sentCopyMailbox", () => {
+		it("Keeps the copy in the sent mailbox", () => {
+			expect(sentCopyMailbox({saveSent: true, ignoreSentFolder: false}, "3", "7")).to.equal("3");
+		});
+
+		it("Keeps the copy of a reply with the replied message with ignoreSentFolder", () => {
+			expect(sentCopyMailbox({saveSent: true, ignoreSentFolder: true}, "3", "7")).to.equal("7");
+			expect(sentCopyMailbox({saveSent: true, ignoreSentFolder: true}, "3")).to.equal("3");
+		});
+
+		it("Keeps no copy with saveSent off or without a sent mailbox", () => {
+			expect(sentCopyMailbox({saveSent: false, ignoreSentFolder: true}, "3", "7")).to.equal(null);
+			expect(sentCopyMailbox({saveSent: true, ignoreSentFolder: false})).to.equal(null);
+		});
+	});
+
+	describe("submissionArguments", () => {
+		it("Moves the draft to the copy mailbox and removes $draft", () => {
+			expect(submissionArguments("2", "1", "3")).to.deep.equal({
+				create: {send: {identityId: "2", emailId: "#draft"}},
+				onSuccessUpdateEmail: {"#send": {"keywords/$draft": null, "mailboxIds/1": null, "mailboxIds/3": true}}
+			});
+		});
+
+		it("Only removes $draft when the copy stays where the draft is", () => {
+			expect(submissionArguments("2", "3", "3").onSuccessUpdateEmail).to.deep.equal({"#send": {"keywords/$draft": null}});
+		});
+
+		it("Deletes the draft when no copy is kept", () => {
+			expect(submissionArguments("2", "1", null)).to.deep.equal({
+				create: {send: {identityId: "2", emailId: "#draft"}},
+				onSuccessDestroyEmail: ["#send"]
+			});
+		});
+	});
+});

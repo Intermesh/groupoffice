@@ -38,4 +38,6 @@ return [
 	'No messages' => 'No messages',
 	'Select a mailbox. New messages come in within a minute.' => 'Select a mailbox. New messages come in within a minute.',
 	'threads' => 'threads',
+	'Identity' => 'Identity',
+	'Sent message' => 'Sent message',
 ];
