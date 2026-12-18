@@ -1,0 +1,59 @@
+<?php
+
+namespace go\modules\community\email\model;
+
+use go\core\db\Query;
+use go\core\orm\Mapping;
+use go\core\orm\Property;
+use go\core\validate\ErrorCode;
+
+/**
+ * The e-mail settings of a user, as the user property mailSettings
+ */
+class UserSettings extends Property
+{
+	/**
+	 * Values of {@see $mailClient}
+	 */
+	const CLIENT_LEGACY = 'legacy';
+	const CLIENT_EMAIL = 'email';
+	const CLIENT_DESKTOP = 'desktop';
+
+	public int $userId;
+
+	/**
+	 * The program that writes the e-mail that other modules start, like a click on an address or sending a file: the
+	 * old e-mail module (legacy), this module (email) or the desktop mail program (desktop). The client falls back to
+	 * another one when the chosen module isn't available to the user.
+	 */
+	public string $mailClient = self::CLIENT_LEGACY;
+
+	protected static function defineMapping(): Mapping
+	{
+		return parent::defineMapping()->addTable('email_user_settings', 'eus');
+	}
+
+	protected function internalValidate()
+	{
+		if (!in_array($this->mailClient, [self::CLIENT_LEGACY, self::CLIENT_EMAIL, self::CLIENT_DESKTOP], true)) {
+			$this->setValidationError('mailClient', ErrorCode::INVALID_INPUT, "mailClient must be legacy, email or desktop");
+		}
+
+		parent::internalValidate();
+	}
+
+	/**
+	 * Copy the choice for the desktop mail program from the old e-mail module, once, when this module is installed or
+	 * updated. Users who already have settings keep them.
+	 */
+	public static function copyLegacyChoice(): void
+	{
+		go()->getDbConnection()->insertIgnore('email_user_settings',
+			(new Query())
+				->select("s.user_id, '" . self::CLIENT_DESKTOP . "'")
+				->from('go_settings', 's')
+				->join('core_user', 'u', 'u.id = s.user_id')
+				->where(['s.name' => 'use_desktop_composer', 's.value' => '1']),
+			['userId', 'mailClient'])->execute();
+	}
+}

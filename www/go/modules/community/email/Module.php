@@ -15,6 +15,9 @@ use go\core\model\CronJobSchedule;
 use go\core\model\Group;
 use go\core\model\Module as ModuleModel;
 use go\core\model\Permission;
+use go\core\model\User;
+use go\core\orm\Mapping;
+use go\core\orm\Property;
 use go\core\orm\exception\SaveException;
 use go\modules\community\email\body\EmailBodyReader;
 use go\modules\community\email\model;
@@ -119,9 +122,23 @@ class Module extends core\Module
 		return parent::beforeInstall($model);
 	}
 
+	public function defineListeners()
+	{
+		User::on(Property::EVENT_MAPPING, static::class, 'onMap');
+	}
+
+	/**
+	 * The e-mail settings of a user, see {@see model\UserSettings}
+	 */
+	public static function onMap(Mapping $mapping): void
+	{
+		$mapping->addHasOne('mailSettings', model\UserSettings::class, ['id' => 'userId'], true);
+	}
+
 	protected function afterInstall(ModuleModel $model): bool
 	{
 		self::createSyncCronJob($model->id);
+		model\UserSettings::copyLegacyChoice();
 		return parent::afterInstall($model);
 	}
 

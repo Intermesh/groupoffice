@@ -1,4 +1,5 @@
 import {AclItemEntity, JmapDataSource, modules} from "@intermesh/groupoffice-core";
+import {UserSettingsPanel} from "./UserSettingsPanel.js";
 import {EntityID, t} from "@intermesh/goui";
 import {Main} from "./Main.js";
 
@@ -18,6 +19,7 @@ modules.register({
 			}
 		}
 	},
+	userSettingsPanels: [UserSettingsPanel],
 	entities: [
 		{name: "Mailbox", title: t("Mailbox")},
 		{name: "Email", title: t("E-mail")},

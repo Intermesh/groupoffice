@@ -227,3 +227,11 @@ CREATE TABLE IF NOT EXISTS `email_submission` (
   CONSTRAINT `email_submission_thread` FOREIGN KEY (`threadId`) REFERENCES `email_thread` (`id`) ON DELETE SET NULL,
   CONSTRAINT `email_submission_user` FOREIGN KEY (`createdBy`) REFERENCES `core_user` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- The e-mail settings of a user, see model\UserSettings
+CREATE TABLE IF NOT EXISTS `email_user_settings` (
+  `userId` int(11) NOT NULL,
+  `mailClient` enum('legacy','email','desktop') CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT 'legacy',
+  PRIMARY KEY (`userId`),
+  CONSTRAINT `email_user_settings_user` FOREIGN KEY (`userId`) REFERENCES `core_user` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

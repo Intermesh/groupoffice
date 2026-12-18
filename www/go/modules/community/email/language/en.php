@@ -56,4 +56,9 @@ return [
 	'Forwarded message' => 'Forwarded message',
 	'Reply all' => 'Reply all',
 	'Forward' => 'Forward',
+	'Write e-mail with' => 'Write e-mail with',
+	'For an e-mail that you start elsewhere, like a click on an address or sending a file.' => 'For an e-mail that you start elsewhere, like a click on an address or sending a file.',
+	'The Mail module' => 'The Mail module',
+	'The mail program of your computer' => 'The mail program of your computer',
+	'The E-mail module' => 'The E-mail module',
 ];
