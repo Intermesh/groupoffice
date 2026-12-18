@@ -70,7 +70,7 @@ export class ContactCombo extends AutocompleteField<Table<DataSourceStore>> {
 		if (!this.label) {
 			this.label = isOrganization ? t("Organization", "community", "addressbook") : t("Contact", "community", "addressbook");
 		}
-		this.name = this.name || "coantactId";
+		this.name = this.name || "contactId";
 
 		if (typeof isOrganization === "boolean") {
 			this.list.store.setFilter("isOrganization", {isOrganization: isOrganization});

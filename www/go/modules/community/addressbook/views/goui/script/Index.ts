@@ -149,8 +149,7 @@ modules.register({
 			organizations: {store: "Contact", fk: "organizationIds"},
 			creator: {store: "Principal", fk: "createdBy"},
 			modifier: {store: "Principal", fk: "modifiedBy"},
-			addressbook: {store: "AddressBook", fk: "addressBookId"},
-			test: {store: "AddressBook", fk: "testId"}
+			addressbook: {store: "AddressBook", fk: "addressBookId"}
 		},
 
 		/**
@@ -319,6 +318,12 @@ modules.register({
 				}, {
 					value: 'F',
 					title: t("Female")
+				}, {
+					value: 'N',
+					title: t("Non-binary")
+				}, {
+					value: 'P',
+					title: t("Won't say")
 				}, {
 					value: null,
 					title: t("Unknown")
