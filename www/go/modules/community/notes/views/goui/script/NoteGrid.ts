@@ -1,7 +1,7 @@
 import {column, datasourcestore, DataSourceStore, datetimecolumn, t, Table} from "@intermesh/goui";
 import {NoteDialog} from "./NoteDialog";
 import {noteDS} from "./Index.js";
-import {customFields, principalDS} from "@intermesh/groupoffice-core";
+	import {AclLevel, customFields, principalDS} from "@intermesh/groupoffice-core";
 
 export class NoteGrid extends Table<DataSourceStore> {
 	constructor() {
@@ -10,7 +10,8 @@ export class NoteGrid extends Table<DataSourceStore> {
 				queryParams: {limit: 20},
 				dataSource: noteDS,
 				sort: [{
-					property: "name"
+					property: "modifiedAt",
+					isAscending: false
 				}],
 				relations: {
 					modifier: {dataSource: principalDS, path: "modifiedBy"},
@@ -31,6 +32,7 @@ export class NoteGrid extends Table<DataSourceStore> {
 					id: "name",
 					sortable: true,
 					resizable: true,
+					minWidth: 160
 				}),
 				datetimecolumn({
 					header: t("Created at"),
@@ -66,6 +68,22 @@ export class NoteGrid extends Table<DataSourceStore> {
 
 		this.scrollLoad = true;
 
+		// one item of 3 lines per note on a phone
+		this.compact = {
+			lines: ["name", "modifiedAt", "modifier/name"]
+		};
+
+		this.swipeActionsConfig = {
+			end: (record) => record.permissionLevel < AclLevel.DELETE ? [] : [{
+				icon: "delete",
+				cls: "danger",
+				text: t("Delete"),
+				handler: (record) => {
+					void noteDS.confirmDestroy([record.id]);
+				}
+			}]
+		};
+
 		this.on("rowdblclick", async ({target, storeIndex}) => {
 			const dlg = new NoteDialog();
 			dlg.show();
@@ -78,6 +96,5 @@ export class NoteGrid extends Table<DataSourceStore> {
 			await noteDS.confirmDestroy(ids);
 		});
 
-		this.fitParent = true;
 	}
 }

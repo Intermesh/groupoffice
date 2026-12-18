@@ -66,6 +66,8 @@ export class ContactCombo extends AutocompleteField<Table<DataSourceStore>> {
 			]
 		}));
 
+		this.clearable = true;
+
 		if (!this.label) {
 			this.label = isOrganization ? t("Organization", "community", "addressbook") : t("Contact", "community", "addressbook");
 		}

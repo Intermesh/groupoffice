@@ -71,7 +71,7 @@ GO.email.AccountsGrid = function(config){
 	},{
 		iconCls: 'ic-add',
 		tooltip: t('Add'),
-		disabled: !GO.settings.modules.email.write_permission,
+		disabled: !go.Modules.get("legacy", "email").userRights.mayChangeAccounts,
 		handler: function (e, toolEl) {
 			this.showAccountDialog();
 		},
@@ -151,7 +151,7 @@ Ext.extend(GO.email.AccountsGrid, GO.grid.GridPanel,{
 						itemId: "delete",
 						iconCls: 'ic-delete',
 						text: t("Delete"),
-						disabled: !GO.settings.modules.email.write_permission,
+						disabled: !go.Modules.get("legacy", "email").userRights.mayChangeAccounts,
 						handler: function () {
 							this.getSelectionModel().selectRecords([this.moreMenu.record]);
 							this.deleteSelected({

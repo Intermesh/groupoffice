@@ -13,6 +13,7 @@ use go\core\db\DbException;
 use go\core\db\Statement;
 use go\core\db\Utils;
 use go\core\event\EventEmitterTrait;
+use go\core\fs\Blob;
 use go\core\model\User;
 use go\core\orm\exception\SaveException;
 use go\core\util\DateTime;
@@ -157,7 +158,7 @@ abstract class Property extends Model {
 		$this->fetchProperties = $fetchProperties;
 		$this->readOnly = $readOnly;
 		$this->owner = $owner;
-		$this->selectedProperties = array_unique(array_merge($this->getRequiredProperties(), $this->fetchProperties));
+		$this->selectedProperties = static::selectProperties($this->fetchProperties);
 
 		$this->loadConstants();
 
@@ -352,12 +353,12 @@ abstract class Property extends Model {
 	/**
 	 * Check if a property was fetched in the {@see Entity::find()} method.
 	 *
-	 * @param string $propName
+	 * @param string[] $propName
 	 * @return bool
 	 */
-	public function isFetched(string $propName): bool
+	public function isFetched(string ...$propName): bool
 	{
-		return in_array($propName, $this->fetchProperties);
+		return count(array_diff($propName, $this->fetchProperties)) === 0;
 	}
 
 	/**
@@ -523,7 +524,11 @@ abstract class Property extends Model {
 			}
 
 			if (!empty($relation->orderBy)) {
-				$query->orderBy([$relation->orderBy => 'ASC']);
+				if(is_array($relation->orderBy)) {
+					$query->orderBy($relation->orderBy);
+				} else {
+					$query->orderBy([$relation->orderBy => 'ASC']);
+				}
 			}
 
 			$stmt = self::$cachedRelationStmts[$cacheKey] = $query->createStatement();
@@ -613,6 +618,25 @@ abstract class Property extends Model {
 			return $ret;
 		}
 
+		$p = $this->internalWatchProperties();
+
+		App::get()->getCache()->set($cacheKey, $p);
+
+		return $p;
+	}
+
+
+	/**
+	 * These properties are used to check if a model is modified.
+	 * override to exclude or include properties.
+	 *
+	 * By default, all non-static public and protected properties + dynamically mapped properties.
+	 *
+	 * @return array
+	 * @throws Exception
+	 */
+	protected function internalWatchProperties(): array
+	{
 		$p = array_keys(static::getMapping()->getProperties());
 
 		$reflectionObject = new ReflectionClass(static::class);
@@ -634,11 +658,7 @@ abstract class Property extends Model {
 			'permissionLevel',
 			'readOnly'
 		];
-		$p = array_unique(array_diff($p, $exclude));
-
-		App::get()->getCache()->set($cacheKey, $p);
-
-		return $p;
+		return array_unique(array_diff($p, $exclude));
 	}
 
 	/**
@@ -734,6 +754,8 @@ abstract class Property extends Model {
 
 		return $map;
 	}
+
+
 
 	/**
 	 * Get ID which is are the primary keys combined with a "-".
@@ -1014,6 +1036,37 @@ abstract class Property extends Model {
 	}
 
 	/**
+	 * The properties to load for the given ones: the required properties and what the requested getters need
+	 *
+	 * @param string[] $fetchProperties The requested properties
+	 * @return string[]
+	 */
+	protected static final function selectProperties(array $fetchProperties): array
+	{
+		$select = array_merge(static::getRequiredProperties(), $fetchProperties);
+		$dependencies = static::propertyDependencies();
+		foreach ($fetchProperties as $propName) {
+			if (isset($dependencies[$propName])) {
+				array_push($select, ...$dependencies[$propName]);
+			}
+		}
+		return array_values(array_unique($select));
+	}
+
+	/**
+	 * Override when a getter needs other properties, like a total that is calculated from the items
+	 *
+	 * They are loaded too when only the getter's property is requested, like with "properties" in Foo/get, but they
+	 * aren't returned. Without them the getter would calculate with empty values.
+	 *
+	 * @return array<string, string[]> Property name => the properties it needs
+	 */
+	protected static function propertyDependencies(): array
+	{
+		return [];
+	}
+
+	/**
 	 * Override to always select these properties.
 	 *
 	 * This is cached so after changing this run /install/upgrade.php to reset the cache.
@@ -1035,7 +1088,7 @@ abstract class Property extends Model {
 	private static function buildSelect(Query $query, array $fetchProperties, $readOnly) {
 
 		$select = [];
-		$selectProps = array_unique(array_merge(static::getRequiredProperties(), $fetchProperties));
+		$selectProps = static::selectProperties($fetchProperties);
 		foreach (self::getMapping()->getTables() as $table) {
 
 			if($table->isUserTable && !go()->getUserId()) {
@@ -1185,6 +1238,8 @@ abstract class Property extends Model {
 			return $forIsModified ? false : [];
 		}
 
+		$modified = [];
+
 		if(!is_array($properties)) {
 			$properties = [$properties];
 		}
@@ -1192,27 +1247,45 @@ abstract class Property extends Model {
 		if(empty($properties)) {
 			$properties = array_keys($this->oldProps);
 
-			if(method_exists($this, 'getCustomFields') && $this->getCustomFields()->isModified()) {
-				if ($forIsModified) {
-					return true;
-				}
-				$modified['customFields'] = $this->getCustomFields()->getModified();
+			if(method_exists($this, 'getCustomFields')) {
+				$properties[] = 'customFields';
 			}
 		}
 
-		$modified = [];
-
 		foreach($properties as $key) {
 
-			$oldValue = $this->oldProps[$key] ?? null;
-			$newValue = $this->{$key} ?? null;
+			if($key == 'customFields') {
+				/** @var CustomFieldsModel $cf */
+				$cf = $this->getCustomFields();
 
-			$propModified = $this->internalIsModified($newValue, $oldValue, static::isScalarRelation($key));
-			if ($propModified) {
-				if ($forIsModified) {
-						return true;
+				if ($forIsModified && $cf->isModified()) {
+					return true;
 				}
-				$modified[$key] = [$newValue, $oldValue];
+
+				$cfModfications = $cf->getModified();
+
+				if(!empty($cfModfications)) {
+					$current = [];
+					$old = [];
+
+					foreach ($cfModfications as $key => $cfModfication) {
+						$current[$key] = $cfModfication[0];
+						$old[$key] = $cfModfication[1];
+					}
+					$modified['customFields'] = [$current, $old];
+				}
+
+			} else {
+				$oldValue = $this->oldProps[$key] ?? null;
+				$newValue = $this->{$key} ?? null;
+
+				$propModified = $this->internalIsModified($newValue, $oldValue, static::isScalarRelation($key));
+				if ($propModified) {
+					if ($forIsModified) {
+						return true;
+					}
+					$modified[$key] = [$newValue, $oldValue];
+				}
 			}
 		}
 
@@ -1669,6 +1742,44 @@ abstract class Property extends Model {
 		return $cls::internalDelete($query);
 	}
 
+	/**
+	 * A user may only store a reference to a blob they may read
+	 *
+	 * Without this check a user who knows a blob ID could reference it from an entity of their own and read it through
+	 * that entity. See {@see Blob::mayRead()}.
+	 *
+	 * @param string $tableName The table the record is saved in
+	 * @param array $record Column name => value of the columns that are saved
+	 * @param string|null $propertyName The property to set the validation error on. Defaults to the column name.
+	 * @return bool False when the record references a blob the user may not read
+	 */
+	private function checkBlobReferences(string $tableName, array $record, ?string $propertyName = null): bool
+	{
+		if ($this instanceof Blob) {
+			return true;
+		}
+
+		foreach (Blob::getReferences() as $ref) {
+			if ($ref['table'] !== $tableName || empty($record[$ref['column']])) {
+				continue;
+			}
+
+			// Ask for the user only now. Loading the token saves it (Token::activity()), and asking for the user during that
+			// save would load the token again without end.
+			if (empty(go()->getUserId())) {
+				return true;
+			}
+
+			$blob = Blob::findById($record[$ref['column']]);
+			if ($blob && !$blob->mayRead()) {
+				$this->setValidationError($propertyName ?? $ref['column'], ErrorCode::FORBIDDEN);
+				return false;
+			}
+		}
+
+		return true;
+	}
+
   /**
    * @param Relation $relation
    * @return bool
@@ -1697,6 +1808,14 @@ abstract class Property extends Model {
 		}
 
 		$insertIds = array_diff($new, $old);
+
+		if (!empty($insertIds)) {
+			foreach ($insertIds as $insertId) {
+				if (!$this->checkBlobReferences($relation->tableName, [$key => $insertId], $relation->name)) {
+					return false;
+				}
+			}
+		}
 
 		if(!empty($insertIds)) {
 			$constants = $relation->constants;
@@ -1910,6 +2029,10 @@ abstract class Property extends Model {
 
 		if (empty($modifiedForTable) && !$recordIsNew) {
 			return true;
+		}
+
+		if (!$this->checkBlobReferences($table->getName(), $modifiedForTable)) {
+			return false;
 		}
 
 		// if(empty($table->getPrimaryKey())) {
@@ -2134,6 +2257,8 @@ abstract class Property extends Model {
 	 */
 	public static $lastDeleteStmt;
 
+	protected static int $lastDeleteCount = 0;
+
 	/**
 	 * Delete this model
 	 *
@@ -2147,8 +2272,12 @@ abstract class Property extends Model {
 	{
 		$primaryTable = static::getMapping()->getPrimaryTable();
 
-		self::$lastDeleteStmt = go()->getDbConnection()->delete($primaryTable->getName(), $query);
-		return self::$lastDeleteStmt->execute();
+		static::$lastDeleteStmt = go()->getDbConnection()->delete($primaryTable->getName(), $query);
+		$success = self::$lastDeleteStmt->execute();
+		if($success) {
+			static::$lastDeleteCount = static::$lastDeleteStmt->rowCount();
+		}
+		return $success;
 	}
 
 	private function validateTable(MappedTable $table) {

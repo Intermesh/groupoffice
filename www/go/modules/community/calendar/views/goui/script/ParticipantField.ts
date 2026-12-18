@@ -48,7 +48,7 @@ export class ParticipantField extends Component<ParticipantFieldEventMap> {
 						comp({
 							itemId: 'name',
 							flex: '1 0 60%',
-							html: v.name ? v.name.htmlEncode() + (v.email ? '<br>' + v.email :'') : v.email
+							html: v.name ? v.name.htmlEncode() + (v.email ? '<br>' + v.email.htmlEncode() :'') : Format.htmlEncode(v.email)
 						}),
 						comp({tagName:'i',cls:'icon '+statusIcon[2],html:statusIcon[0],title:statusIcon[1], style:{margin:'0 8px'}}),
 						btn({icon:'more_vert', menu: menu({},
@@ -93,6 +93,7 @@ export class ParticipantField extends Component<ParticipantFieldEventMap> {
 						}
 					})
 				],
+				freeInput: true,
 				placeholder:t('Invite people') + ' / ' + t('Resource request'),
 				//valueProperty: "id",
 				listeners: {
@@ -138,21 +139,22 @@ export class ParticipantField extends Component<ParticipantFieldEventMap> {
 						target.value = "";
 					},
 					'select': ({target, record}) => {
-
 						if(record)
 							this.addParticipant(record);
 
 						target.value = "";
 					}
 				},
+				valueToTextField: async () => "",
 				list:table({
-					style:{minWidth:'100%'},
 					headers: false,
 					store: datasourcestore({
 						dataSource: jmapds('Principal'),
 						filters: {
 							default: {
-								preferUser: true
+								preferUser: true,
+								// Also resources of which the user may only see the free / busy information, to book them
+								permissionLevel: 5
 							}
 						}
 						//properties: ['id', 'displayName', 'email']
@@ -247,7 +249,7 @@ export class ParticipantField extends Component<ParticipantFieldEventMap> {
 
 	addParticipant(principal: any) {
 		this.fire('beforeadd', {principal});
-
+		if(principal.id !== this.organizerId)
 		this.list.add({
 			email:principal.email,
 			name: principal.name || principal.email,

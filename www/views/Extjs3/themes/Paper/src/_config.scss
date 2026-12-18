@@ -1,3 +1,6 @@
 @use "utils";
 
 $borderRadius: utils.dp(12) !default;
+// Hover and selection of grid rows, like the tables in GOUI. Set the radius to 0 for square rows.
+$tableRowBorderRadius: $borderRadius !default;
+$tableRowInset: utils.dp(8) !default;

@@ -100,6 +100,41 @@ class AccountController extends \GO\Base\Controller\AbstractModelController
 		return parent::afterLoad($response, $model, $params);
 	}
 
+	/**
+	 * The server settings of the Server tab. Only users with the "Change accounts" right may change them.
+	 */
+	private const SERVER_ATTRIBUTES = [
+		'host', 'port', 'username', 'password', 'store_password', 'imap_encryption', 'imap_allow_self_signed', 'mbroot',
+		'sieve_port', 'sieve_usetls', 'oauth2_client_id',
+		'smtp_host', 'smtp_port', 'smtp_encryption', 'smtp_allow_self_signed', 'force_smtp_login', 'smtp_auth',
+		'smtp_username', 'smtp_password', 'store_smtp_password'
+	];
+
+	/**
+	 * Users without the "Change accounts" right may change the name, signature and other settings of an account they
+	 * manage, but not its server settings. The e-mail address only when aliases aren't disabled. The dialog sends
+	 * the fields of the disabled Server tab too, so they are left out instead of refusing the save.
+	 */
+	protected function removeProtectedAttributes(\GO\Base\Db\ActiveRecord $model, array $attributes): array
+	{
+		$attributes = parent::removeProtectedAttributes($model, $attributes);
+
+		// New accounts are refused by Account::getPermissionLevelForNewModel()
+		if($model->isNew() || \GO\Email\Model\Account::mayChangeAccounts()) {
+			return $attributes;
+		}
+
+		foreach(self::SERVER_ATTRIBUTES as $name) {
+			unset($attributes[$name]);
+		}
+
+		if(\GO::config()->email_disable_aliases) {
+			unset($attributes['email']);
+		}
+
+		return $attributes;
+	}
+
 	protected function beforeSubmit(&$response, &$model, &$params) {
 		if(empty($params['password'])) {
 			if(isset($params['oauth2_client_id']) && !empty($params['oauth2_client_id'])) {
@@ -378,7 +413,7 @@ class AccountController extends \GO\Base\Controller\AbstractModelController
 					$text .= '<div class="em-folder-status" id="status_' . $nodeId . '"></div>';
 				}
 			}
-			$text .= '<div class="ellipsis">'.$mailbox->getDisplayName().'</div>';
+			$text .= '<div class="ellipsis">'.htmlspecialchars($mailbox->getDisplayName(), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8').'</div>';
 
 			$cls = $mailbox->noselect==1 ? 'em-tree-node-noselect' : "";
 			
@@ -425,7 +460,7 @@ class AccountController extends \GO\Base\Controller\AbstractModelController
 			}
 
 			$sortIndex = 5;
-			$node['iconCls'] = 'c-primary ';
+			$node['iconCls'] = 'fg-main '; // same colour as the account icon
 			switch ($mailbox->name) {
 				case 'INBOX':
 					$node['iconCls'] .= 'ic-inbox';
@@ -573,6 +608,11 @@ class AccountController extends \GO\Base\Controller\AbstractModelController
 				throw new \GO\Base\Exception\AccessDenied();
       }
 
+      // Moving removes the message from the source account
+      if($move) {
+        $srcAccountModel->requirePermissionLevel(\GO\Base\Model\Acl::CREATE_PERMISSION);
+      }
+
       if($move && $targetAccountModel->id == $srcAccountModel->id) {
 
         $srcImapMessage = \GO\Email\Model\ImapMessage::model()->findByUid($srcAccountModel, $srcMessageInfo->mailboxPath, $srcMessageInfo->mailUid);
@@ -617,38 +657,6 @@ class AccountController extends \GO\Base\Controller\AbstractModelController
     }
 
 		return array('success'=>true);
-	}
-
-	protected function actionLoadAddress(array $params)
-	{
-		$accountModel = GO\Email\Model\Account::model()->find(
-			GO\Base\Db\FindParams::newInstance()
-				->single()
-				->select('t.*,al.name,al.email')
-				->ignoreAcl()
-				->joinModel(array(
-					'model'=>'GO\Email\Model\Alias',
-					'localTableAlias'=>'t',
-					'localField'=>'id',
-					'foreignField'=>'account_id',
-					'tableAlias'=>'al'
-				))
-				->criteria(GO\Base\Db\FindCriteria::newInstance()
-					->addCondition('id',$params['id'])
-					->addCondition('default','1','=','al')
-				)
-		);
-
-		$response = array(
-			'success' => true,
-			'data' => array(
-				'name' => $accountModel->name,
-				'email' => $accountModel->email
-			)
-		);
-
-		echo json_encode($response);
-
 	}
 
 }

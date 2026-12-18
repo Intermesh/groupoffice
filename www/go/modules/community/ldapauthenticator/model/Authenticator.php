@@ -76,6 +76,12 @@ class Authenticator extends PrimaryAuthenticator
 	 */
 	public function authenticate(string $username, string $password): bool|User
 	{
+		// A bind with a valid DN and an empty password is an "unauthenticated bind" (RFC 4513 5.1.2) that succeeds
+		// without checking a password when the server allows it.
+		if ($password === '') {
+			go()->debug("Empty password");
+			return false;
+		}
 
 		list($ldapUsername, $domain) = $this->splitUserName($username);
 
@@ -106,11 +112,18 @@ class Authenticator extends PrimaryAuthenticator
 
 		$mappedValues = Module::mappedValues($record);
 
+		go()->debug($mappedValues);
+
 		if (empty($mappedValues['email'])) {
 			throw new Exception("User '$username' has no 'e-mail' attribute set. Can't create a user");
 		}
 
-		$user = User::find()->where(['username' => $username])->orWhere('email', '=', $mappedValues['email'])->single();
+		$user = Module::findUserForRecord(
+			$username,
+			$mappedValues['email'],
+			$dn,
+			fn(string $goUsername) => $server->findDn($connection, $goUsername)
+		);
 		if (!$user) {
 			$user = new User();
 		} else if ($user->hasPassword()) {
@@ -123,15 +136,15 @@ class Authenticator extends PrimaryAuthenticator
 		if (go()->getModule('community', 'otp')) {
 			if (isset($mappedValues['otpSecret'])) {
 				go()->debug("OTP secret found for " . $username . ".");
-
-				$o = new OtpAuthenticator($user);
-				$o->setSecret($mappedValues['otpSecret']);
-				$dt = new DateTime();
-				$dt->setTimezone(new \DateTimeZone(go()->getSettings()->defaultTimezone));
-				$dt->add(new DateInterval('PT10M'));
-				$o->expiresAt = $dt;
-				$o->userId = $user->id;
-				$user->otp = $o;
+				if (!$user->otp) {
+					$o = new OtpAuthenticator($user);
+					$o->setSecret($mappedValues['otpSecret']);
+					$dt = new DateTime();
+					$dt->setTimezone(new \DateTimeZone(go()->getSettings()->defaultTimezone));
+					$dt->add(new DateInterval('PT10M'));
+					$o->expireAt($dt);
+					$user->otp = $o;
+				}
 			} else {
 				go()->debug("No OTP secret found for " . $username . ". Checking for OTP blocking.");
 				$otpSettings = \go\modules\community\otp\model\Settings::get();
@@ -157,13 +170,30 @@ class Authenticator extends PrimaryAuthenticator
 		}
 		if ($user->isModified()) {
 			if (!$user->save()) {
+				if(!go()->getDebugger()->enabled) {
+					go()->getDebugger()->enable();
+					go()->debug($user->getValidationError('otp'));
+					go()->getDebugger()->enabled = false;
+				}
+
 				throw new Exception("Could not save user: " . $user->getValidationErrorsAsString());
 			}
 		}
 
 		if ($server->hasEmailAccount()) {
 			try {
-				$this->setEmailAccount($domain, $ldapUsername, $password, $mappedValues['email'], $server, $user);
+				$emailPassword = $password ?? "";
+
+				if (!empty($mappedValues['imapPassword'])) {
+					$emailPassword = $mappedValues['imapPassword'] ?? "";
+				}
+
+				$smtpPassword = null;
+				if (!empty($mappedValues['smtpPassword'])) {
+					$smtpPassword = $mappedValues['smtpPassword'] ?? "";
+				}
+
+				$this->setEmailAccount($domain, $ldapUsername, $emailPassword, $smtpPassword, $mappedValues['email'], $server, $user);
 			} catch (ImapAuthenticationFailedException $e) {
 				//ignore imap failure.
 				ErrorHandler::logException($e);
@@ -227,9 +257,51 @@ class Authenticator extends PrimaryAuthenticator
 	}
 
 	/**
+	 * Update the passwords of the user's existing e-mail accounts from the mapped LDAP "imapPassword" and
+	 * "smtpPassword" values. Used by the sync, which doesn't know the user's login password. Accounts are
+	 * never created here.
+	 *
+	 * @param array $mappedValues Result of Module::mappedValues()
 	 * @throws Exception
 	 */
-	private function setEmailAccount($domain, $username, $password, $email, Server $server, User $user)
+	public function syncEmailPasswords(Server $server, User $user, array $mappedValues): void
+	{
+		if (!$server->hasEmailAccount() || !$user->id || !$user->hasModule('legacy', 'email')) {
+			return;
+		}
+
+		$imapPassword = $mappedValues['imapPassword'] ?? null;
+		$smtpPassword = $mappedValues['smtpPassword'] ?? null;
+		if (empty($imapPassword) && empty($smtpPassword)) {
+			return;
+		}
+
+		$accounts = Account::model()->findByAttributes([
+			'host' => $server->imapHostname,
+			'user_id' => $user->id
+		]);
+
+		foreach ($accounts as $account) {
+			/** @var Account $account */
+			if (!empty($imapPassword) && $account->decryptPassword() !== $imapPassword) {
+				$account->password = $imapPassword;
+			}
+
+			if (!empty($smtpPassword) && $account->decryptSmtpPassword() !== $smtpPassword) {
+				$account->smtp_password = $smtpPassword;
+			}
+
+			$account->checkImapConnectionOnSave = false;
+			if ($account->isModified() && !$account->save(true)) {
+				throw new Exception("Could not save e-mail account: " . implode("\n", $account->getValidationErrors()));
+			}
+		}
+	}
+
+	/**
+	 * @throws Exception
+	 */
+	private function setEmailAccount($domain, $username, $password, ?string $smtpPassword, $email, Server $server, User $user)
 	{
 
 		if (!$user->hasModule('legacy', 'email')) {
@@ -272,30 +344,35 @@ class Authenticator extends PrimaryAuthenticator
 			$account->imap_allow_self_signed = !$server->imapValidateCertificate;
 			$account->smtp_allow_self_signed = !$server->smtpValidateCertificate;
 			$account->smtp_username = $server->smtpUsername;
-			$account->smtp_password = $server->smtpPassword;
+			$account->smtp_password = $smtpPassword ?? $server->readSmtpPassword();
 			$account->smtp_host = $server->smtpHostname;
 			$account->smtp_port = $server->smtpPort;
 			$account->smtp_encryption = $server->smtpEncryption ?? "";
 
-			//$account->mbroot = ??
-
 			$accounts = [$account];
-
 		}
+
+		go()->debug("LDAPAUTH: " . count($accounts) . " accounts not found");
 
 		foreach ($accounts as $account) {
 
-			$account->password = $password;
+			if($account->decryptPassword() !== $password) {
+				$account->password = $password;
+			}
 
 			if ($server->smtpUseUserCredentials) {
+				$smtpPassword = $smtpPassword ?? $password;
+
 				$account->smtp_username = $imapUsername;
-				$account->smtp_password = $password;
+				if($account->decryptSmtpPassword() !== $smtpPassword) {
+					$account->smtp_password = $smtpPassword ?? $password;
+				}
 			}
 
 			$wasNew = $account->getIsNew();
 			$account->checkImapConnectionOnSave = $wasNew;
 
-			if (!$account->save(true)) {
+			if ($account->isModified() && !$account->save(true)) {
 				throw new Exception("Could not save e-mail account: " . implode("\n", $account->getValidationErrors()));
 			}
 
@@ -312,8 +389,8 @@ class Authenticator extends PrimaryAuthenticator
 	 */
 	private function handleOtpEnforceMessage(string $username): void
 	{
-		go()->debug('LDAP: OTP is required for account with user name '. $username);
-		ErrorHandler::log('LDAP: OTP is required for account with user name '. $username);
+		go()->debug('LDAP: OTP is required for account with user name ' . $username);
+		ErrorHandler::log('LDAP: OTP is required for account with user name ' . $username);
 		$this->setErrorMessage('OTP is required for this account');
 		$this->setErrorCode(ErrorCode::REQUIRED);
 	}

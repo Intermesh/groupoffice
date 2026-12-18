@@ -4,12 +4,15 @@ namespace go\core\jmap;
 
 use Exception;
 use go\core\db\DbException;
-use go\core\ErrorHandler;
 use go\core\event\EventEmitterTrait;
+use go\core\ErrorHandler;
+use go\core\exception\InvalidPropertyValue;
 use go\core\exception\NotFound;
 use go\core\acl\model\AclOwnerEntity;
 use go\core\fs\File;
+use go\core\http\PostResponseProcessor;
 use go\core\jmap\exception\CannotCalculateChanges;
+use go\core\jmap\exception\QueryTimeout;
 use go\core\jmap\exception\UnsupportedSort;
 use go\core\model\Acl;
 use go\core\App;
@@ -31,6 +34,9 @@ use PDO;
 use PDOException;
 use ReflectionException;
 
+/**
+ * @template T of Entity
+ */
 abstract class EntityController extends Controller {
 
 	use EventEmitterTrait;
@@ -65,7 +71,7 @@ abstract class EntityController extends Controller {
 	/**
 	 * The class name of the entity this controller is for.
 	 * 
-	 * @return class-string<Entity>
+	 * @return class-string<T>
 	 */
 	abstract protected function entityClass(): string;
 
@@ -329,6 +335,8 @@ abstract class EntityController extends Controller {
 			$msg = $e->getPrevious()->getMessage();
 			if(strpos($msg, '42S22') !== false && strpos($msg, 'order clause') !== false) {
 				throw new UnsupportedSort();
+			} else if($e->isMaxExecutionTimeExceeded()) {
+				throw new QueryTimeout();
 			} else{
 				throw $e;
 			}
@@ -382,7 +390,7 @@ abstract class EntityController extends Controller {
    *
    * @param string $id
    * @param array $properties
-   * @return boolean|Entity
+   * @return T|false
    * @throws Exception
    */
 	protected function getEntity(string $id, array $properties = []) {
@@ -406,13 +414,39 @@ abstract class EntityController extends Controller {
 		return $entity;
 	}
 
-	
+	/**
+	 * Check that all properties asked for in a "get" call exist and are readable
+	 *
+	 * The JMAP spec requires an "invalidArguments" error for a property that doesn't exist. Otherwise the entities fail
+	 * to convert to JSON later on.
+	 *
+	 * @link https://jmap.io/spec-core.html#get
+	 * @param mixed $properties The "properties" argument of the call
+	 * @throws InvalidArguments
+	 */
+	protected function validateGetProperties(mixed $properties): void
+	{
+		if(!is_array($properties)) {
+			throw new InvalidArguments("Parameter 'properties' must be an array");
+		}
+
+		$cls = $this->entityClass();
+		$readable = $cls::getReadableProperties();
+		$invalid = array_filter($properties, function($property) use ($readable) {
+			return !is_string($property) || ($property !== 'id' && !in_array($property, $readable, true));
+		});
+
+		if(!empty($invalid)) {
+			throw new InvalidArguments("Unknown properties for " . $cls::getClientName() . ": " . implode(", ", array_map(fn($p) => is_string($p) ? $p : gettype($p), $invalid)));
+		}
+	}
+
 	/**
 	 * Takes the request arguments, validates them and fills it with defaults.
 	 * 
 	 * @param array $params
 	 * @return ArrayObject
-	 * @throws InvalidArgumentException
+	 * @throws InvalidArgumentException|InvalidArguments
 	 */
 	protected function paramsGet(array $params): ArrayObject
 	{
@@ -432,7 +466,9 @@ abstract class EntityController extends Controller {
 		if(!isset($params['properties'])) {
 			$params['properties'] = [];
 		}
-		
+
+		$this->validateGetProperties($params['properties']);
+
 		if(!isset($params['accountId'])) {
 			$params['accountId'] = [];
 		}
@@ -458,7 +494,7 @@ abstract class EntityController extends Controller {
 
 		} else
 		{
-			$query = $cls::findByIds($params['ids'], $params['properties'], static::$getReadOnly);
+			$query = $cls::findByIds($params['ids'], $params['properties'], static::$getReadOnly); // nosemgrep: go-entity-from-params-without-acl -- defaultGet() checks canRead() for every entity
 		}
 
 		return $query;	
@@ -502,15 +538,16 @@ abstract class EntityController extends Controller {
 
 		foreach($query as $e) {
 			if($this->canRead($e)) {
-				try {
-					$arr = $e->toArray();
-					// make sure the entity result has an ID property. Otherwise it's difficult to identify objects in the "list" array.
-					$arr['id'] = $e->id();
-					$unsorted[$arr['id']] = $arr;
-					$foundIds[] = $arr['id'];
-				} catch(\Throwable $e) {
-					ErrorHandler::logException($e);
-				}
+				// An error here fails the whole call with "serverFail". It must not be returned as "notFound", because the
+				// entity exists and the client would take it as deleted or not readable.
+				$arr = $e->toArray();
+				// make sure the entity result has an ID property. Otherwise it's difficult to identify objects in the "list" array.
+				$arr['id'] = $e->id();
+				$unsorted[$arr['id']] = $arr;
+				$foundIds[] = $arr['id'];
+			} else {
+				go()->debug("not found: ");
+				go()->debug($e);
 			}
 		}
 
@@ -583,6 +620,10 @@ abstract class EntityController extends Controller {
 	 * we must also return those in the client or it won't sync them because the chage occurred in the same modseq.
 	 */
 	private function trackSaves() {
+		// Discard saves tracked outside this set request (e.g. by an earlier set in the same process) so they don't leak into the response
+		static::$createdEntitities = [];
+		static::$updatedEntitities = [];
+
 		$cls = $this->entityClass();
 		$cls::on(Entity::EVENT_SAVE, static::class, 'onEntitySave');		
 	}
@@ -705,7 +746,12 @@ abstract class EntityController extends Controller {
 	private function createEntitites(array $create, ArrayObject $result) {
 		foreach ($create as $clientId => $properties) {
 
-			$entity = $this->create($properties);
+			try {
+				$entity = $this->create($properties);
+			} catch(InvalidPropertyValue $e) {
+				$result['notCreated'][$clientId] = $this->invalidValueError($e);
+				continue;
+			}
 			
 			if(!$this->canCreate($entity)) {
 				$result['notCreated'][$clientId] = new SetError("forbidden", go()->t("Permission denied"));
@@ -716,10 +762,18 @@ abstract class EntityController extends Controller {
 
 				//refetch from server when mapping has a query object.
 				if($entity::getMapping()->getQuery() != null) {
-					$entity = $this->getEntity($entity->id());
+					$cls = $this->entityClass();
+					$entity = $cls::findById($entity->id());
 					if(!$entity) {
 						throw new NotFound("Item was created but not found?");
 					}
+				}
+
+				// A user may be allowed to create an item that they can't read. It's created, so it's reported as such, but
+				// only with its ID. Throwing here would make the client think it failed and create it again.
+				if(!$this->canRead($entity)) {
+					$result['created'][$clientId] = ['id' => $entity->id()];
+					continue;
 				}
 
 				$entityProps = new ArrayObject($entity->toArray());
@@ -736,6 +790,19 @@ abstract class EntityController extends Controller {
 	}
 
 	/**
+	 * The error of an entity with a property value of the wrong type
+	 *
+	 * The message of the type error has server paths, so it's only logged.
+	 */
+	private function invalidValueError(InvalidPropertyValue $e): SetError
+	{
+		ErrorHandler::logException($e);
+		$error = new SetError("invalidProperties", go()->t("Invalid value"), [$e->property]);
+		$error->validationErrors = [$e->property => ['description' => go()->t("Invalid value")]];
+		return $error;
+	}
+
+	/**
 	 * Override this if you want to implement permissions for creating entities
 	 * New properties have already been set so you can validate per property too if needed.
 	 *
@@ -748,7 +815,10 @@ abstract class EntityController extends Controller {
 	}
 
   /**
-   * Override this if you want to implement permissions for creating entities
+   * Checks if a model may be created.
+	 *
+	 * You probably don't want to override this. Override {@see \go\core\orm\Entity::canCreate()} instead.
+	 *
    * New properties have already been set so you can validate per property too if needed.
    *
    * @param Entity $entity
@@ -788,10 +858,29 @@ abstract class EntityController extends Controller {
 	 */
 	protected function canUpdate(Entity $entity): bool
 	{
-		if($ret = self::fireEvent(self::EVENT_BEFORE_CAN_UPDATE, $entity)) {
+		$ret = self::fireEvent(self::EVENT_BEFORE_CAN_UPDATE, $entity);
+
+		if(isset($ret)) {
 			return $ret;
 		}
+
 		return ($entity->hasPermissionLevel(Acl::LEVEL_WRITE) || $this->onlyUserPropsModified($entity)) && $this->checkAclChange($entity);
+	}
+
+	/**
+	 * Override this to refuse an update before the client's changes are applied to the entity.
+	 *
+	 * Use it when the permission doesn't depend on the new values. Applying the changes may already modify shared
+	 * objects, for example a JSON pointer patch like "settings/defaultGroups" on a Module writes into the settings
+	 * singleton, so a refusal in canUpdate() comes too late for those.
+	 *
+	 * @param Entity $entity The entity as it is stored, without the client's changes
+	 * @param array $properties The changes sent by the client
+	 * @return bool
+	 */
+	protected function canUpdateBeforePatch(Entity $entity, array $properties): bool
+	{
+		return true;
 	}
 
 	/**
@@ -840,11 +929,21 @@ abstract class EntityController extends Controller {
 				continue;
 			}
 			
+			if(!$this->canUpdateBeforePatch($entity, $properties)) {
+				$result['notUpdated'][$id] = new SetError("forbidden", go()->t("Permission denied"));
+				continue;
+			}
+
 			//create snapshot of props client should be aware of
 			$clientProps = JSON::patch($entity->toArray(), $properties);
 			
 			//apply new values before canUpdate so this function can check for modified properties too.
-			$entity = JSON::patch($entity, $properties);
+			try {
+				$entity = JSON::patch($entity, $properties);
+			} catch(InvalidPropertyValue $e) {
+				$result['notUpdated'][$id] = $this->invalidValueError($e);
+				continue;
+			}
 //			$entity->setValues($properties);
 			
 			
@@ -864,7 +963,13 @@ abstract class EntityController extends Controller {
 			//if($entity::getMapping()->getQuery() != null) {
 				$entity = $this->getEntity($id);
 			//}
-			
+
+			if(!$entity) {
+				// The item was saved, but the user can't read it anymore. For example when it was moved to another container.
+				$result['updated'][$id] = null;
+				continue;
+			}
+
 			//The server must return all properties that were changed during a create or update operation for the JMAP spec
 			$entityProps = new ArrayObject($entity->toArray());			
 			$diff = $entityProps->diff($clientProps);
@@ -879,9 +984,19 @@ abstract class EntityController extends Controller {
 			$result['updated'][$id] = empty($diff) ? null : $diff;
 		}
 	}
-	
+
+	/**
+	 * Joachim says: only with manage permissions you can fully destroy an AclOWnerEntity
+	 * Item entities still depend on the DELETE permission.
+	 *
+	 * @param Entity $entity
+	 * @return bool
+	 */
 	protected function canDestroy(Entity $entity): bool
 	{
+		if (is_a($entity, AclOwnerEntity::class)) {
+			return $entity->hasPermissionLevel(Acl::LEVEL_MANAGE);
+		}
 		return $entity->hasPermissionLevel(Acl::LEVEL_DELETE);
 	}
 
@@ -982,6 +1097,10 @@ abstract class EntityController extends Controller {
 		// We can only get "changes" and not "updated" and "created".
 		if(isset($result['changed'])) {
 			$result['updated'] = $result['changed'];
+		}
+		// The GOUI data sources only read "destroyed". "removed" stays for older clients.
+		if(isset($result['removed'])) {
+			$result['destroyed'] = $result['removed'];
 		}
 
 		return new ArrayObject($result);
@@ -1096,7 +1215,10 @@ abstract class EntityController extends Controller {
 			'updateBy' => null
 		];
 		if(!empty($params['blobId'])) {
-			$blob = Blob::findById($params['blobId']);
+			$blob = Blob::findReadable($params['blobId']);
+			if(!$blob) {
+				throw new NotFound("Blob not found");
+			}
 
 			$extension = (new File($blob->name))->getExtension();
 
@@ -1120,7 +1242,7 @@ abstract class EntityController extends Controller {
 			$entityClass = $this->entityClass();
 			$mapping = ImportMapping::findByChecksum($entityClass::entityType()->getId(), $checkSum);
 		} else if(!empty($params['id'])) {
-			$mapping = ImportMapping::findById($params['id']);
+			$mapping = ImportMapping::findById($params['id']); // nosemgrep: go-entity-from-params-without-acl -- an import mapping is the column mapping of a CSV file for an entity type, not user data
 		}
 
 		if(!empty($mapping)) {
@@ -1157,7 +1279,7 @@ abstract class EntityController extends Controller {
 	protected function defaultExport(array $params): ArrayObject
 	{
 		if(!go()->getEnvironment()->isCli()) {
-			go()->getEnvironment()->setMaxExecutionTime(10 * 60);
+			go()->getEnvironment()->setMaxExecutionTime(0);
 		}
 
 		if(empty($params['ids'])) {
@@ -1169,12 +1291,20 @@ abstract class EntityController extends Controller {
 		$cls = $this->entityClass();
 		
 		$convertor = $cls::findConverter($params['extension']);
-				
-		$entities = $this->getGetQuery($params);
 
-		$blob = $convertor->exportToBlob($entities, $params->getArray());
+		$response = new ArrayObject(['success' => true]);
+
+		if(!empty($params['background'])) {
+			PostResponseProcessor::get()->addTask(function () use ($convertor, $params) {
+				$convertor->exportToBlob($params['ids'], $params->getArray());
+			});
+		} else {
+			$blob = $convertor->exportToBlob($params['ids'], $params->getArray(), false);
+
+			$response['blob'] = $blob->toArray();
+		}
 		
-		return new ArrayObject(['blobId' => $blob->id, 'blob' => $blob->toArray()]);
+		return $response;
 	}
 
   /**

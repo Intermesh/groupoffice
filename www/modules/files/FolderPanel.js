@@ -25,7 +25,7 @@ GO.files.FolderPanel = Ext.extend(GO.DisplayPanel,{
 
 				'<table class="display-panel" cellpadding="0" cellspacing="0" border="0">'+
 					'<tr>'+
-						'<td colspan="2" class="display-panel-heading">'+t("Folder", "files")+': {path}</td>'+
+						'<td colspan="2" class="display-panel-heading">'+t("Folder", "files")+': {path:htmlEncode}</td>'+
 					'</tr>'+
 			'<tpl if="!GO.util.empty(url)">'+
 					'<tr>'+

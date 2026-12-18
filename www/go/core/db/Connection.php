@@ -4,6 +4,8 @@ namespace go\core\db;
 
 use Exception;
 use go\core\App;
+use go\core\ErrorHandler;
+use go\core\orm\EntityType;
 use go\core\orm\Property;
 use LogicException;
 use PDO;
@@ -263,6 +265,36 @@ class Connection {
 	private $transactionSavePointLevel = 0;
 
 	/**
+	 * @var callable[] Run once the outermost transaction has ended
+	 */
+	private $afterTransactionCallbacks = [];
+
+	/**
+	 * Register a callback that runs once the outermost transaction has ended, by commit or by rollback,
+	 * also when PDO throws. A callback that throws is logged and does not stop the others.
+	 *
+	 * @param callable $fn
+	 * @return void
+	 */
+	public function afterTransaction(callable $fn): void
+	{
+		$this->afterTransactionCallbacks[] = $fn;
+	}
+
+	private function runAfterTransactionCallbacks(): void
+	{
+		$callbacks = $this->afterTransactionCallbacks;
+		$this->afterTransactionCallbacks = [];
+		foreach($callbacks as $fn) {
+			try {
+				$fn();
+			} catch(Throwable $e) {
+				ErrorHandler::logException($e);
+			}
+		}
+	}
+
+	/**
 	 * Start a database transation
 	 * 
 	 * @return boolean
@@ -271,12 +303,13 @@ class Connection {
 	{
 		if($this->transactionSavePointLevel == 0) {
 			$ret = $this->getPdo()->beginTransaction();
+			EntityType::snapshotChanges();
 
 		}else
 		{
-			$ret = true;		
-		}		
-		
+			$ret = true;
+		}
+
 		$this->transactionSavePointLevel++;
 
 		if($this->debug) {
@@ -337,8 +370,13 @@ class Connection {
 			go()->warn("ROLLBACK DB TRANSACTION " . $this->transactionSavePointLevel, 1);
 		}
 
-		if($this->transactionSavePointLevel == 0) {			
-			return $this->getPdo()->rollBack();
+		if($this->transactionSavePointLevel == 0) {
+			EntityType::rollbackChanges();
+			try {
+				return $this->getPdo()->rollBack();
+			} finally {
+				$this->runAfterTransactionCallbacks();
+			}
 		}else
 		{
 			return true;
@@ -365,7 +403,12 @@ class Connection {
 
 
 		if($this->transactionSavePointLevel == 0) {
-			return $this->getPdo()->commit();
+			EntityType::discardChangesSnapshot();
+			try {
+				return $this->getPdo()->commit();
+			} finally {
+				$this->runAfterTransactionCallbacks();
+			}
 		}else
 		{
 			return true;
@@ -397,10 +440,10 @@ class Connection {
 		$sql = "LOCK TABLES ";
 
 		foreach ($locks as $tableName => $lockInfo) {
-			$sql .= $tableName . " ";
+			$sql .= Utils::quoteTableName($tableName) . " ";
 
 			if (isset($lockInfo[1])) {
-				$sql .= ' AS ' . $lockInfo[1] . ' ';
+				$sql .= ' AS ' . Utils::quoteTableName($lockInfo[1]) . ' ';
 			}
 			$sql .= empty($lockInfo[0]) ? 'READ' : 'WRITE';
 
@@ -436,68 +479,77 @@ class Connection {
 		return $this->createStatement($build);
 	}
 
-  /**
-   * Create an insert statement
-   *
-   * @param string $tableName
-   * @param array|Query $data Key value array, a numeric array with key value arrays or select query
-   * @param string[] $columns If $data is a query object then you can supply the
-   *  selected columns with this parameter. If not given all columns must be
-   *  selected in the correct order.
-   *
-   * @return Statement
-   * @throws PDOException
-   * @example Single record
-   * ```
-   * $data = [
-   *    "propA" => "string 1",
-   *    "createdAt" => new \DateTime(),
-   *    "modifiedAt" => new \DateTime()
-   * ];
-   *
-   * $result = App::get()
-   *        ->getDbConnection()
-   *        ->insert("test_a", $data)
-   *        ->execute();
-   * ```
-   *
-   * Get the ID if it has an auto increment column:
-   * ```
-   * $id = App::get()->getDbConnection()->getPDO()->lastInsertId();
-   * ```
-   *
-   *
-   * @example Multiple records
-   * ```
-   * $data = [[
-   *    "propA" => "string 1",
-   *    "createdAt" => new \DateTime(),
-   *    "modifiedAt" => new \DateTime()
-   * ],[
-   *    "propA" => "string 2",
-   *    "createdAt" => new \DateTime(),
-   *    "modifiedAt" => new \DateTime()
-   * ]];
-   *
-   * $result = App::get()
-   *        ->getDbConnection()
-   *        ->insert("test_a", $data)
-   *        ->execute();
-   * ```
-   *
-   * Or with an expression:
-   *
-   * ```
-   * App::get()->getDbConnection()
-   *  ->update("core_state", new \go\core\db\Expression("highestModSeq = highestModSeq + 1"), $query);
-   * ```
-   *
-   */
-	public function insert(string $tableName, $data, array $columns = []): Statement
+	/**
+	 * Create an insert statement
+	 *
+	 * @param string $tableName
+	 * @param array|Query $data Key value array, a numeric array with key value arrays or select query
+	 * @param string[] $columns If $data is a query object then you can supply the
+	 *  selected columns with this parameter. If not given all columns must be
+	 *  selected in the correct order.
+	 * @param array|string|Expression|null $onDuplicateKey
+	 * @return Statement
+	 * @throws Exception
+	 * @example Single record
+	 * ```
+	 * $data = [
+	 *    "propA" => "string 1",
+	 *    "createdAt" => new \DateTime(),
+	 *    "modifiedAt" => new \DateTime()
+	 * ];
+	 *
+	 * $result = App::get()
+	 *        ->getDbConnection()
+	 *        ->insert("test_a", $data)
+	 *        ->execute();
+	 * ```
+	 *
+	 * Get the ID if it has an auto increment column:
+	 * ```
+	 * $id = App::get()->getDbConnection()->getPDO()->lastInsertId();
+	 * ```
+	 *
+	 *
+	 * @example On duplicate key. $onDuplicateKey takes the same format as the data of update()
+	 * ```
+	 * go()->getDbConnection()->insert(
+	 *   "core_change_user_modseq",
+	 *   ["userId" => 1, "entityTypeId" => 2, "highestModSeq" => new Expression("LAST_INSERT_ID(1)")],
+	 *   [],
+	 *   ["highestModSeq" => new Expression("LAST_INSERT_ID(highestModSeq + 1)")]
+	 * )->execute();
+	 * ```
+	 *
+	 * @example Multiple records
+	 * ```
+	 * $data = [[
+	 *    "propA" => "string 1",
+	 *    "createdAt" => new \DateTime(),
+	 *    "modifiedAt" => new \DateTime()
+	 * ],[
+	 *    "propA" => "string 2",
+	 *    "createdAt" => new \DateTime(),
+	 *    "modifiedAt" => new \DateTime()
+	 * ]];
+	 *
+	 * $result = App::get()
+	 *        ->getDbConnection()
+	 *        ->insert("test_a", $data)
+	 *        ->execute();
+	 * ```
+	 *
+	 * Or with an expression:
+	 *
+	 * ```
+	 * App::get()->getDbConnection()
+	 *  ->update("core_state", new \go\core\db\Expression("highestModSeq = highestModSeq + 1"), $query);
+	 * ```
+	 */
+	public function insert(string $tableName, $data, array $columns = [], array|string|Expression|null $onDuplicateKey = null): Statement
 	{
 
 		$queryBuilder = new QueryBuilder($this);
-		$build = $queryBuilder->buildInsert($tableName, $data, $columns);
+		$build = $queryBuilder->buildInsert($tableName, $data, $columns, "INSERT", $onDuplicateKey);
 
 		return $this->createStatement($build);
 	}

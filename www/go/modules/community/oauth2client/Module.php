@@ -62,43 +62,28 @@ class Module extends core\Module
 		$m->addListener('beforesend', 'go\modules\community\oauth2client\Module', 'beforeSend');
 	}
 
-	public static function onHead() {
-		$clients = \go\modules\community\oauth2client\model\Oauth2Client::find()->where('openId', '=', true)->all();
-		if(!count($clients)) {
-			return;
+
+	/**
+	 * The connections that may be used to sign in with OpenID Connect, for the sign-in buttons of the login screen
+	 */
+	public function getLoginData(): ?array
+	{
+		$clients = Oauth2Client::find(['id', 'name', 'defaultClientId'])->where('openId', '=', true)->orderBy(['name' => 'ASC'])->all();
+		if (!count($clients)) {
+			return null;
 		}
-		echo '<script>Ext.override(go.login.LoginDialog, {
 
-		initComponent: go.login.LoginDialog.prototype.initComponent.createSequence(function () {';
-
-		foreach($clients as $client) {
-
-			$def = DefaultClient::findById($client->defaultClientId);
-
-			echo '
-			this.addSignInButton({
-				xtype: "button",
-				width: "100%",
-				cls: "oauth2client-signin-btn",
-				iconCls: "oauth2client-login-'.$def->name.'",
-				text: t("Sign in with {name}").replace("{name}", "'.addslashes($client->name).'"),
-				handler: function() {
-					document.location = BaseHref + \'go/modules/community/oauth2client/gauth.php/openid/'.$client->id.'\';
-				}
-			})
-';
-
-		}
-		echo '})
-	});</script>';
-
+		return ['clients' => array_map(fn(Oauth2Client $c) => [
+			'id' => $c->id,
+			'name' => $c->name,
+			'provider' => DefaultClient::findById($c->defaultClientId)?->name
+		], $clients)];
 	}
 
 	public function defineListeners()
 	{
 		Account::on(Property::EVENT_MAPPING, static::class, 'onMap');
 		CSP::on(Csp::EVENT_CREATE, static::class, 'onCspCreate');
-		core\App::on(core\App::EVENT_HEAD, static::class, 'onHead');
 	}
 
 
@@ -190,5 +175,10 @@ class Module extends core\Module
 
 			$client->maybeRefreshAccessToken($account, $tokenParams);
 		}
+	}
+
+	public function getDocumentationURL(): ?string
+	{
+		return "https://www.group-office.com/docs/latest/using/oauth2.html";
 	}
 }

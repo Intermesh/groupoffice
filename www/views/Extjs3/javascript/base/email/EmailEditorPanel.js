@@ -440,38 +440,38 @@ Ext.extend(GO.base.email.EmailEditorPanel, Ext.Panel, {
 		}
 
 		var fileBrowserHandle = function(result) {
-			GO.files.createSelectFileBrowser();
 
-			GO.selectFileBrowser.setFileClickHandler(function(){
+			if(result.entity === 'File') {
 
-				var items = [],
-					selections = GO.selectFileBrowser.getSelectedGridRecords();
-				for (var i = 0; i < selections.length; i++) {
-					// the name is the full path when searching
-					var name = selections[i].data.name.substr(selections[i].data.name.lastIndexOf('/')+1);
-					items.push({
-						human_size: Ext.util.Format.fileSize(selections[i].data.size),
-						extension: selections[i].data.extension,
-						size: selections[i].data.size,
-						type: selections[i].data.type,
-						name: name,
-						fileName: name,
+				this.attachmentsView.addFiles([
+					{
+						human_size: Ext.util.Format.fileSize(result.size),
+						extension: result.extension,
+						size: result.size,
+						type: result.type,
+						name: result.name,
+						fileName: result.name,
 						from_file_storage: true,
-						tmp_file: selections[i].data.path
-					});
-				}
+						tmp_file: result.path
+					}
+				]);
 
-				this.attachmentsView.addFiles(items);
-				GO.selectFileBrowserWindow.hide();
-			}, this);
-			GO.selectFileBrowser.setFilesFilter('');
-
-			if(result) {
-				GO.selectFileBrowser.setRootID(result.files_folder_id,result.files_folder_id);
-			} else {
-				GO.selectFileBrowser.setRootID(0,0);
+				return;
 			}
-			GO.selectFileBrowserWindow.show();
+
+
+			window.groupofficeCore.files.pickFiles({rootFolderId: result ? result.files_folder_id : undefined}).then((files) => {
+				this.attachmentsView.addFiles(files.map((file) => ({
+					human_size: Ext.util.Format.fileSize(file.size),
+					extension: file.extension,
+					size: file.size,
+					type: file.type,
+					name: file.name,
+					fileName: file.name,
+					from_file_storage: true,
+					tmp_file: file.path
+				})));
+			});
 		}.bind(this);
 
 		return new Ext.Button({

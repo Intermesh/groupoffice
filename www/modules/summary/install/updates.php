@@ -75,3 +75,13 @@ $updates['202102111534'][] = "alter table su_latest_read_announcement_records
 $updates['202102111534'][] = "alter table su_latest_read_announcement_records modify announcement_id int default null null;";
 
 $updates['202502100933'][] = "ALTER TABLE `su_rss_feeds` CHANGE COLUMN `url` `url` VARCHAR(512) DEFAULT NULL;";
+
+// The welcome message that was stored at install time: link to the documentation on www.group-office.com and say
+// GroupOffice. Only messages that still have the old link, or the title of a trial, are changed.
+$updates['202612101500'][] = "UPDATE `su_announcements` SET
+	`title` = REPLACE(`title`, 'Group-Office', 'GroupOffice'),
+	`content` = REPLACE(REPLACE(REPLACE(`content`,
+		'https://groupoffice.readthedocs.io/en/latest/getting-started.html', 'https://www.group-office.com/docs/latest/getting-started.html'),
+		'href=\"/docs/latest/', 'href=\"https://www.group-office.com/docs/latest/'),
+		'Group-Office', 'GroupOffice')
+	WHERE `content` LIKE '%groupoffice.readthedocs.io/en/latest/getting-started.html%' OR `title` = 'Welcome to Group-Office';";

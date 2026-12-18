@@ -5,6 +5,7 @@ namespace go\core\data\convert;
 use DateTimeZone;
 use Exception;
 use go\core\data\Model;
+use go\core\ErrorHandler;
 use go\core\event\EventEmitterTrait;
 use go\core\fs\Blob;
 use go\core\fs\File;
@@ -21,20 +22,21 @@ use PhpOffice\PhpSpreadsheet\Cell\DataType;
 use PhpOffice\PhpSpreadsheet\Spreadsheet as PhpSpreadsheet;
 use PhpOffice\PhpSpreadsheet\Worksheet\Row;
 use PhpOffice\PhpSpreadsheet\Worksheet\RowIterator;
+use Throwable;
 
 /**
  * CSV converter.
- * 
+ *
  * Imports a CSV file to entities.
- * 
+ *
  * A mapping can be supplied to the JMAP controller or importFile() function. {@see importFile()}
- * 
- * The key is the CSV record index and value the 
+ *
+ * The key is the CSV record index and value the
  * 	property path. "propName" or "prop.name" if it's a relation.
  * 	If the relation is a has many values can be separated with " ::: ".
- * 
+ *
  * For example pass to the options:
- * 
+ *
  * [
  * 		"mapping" => [
  * 			"firstName",
@@ -47,16 +49,16 @@ class Spreadsheet extends AbstractConverter {
 	use EventEmitterTrait;
 
 	const EVENT_INIT = 0;
-	
+
 	/**
 	 *
 	 * @var array
 	 */
 	private $headers;
-	
+
 	/**
 	 * Delimits multiple values in single CSV field
-	 * 
+	 *
 	 * @var string
 	 */
 	public static $multipleDelimiter = '|';
@@ -64,7 +66,7 @@ class Spreadsheet extends AbstractConverter {
 	protected $delimiter = ',';
 
 	protected $enclosure = '"';
-	
+
 	/**
 	 * List headers to exclude
 	 * @var string[]
@@ -196,13 +198,18 @@ th {
 
 				break;
 			case 'csv':
-				fputcsv($this->fp, $array, $this->delimiter, $this->enclosure, "");
+				fputcsv($this->fp, array_map([StringUtil::class, 'escapeCsvFormula'], $array), $this->delimiter, $this->enclosure, "");
 				break;
 			default:
 
 
 			$this->arrayToSpreadSheet($this->spreadSheetIndex++, $array);
 		}
+	}
+
+	protected function writeExportError(Throwable $e) : void
+	{
+		$this->writeRecord([$e->getMessage()]);
 	}
 
 	/**
@@ -231,45 +238,27 @@ th {
 		$this->writeRecord($record);
 	}
 
-
 	protected function exportEntityToArray(Entity $entity): array
 	{
 		return $entity->toArray();
 	}
 
 	/**
-	 * @param \go\core\orm\Query $entities
-	 * @param array $params
 	 * @return \go\core\fs\Blob
+	 * @throws \PhpOffice\PhpSpreadsheet\Writer\Exception
 	 * @throws \go\core\orm\exception\SaveException
 	 */
-	public function exportToBlob(Query $entities, array $params = []): Blob
+	protected function finishExport(): Blob
 	{
-		$this->clientParams = $params;
-		$this->entitiesQuery = $entities;
-		$this->initExport();
-
-		$this->index = 0;
-		foreach($entities as $entity) {
-			$this->exportEntity($entity);
-			$this->index++;
-		}
-
-		$this->colorizeHeaders();
-
-		return $this->finishExport();
-	}
-
-	/**
-	 * @return void
-	 */
-	protected function colorizeHeaders(): void
-	{
-		switch ($this->extension) {
+		switch($this->extension) {
 			case 'html':
+				fputs($this->fp, "</table></body></html>");
+				break;
 			case 'csv':
+
 				break;
 			default:
+
 				$headerStyle = [
 					'font' => [
 						'bold' => true,
@@ -288,25 +277,7 @@ th {
 					$colDim = $this->spreadsheet->getActiveSheet()->getColumnDimension($col->getColumnIndex());
 					$colDim->setAutoSize(true);
 				}
-				break;
-		}
-	}
 
-	/**
-	 * @return \go\core\fs\Blob
-	 * @throws \PhpOffice\PhpSpreadsheet\Writer\Exception
-	 * @throws \go\core\orm\exception\SaveException
-	 */
-	protected function finishExport(): Blob
-	{
-		switch($this->extension) {
-			case 'html':
-				fputs($this->fp, "</table></body></html>");
-				break;
-			case 'csv':
-
-				break;
-			default:
 				$writer = new \PhpOffice\PhpSpreadsheet\Writer\Xlsx($this->spreadsheet);
 				$writer->setPreCalculateFormulas(false);
 				$writer->save($this->tempFile->getPath());
@@ -323,19 +294,19 @@ th {
 
 		return $blob;
 	}
-	
+
 	private $customColumns = [];
-	
+
 	/**
 	 * Add a custom column to the export and import
-	 * 
+	 *
 	 * @example
-	 * 
+	 *
 	 *	//override init
 	 * 	protected function init() {
 	 *		$this->addColumn('status', go()->t("Status", 'sony', 'assets'));
 	 *	}
-	 * 
+	 *
 	 * @param string $name Column name
 	 * @param string $label Column label
 	 * @param Callable $exportFunction Defaults to "export" . ucfirst($name) The function is called with Entity $entity, array $templateValues $columnName
@@ -348,30 +319,30 @@ th {
 		if(!isset($importFunction)) {
 			$importFunction = [$this, "import".ucfirst($name)];
 		}
-		
+
 		$this->customColumns[$name] = [
-				'name' => $name, 
+				'name' => $name,
 				'label' => $label,
 
-				'importFunction' => $importFunction, 
+				'importFunction' => $importFunction,
 				'exportFunction' => $exportFunction
 		];
 	}
-	
+
 	/**
 	 * Get a value for a header
-	 * 
+	 *
 	 * @param Entity $entity
 	 * @param array $templateValues
 	 * @param string $header Header name delimited with a . for sub properties. eg. "emailAddresses.email"
 	 * @return string
 	 */
 	protected function getValue(Entity $entity, $templateValues, $header) {
-		
+
 		if(isset($this->customColumns[$header])) {
 			return $this->getCustomColumnValue($entity, $templateValues, $header);
 		}
-				
+
 		$path = explode('.', $header);
 
 		while ($seg = array_shift($path)) {
@@ -441,20 +412,20 @@ th {
 
 		return $index;
 	}
-	
+
 	private function getCustomColumnValue(Entity $entity, $templateValues, $header) {
 		return call_user_func($this->customColumns[$header]['exportFunction'], $entity, $templateValues, $header);
 	}
-	
+
 	private function exportSubFields($record, $v) {
-		if(!is_array($v)) {			
+		if(!is_array($v)) {
 			$record[] = $v;
 			return $record;
 		}
 		foreach($v as $key => $subvalue) {
 			$record = $this->exportSubFields($record, $subvalue);
 		}
-		
+
 		return $record;
 	}
 
@@ -471,12 +442,12 @@ th {
    * @throws Exception
    */
 	public final function getHeaders() {
-		
+
 		if(!isset($this->headers)) {
 			$this->headers = $this->internalGetHeaders();
 		}
-		
-		return $this->headers;		
+
+		return $this->headers;
 	}
 
 	/**
@@ -569,7 +540,7 @@ th {
 				$headers["customFields"] = ['name' => 'customFields', 'label' => null, 'many' => false, 'grouped'=>true, 'properties' => $customFieldProps];
 			}
 		}
-		
+
 		if($forMapping) {
 			return array_merge($headers, $this->customColumns);
 		} else{
@@ -579,13 +550,13 @@ th {
 			}));
 		}
 	}
-	
+
 	private function addSubHeaders($headers, $header, $prop, $many = false, $forMapping = false) {
-		
+
 		if(in_array($header, static::$excludeHeaders)) {
 			return $headers;
 		}
-		
+
 		if(!($prop instanceof Relation)) {
 			if(!$prop->primary) {
 				//client will define labels if not given. Only custom fields provide label
@@ -635,7 +606,7 @@ th {
 				}
 			}
 		}
-		
+
 		return $headers;
 	}
 
@@ -643,34 +614,35 @@ th {
 	 * Returns the max count of a has many relation in the dataset to export
 	 *
 	 * @param Relation $relation
-	 * @return bool|int|mixed
+	 * @return int
 	 * @throws Exception
 	 */
-	private function countMaxRelated(Relation $relation) {
+	private function countMaxRelated(Relation $relation) : int {
     if($relation->type == Relation::TYPE_HAS_ONE){
       return 1;
     }
-
-    $key = key($relation->keys);
     $fk = current($relation->keys);
 
-    $entitiesSub = clone $this->getEntitiesQuery();
-    $entitiesSub->selectSingleValue($entitiesSub->getTableAlias() . '.' . $key);
+    // Only readable entities count, so an unreadable id doesn't change the headers.
+    // shortcut: uses the query ACL, not hasPermissionLevel(); upgrade if an entity denies read beyond its query ACL
+    $table = $this->entityClass::getMapping()->getPrimaryTable();
+    $readableKeys = $this->entityClass::applyAclToQuery(
+      $this->entityClass::find()
+        ->selectSingleValue($table->getAlias() . '.' . key($relation->keys))
+        ->where($table->getAlias() . '.' . $table->getPrimaryKey()[0], 'IN', $this->exportEntityIds)
+    );
 
-    return go()->getDbConnection()
+    return (int) go()->getDbConnection()
       ->selectSingleValue('coalesce(count(*), 0) AS count')
       ->from($relation->propertyName::getMapping()->getPrimaryTable()->getName(), 't')
-      ->where($fk, 'IN', $entitiesSub)
+      ->where($fk, 'IN', $readableKeys)
       ->groupBy(['t.' . $fk])
       ->orderBy(['count' => 'DESC'])
       ->single();
   }
 
-
-
-
-	
-	private function recordIsEmpty(array $record) {
+	private function recordIsEmpty(array $record): bool
+	{
 		foreach($record as $v) {
 			if(!empty($v)) {
 				return false;
@@ -679,13 +651,13 @@ th {
 		return true;
 	}
 
-
-
 	protected function initImport(File $file): void
 	{
 		if($this->extension == 'csv') {
 			$this->fp = $file->open('r');
 			$this->delimiter = static::sniffDelimiter($file);
+
+			$this->total = 0;
 		} else{
 			$reader = new \PhpOffice\PhpSpreadsheet\Reader\Xlsx();
 			$this->spreadsheet = $reader->load($file->getPath());
@@ -693,6 +665,8 @@ th {
 
 			$this->highest = $this->spreadsheet->getActiveSheet()->getHighestRowAndColumn();
 			$this->spreadsheetRowIterator = $this->spreadsheet->getActiveSheet()->getRowIterator();
+
+			$this->total =  $this->spreadsheet->getActiveSheet()->getHighestRow();
 		}
 
 		if(isset($this->clientParams['updateBy'])) {
@@ -763,17 +737,31 @@ th {
 			$cellIterator->setIterateOnlyExistingCells(FALSE); // This loops through all cells,
 			$cells = [];
 			foreach ($cellIterator as $cell) {
-				if(\PhpOffice\PhpSpreadsheet\Shared\Date::isDateTime($cell)) {
-					$v = \PhpOffice\PhpSpreadsheet\Shared\Date::excelToDateTimeObject($cell->getValue());
-				} else{
-					$v = (string) $cell->getValue();
+				if (\PhpOffice\PhpSpreadsheet\Shared\Date::isDateTime($cell)) {
+					$v = \PhpOffice\PhpSpreadsheet\Shared\Date::excelToDateTimeObject($cell->getCalculatedValue());
+				} else {
+					try {
+						$value = $cell->getCalculatedValue();
+					} catch (\PhpOffice\PhpSpreadsheet\Calculation\Exception $e) {
+						$value = '#ERROR: ' . $e->getMessage();
+					}
+
+					if (is_string($value) && isset($value[0]) && $value[0] === '#') {
+						ErrorHandler::log(
+							"Formula error in cell " . $cell->getCoordinate() . ": " . $value,
+							E_WARNING
+						);
+					}
+
+					$v = (string)$value;
 				}
 
 				$cells[] = $v;
 			}
 			return $cells;
 		} else{
-			return fgetcsv($this->fp, 0, $this->delimiter, $this->enclosure, "");
+			$record = fgetcsv($this->fp, 0, $this->delimiter, $this->enclosure, "");
+			return $record === false ? false : array_map([StringUtil::class, 'unescapeCsvFormula'], $record);
 		}
 	}
 
@@ -793,7 +781,7 @@ th {
 		if(!isset($this->clientParams['mapping'])) {
 			throw new Exception("Mapping is required");
 		}
-		
+
 		if($this->recordIsEmpty($this->record)) {
 			return null;
 		}
@@ -829,13 +817,17 @@ th {
 			}
 		} elseif(!empty($this->updateBy) && !empty($values[$this->updateBy])) {
 			$entity = $entityClass::find()->where($this->updateBy,'=', $values[$this->updateBy])->single();
+			// Only update items the user may change. Otherwise a new item is created.
+			if($entity && $entity->getPermissionLevel() < Acl::LEVEL_WRITE) {
+				$entity = false;
+			}
 		}
 		if(!$entity) {
 			$entity = new $entityClass;
 		}
 		return $entity;
 	}
-	
+
 	protected function importCustomColumns(Entity $entity, $values){
 		foreach($this->customColumns as $c) {
 			if(isset($values[$c['name']])) {
@@ -999,10 +991,10 @@ th {
 
 		return $success;
 	}
-	
+
 	/**
 	 * Get headers from CSV
-	 * 
+	 *
 	 * @param File $file
 	 * @return string[]
 	 * @throws Exception
@@ -1015,7 +1007,7 @@ th {
 		if(!$headers) {
 			throw new Exception("Could not read CSV file");
 		}
-		
+
 		return $headers;
 	}
 

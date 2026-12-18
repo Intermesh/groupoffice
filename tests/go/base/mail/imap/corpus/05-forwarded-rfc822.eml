@@ -1,0 +1,38 @@
+From: bob@example.com
+To: carol@example.com
+Subject: Fwd: Message with an attachment
+Date: Fri, 02 Jan 2026 10:20:00 +0000
+Message-ID: <forwarded-rfc822@example.com>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="outer-boundary"
+
+--outer-boundary
+Content-Type: text/plain; charset=utf-8
+
+Forwarding this one.
+
+--outer-boundary
+Content-Type: message/rfc822
+Content-Disposition: attachment; filename="original.eml"
+
+From: alice@example.com
+To: bob@example.com
+Subject: The original
+Date: Thu, 01 Jan 2026 09:00:00 +0000
+Message-ID: <original@example.com>
+MIME-Version: 1.0
+Content-Type: multipart/alternative; boundary="inner-boundary"
+
+--inner-boundary
+Content-Type: text/plain; charset=utf-8
+
+The original text.
+
+--inner-boundary
+Content-Type: text/html; charset=utf-8
+
+<p>The original text.</p>
+
+--inner-boundary--
+
+--outer-boundary--

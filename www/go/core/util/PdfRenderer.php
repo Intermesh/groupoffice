@@ -15,9 +15,12 @@ class PdfRenderer extends Fpdi {
 
 	/**
 	 * The default font to use in the PDF
-	 * @var string
+	 *
+	 * Null uses the system setting, see {@see \go\core\model\Settings::resolvePdfFont()}
+	 *
+	 * @var string|null
 	 */
-	public $defaultFont = 'dejavusans';
+	public $defaultFont = null;
 
 	/**
 	 * Default font size in pt
@@ -43,7 +46,19 @@ class PdfRenderer extends Fpdi {
 
 		parent::__construct($orientation, $unit, $size);
 
+		$this->defaultFont ??= go()->getSettings()->resolvePdfFont();
+
 		$this->SetFont($this->defaultFont, "", $this->defaultFontSize);
+
+		// TCPDF set the header and footer font to PDF_FONT_NAME_MAIN in its constructor. Header() and Footer() would
+		// render Japanese text with that font, so use the default font there too.
+		$headerFont = $this->getHeaderFont();
+		$headerFont[0] = $this->defaultFont;
+		$this->setHeaderFont($headerFont);
+
+		$footerFont = $this->getFooterFont();
+		$footerFont[0] = $this->defaultFont;
+		$this->setFooterFont($footerFont);
 
 		$this->setAuthor(go()->getSettings()->title);
 
@@ -59,6 +74,15 @@ class PdfRenderer extends Fpdi {
 
 		$this->setCellHeightRatio(1.25);
 		$this->SetCellPadding(0);
+		$this->setDefaultTextColor();
+	}
+
+
+	public function setDefaultTextColor(): static
+	{
+		$this->SetTextColor(40,40,40);
+
+		return $this;
 	}
 
 
@@ -115,7 +139,7 @@ class PdfRenderer extends Fpdi {
 	 * @throws Exception
 	 */
 	public static function getFonts() : array {
-		$folder = new Folder(K_PATH_FONTS);
+		$folder = new Folder(self::fontsPath());
 		$files = $folder->find([
 			'regex' => '/.*\.php/'
 		]);
@@ -128,6 +152,29 @@ class PdfRenderer extends Fpdi {
 		}
 
 		return $fonts;
+	}
+
+	/**
+	 * Check if a font is installed in the TCPDF fonts folder
+	 *
+	 * @param string $font Font name like "dejavusans"
+	 * @return bool
+	 */
+	public static function fontExists(string $font): bool
+	{
+		// The name becomes part of a file path
+		if(!preg_match('/^[a-z0-9_]+$/', $font)) {
+			return false;
+		}
+		return is_file(self::fontsPath() . $font . '.php');
+	}
+
+	/**
+	 * The TCPDF fonts folder, with a trailing slash. TCPDF defines it when this class loads.
+	 */
+	private static function fontsPath(): string
+	{
+		return constant('K_PATH_FONTS');
 	}
 
 	public static function addTTFFont(string $ttfPath) {
@@ -195,6 +242,71 @@ class PdfRenderer extends Fpdi {
 	}
 
 	public function Header() {
+
+	}
+
+
+	public function H1($title) : static
+	{
+		$fs = $this->FontSizePt;
+		$this->SetFont($this->FontFamily,'B',16);
+//		$this->SetTextColor(50,135,172);
+		//$this->Cell($this->getPageWidth()-$this->lMargin-$this->rMargin,20, $title,0,1);
+		$this->Write(20, $title,'', false,'', true);
+//		$this->MultiCell($this->getPageWidth()-$this->lMargin-$this->rMargin,20, $title, 0, 'L', false, '1');
+//		$this->setDefaultTextColor();
+		$this->SetFont($this->FontFamily,'',$fs);
+
+		return $this;
+	}
+
+	public function H2($title) : static
+	{
+
+		$fs = $this->FontSizePt;
+		$this->SetFont($this->FontFamily,'',14);
+//		$this->SetTextColor(125,165, 65);
+		$this->SetTextColor(50,135,172);
+		//$this->Cell($this->getPageWidth()-$this->lMargin-$this->rMargin,24, $title,0,1);
+
+		$this->Write(24, $title,'', false,'', true);
+//		$this->MultiCell($this->getPageWidth()-$this->lMargin-$this->rMargin,24, $title, 0, 'L', false, '1');
+		$this->setDefaultTextColor();
+		$this->SetFont($this->FontFamily,'',$fs);
+
+		return $this;
+	}
+
+	public function H3($title) : static
+	{
+		$fs = $this->FontSizePt;
+//		$this->SetTextColor(102,102, 102);
+		$this->SetFont($this->FontFamily,'B',11);
+//		$this->Cell($this->getPageWidth()-$this->lMargin-$this->rMargin,14, $title,'',1);
+		$this->Write(14, $title,'', false,'', true);
+//		$this->MultiCell($this->getPageWidth()-$this->lMargin-$this->rMargin,14, $title, '', 'L', false, '1');
+		$this->SetFont($this->FontFamily,'',$fs);
+//		$this->setDefaultTextColor();
+		$this->ln(4);
+
+		return $this;
+	}
+
+	public function H4($title) : static
+	{
+		$fs = $this->FontSizePt;
+		$this->SetFont($this->FontFamily,'B',$this->defaultFontSize);
+		//	$this->SetDrawColor(90, 90, 90);
+		//$this->SetDrawColor(128, 128, 128);
+
+//		$this->Cell($this->getPageWidth()-$this->lMargin-$this->rMargin,14, $title,'',1);
+		$this->Write(14, $title,'', false,'', true);
+//		$this->MultiCell($this->getPageWidth()-$this->lMargin-$this->rMargin,14, $title, '', 'L', false, '1');
+
+		//$this->SetDrawColor(0,0,0);
+		$this->SetFont($this->FontFamily,'',$fs);
+
+		return $this;
 
 	}
 

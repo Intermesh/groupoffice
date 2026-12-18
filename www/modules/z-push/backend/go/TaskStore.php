@@ -13,11 +13,6 @@ class TaskStore extends Store {
 	public function DeleteMessage($folderid, $id, $contentparameters) {
 		ZLog::Write(LOGLEVEL_DEBUG, 'goTask->DeleteMessage(' . $folderid . ',' . $id . ')');
 
-		if(!go()->getAuthState()->getUser(['syncSettings'])->syncSettings->allowDeletes) {
-			ZLog::Write(LOGLEVEL_DEBUG, 'Deleting by sync is disabled in user settings');
-			throw new StatusException("Access denied", SYNC_ITEMOPERATIONSSTATUS_DL_ACCESSDENIED);
-		}
-
 		$task = Task::findById($id);
 
 		if (!$task) {
@@ -308,16 +303,13 @@ class TaskStore extends Store {
 		}
 
 		$tasklist->name = $displayname;
+		if(empty($oldid)) {
+			// A user property, so it's set for the current user only
+			$tasklist->syncToDevice = true;
+		}
 		if(!$tasklist->save()) {
 			ZLog::Write(LOGLEVEL_DEBUG, "Tasklist with $displayname could not be created");
 			return false;
-		}
-
-		if(empty($oldid)) {
-			if(!go()->getDbConnection()->insert('sync_tasklist_user', ['userId' => go()->getUserId(), 'tasklistId' => $tasklist->id])->execute()) {
-				ZLog::Write(LOGLEVEL_DEBUG, "Tasklist with $displayname could not be added to sync profile");
-				return false;
-			}
 		}
 
 		return $this->StatFolder($tasklist->id);
@@ -371,6 +363,10 @@ class TaskStore extends Store {
 		return $folders;
 	}
 
+
+	public function getSinkEntityName(): ?string {
+		return 'Task';
+	}
 
 	public function getNotification($folder = null) {
 

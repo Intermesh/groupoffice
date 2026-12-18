@@ -1,4 +1,4 @@
-import {client, FormWindow} from "@intermesh/groupoffice-core";
+import {FormWindow, jmapds, client, AclLevel} from "@intermesh/groupoffice-core";
 import {
 	browser,
 	btn,
@@ -11,6 +11,8 @@ import {
 	HiddenField,
 	hiddenfield,
 	t,
+	TextAreaField,
+	textarea,
 	TextField,
 	textfield
 } from "@intermesh/goui";
@@ -20,7 +22,7 @@ export class BookmarksDialog extends FormWindow {
 	private readonly newTabCheckbox: CheckboxField
 	private urlTextField: TextField
 	private nameTextField: TextField
-	private descriptionTextField: TextField
+	private descriptionTextField: TextAreaField
 	private logoButton: Button
 	private logoHiddenField: HiddenField
 
@@ -36,6 +38,8 @@ export class BookmarksDialog extends FormWindow {
 
 		this.height = 650;
 		this.width = 500;
+
+		this.form.on("load", ({data}) => this.syncNewTab(!!data.behaveAsModule));
 
 		this.generalTab.items.add(
 			fieldset({},
@@ -76,7 +80,7 @@ export class BookmarksDialog extends FormWindow {
 					label: t("Title"),
 					required: true
 				}),
-				this.descriptionTextField = textfield({
+				this.descriptionTextField = textarea({
 					name: "description",
 					label: t("Description")
 				}),
@@ -86,6 +90,7 @@ export class BookmarksDialog extends FormWindow {
 					storeConfig: {
 						sort: [{property: "name"}]
 					},
+					filter: {permissionLevel: AclLevel.WRITE},
 					label: t("Category"),
 					name: "categoryId",
 					required: true,
@@ -124,25 +129,32 @@ export class BookmarksDialog extends FormWindow {
 						}
 					})
 				),
-				this.newTabCheckbox = checkbox({
-					value: true,
-					name: "openExtern",
-					label: t("Open in new browser tab")
-				}),
 				checkbox({
 					name: "behaveAsModule",
-					label: t("Behave as a module"),
+					label: t("Behave as a module (Browser reload required)"),
 					listeners: {
-						change: ({newValue}) => {
-							this.newTabCheckbox.disabled = newValue;
-
-							if (newValue) {
-								this.newTabCheckbox.value = false;
-							}
-						}
+						change: ({newValue}) => this.syncNewTab(newValue)
 					}
+				}),
+				this.newTabCheckbox = checkbox({
+					value: true,
+					disabled: true,
+					name: "openExtern",
+					label: t("Open in new browser tab"),
+					hint: t("Turn off to open the site inside GroupOffice. Some sites don't allow that.", "community", "bookmarks")
 				})
 			)
 		);
+	}
+
+	/**
+	 * Only a bookmark that behaves as a module may open inside GroupOffice. Some sites don't allow that, so it may still
+	 * open in a new browser tab.
+	 */
+	private syncNewTab(behaveAsModule: boolean) {
+		this.newTabCheckbox.disabled = !behaveAsModule;
+		if (!behaveAsModule) {
+			this.newTabCheckbox.value = true;
+		}
 	}
 }

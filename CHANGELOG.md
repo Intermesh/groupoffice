@@ -1,78 +1,38 @@
-- LDAP: Fixed LDAP authentication not work #1444
-- Core: Fixed encoding issue after moving grid columns
-
-02-03-2026: 26.0.11
-- Comments: Fixed comment routing from search
-- Support: Search in comments too
-
-28-02-2026: 26.0.10
-- Tasks: Fixed subscribe to task lists
-- Comments: Images didn't load in edit dialog
-- Comments: Fixed markup for lists
-- History: Fixed invalid formatting of changed details
-- Core: Fixed xss vulnerability in external function handling
-- Core: Fixed xss in installer
-- Tasks: Fixed subscribe to task lists
-
-24-02-2026: 26.0.9
-- Core: Fixed RCE vulnerability.
-
-24-02-2026: 26.0.8
-- Core: Allow archiving if you have "mayChangeUsers" permission
-- Support: fixed "Save e-mail as ticket" function
-- pdfeditor: Fixed GO 26.0.7 internal PDF-editor refuses saving #1428. It assumed GO is installed in the root.
-- Core: Fixed comments not reloading when edited
-- wopi: add clipboard-read and clipboard-write permissions
-- Contracts: remove redundant customer field
-- ActiveSync: Fixed: Issues with Z-push and v16.0 instanceid handling. Fixes Error in Z-Push/src/lib/request/sync.php at line 559: Class "GSync" not found #1426
-- Calendar: Fixed display issue of read only events in the calendar
-
-18-02-2026: 26.0.7
-- Core: Check if export is not empty.
-- LDAPAuthenticator enable and optionally enforce TOTP workflow (cherry-pick from 6.8)
-- Support: Implemented quote collapsing in support
-- Assistant: When file is locked warn about it and download it read only.
-- Calendar: Added start page widget
-- Core: A bookmark with "Behave as module" could mess up sort order
-- Oauth: Correct wrong username in email account
-- 
-09-02-2026: 26.0.6
-- jitsimeet: Add sub to jwt
-- davclient: Add option to disable SSL validation
-- MS Teams: meeting gets decription with meeting id, passcode and meeting options link. Teams event is also set with subject and meeting time
-- Finance: Migrate from billing didn't copy frontpage text to greeting and sometimes address was missing
-- Finance: New book option to make items read only after they have been sent
-- Core: Fixed inserting links with Safari in email composer
-
-02-02-2026: 26.0.5
-- Core: fixed Security vulnerability Remote Code Execution (RCE)
-- Core: Only allow http(s) protocols in httpclient for security reasons. Fixes SSRF and File Read in WOPI service discovery.
-- Core: Remove debug and info from client with ctrl+f7 for security reasons
-- Core: removed old code and restricted User access to admins or users with "mayChangeUser" permissions
-- Files: Remove url in link in FilePanel.js to avoid confusion with other links
-- Finance: FinanceStatus::$color can be null
-- Email: Fixed  RCE - Command Injection via TNEF Attachment Handler
-
- 29-01-2026: 26.0.4
-- calendar: Fixed create link field in event dialog
-- Core: Cron jobs no output buffering and debug memory
-- Core: New config options for mail debugging (mailerDebugHost and mailerDebugPort)
-- Core: Exit with error immediately when config file can't be loaded. It hung endlessly on require.
-- Core: New config options for mail debugging (mailerDebugHost and mailerDebugPort)
-- Calendar: Fixed calendar load problem if a relation with id="0" was fetched. In this case modifiedBy was '0' after]
-  migrating an ancient 4.0 version.
-- Wopi: Removed references to business package. Fixes 26.0.3 module store complains about missing module files #1409
-- Business: cascade managers when user is deleted
-- Calendar: Add participant on blur
-- Core: updated Italian translation. Thanks Alexander!
-- Kanban: was missing
-- PDF Editor: New module for annotating PDF files
-- Email favorites: New module to bookmark email folders
-- Core: Only lock set operations for the same entity as it blocked serverclient requests to the same group-office instance.
-- Email: Fixed dropzone flickering when dropping files
-
-20-01-2026: 26.0.3
-- wopi: Was still not available without a license
-
-19-01-2026: 26.0.2
-Initial release: https://www.group-office.com/blog/2026/01/groupoffice-26.0-released
+- Core: Time texts like "in 1 minute" no longer use the plural for one
+- Core: The icon of a notification stays in front of the title when the title is long, and the text is below it
+- Core: The text of a shown reminder, like "Starts 15 minutes", is updated every 30 seconds
+- Calendar: A reminder relative to the end of an event was saved as relative to the start. CalDAV clients now also get and send RELATED=END
+- Core: Expired reminders, like a reminder of a calendar event that has ended, are no longer shown at login, and disappear when they expire #1666
+- Calendar: A reminder that is shown after the event started, for example at the next login, says "Started ... ago" instead of "Starts ..." #1666
+- Calendar: A reminder at a fixed time, for example from a CalDAV client, expires when the event ends like other reminders #1666
+- Calendar: Setting a reminder at a fixed time through the API failed
+20-12-2026: 26.1.5 
+- Core: New web client built with GOUI, with modules as tabs you can pin and a launcher for all modules (Ctrl/Cmd+Shift+M).
+- Core: New login screen, with the sign-in buttons of OpenID Connect and OAuth2 connections.
+- Core: System and account settings rebuilt, for every module and on phones.
+- Core: Better on phones and as an installed app: compact lists, multi-select and mobile friendly search, history and settings.
+- Core: Guided tour for new users, "What's new" after an upgrade and a welcome window for the administrator after installation.
+- Core: Helpful empty lists, created and modified by in every detail panel, and documentation links per module.
+- Core: Unsaved changes in dialogs survive a logout after inactivity, and in notes also a browser crash.
+- Core: Audio and video play inside GroupOffice.
+- Core: All scheduled jobs now run in the new scheduler and show in System settings > System tasks.
+- Core: Security: files, attachments and images can only be downloaded by users who may read them.
+- Core: Requires PHP 8.4 or newer. The Debian package uses php-fpm.
+- Core: Removed the allow_themes option, the Google Authenticator module (use OTP) and the Studio module.
+- MCP: Connect AI assistants like Claude and ChatGPT to GroupOffice, now a free community module. Existing keys and connections keep working.
+- GroupOffice Docs: The OnlyOffice module is now GroupOffice Docs, a free community module for ONLYOFFICE and Euro-Office.
+- GroupOffice Docs: Invite guests without an account to view or edit a document.
+- GroupOffice Docs: AI assistants can read and edit documents as tracked changes, and comment on spreadsheets and presentations.
+- GroupOffice Docs: Light and dark editor. The server secret must now be at least 32 characters.
+- Webpush: New module for push notifications to your browser or installed app.
+- Absence: New beta module for leave requests, approval and budgets, with a migration from leave days.
+- Sync: Choose per module which address books, calendars, note books and task lists sync to your phone. "Allow delete via synchronization" is removed.
+- Permissions: New rights in Bookmarks, E-mail, Forms, Newsletters, Projects, Registration, Tickets, Leavedays, Billing and Filesearch take over the day-to-day work of "Manage". Users with "Manage" get them on upgrade.
+- Business: Employees, activities and settings in the new interface.
+- Calendar: Day view in portrait and week view in landscape on phones.
+- Comments: Grouped per day, also in the support client.
+- E-mail: More reliable after a lost IMAP connection.
+- Files: A background job prepares the files for the new files module, without extra disk space.
+- Newsletters: One-click unsubscribe, and links that are safe from mail scanners.
+- Support: Private notes and drafts in the comment thread. AI assistants write replies as drafts.
+- Upgrade notes: The old MCP URLs (/api/page.php/business/mcp/...) keep working. The web server no longer needs the /onlyoffice alias. Projects now also checks importing projects, top level projects, printing the hours of others and the fees of the project analyzer on the server. `groupofficecli.php -r=files/prehash/status` shows how far the files job is. Deletes from phones are still checked against the permissions of the item, events older than 7 days aren't deleted by sync, and new contacts from a phone go to the default address book.

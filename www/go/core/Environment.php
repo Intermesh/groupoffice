@@ -36,6 +36,59 @@ class Environment extends Singleton {
 	}
 
 	/**
+	 * Get the path of the PHP command line binary with the same major and minor version as the running PHP
+	 *
+	 * Under Apache or PHP-FPM, PHP_BINARY is empty or points to the FPM daemon, and "php" in the path can be another
+	 * version when several are installed (e.g. /usr/bin/php8.3 and /usr/bin/php8.4 on Debian). This looks for
+	 * "php8.4" or "php84" next to the running binary, in PHP_BINDIR and in the common bin folders. A plain "php" is
+	 * only used when it links to such a versioned binary, or when it's in the bin folder of the running PHP build
+	 * (as in the official Docker images). The binaries aren't executed.
+	 *
+	 * @return string|null Null when no binary with the same version was found
+	 */
+	public function getPhpCliBinary(): ?string
+	{
+		if ($this->isCli() && !empty(PHP_BINARY)) {
+			return PHP_BINARY;
+		}
+
+		$version = PHP_MAJOR_VERSION . '.' . PHP_MINOR_VERSION;
+		$versionedNames = ['php' . $version, 'php' . PHP_MAJOR_VERSION . PHP_MINOR_VERSION];
+
+		$ownDirs = [PHP_BINDIR];
+		if (!empty(PHP_BINARY)) {
+			$ownDirs[] = dirname(PHP_BINARY);
+		}
+		$dirs = array_unique(array_merge($ownDirs, ['/usr/bin', '/usr/local/bin', '/usr/sbin']));
+
+		foreach ($versionedNames as $name) {
+			foreach ($dirs as $dir) {
+				$bin = $dir . '/' . $name;
+				if (is_file($bin) && is_executable($bin)) {
+					return $bin;
+				}
+			}
+		}
+
+		foreach ($dirs as $dir) {
+			$bin = $dir . '/php';
+			if (!is_file($bin) || !is_executable($bin)) {
+				continue;
+			}
+			// e.g. the Debian alternatives link /usr/bin/php -> /etc/alternatives/php -> /usr/bin/php8.4
+			$target = basename(realpath($bin) ?: $bin);
+			if (in_array($target, $versionedNames, true)) {
+				return $bin;
+			}
+			if ($target === 'php' && in_array($dir, $ownDirs, true)) {
+				return $bin;
+			}
+		}
+
+		return null;
+	}
+
+	/**
 	 * Check if we are executed within the cron environment
 	 *
 	 * @return boolean

@@ -9,6 +9,7 @@ use go\core\ErrorHandler;
 use go\core\fs\Blob;
 use go\core\http\Request;
 use go\core\model\Acl;
+use go\core\model\Module;
 use go\core\orm\exception\SaveException;
 use go\core\orm\Query;
 use go\core\util\DateTime;
@@ -158,7 +159,7 @@ class Backend extends AbstractBackend
 	private function isMacOs()
 	{
 		//// [user-agent] => macOS/12.1 (21C52) AddressBookCore/2498.2.1
-		$ua = Request::get()->getHeader('user-agent');
+		$ua = Request::get()->getHeader('user-agent') ?? '';
 		return stripos($ua, 'macos') !== false && stripos($ua, "AddressBookCore") !== false;
 	}
 
@@ -167,6 +168,11 @@ class Backend extends AbstractBackend
 	 */
 	public function getAddressBooksForUser($principalUri): array
 	{
+
+		// The address books are also served by the general /dav/ entry point, which only checks access to the DAV module
+		if(!Module::isAvailableFor('community', 'carddav', go()->getAuthState()->getUserId())) {
+			return [];
+		}
 
 		if ($this->isMacOs()) {
 			return [
@@ -216,7 +222,7 @@ class Backend extends AbstractBackend
 	{
 
 		if ($addressBookId == "all") {
-			$addressBookId = $this->findAddressBooks()->selectSingleValue('addressBookId');
+			$addressBookId = $this->findAddressBooks()->selectSingleValue('a.id');
 		}
 
 		$contact = Contact::find()->where(['addressBookId' => $addressBookId, 'uri' => rawurldecode($cardUri)])->single();
@@ -288,7 +294,7 @@ class Backend extends AbstractBackend
 	public function getCards($addressBookId): array
 	{
 		if ($addressBookId == "all") {
-			$addressBookId = $this->findAddressBooks()->selectSingleValue('addressBookId');
+			$addressBookId = $this->findAddressBooks()->selectSingleValue('a.id');
 			$op = 'IN';
 		} else {
 			$op = '=';
@@ -329,7 +335,7 @@ class Backend extends AbstractBackend
 	public function updateCard($addressBookId, $cardUri, $cardData): ?string
 	{
 		if ($addressBookId == "all") {
-			$addressBookId = $this->findAddressBooks()->selectSingleValue('addressBookId');
+			$addressBookId = $this->findAddressBooks()->selectSingleValue('a.id');
 		}
 
 		$contact = Contact::find()->where(['addressBookId' => $addressBookId, 'uri' => rawurldecode($cardUri)])->single();

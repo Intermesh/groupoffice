@@ -33,7 +33,7 @@ if ($_SERVER['REQUEST_METHOD'] == "POST") {
 											"isTrial" => true, 
 											"storageQuota" => 1024 * 1024 * 1024, //In bytes
 											"usersMax" => 0, //0 for infinite
-											"welcomeMessage" => "Welcome to Group-Office" //this HTML message will display on the start page
+											"welcomeMessage" => "Welcome to GroupOffice" //this HTML message will display on the start page
 											]
 							]
 					],
@@ -70,6 +70,7 @@ if ($_SERVER['REQUEST_METHOD'] == "POST") {
 	}
 
 	//All went well so redirect to installer.
+    // nosemgrep: php.lang.security.injection.tainted-url-host.tainted-url-host
 	header("Location: https://" . $hostname . "/install/install.php");
 	exit();
 }

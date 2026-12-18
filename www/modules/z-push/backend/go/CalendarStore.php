@@ -133,6 +133,10 @@ class CalendarStore extends Store {
 		} else if (!$event->hasPermissionLevel(Acl::LEVEL_WRITE)) {
 			ZLog::Write(LOGLEVEL_DEBUG, "Skipping update of read-only event " . $event->title);
 			return $this->StatMessage($folderid, $id);
+		} else if ($event->showAsPrivate()) {
+			// The phone got it without the details, so saving its copy would erase them. See CalendarEvent::showAsPrivate()
+			ZLog::Write(LOGLEVEL_DEBUG, "Skipping update of private event " . $event->id . " of someone else");
+			return $this->StatMessage($folderid, $id);
 		}
 
 		// what if it's already in this calendar ???? ticket #36205
@@ -189,6 +193,9 @@ class CalendarStore extends Store {
 
 		$event = CalendarEvent::findById($requestid);
 
+		// Send the reply to the organizer
+		CalendarEvent::$sendSchedulingMessages = true;
+
 		if($event->isRecurring() && isset($instanceId)) {
 
 			$recurId = (new \go\core\util\DateTime($instanceId))->setTimezone($event->timeZone())->format('Y-m-d\TH:i:s');
@@ -218,14 +225,11 @@ class CalendarStore extends Store {
 
 	public function DeleteMessage($folderid, $id, $contentParameters)
 	{
-		if(!go()->getAuthState()->getUser(['syncSettings'])->syncSettings->allowDeletes) {
-			ZLog::Write(LOGLEVEL_INFO, 'Deleting by sync is disabled in user settings');
-			throw new StatusException(SYNC_ITEMOPERATIONSSTATUS_DL_ACCESSDENIED);
-		}
 		$event = CalendarEvent::findById($id);
 
 		if(!$event ||
 			!$event->hasPermissionLevel(Acl::LEVEL_DELETE) ||  // Only delete from GO when you have the right permissions for it.
+			$event->showAsPrivate() || // A private event of someone else is read only
 			$event->start < (new DateTime())->modify('-7 days') //HTC deletes old appointments. We don't like that so we refuse to delete appointments older then 7 days.
 		) {
 			return true;
@@ -244,13 +248,18 @@ class CalendarStore extends Store {
 	public function MoveMessage($folderid, $id, $newfolderid, $contentParameters) {
 
 		$event = CalendarEvent::findById($id);
-		if(!$event || !$event->hasPermissionLevel(Acl::LEVEL_WRITE)) {
+		// A private event of someone else is read only
+		if(!$event || !$event->hasPermissionLevel(Acl::LEVEL_WRITE) || $event->showAsPrivate()) {
 			ZLog::Write(LOGLEVEL_WARN, "Event moved with id = " . $id ." in folder ". $folderid);
 			return false;
 		}
 
 		$event->calendarId = $newfolderid;
 		return !$event->save() ? false : $event->id;
+	}
+
+	public function getSinkEntityName(): ?string {
+		return 'CalendarEvent';
 	}
 
 	public function getNotification($folder=null) {

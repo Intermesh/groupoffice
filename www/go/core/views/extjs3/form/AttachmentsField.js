@@ -5,7 +5,7 @@ go.form.AttachmentsField = Ext.extend(Ext.Panel, {
 	isFormField: true,
 	_isDirty: false,
 	hidden: false,
-
+	hasDisposition: true,
 	hasDescription: false,
 
 	initComponent: function () {
@@ -13,19 +13,22 @@ go.form.AttachmentsField = Ext.extend(Ext.Panel, {
 		const fields = [
 			"blobId",
 			"name",
-			{
-				name: "inline",
-				type: "bool"
-			}, {
-				name: "attachment",
-				type: "bool"
-			}
+
 		];
 
 		if(this.hasDescription) {
 			fields.push("description");
 		}
 
+		if(this.hasDisposition) {
+			fields.push({
+				name: "inline",
+					type: "bool"
+			}, {
+				name: "attachment",
+					type: "bool"
+			});
+		}
 		this.store = new go.data.Store({
 			fields
 		});
@@ -96,7 +99,7 @@ go.form.AttachmentsField = Ext.extend(Ext.Panel, {
 					scope: this,
 					handler: function () {
 						const records = this.dataView.getSelectedRecords();
-						window.open(go.Jmap.downloadUrl(records[0].data.blobId, true));
+						go.util.viewFile(go.Jmap.downloadUrl(records[0].data.blobId, true), records[0].data.name);
 					}
 				},{
 					hidden: !this.hasDescription,
@@ -253,11 +256,7 @@ go.form.AttachmentsField = Ext.extend(Ext.Panel, {
 				text: t("Add from Group-Office", "email").replace('{product_name}', GO.settings.config.product_name),
 				handler: function () {
 					if (go.Modules.isAvailable("legacy", "files")) {
-						GO.files.createSelectFileBrowser();
-						GO.files.createBlobs = true;
-
-						GO.selectFileBrowser.setFileClickHandler(function (blobs) {
-
+						window.groupofficeCore.files.pickBlobs().then((blobs) => {
 							blobs.forEach(function (blob) {
 								this.addAttachment({
 									blobId: blob.blobId,
@@ -265,13 +264,7 @@ go.form.AttachmentsField = Ext.extend(Ext.Panel, {
 									attachment: true
 								});
 							}, this);
-
-							GO.selectFileBrowserWindow.hide();
-						}, this, true);
-
-						GO.selectFileBrowser.setFilesFilter('');
-						GO.selectFileBrowser.setRootID(0, 0);
-						GO.selectFileBrowserWindow.show();
+						});
 					}
 				},
 				scope: this

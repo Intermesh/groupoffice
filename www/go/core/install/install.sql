@@ -144,6 +144,7 @@ CREATE TABLE `core_entity` (
   `name` varchar(190) NOT NULL,
   `clientName` varchar(190) DEFAULT NULL,
   `highestModSeq` int(11) NOT NULL DEFAULT 0,
+  `changesGcModSeq` int(11) NOT NULL DEFAULT 0,
   `defaultAclId` INT NULL DEFAULT NULL
 ) ENGINE=InnoDB;
 
@@ -178,14 +179,16 @@ CREATE TABLE `core_module` (
   `name` varchar(100) NOT NULL DEFAULT '',
   `package` varchar(100) DEFAULT NULL,
   `version` int(11) NOT NULL,
-  `sort_order` int(11) NOT NULL DEFAULT 0,
-  `admin_menu` tinyint(1) NOT NULL DEFAULT 0,
   `enabled` tinyint(1) NOT NULL DEFAULT 1,
   `modifiedAt` datetime DEFAULT NULL,
   `modSeq` int(11) DEFAULT NULL,
   `deletedAt` datetime DEFAULT NULL,
   shadowAclId int null
 ) ENGINE=InnoDB;
+
+
+
+
 
 CREATE TABLE `core_search` (
   `id` int(11) NOT NULL,
@@ -228,7 +231,6 @@ CREATE TABLE `core_user` (
   `loginCount` int(11) NOT NULL DEFAULT 0,
   `max_rows_list` tinyint(4) NOT NULL DEFAULT 20,
   `timezone` varchar(50) NOT NULL DEFAULT 'Europe/Amsterdam',
-  `start_module` varchar(50) NOT NULL DEFAULT 'summary',
   `language` varchar(20) NOT NULL DEFAULT 'en',
   `theme` varchar(20) NOT NULL DEFAULT 'Paper',
   `themeColorScheme` ENUM('light', 'dark', 'system') NOT NULL DEFAULT 'light',
@@ -254,6 +256,7 @@ CREATE TABLE `core_user` (
   `passwordModifiedAt` datetime null,
   `forcePasswordChange` boolean default false not null,
   enableSendShortcut boolean default true not null,
+  `whatsNewVersion` varchar(20) null,
     PRIMARY KEY (`id`)
 )
   ENGINE=InnoDB;
@@ -494,7 +497,8 @@ ALTER TABLE `core_acl_group`
 ALTER TABLE `core_acl_group_changes`
 #   ADD PRIMARY KEY (`id`),
   ADD KEY `aclId` (`aclId`,`groupId`,`modSeq`),
-  ADD KEY `group` (`groupId`);
+  ADD KEY `group` (`groupId`),
+  ADD KEY `groupId_modSeq` (`groupId`,`modSeq`);
 
 ALTER TABLE `core_auth_method`
   ADD PRIMARY KEY (`id`),
@@ -880,7 +884,7 @@ create table core_email_template
     `key`    varchar(20) collate ascii_bin              null,
     language varchar(20) collate ascii_bin default 'en' not null,
     name     varchar(190)                               not null,
-    subject  varchar(190)                               null,
+    subject  varchar(255)                               null,
     body     mediumtext                                 not null,
     constraint core_email_template_ibfk_2
         foreign key (moduleId) references core_module (id)
@@ -976,7 +980,9 @@ CREATE TABLE `core_oauth_client` (
   `isConfidential` tinyint(1) NOT NULL,
   `name` varchar(128) COLLATE utf8mb4_unicode_ci NOT NULL,
   `redirectUri` text COLLATE utf8mb4_unicode_ci NOT NULL,
-  `secret` varchar(128) CHARACTER SET ascii COLLATE ascii_bin DEFAULT NULL
+  `secret` varchar(128) CHARACTER SET ascii COLLATE ascii_bin DEFAULT NULL,
+  `registration` varchar(16) CHARACTER SET ascii COLLATE ascii_bin DEFAULT NULL,
+  `modifiedAt` datetime DEFAULT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 --
@@ -1017,6 +1023,22 @@ ALTER TABLE `core_oauth_client`
 ALTER TABLE `core_oauth_access_token`
   ADD CONSTRAINT `core_oauth_access_token_ibfk_2` FOREIGN KEY (`userIdentifier`) REFERENCES `core_user` (`id`) ON DELETE CASCADE,
   ADD CONSTRAINT `core_oauth_access_token_ibfk_3` FOREIGN KEY (`clientId`) REFERENCES `core_oauth_client` (`id`) ON DELETE CASCADE;
+
+--
+-- Refresh tokens of the OAuth2 / OpenID Connect server. A refresh token is only valid while it's in this table so
+-- it can be revoked and is replaced every time it's used.
+--
+CREATE TABLE `core_oauth_refresh_token` (
+  `identifier` varchar(128) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  `expiryDateTime` datetime NOT NULL,
+  `userIdentifier` int(11) NOT NULL,
+  `clientId` int(11) NOT NULL,
+  PRIMARY KEY (`identifier`),
+  KEY `userIdentifier` (`userIdentifier`),
+  KEY `clientId` (`clientId`),
+  CONSTRAINT `core_oauth_refresh_token_core_user` FOREIGN KEY (`userIdentifier`) REFERENCES `core_user` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `core_oauth_refresh_token_core_oauth_client` FOREIGN KEY (`clientId`) REFERENCES `core_oauth_client` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 
 CREATE TABLE `core_pdf_block` (
@@ -1162,11 +1184,18 @@ CREATE TABLE `core_permission` (
           ON UPDATE NO ACTION)
     ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-create index core_change_modSeq_entityTypeId_entityId_destroyed_index
-    on core_change (modSeq, entityTypeId, entityId, destroyed);
+-- create index core_change_modSeq_entityTypeId_entityId_destroyed_index
+--     on core_change (modSeq, entityTypeId, entityId, destroyed);
+--
+-- create index core_change_user_modSeq_userId_entityTypeId_entityId_index
+--     on core_change_user (modSeq, userId, entityTypeId);
 
-create index core_change_user_modSeq_userId_entityTypeId_entityId_index
-    on core_change_user (modSeq, userId, entityTypeId);
+
+ALTER TABLE core_change
+    ADD INDEX aclId_entityTypeId_modSeq (aclId, entityTypeId, modSeq, entityId, destroyed);
+
+ALTER TABLE core_change_user
+    ADD INDEX userId_entityTypeId_modSeq (userId, entityTypeId, modSeq, entityId);
 
 
 alter table core_customfields_field_set
@@ -1217,6 +1246,7 @@ CREATE TABLE `core_principal`(
 	`entityId` INT UNSIGNED NOT NULL,
 	`aclId` INT NOT NULL,
 	PRIMARY KEY (`id`),
+	UNIQUE INDEX `entityId` (`entityTypeId` ASC, `entityId` ASC),
 	INDEX `index_core_entity_id` ( `entityTypeId` ),
 	INDEX `index_core_blob_id` ( `avatarId` ),
 	CONSTRAINT `fk_core_principal_core_acl1`
@@ -1270,3 +1300,82 @@ CREATE TABLE `core_alert`
 
 create unique index core_alert_entityTypeId_entityId_tag_userId_uindex
     on core_alert (entityTypeId, entityId, tag, userId);
+
+
+create table core_module_user
+(
+    userId   int          not null,
+    moduleId int          not null,
+    modSeq int unsigned,
+    pinned   int unsigned null comment 'Pinned sort order, NULL if not pinned',
+    primary key (userId, moduleId),
+    constraint core_module_user_core_module_id_fk
+        foreign key (moduleId) references core_module (id)
+            on delete cascade,
+    constraint core_module_user_core_user_id_fk
+        foreign key (userId) references core_user (id)
+            on delete cascade
+);
+
+CREATE TABLE `core_app_password`
+(
+    `id`           INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    `userId`       INT(11)      NOT NULL,
+    `label`        VARCHAR(150) NOT NULL,
+    `passwordHash` VARCHAR(255) NOT NULL,
+    `createdAt`    DATETIME     NOT NULL,
+    `lastUsedAt`   DATE         NULL,
+    `lastUsedIp`   VARCHAR(45)  NULL,
+    PRIMARY KEY (`id`),
+    CONSTRAINT `core_app_password_core_user`
+        FOREIGN KEY (`userId`)
+            REFERENCES `core_user` (`id`)
+            ON DELETE CASCADE
+            ON UPDATE NO ACTION
+);
+
+CREATE TABLE `core_app_password_scope`
+(
+    `id`            INT UNSIGNED                                    NOT NULL AUTO_INCREMENT,
+    `appPasswordId` INT UNSIGNED                                    NOT NULL,
+    `protocol`      ENUM ('dav', 'caldav', 'carddav', 'activesync') NOT NULL,
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `appPasswordId_protocol` (`appPasswordId`, `protocol`),
+    CONSTRAINT `core_app_password_core_app_password_scope`
+        FOREIGN KEY (`appPasswordId`)
+            REFERENCES `core_app_password` (`id`)
+            ON DELETE CASCADE
+            ON UPDATE NO ACTION
+);
+CREATE TABLE `core_acl_modseq`
+(
+    `entityTypeId` INT(11) NOT NULL,
+    `aclId`        INT(11) NOT NULL,
+    `modSeq`       INT(11) NOT NULL,
+    PRIMARY KEY (`entityTypeId`, `aclId`),
+    KEY `aclId` (`aclId`),
+    KEY `entityTypeId_modSeq` (`entityTypeId`, `modSeq`),
+    CONSTRAINT `core_acl_modseq_core_entity`
+        FOREIGN KEY (`entityTypeId`)
+            REFERENCES `core_entity` (`id`)
+            ON DELETE CASCADE,
+    CONSTRAINT `core_acl_modseq_core_acl`
+        FOREIGN KEY (`aclId`)
+            REFERENCES `core_acl` (`id`)
+            ON DELETE CASCADE
+) ENGINE = InnoDB;
+
+-- No foreign key to core_blob, because Blob::findStale() would see a grant as a reference. See Blob::mayRead().
+CREATE TABLE `core_blob_grant`
+(
+    `blobId`    BINARY(40) NOT NULL,
+    `userId`    INT(11)    NOT NULL,
+    `expiresAt` DATETIME   NOT NULL,
+    PRIMARY KEY (`blobId`, `userId`),
+    KEY `expiresAt` (`expiresAt`),
+    KEY `userId` (`userId`),
+    CONSTRAINT `core_blob_grant_core_user`
+        FOREIGN KEY (`userId`)
+            REFERENCES `core_user` (`id`)
+            ON DELETE CASCADE
+) ENGINE = InnoDB;

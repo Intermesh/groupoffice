@@ -54,7 +54,8 @@ go.ActivityWatcher = (function() {
 				console.log('User has been inactive for more than ' + this.maxInactivity + ' seconds');
 				clearInterval(this.interval);
 				localStorage.removeItem("lastActivity");
-				go.AuthenticationManager.logout();
+				// keep the unsaved form changes, so they can be restored after logging in again
+				go.AuthenticationManager.logout(false);
 			}
 		},
 

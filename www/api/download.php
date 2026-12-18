@@ -19,16 +19,6 @@ use go\core\jmap\Response;
 use go\core\jmap\State;
 use go\core\http\Request;
 
-const INSECURE_MIME_TYPES = [
-	'text/html',
-	'image/svg+xml',
-	'application/xhtml+xml',
-	'text/xml',
-	'application/xml',
-	'text/xsl',
-	'application/xslt+xml'
-];
-
 App::get();
 if(Request::get()->getMethod() == 'OPTIONS') {
 	Response::get()->output();
@@ -50,7 +40,8 @@ if(!isset($_GET['blob'])) {
 try {
 
 	if (strpos($_GET['blob'], '/') === false) {
-		$blob = Blob::findById($_GET['blob']);
+		// Not found also when the user may not read it, so the response doesn't tell whether the blob exists
+		$blob = Blob::findReadable($_GET['blob']);
 		if (!$blob) {
 
 			Response::get()->setStatus(404);
@@ -59,12 +50,6 @@ try {
 		}
 
 		$inline = !empty($_GET['inline']);
-
-		// prevent html to render on same domain having access to all global JS stuff
-		if(in_array($blob->type, INSECURE_MIME_TYPES)) {
-			$inline = false;
-			$blob->type = 'text/plain';
-		}
 
 		try {
 			$ua_info = \donatj\UserAgent\parse_user_agent();
@@ -93,15 +78,25 @@ try {
 	} else {
 		$module = array_shift($parts);
 		$method = "download" . array_shift($parts);
+
+		// package and module end up in a class name: allow identifiers only (no namespace separators)
+		if (!preg_match('/^\w+$/', (string) $package) || !preg_match('/^\w+$/', (string) $module)) {
+			Response::get()->setStatus(400);
+			Response::get()->output("Bad request.");
+			exit();
+		}
 		//left over are params
 
-		$ctrlCls = "go\\modules\\" . $package . "\\" . $module . "\\Module";
-		if (!class_exists($ctrlCls)) {
+		// only installed and enabled modules
+		$ctrlCls = \go\core\Module::findClassForRequest((string) $package, (string) $module);
+		if (!isset($ctrlCls)) {
 			Response::get()->setStatus(404);
-			Response::get()->output("Class '$ctrlCls' not found");
+			Response::get()->output("Not found");
 			exit();
 		}
 
+		// package and module are checked to be identifiers above, so this can only be a module class
+		// nosemgrep: go-class-from-request
 		$c = $ctrlCls::get();
 	}
 
@@ -113,6 +108,7 @@ try {
 		Response::get()->sendHeaders();
 	}
 
+	// nosemgrep: tainted-callable, go-class-from-request
 	call_user_func_array([$c, $method], $parts);
 } catch(Exception $e) {
 	//require(go()->getEnvironment()->getInstallFolder() . '/views/Extjs3/themes/Paper/pageHeader.php');

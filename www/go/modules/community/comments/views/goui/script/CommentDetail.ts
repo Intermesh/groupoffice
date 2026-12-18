@@ -42,7 +42,7 @@ export class CommentDetail extends DetailPanel {
 					hr(),
 					btn({
 						icon: "delete",
-						text: "Delete",
+						text: t("Delete"),
 						handler: () => {
 							void commentDS.confirmDestroy([this.entity!.id]);
 						}
@@ -52,7 +52,6 @@ export class CommentDetail extends DetailPanel {
 		)
 
 		this.on("load", ({entity}) => {
-
 			this.content.items.replace(Image.replace(entity.text));
 		});
 	}

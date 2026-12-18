@@ -70,6 +70,10 @@ class Disk implements CacheInterface {
 		}
 	}
 
+	public function freeMemory(array $preserveKeys = ['entity-types']):void {
+		$this->cache = array_intersect_key($this->cache, array_flip($preserveKeys));
+	}
+
 	/**
 	 * Get a value from the cache
 	 *
@@ -95,7 +99,7 @@ class Disk implements CacheInterface {
 		$serialized = $file->getContents();
 
 		try {
-			$v = unserialize($serialized);
+			$v = unserialize($serialized, ['allowed_classes' => true]); // classes must be allowed because we use this in our ORM
 			if(is_array($v) && isset($v['e'])) {
 				if($v['e'] < time()) {
 					$this->delete($key);
@@ -124,7 +128,9 @@ class Disk implements CacheInterface {
 	 * @param string $key 
 	 */
 	public function delete(string $key) {
-		$key = File::stripInvalidChars($key, '-');
+		// Same mapping as set() and get(): stripInvalidChars() also replaced '\\' and ':', so a key
+		// holding them (class names, dbColumns_<dsn>_<table>) pointed at a file that was never written.
+		$key = str_replace('/', '-', $key);
 		
 		unset($this->cache[$key]);
 

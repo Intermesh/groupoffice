@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 43 43">
+	<!-- GroupOffice Docs: the GroupOffice icon as a page with a folded corner -->
+	<path d="M9.73 0H29L43 14V33.27A9.73 9.73 0 0 1 33.27 43H9.73A9.73 9.73 0 0 1 0 33.27V9.73A9.73 9.73 0 0 1 9.73 0Z" fill="#243a80"/>
+	<path d="M29 0V9.5A4.5 4.5 0 0 0 33.5 14H43Z" fill="#8fa3e0"/>
+	<g fill="#fff" transform="translate(19.5 24.5) scale(0.82) translate(-21.5 -21.5)">
+		<circle cx="12.54" cy="14" r="3.58"/><circle cx="21.5" cy="14" r="3.58"/><circle cx="30.42" cy="14" r="3.58"/>
+		<rect x="9.6" y="19.33" width="5.91" height="13.21" rx="2.4"/><rect x="18.53" y="19.33" width="5.94" height="13.21" rx="2.4"/><rect x="27.49" y="19.33" width="5.95" height="13.21" rx="2.4"/>
+	</g>
+</svg>

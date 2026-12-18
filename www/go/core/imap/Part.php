@@ -3,11 +3,13 @@
 namespace go\core\imap;
 
 use go\core\data\Model;
+use go\core\http\Response;
 use go\core\mail\Util;
+use InvalidArgumentException;
 
 /**
  * Abstract Part class
- * 
+ *
  * Base class for a single and multipart of a MIME message
  *
  * @copyright (c) 2014, Intermesh BV http://www.intermesh.nl
@@ -18,183 +20,135 @@ abstract class Part extends Model {
 
 	/**
 	 * IMAP part number.
-	 * 
+	 *
 	 * eg. "1" in a single part or "1.1" in multipart messages
-	 * 
-	 * @var string 
 	 */
-	public $partNumber;
-	
+	public string $partNumber = "";
+
 	/**
-	 * Type of the part. 
-	 * 
+	 * Type of the part.
+	 *
 	 * eg. "text", "image", "multipart"
-	 * 
-	 * @var string 
 	 */
-	public $type = 'multipart';
-	
+	public string $type = 'multipart';
+
 	/**
 	 * Content ID
-	 * 
-	 * @var string 
 	 */
-	public $id;
-	
+	public ?string $id = null;
+
 	/**
 	 * Subtype
-	 * 
+	 *
 	 * eg. "plain", "html", "jpeg", "mixed"
-	 * 
-	 * @var string 
 	 */
-	public $subtype;
-	
+	public ?string $subtype = null;
+
 	/**
-	 * Array of extra parameters
-	 * 
-	 * @var array 
+	 * Extra parameters, eg. ['charset' => 'utf-8']
 	 */
-	public $params;
-	
-	
-	public $description;
-	
+	public ?array $params = null;
+
+	public ?string $description = null;
+
 	/**
 	 * Encoding type
-	 * 
+	 *
 	 * eg. base64 or quoted-printable
-	 * 
-	 * @var string 
 	 */
-	public $encoding;
-	
+	public ?string $encoding = null;
+
 	/**
 	 * Size in bytes
-	 * 
-	 * @var int 
 	 */
-	public $size;
-	
-	public $lines;
-	
-	public $md5;
-	
+	public ?int $size = null;
+
+	public ?string $lines = null;
+
+	public ?string $md5 = null;
+
 	/**
 	 * Disposition
-	 * 
-	 * eg.
-	 * 
-	 * ['attachment' => ['filename' => 'Doc.pdf']]
-	 * 
-	 * @var array 
+	 *
+	 * eg. ['attachment' => ['filename' => 'Doc.pdf']]
 	 */
-	public $disposition;
-	
-	public $language;
-	
-	public $location;
+	public ?array $disposition = null;
+
+	public string|array|null $language = null;
+
+	public ?string $location = null;
 
 	/**
 	 * The message this part belongs to
-	 * 
-	 * @var Message 
 	 */
-	public $message;
+	public Message $message;
 
 	/**
-	 * Increments the part number. 
-	 * 
-	 * eg. 1.1 becomes 1.2
-	 * 
-	 * @param string $partNumber
-	 * @param string
+	 * Increments the last number of a part number
+	 *
+	 * eg. 1.1 becomes 1.2 and "" becomes 1
 	 */
-	protected function incrementPartNumber($partNumber) {
-		if (!strstr($partNumber, '.')) {
-			$partNumber++;
-		} else {
-			$parts = explode('.', $partNumber);
-			$parts[(count($parts) - 1)] ++;
-			$partNumber = implode('.', $parts);
-		}
-		return (string) $partNumber;
+	protected function incrementPartNumber(string $partNumber): string {
+		$parts = explode('.', $partNumber);
+		$last = count($parts) - 1;
+		$parts[$last] = (string) ((int) $parts[$last] + 1);
+		return implode('.', $parts);
 	}
 
 	/**
 	 * Get the data of this part
-	 * 
-	 * @param boolean $peek Don't mark message as read
-	 * @param \go\core\imap\Streamer $streamer
-	 * @param string|boolean Returns boolean if streamer is given and operation was successful
+	 *
+	 * @param bool $peek Don't mark message as read
+	 * @return string|bool|null The data, true if a streamer is given, or null when the server returned no data
 	 */
-	public function getData($peek = true, Streamer|null $streamer = null) {
+	public function getData(bool $peek = true, ?Streamer $streamer = null): string|bool|null {
 		return $this->message->fetchPartData($this->partNumber, $peek, $streamer);
 	}
-	
+
 	/**
-	 * Get the filename
-	 * 
-	 * Uses the part name or content disposition
-	 * 
-	 * @return boolean
+	 * Get the filename from the content disposition or the name parameter
 	 */
-	public function getFilename(){
-		
-		if(isset($this->disposition) && is_array($this->disposition)){
+	public function getFilename(): ?string {
+
+		if (is_array($this->disposition)) {
 			$dispositionType = key($this->disposition);
-			
-			
-			if($dispositionType && !empty($this->disposition[$dispositionType]['filename'])){
-				$decoded = Util::mimeHeaderDecode($this->disposition[$dispositionType]['filename']);
-				return $decoded;
+
+			if ($dispositionType && !empty($this->disposition[$dispositionType]['filename'])) {
+				return Util::mimeHeaderDecode($this->disposition[$dispositionType]['filename']);
 			}
-		} 
-			
-		if(!empty($this->params['name'])){
+		}
+
+		if (!empty($this->params['name'])) {
 			return Util::mimeHeaderDecode($this->params['name']);
 		}
-//		We had mails that had content description
-//		else if(isset($this->description)){
-//			return $this->description.'.txt';
-//		}
-	
+
 		return null;
 	}
-	
-	public function getContentType() {
-		return $this->type.'/'.$this->subtype;
+
+	public function getContentType(): string {
+		return $this->type . '/' . $this->subtype;
 	}
-	
+
 	/**
-	 * Stream data to a file pointer
-	 * 
-	 * @param $filePointer If none is given the browser output will be used
+	 * Stream the decoded data to a file pointer
+	 *
+	 * @param resource|null $filePointer When none is given the data is sent to the browser with headers
 	 */
-	public function output($filePointer = null){
-		
-		
-		if(!isset($filePointer)){
-			
-			$sendHeaders = true;
-		
-			$filePointer = fopen("php://output",'w');
-		}else
-		{
-			$sendHeaders = false;
+	public function output($filePointer = null): void {
+		$sendHeaders = !isset($filePointer);
+		if ($sendHeaders) {
+			$filePointer = fopen("php://output", 'w');
 		}
-		
-		if(!is_resource($filePointer)){
-			throw new \InvalidArgumentException("Invalid file pointer given");
+
+		if (!is_resource($filePointer)) {
+			throw new InvalidArgumentException("Invalid file pointer given");
 		}
-		
-		if($sendHeaders){
-			header('Content-Type: '.$this->type.'/'.$this->subtype);
-			header('Content-Disposition: inline; filename='.$this->getFilename());
-		}		
-		
-		$streamer = new Streamer($filePointer, $this->encoding);
-		
-		$this->getData(true, $streamer);
+
+		if ($sendHeaders) {
+			header('Content-Type: ' . $this->getContentType());
+			header('Content-Disposition: ' . Response::contentDisposition('inline', (string) $this->getFilename()));
+		}
+
+		$this->getData(true, new Streamer($filePointer, $this->encoding));
 	}
 }

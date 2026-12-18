@@ -18,6 +18,7 @@ class MultifileController extends \GO\Base\Controller\AbstractJsonController {
 		if(isset($params['addFileStorageFilesById'])){
 			$files = json_decode($params['addFileStorageFilesById'],true);
 			foreach($files as $fileId){
+				$this->checkFile($fileId);
 				\GO\Site\Model\MultifileFile::addFromFileSelector($fileId, $params['model_id'], $params['field_id']);
 			}
 		}
@@ -35,6 +36,8 @@ class MultifileController extends \GO\Base\Controller\AbstractJsonController {
 		
 		$findParams = \GO\Base\Db\FindParams::newInstance()->select('t.*,mf.order,mf.model_id,mf.field_id');
 		$findParams->ignoreAcl();
+		// Folders inherit the ACL of their parent, so the ACL can't be joined. Only list the files the user may read.
+		$findParams->getCriteria()->addInCondition('id', $this->readableFileIds($params['model_id'], $params['field_id']));
 		$findParams->order('mf.order');
 		$findParams->joinModel(array(
 			'model' => 'GO\Site\Model\MultifileFile',
@@ -63,6 +66,39 @@ class MultifileController extends \GO\Base\Controller\AbstractJsonController {
 		echo $response;
 	}
 	
+	/**
+	 * The ids of the files of a multi file field that the user may read
+	 *
+	 * @return int[]
+	 */
+	private function readableFileIds($modelId, $fieldId): array
+	{
+		$ids = [0];
+		$stmt = \GO\Site\Model\MultifileFile::model()->findByAttributes(['model_id' => $modelId, 'field_id' => $fieldId]);
+		$files = \go\modules\community\files\service\FilesService::get();
+		foreach ($stmt as $multifileFile) {
+			try {
+				$ids[] = $files->getFile((int) $multifileFile->file_id)->id;
+			} catch (\go\core\exception\NotFound|\go\core\exception\Forbidden) {
+			}
+		}
+		return $ids;
+	}
+
+	/**
+	 * Only files the user may read can be added
+	 *
+	 * @throws \GO\Base\Exception\AccessDenied
+	 */
+	private function checkFile($fileId): void
+	{
+		try {
+			\go\modules\community\files\service\FilesService::get()->getFile((int) $fileId);
+		} catch (\go\core\exception\NotFound|\go\core\exception\Forbidden) {
+			throw new \GO\Base\Exception\AccessDenied();
+		}
+	}
+
 	public function getThumbURL($urlParams=array("lw"=>100, "ph"=>100, "zc"=>1)) {
 		
 		$urlParams['filemtime']=$this->mtime;
@@ -73,6 +109,8 @@ class MultifileController extends \GO\Base\Controller\AbstractJsonController {
 	
 	public function actionAdd($params){
 		
+		$this->checkFile($params['file_id'] ?? 0);
+
 		$model = new \GO\Site\Model\MultifileFile();
 		$model->setAttributes($params);
 		$model->save();

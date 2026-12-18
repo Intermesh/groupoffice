@@ -17,11 +17,6 @@ class ContactStore extends Store implements ISearchProvider {
 	public function DeleteMessage($folderid, $id, $contentParameters) {
 		ZLog::Write(LOGLEVEL_DEBUG, 'goContact->DeleteMessage('.$folderid.','.$id.')');
 
-		if(!go()->getAuthState()->getUser(['syncSettings'])->syncSettings->allowDeletes) {
-			ZLog::Write(LOGLEVEL_DEBUG, 'Deleting by sync is disabled in user settings');
-			throw new StatusException("Access denied", SYNC_ITEMOPERATIONSSTATUS_DL_ACCESSDENIED);
-		}
-
 		$contact = Contact::findById($id);
 		
 		if (!$contact) {
@@ -203,8 +198,7 @@ class ContactStore extends Store implements ISearchProvider {
 
 		$addressBooks = AddressBook::find()
 			->selectSingleValue('a.id')
-			->join("sync_addressbook_user", "u", "u.addressBookId = a.id")
-			->andWhere('u.userId', '=', go()->getAuthState()->getUserId())
+			->where('syncToDevice', '=', true)
 			->filter([
 				"permissionLevel" => Acl::LEVEL_READ
 			])->all();
@@ -217,7 +211,10 @@ class ContactStore extends Store implements ISearchProvider {
 		return $folders;
 	}
 
-	
+	public function getSinkEntityName(): ?string {
+		return 'Contact';
+	}
+
 	public function getNotification($folder = null) {
 
 		$stmt = Contact::find()

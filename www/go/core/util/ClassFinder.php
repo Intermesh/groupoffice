@@ -90,7 +90,7 @@ class ClassFinder {
 			$classesForNs = App::get()->getCache()->get('ns-classes-'.$namespace);
 
 			if(!isset($classesForNs)) {
-				$classesForNs = $this->folderToClassNames($folder, $namespace);
+				$classesForNs = $this->folderToClassNames($folder, $namespace, self::skippedNamespaces($namespace));
 				App::get()->getCache()->set('ns-classes-'.$namespace, $classesForNs);
 			}
 
@@ -220,7 +220,33 @@ class ClassFinder {
 		return strpos($data, 'sg_load') !== false;
 	}
 
-	private function folderToClassNames(Folder $folder, string $namespace): array
+	/**
+	 * The sub-namespaces of a module that can't be loaded because another module isn't available
+	 *
+	 * @see \go\core\Module::optionalNamespaces()
+	 * @param string $namespace The namespace of a module, like go\modules\community\notes
+	 * @return string[] Full namespaces
+	 */
+	private static function skippedNamespaces(string $namespace): array
+	{
+		$moduleCls = $namespace . '\\Module';
+		if (!preg_match('/^go\\\\modules\\\\\w+\\\\\w+$/', $namespace) || !class_exists($moduleCls) || !is_subclass_of($moduleCls, \go\core\Module::class)) {
+			return [];
+		}
+
+		$skipped = [];
+		foreach ($moduleCls::optionalNamespaces() as $subNamespace => $otherModuleCls) {
+			if (!class_exists($otherModuleCls) || !$otherModuleCls::get()->isAvailable()) {
+				$skipped[] = $namespace . '\\' . $subNamespace;
+			}
+		}
+		return $skipped;
+	}
+
+	/**
+	 * @param string[] $skipped Namespaces of sub folders that are skipped
+	 */
+	private function folderToClassNames(Folder $folder, string $namespace, array $skipped = []): array
 	{
 		$classes = [];
 		foreach ($folder->getFiles() as $file) {
@@ -254,8 +280,9 @@ class ClassFinder {
 		}
 
 		foreach ($folder->getFolders() as $folder) {
-			if($folder->getName() !== 'vendor' && substr($folder->getName(), 0, 1) != ".") {
-				$classes = array_merge($classes, $this->folderToClassNames($folder, $namespace . '\\' . $folder->getName()));
+			$subNamespace = $namespace . '\\' . $folder->getName();
+			if($folder->getName() !== 'vendor' && substr($folder->getName(), 0, 1) != "." && !in_array($subNamespace, $skipped)) {
+				$classes = array_merge($classes, $this->folderToClassNames($folder, $subNamespace, $skipped));
 			}
 		}
 

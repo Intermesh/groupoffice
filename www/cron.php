@@ -3,6 +3,9 @@
 /**
  * CRON script
  * Runs scheduled tasks for the system like garbage collection, sending of newsletters etc. *
+ *
+ * sudo -u www-data php ./cli.php core/System/runCron --module='something' --package='community' --name='GarbageCollection' --debug
+ *
  */
 use GO\Base\Cron\CronJob;
 use GO\Base\Db\FindCriteria;
@@ -21,8 +24,10 @@ require_once(__DIR__ . '/vendor/autoload.php');
 
 //The server manager calls cron via HTTP because it doesn't know the document root when running
 //multiple versions of GO.v It passes ?exec=1 to make it run on the command line.
+//Run it with the CLI binary of the PHP version that serves this request, which can differ from the default "php".
 if(!empty($_GET['exec'])) {
-    $cmd = __FILE__ . " " . App::findConfigFile() . " > /dev/null 2>/dev/null &";
+	$php = App::get()->getEnvironment()->getPhpCliBinary();
+	$cmd = ($php ? escapeshellarg($php) . " " : "") . escapeshellarg(__FILE__) . " " . escapeshellarg(App::findConfigFile()) . " > /dev/null 2>/dev/null &";
     //echo $cmd . "\n";
 	exec($cmd, $output, $result);
 	if($result !==  0) {
@@ -42,8 +47,10 @@ if(go()->getSettings()->databaseVersion != go()->getVersion()) {
     echo "Aborting CRON because an update is needed: " . go()->getSettings()->databaseVersion . " -> " . go()->getVersion() . "\n";
 	exit();
 }
+$date = new go\core\util\DateTime();
 
-GO::config()->save_setting('cron_last_run', time());
+go()->getSettings()->cronLastRun = $date;
+go()->getSettings()->save();
 
 $lock = new Lock("cron", false);
 
@@ -53,37 +60,5 @@ if(!$lock->lock()) {
 }
 
 
-//new framework
 CronJobSchedule::runNext();
-
-$date = new DateTime();
-
-//old framework
-require('GO.php');
-GO::session()->runAsRoot();
-
-/**
- * @return mixed
- * @throws Exception
- */
-function findNextCron(){
-	$currentTime = new DateTimeAlias("now", new DateTimeZone("UTC"));
-
-		$findParams = FindParams::newInstance()
-			->single()
-			->criteria(FindCriteria::newInstance()
-				->addCondition('nextrun', $currentTime->getTimestamp(),'<')
-				->addCondition('active',true)
-			);
-		
-		return CronJob::model()->find($findParams);
-}
-
-$jobAvailable = false;
-while($cronToHandle = findNextCron()){
-	$jobAvailable = true;
-	GO::debug('CRONJOB FOUND');
-	$cronToHandle->run();
-}
-
 

@@ -161,7 +161,8 @@ class ModuleCollection extends Model\ModelCollection{
 	public function __get($name) {
 		
 		if(!isset($this->_modules[$name])) {	
-			$model = $this->model->findSingleByAttribute('name', $name);
+			// The old module wins when a new module has the same name, like community/files and the files module
+			$model = $this->model->findSingleByAttributes(['name' => $name, 'package' => null]) ?: $this->model->findSingleByAttribute('name', $name);
 			
 			if($model && (!$model->isAvailable() || !$model->checkPermissionLevel(Acl::READ_PERMISSION))) {
 				$model = false;
@@ -233,7 +234,7 @@ class ModuleCollection extends Model\ModelCollection{
 			return $modules;
 		}
 		
-		$findParams = Db\FindParams::newInstance()->order("sort_order");
+		$findParams = Db\FindParams::newInstance();
 		
 		if($ignoreAcl)
 			$findParams->ignoreAcl ();
@@ -244,7 +245,8 @@ class ModuleCollection extends Model\ModelCollection{
 			if(static::isAllowed($module->name, $module->package) && $module->isAvailable())
 				$modules[] = $module;
 		}
-		if(empty(go()->getSettings()->license) || License::isValid()) {
+		// The license class can't be loaded without a loader
+		if(empty(go()->getSettings()->license) || (go()->getEnvironment()->hasIoncube() && License::isValid())) {
 			\GO::cache()->set($cacheKey, $modules);
 		}
 		

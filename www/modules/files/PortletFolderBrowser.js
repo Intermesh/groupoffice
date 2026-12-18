@@ -1,13 +1,11 @@
 GO.mainLayout.onReady(function(){
-	if(go.Modules.isAvailable("legacy", "summary") && go.Modules.isAvailable("legacy", "files"))
-	{
+	if(go.Modules.isAvailable("legacy", "summary") && go.Modules.isAvailable("legacy", "files") && go.Modules.get("legacy", "files").mayAccessMainPanel) {
 		GO.summary.portlets['portlet-folder-browser']={
 			multiple:true,
 			settings:{
 				folderId:0,
 				folderPath:''
 			},
-//			folderBrowserTabPanel:folderBrowserTabPanel,
 			portletType: 'portlet-folder-browser',
 			title: t("Show folder", "files"),
 			layout:'fit',

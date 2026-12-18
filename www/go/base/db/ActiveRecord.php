@@ -52,6 +52,7 @@ use go\core\model\Acl;
 use go\core\model\Alert;
 use go\core\model\Link;
 use go\core\model\Module;
+use go\modules\community\files\service\FilesService;
 use go\core\model\User;
 use go\core\orm\exception\SaveException;
 use go\core\orm\SearchableTrait;
@@ -210,10 +211,8 @@ abstract class ActiveRecord extends \GO\Base\Model{
 	 */
 	protected function deleteFilesFolder(): void
 	{
-		if ($this->hasFiles() && $this->files_folder_id > 0 && GO::modules()->isInstalled('files')) {
-			$folder = \GO\Files\Model\Folder::model()->findByPk($this->files_folder_id, false, true);
-			if ($folder)
-				$folder->delete(true);
+		if ($this->hasFiles() && $this->files_folder_id > 0 && FilesService::isAvailable()) {
+			FilesService::system()->deleteFolders([$this->files_folder_id]);
 		}
 	}
 
@@ -1398,6 +1397,10 @@ abstract class ActiveRecord extends \GO\Base\Model{
 
 		$joins = "";
 		if (!empty($params['linkModel'])) { //passed in case of a MANY_MANY relation query
+			// only a model class may be created here, never any class
+			if(!is_string($params['linkModel']) || !is_subclass_of($params['linkModel'], self::class)) {
+				throw new \Exception("Invalid linkModel");
+			}
       $linkModel = new $params['linkModel'];
       $primaryKeys = $linkModel->primaryKey();
 
@@ -2267,7 +2270,7 @@ abstract class ActiveRecord extends \GO\Base\Model{
 					if(preg_match('/[a-z]+/i', $value)){
 						return $value;
 					}else{
-						return trim(preg_replace('/[\s-_\(\)]+/','', $value));
+						return trim(preg_replace('/[\s_()-]+/','', $value));
 					}
 					break;
 				case 'boolean':
@@ -3198,10 +3201,9 @@ abstract class ActiveRecord extends \GO\Base\Model{
 			}
 
 
-			if ($this->hasFiles() && GO::modules()->isInstalled('files')) {
+			if ($this->hasFiles() && FilesService::isAvailable()) {
 				//ACL must be generated here.
-				$fc = new \GO\Files\Controller\FolderController();
-				$this->files_folder_id = $fc->checkModelFolder($this);
+				FilesService::system()->checkEntityFolder($this);
 			}
 
 			if(!$this->beforeSave()){
@@ -3261,9 +3263,7 @@ abstract class ActiveRecord extends \GO\Base\Model{
 	
 	protected function checkModelFolder() {
 		//ACL must be generated here.
-		$fc = new \GO\Files\Controller\FolderController();
-		$this->files_folder_id = $fc->checkModelFolder($this);
-
+		FilesService::system()->checkEntityFolder($this);
 	}
 
 	/**
@@ -3529,7 +3529,7 @@ abstract class ActiveRecord extends \GO\Base\Model{
 		$acl->ownedBy=$user_id;
 		$acl->entityTypeId = $this->entityType()->getId();
 		$acl->entityId = $this->id;
-		if(!$acl->save()) {
+		if(!$acl->save()) { // nosemgrep: go-setter-persists -- legacy ActiveRecord, not set through JMAP
 			throw new \Exception("Could not save ACL: ".var_export($this->getValidationErrors(), true));
 		}
 
@@ -3620,7 +3620,8 @@ abstract class ActiveRecord extends \GO\Base\Model{
 	 *
 	 * @return boolean
 	 */
-	public function cacheSearchRecord(){
+	public function cacheSearchRecord(): bool
+	{
 
 		//don't do this on datbase checks.
 		if(!self::$updateSearch)
@@ -3656,6 +3657,20 @@ abstract class ActiveRecord extends \GO\Base\Model{
 		
 		$search->entityId = $this->id;
 		$search->setAclId(!empty($attr['aclId']) ? $attr['aclId'] : $this->findAclId());
+
+		// The search record is always saved because links depend on it. Excluded entities just don't get keywords.
+		if(\go\core\model\Search::isExcluded(static::entityType())) {
+			$isNew = $search->isNew();
+			$search->rebuild = false;
+			$search->cutPropertiesToColumnLength();
+			if(!$search->save()) {
+				throw new SaveException($search);
+			}
+			if(!$isNew) {
+				go()->getDbConnection()->delete('core_search_word', ['searchId' => $search->id])->execute();
+			}
+			return true;
+		}
 
 		$keywords = $this->getSearchCacheKeywords($this->localizedName.','.implode(',', $attr));
 		$keywords = array_filter($keywords, function($word) {
@@ -4638,10 +4653,9 @@ abstract class ActiveRecord extends \GO\Base\Model{
 
 		$this->checkAcl(false);
 
-		if ( $this->hasFiles() && GO::modules()->isInstalled('files')) {
+		if ( $this->hasFiles() && FilesService::isAvailable()) {
 			//ACL must be generated here.
-			$fc = new \GO\Files\Controller\FolderController();
-			$this->files_folder_id = $fc->checkModelFolder($this);
+			FilesService::system()->checkEntityFolder($this, true);
 		}
 
 
@@ -5207,16 +5221,20 @@ abstract class ActiveRecord extends \GO\Base\Model{
 	}
 
 	private function _copyFiles(ActiveRecord $sourceModel) {
-		if (!$this->hasFiles()) {
+		if (!$this->hasFiles() || empty($sourceModel->files_folder_id) || !FilesService::isAvailable()) {
 			return false;
 		}
 
-		$sourceFolder = \GO\Files\Model\Folder::model()->findByPk($sourceModel->files_folder_id);
-		if (!$sourceFolder) {
+		// The user must be able to read the files of the original. Without a user, like in a CLI script, the server copies.
+		$files = go()->getUserId() ? FilesService::get() : FilesService::system();
+		try {
+			$files->getFolder((int) $sourceModel->files_folder_id);
+		} catch (\go\core\exception\NotFound) {
 			return false;
 		}
 
-		$this->filesFolder->copyContentsFrom($sourceFolder);
+		$folder = FilesService::system()->entityFolder($this);
+		$files->copyContents((int) $sourceModel->files_folder_id, $folder->id);
 	}
 
 	private function _moveComments(ActiveRecord $sourceModel){
@@ -5240,14 +5258,19 @@ abstract class ActiveRecord extends \GO\Base\Model{
 	}
 
 	private function _moveFiles(ActiveRecord $sourceModel){
-		if(!$this->hasFiles())
+		if(!$this->hasFiles() || empty($sourceModel->files_folder_id) || !FilesService::isAvailable())
 			return false;
 
-		$sourceFolder = \GO\Files\Model\Folder::model()->findByPk($sourceModel->files_folder_id);
-		if(!$sourceFolder)
+		// The merge checked the permissions on the models
+		$files = FilesService::system();
+		try {
+			$files->getFolder((int) $sourceModel->files_folder_id);
+		} catch (\go\core\exception\NotFound) {
 			return false;
+		}
 
-		$this->filesFolder->moveContentsFrom($sourceFolder);
+		$folder = $files->entityFolder($this);
+		$files->moveContents((int) $sourceModel->files_folder_id, $folder->id);
 	}
 
 	/**
@@ -5369,8 +5392,7 @@ abstract class ActiveRecord extends \GO\Base\Model{
 
 		$alert->triggerAt = $triggerAt;
 		$alert->userId = $userId ?? go()->getAuthState()->getUserId();
-		$alert->entityId =  $this->id;
-		$alert->setEntity(static::entityType()->getName());
+		$alert->setEntity($this);
 		$alert->tag = $tag;
 
 		return $alert;

@@ -45,6 +45,41 @@ class Instance extends Controller {
 	}
 
 	/**
+	 * Replaces an instance with a new installation. All its data is removed! Use --demo to generate the demo data
+	 * after the installation. --demo also disables the pwned module, so visitors don't have to change the demo
+	 * passwords. The license key, URL, language and e-mail address of the administrator are kept.
+	 *
+	 * Reset the online demo every night with a cron job for www-data on the server manager:
+	 *
+	 * ```
+	 * 0 4 * * * php /usr/share/groupoffice/cli.php community/multi_instance/Instance/reset --name=demo.example.com --demo --confirm=demo.example.com
+	 * ```
+	 *
+	 * @param array $params name, confirm (the name again), demo
+	 * @throws NotFound
+	 * @throws \Exception
+	 */
+	public function reset(array $params): void
+	{
+		$params = $this->checkParams($params, ['name', 'confirm', 'demo' => false]);
+
+		if ($params['confirm'] !== $params['name']) {
+			throw new \InvalidArgumentException("Pass the hostname again with --confirm=" . $params['name'] . " to remove all its data");
+		}
+
+		$instance = \go\modules\community\multi_instance\model\Instance::find()->where('hostname', '=', $params['name'])->single();
+		if (!$instance) {
+			throw new NotFound("Instance " . $params['name'] . " wasn't found");
+		}
+
+		$demo = filter_var($params['demo'], FILTER_VALIDATE_BOOLEAN);
+
+		echo "Resetting " . $instance->hostname . "\n";
+		$instance->reset($demo);
+		echo $instance->hostname . " is reset" . ($demo ? " with demo data" : "") . "\n";
+	}
+
+	/**
 	 * docker compose exec --user www-data groupoffice php ./www/cli.php community/multi_instance/Instance/allowModuleForAll --package=community --name=pwned
 	 *
 	 * @param array $params

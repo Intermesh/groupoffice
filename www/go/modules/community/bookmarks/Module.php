@@ -34,6 +34,20 @@ class Module extends core\Module {
 	}
 
 	/**
+	 * mayManage only allows changing the module settings and permissions. mayChangeCategories allows creating
+	 * categories. Only add new rights at the end.
+	 *
+	 * @return string[]
+	 */
+	protected function rights(): array
+	{
+		return [
+			'mayManage',
+			'mayChangeCategories',
+		];
+	}
+
+	/**
 	 * Default sort order when installing. If null it will be auto generated.
 	 * @return int|null
 	 */
@@ -59,19 +73,10 @@ class Module extends core\Module {
 		$category->setAcl([Group::ID_INTERNAL => Acl::LEVEL_READ]);
 		$category->save();
 
-
 		$bookmark = new Bookmark();
 		$bookmark->categoryId =$category->id;
-		$bookmark->name='Group-Office';
+		$bookmark->name='GroupOffice';
 		$bookmark->content='https://www.group-office.com';
-		$bookmark->loadMetaData();
-		$bookmark->save();
-
-
-		$bookmark = new Bookmark();
-		$bookmark->categoryId =$category->id;
-		$bookmark->name='Intermesh';
-		$bookmark->content='https://www.intermesh.nl';
 		$bookmark->loadMetaData();
 		$bookmark->save();
 
@@ -79,5 +84,8 @@ class Module extends core\Module {
 
 	}
 
-
+	public function getDocumentationURL(): ?string
+	{
+		return "https://www.group-office.com/docs/latest/using/bookmarks.html";
+	}
 }

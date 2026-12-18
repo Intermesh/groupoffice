@@ -1,0 +1,177 @@
+<?php
+namespace go\modules\business\registration\model;
+
+use go\core\auth\TemporaryState;
+use go\core\db\Query;
+use go\core\model\Acl;
+use go\core\model\User;
+use go\modules\business\business\model\Activity;
+use go\modules\business\ModuleRightsTrait;
+use go\modules\business\ModuleTablesTrait;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
+
+require_once __DIR__ . '/../../fixtures/ModuleTablesTrait.php';
+require_once __DIR__ . '/../../fixtures/ModuleRightsTrait.php';
+
+/**
+ * Only administrators and users with the "mayManageRegistrations" right may see and change the registrations of every
+ * employee. The "mayManage" right only allows changing the module settings and permissions.
+ */
+class RegistrationTest extends TestCase
+{
+	use ModuleTablesTrait;
+	use ModuleRightsTrait;
+
+	private static User $user;
+	private static int $leaveActivityId;
+	private $authState;
+
+	public static function setUpBeforeClass(): void
+	{
+		$authState = go()->getAuthState();
+		go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
+		$path = go()->getEnvironment()->getInstallPath() . '/go/modules/business/';
+		try {
+			self::installModuleTables('business', 'business', $path . 'business/install/install.sql');
+			self::installModuleTables('business', 'registration', $path . 'registration/install/install.sql');
+
+			go()->getDbConnection()->insert('business_activity', ['type' => Activity::TYPE_LEAVE, 'code' => 'TESTLEAVE', 'name' => 'Test leave', 'units' => 1])->execute();
+			self::$leaveActivityId = (int) go()->getDbConnection()->getPDO()->lastInsertId();
+
+			$name = uniqid('regmodeluser');
+			self::$user = new User();
+			self::$user->setValues([
+				'username' => $name,
+				'displayName' => $name,
+				'email' => $name . '@example.com',
+				'password' => 'Pa55word!!xyz'
+			]);
+			if (!self::$user->save()) {
+				throw new \Exception(self::$user->getValidationErrorsAsString());
+			}
+		} catch (\Throwable $e) {
+			// PHPUnit doesn't call tearDownAfterClass() when this fails, and the module tables would stay behind
+			self::cleanUp();
+			go()->setAuthState($authState);
+			throw $e;
+		}
+		go()->setAuthState($authState);
+	}
+
+	public static function tearDownAfterClass(): void
+	{
+		$authState = go()->getAuthState();
+		go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
+		self::cleanUp();
+		go()->setAuthState($authState);
+	}
+
+	private static function cleanUp(): void
+	{
+		if (isset(self::$user->id)) {
+			self::revokeModuleRights('business', 'registration', self::$user);
+			User::delete(['id' => self::$user->id]);
+		}
+		if (isset(self::$leaveActivityId)) {
+			go()->getDbConnection()->delete('business_activity', ['id' => self::$leaveActivityId])->execute();
+		}
+		self::uninstallModuleTables();
+	}
+
+	protected function setUp(): void
+	{
+		$this->authState = go()->getAuthState();
+	}
+
+	protected function tearDown(): void
+	{
+		go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
+		self::revokeModuleRights('business', 'registration', self::$user);
+		go()->setAuthState($this->authState);
+	}
+
+	/**
+	 * @return array [rights, may manage all registrations]
+	 */
+	public static function rights(): array
+	{
+		return [
+			'module access only' => [[], false],
+			'mayManage only' => [['mayManage'], false],
+			'mayManageRegistrations' => [['mayManageRegistrations'], true],
+		];
+	}
+
+	#[DataProvider('rights')]
+	public function testRegistrationsOfAllEmployees(array $rights, bool $allowed): void
+	{
+		self::grantModuleRights('business', 'registration', self::$user, $rights);
+
+		$query = (new Query())->from('business_registration_registration', 'r');
+		Registration::applyEmployeeAcl($query, 'r.employeeId', self::$user->id);
+
+		$this->assertSame($allowed, Registration::mayManageAll(self::$user->id));
+		$this->assertSame($allowed, empty($query->getWhere()), "Only with the right all registrations may be read");
+	}
+
+	#[DataProvider('rights')]
+	public function testCreateForOtherEmployee(array $rights, bool $allowed): void
+	{
+		self::grantModuleRights('business', 'registration', self::$user, $rights);
+		go()->setAuthState(new TemporaryState(self::$user->id));
+
+		$registration = new Registration();
+		$registration->employeeId = (string) User::ID_SUPER_ADMIN;
+		$registration->activityId = (string) self::$leaveActivityId;
+
+		$this->assertSame($allowed, $registration->hasPermissionLevel(Acl::LEVEL_CREATE));
+	}
+
+	/**
+	 * Employees may always request leave for themselves
+	 */
+	public function testCreateForSelf(): void
+	{
+		self::grantModuleRights('business', 'registration', self::$user, []);
+		go()->setAuthState(new TemporaryState(self::$user->id));
+
+		$registration = new Registration();
+		$registration->employeeId = (string) self::$user->id;
+		$registration->activityId = (string) self::$leaveActivityId;
+
+		$this->assertTrue($registration->hasPermissionLevel(Acl::LEVEL_CREATE));
+	}
+
+	/**
+	 * Approving a registration of another employee is an update, so it needs the "mayManageRegistrations" right. The
+	 * denied case can't be tested here: it checks the "employee" relation of the user, which is only added when the
+	 * business module is loaded. {@see testRegistrationsOfAllEmployees()} covers the right check itself.
+	 */
+	public function testApproveRegistrationOfOtherEmployee(): void
+	{
+		self::grantModuleRights('business', 'registration', self::$user, ['mayManageRegistrations']);
+
+		go()->getDbConnection()->insert('business_registration_registration', [
+			'employeeId' => User::ID_SUPER_ADMIN,
+			'activityId' => self::$leaveActivityId,
+			'status' => Registration::STATUS_OPEN,
+			'startDate' => '2024-01-01',
+			'endDate' => '2024-01-01',
+			'bookedMinutes' => 60,
+			'hourlyCosts' => 0,
+			'hourlyRevenue' => 0,
+			'modifiedAt' => '2024-01-01 00:00:00',
+			'comment' => ''
+		])->execute();
+		$id = (int) go()->getDbConnection()->getPDO()->lastInsertId();
+
+		try {
+			go()->setAuthState(new TemporaryState(self::$user->id));
+			$registration = Registration::findById($id);
+			$this->assertSame(Acl::LEVEL_MANAGE, $registration->getPermissionLevel());
+		} finally {
+			go()->getDbConnection()->delete('business_registration_registration', ['id' => $id])->execute();
+		}
+	}
+}

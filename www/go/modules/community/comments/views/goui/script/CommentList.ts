@@ -3,23 +3,32 @@ import {
 	btn,
 	comp,
 	Component,
+	ComponentEventMap,
 	datasourcestore,
 	DataSourceStore,
 	Format,
 	menu,
-	Notifier, QuoteStripper, Store, StoreComponent, StoreEventMap,
-	StoreRecord,
-	t,
-	win, Window
+	Notifier,
+	QuoteStripper,
+	StoreComponent,
+	StoreEventMap,
+	t, tbar,
+	Window
 } from "@intermesh/goui";
-import {AclLevel, client, entities, Image, img, principalDS} from "@intermesh/groupoffice-core";
+import {AclLevel, client, entities, Image, img, principalDS, viewFile} from "@intermesh/groupoffice-core";
 import {CommentDialog} from "./CommentDialog.js";
+import {formatCommentDay} from "./Format.js";
 import {commentDS, commentLabelDS} from "./Index.js";
+import {fixTextContrast} from "./TextContrast.js";
 
-class CommentList extends Component implements StoreComponent {
+
+export interface CommentListEventMap extends ComponentEventMap {
+	listready: {}
+}
+
+class CommentList extends Component<CommentListEventMap> implements StoreComponent {
 	public store: DataSourceStore
 	public scroller: Component
-
 
 	public stripQuotes = false;
 
@@ -29,20 +38,17 @@ class CommentList extends Component implements StoreComponent {
 		this.store = datasourcestore({
 			dataSource: commentDS,
 			sort: [{property: "date", isAscending: true}],
-
-			queryParams: {
-				limit: 0,
-				filter: {
+			filters: {
+				permissions: {
 					permissionLevel: AclLevel.READ
 				}
+			},
+			queryParams: {
+				limit: 0
 			},
 			relations: {
 				creator: {
 					path: "createdBy",
-					dataSource: principalDS
-				},
-				modifier: {
-					path: "modifiedBy",
 					dataSource: principalDS
 				},
 				labelEntities: {
@@ -55,6 +61,8 @@ class CommentList extends Component implements StoreComponent {
 
 		this.store.bindComponent(this);
 
+		this.cls = "comments-list";
+
 		this.scroller = comp({
 			flex: 1,
 			cls: "scroll"
@@ -62,21 +70,25 @@ class CommentList extends Component implements StoreComponent {
 
 		this.on("render", () => {
 			this.scroller.style = {maxHeight: (document.body.offsetHeight * 0.7) + "px"};
-		})
+		});
+
+		// The comments may have loaded before the list was in the document
+		this.on("attach", () => {
+			this.fixTextContrast();
+		});
 
 		this.items.add(this.scroller);
 	}
 
 
-	public onStoreLoadException(ev:StoreEventMap['loadexception']) {
+	public onStoreLoadException(ev: StoreEventMap['loadexception']) {
 		void Window.error(ev.reason);
 		this.unmask();
 	}
 
 
-	public onBeforeStoreLoad(ev:StoreEventMap['beforeload']) {
+	public onBeforeStoreLoad(ev: StoreEventMap['beforeload']) {
 		this.mask();
-		this.scroller.items.clear();
 	}
 
 	public onStoreLoad() {
@@ -86,16 +98,15 @@ class CommentList extends Component implements StoreComponent {
 
 		const records = this.store.all();
 
+		const cmps: Component[] = []
+
 		records.forEach((comment) => {
-			let currentDate = Format.date(comment.date);
+			let currentDate = formatCommentDay(comment.date);
 
 			if (!lastDate || currentDate !== lastDate) {
-				this.scroller.items.add(comp({
+				cmps.push(comp({
 					tagName: "h5",
-					style: {
-						textAlign: "center",
-						padding: "0.8rem 0"
-					},
+					cls: "comment-day",
 					text: currentDate
 				}))
 
@@ -109,8 +120,8 @@ class CommentList extends Component implements StoreComponent {
 			}
 
 			const avatarCnt = comp({
-					cls: "go-detail-view-avatar",
 					itemId: "avatar-container",
+					cls: "comment-avatar",
 					listeners: {
 						render: ({target}) => {
 							target.el.onclick = () => {
@@ -127,31 +138,18 @@ class CommentList extends Component implements StoreComponent {
 				comment.creator.avatarId ?
 					img({
 						cls: "goui-avatar",
-						style: {cursor: "pointer"},
 						blobId: comment.creator.avatarId
 					}) :
 					avatar({
-						style: {cursor: "pointer"},
 						displayName: comment.creator.name
 					})
 			);
 
 			let writtenByUser = (client.user.id == comment.creator.id);
+			// The writer and admins, and for a draft everyone who may change the item, may edit, delete and send it
+			const mayChange = comment.permissionLevel >= AclLevel.DELETE;
 
-			let commentTitle = t("{author} wrote at {date}")
-				.replace("{author}", comment.creator.name)
-				.replace("{date}", Format.dateTime(comment.createdAt));
 
-			if (comment.createdAt != comment.modifiedAt) {
-				commentTitle += "\n" + t("Edited by {author} at {date}")
-					.replace("{author}", comment.modifier.name)
-					.replace("{date}", Format.dateTime(comment.modifiedAt));
-			}
-
-			if (comment.createdAt != comment.date) {
-				commentTitle += "\n" + t("The date was changed to {date}")
-					.replace("{date}", Format.dateTime(comment.date));
-			}
 
 			let body: string, quote: string = "";
 			if (this.stripQuotes) {
@@ -166,55 +164,22 @@ class CommentList extends Component implements StoreComponent {
 
 			const commentComp = comp({
 				flex: 1,
-				cls: "comment-comment normalize",
+				cls: "comment-comment normalize" + (comment.section === "draft" ? " draft" : ""),
 				style: {
 					backgroundColor: writtenByUser ? "var(--fg-main-tp)" : "var(--bg-mid)"
 				},
-				title: commentTitle,
 				html: body,
 				listeners: {
 					beforerender: ({target}) => {
 						imgPromises.push(Image.replaceImages(target.el));
 
 						// Enlarge images when clicked in window
-						target.el.addEventListener("click", (e) => {
-							if (e.target && (e.target as HTMLElement).tagName == "IMG") {
-								const img = e.target as HTMLImageElement
-
-								const imageWin = win({
-										width: window.innerWidth - 50,
-										height: window.innerHeight - 50,
-										maximized: false,
-										maximizable: true,
-										modal: true,
-										title: img.alt ?? "Image",
-									},
-									comp({
-										flex: 1,
-										itemId: "img-cont",
-
-										style: {
-											alignItems: "center",
-											justifyContent: "center"
-										},
-										listeners: {
-											beforerender: ({target}) => {
-												const i = img.cloneNode() as HTMLImageElement;
-												i.style.height = "100%";
-												i.style.width = "100%";
-												i.style.objectFit = "contain";
-												target.el.appendChild(i);
-											}
-										}
-									})
-								);
-
-								imageWin.show();
-
-							}
-						});
+						Image.enableZoom(target.el);
 					},
 					render: ({target}) => {
+
+						this.makeLinksExternal(target.el);
+
 						target.el.addEventListener("contextmenu", ev => {
 							ev.preventDefault();
 
@@ -224,9 +189,9 @@ class CommentList extends Component implements StoreComponent {
 								btn({
 									icon: "edit",
 									text: t("Edit"),
-									disabled: client.user.isAdmin ? false : !writtenByUser,
+									disabled: !mayChange,
 									handler: () => {
-										if (client.user.isAdmin || writtenByUser) {
+										if (mayChange) {
 											const commentDlg = new CommentDialog();
 											void commentDlg.load(comment.id);
 											commentDlg.show();
@@ -236,9 +201,9 @@ class CommentList extends Component implements StoreComponent {
 								btn({
 									icon: "delete",
 									text: t("Delete"),
-									disabled: client.user.isAdmin ? false : !writtenByUser,
+									disabled: !mayChange,
 									handler: () => {
-										if (client.user.isAdmin || writtenByUser) {
+										if (mayChange) {
 											commentDS.confirmDestroy([comment.id]);
 										}
 									}
@@ -251,19 +216,41 @@ class CommentList extends Component implements StoreComponent {
 				}
 			});
 
+
 			if (quote) {
 				commentComp.items.add(
 					btn({
-						cls: "raised",
+						cls: "outlined",
 						text: t("More"),
 						handler: (btn) => {
 							commentComp.html = comment.text;
-
+							this.makeLinksExternal(commentComp.el);
+							fixTextContrast(commentComp.el);
 							Image.replaceImages(commentComp.el);
 							btn.remove();
 						}
 					})
 				);
+			}
+
+			if (comment.section === "private") {
+				commentComp.items.add(comp({
+					tagName: "i",
+					cls: "goui icon comment-mail-status private",
+					title: t("Private")
+				}));
+			} else if (comment.section === "draft") {
+				commentComp.items.add(comp({
+					tagName: "i",
+					cls: "goui icon comment-mail-status draft",
+					title: t("Draft")
+				}));
+			} else if (comment.mailStatus) {
+				const mimeTypeCmp = comp({
+					tagName: "i",
+					cls: "goui icon comment-mail-status "+comment.mailStatus, title: comment.mailStatus
+				})
+				commentComp.items.add(mimeTypeCmp);
 			}
 
 			const labels = comp({
@@ -284,7 +271,7 @@ class CommentList extends Component implements StoreComponent {
 
 
 			const attachments = comp({
-				cls: "vbox"
+				cls: "vbox comment-attachments"
 			});
 
 			comment.attachments.forEach((a: any) => {
@@ -297,7 +284,7 @@ class CommentList extends Component implements StoreComponent {
 							icon: "description",
 							text: a.name,
 							handler: () => {
-								window.open("api/download.php?blob=" + a.blobId + "&inline=1", "_blank");
+								viewFile(client.downloadUrl(a.blobId) + "&inline=1", a.name);
 							}
 						}),
 						btn({
@@ -315,20 +302,62 @@ class CommentList extends Component implements StoreComponent {
 			commentComp.items.add(labels);
 			commentComp.items.add(attachments);
 
+			// The day is in the header above
+			commentComp.items.add(comp({tagName: "span", cls: "comment-time", text: Format.time(comment.date)}));
+
+			if (comment.section === "draft") {
+				commentComp.items.add(
+					tbar({cls: "comment-actions", overflowMenu: true},
+						// Posting the draft sends it, like a reply to the customer of a support ticket
+						comp({cls: "comment-draft-label", text: t("Draft")}),
+						btn({
+							icon: "edit",
+							text: t("Edit"),
+							disabled: !mayChange,
+							handler: () => {
+								const commentDlg = new CommentDialog();
+								void commentDlg.load(comment.id);
+								commentDlg.show();
+							}
+						}),
+						btn({
+							icon: "delete",
+							text: t("Delete"),
+							disabled: !mayChange,
+							handler: () => {
+								commentDS.confirmDestroy([comment.id]);
+							}
+						}),
+						'->',
+						btn({
+							cls: "filled primary",
+							icon: "send",
+							text: t("Send"),
+							disabled: !mayChange,
+							handler: async () => {
+								if (await Window.confirm(t("Send this draft?"))) {
+									commentDS.update(comment.id, {section: null}).catch((err) => {
+										void Window.error(err);
+									});
+								}
+							}
+						})
+					)
+				);
+			}
+
 			const triangle = comp({
-				title: commentTitle,
 				cls: writtenByUser ? "comment-triangle comment-triangle-right" : "comment-triangle comment-triangle-left"
 			})
 
 			const avatarComp = comp({
-					cls: "hbox",
-					width: 70
+					cls: "hbox comment-avatar-column"
 				},
 				writtenByUser ? triangle : avatarCnt,
 				writtenByUser ? avatarCnt : triangle,
 			);
 
-			this.scroller.items.add(
+			cmps.push(
 				comp({
 						cls: "hbox",
 						style: {
@@ -345,17 +374,42 @@ class CommentList extends Component implements StoreComponent {
 			);
 		});
 
+		this.scroller.items.replace(...cmps);
+		this.fixTextContrast();
 
-		this.scroller.el.scrollTop = this.scroller.el.scrollHeight;
-
-		this.unmask();
+		Promise.all(imgPromises).then(() => {
+			this.scroller.el.scrollTop = this.scroller.el.scrollHeight;
+			this.unmask();
+			this.fire("listready", {});
+		});
 
 	}
 
-	public onRecordRemove(ev:StoreEventMap<any>['remove']) {
+	/**
+	 * Makes the text of mails readable that has a fixed colour, like black on the dark background of the dark theme
+	 */
+	private fixTextContrast() {
+		this.scroller.el.querySelectorAll<HTMLElement>(".comment-comment").forEach(fixTextContrast);
 	}
 
-	public onRecordAdd(ev:any) {
+	private makeLinksExternal(el: HTMLElement) {
+		const allLinks = el.querySelectorAll('a');
+
+		allLinks.forEach(link => {
+			const href = link.getAttribute('href');
+			// Skip links without href, mailto:, tel:, etc.
+			if (!href || href.startsWith('mailto:') || href.startsWith('tel:')) return;
+
+			link.target = "_blank";
+			link.rel = "noopener noreferrer";
+
+		});
+	}
+
+	public onRecordRemove(ev: StoreEventMap<any>['remove']) {
+	}
+
+	public onRecordAdd(ev: any) {
 	}
 }
 

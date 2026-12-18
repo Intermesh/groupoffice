@@ -119,3 +119,31 @@ $updates['202106101432'][] = "alter table sync_tasklist_user
 
 $updates['202205191157'][] = "alter table sync_settings
     add allowDeletes boolean default false null;";
+
+
+// Empty by reason: the address book copies this table at 202612081300, so it is dropped at 202612151400.
+// Keep the entry, the module version counts the queries.
+$updates['202610291332'][] = "";
+
+$updates['202610291332'][] = "drop table sync_calendar_user;";
+
+$updates['202610291332'][] = "drop table sync_devices;";
+
+$updates['202610291332'][] = "drop table sync_note_categories_user;";
+
+$updates['202610291332'][] = "drop table sync_tasklist_user;";
+
+$updates['202610291332'][] = "drop table sync_user_note_book;";
+
+// The column was left out of install.sql, so installations made since then don't have it
+$updates['202611201600'][] = function() {
+	if(!\go\core\db\Utils::columnExists("sync_settings", "allowDeletes")) {
+		go()->getDbConnection()->exec("alter table sync_settings add allowDeletes boolean default false null;");
+	}
+};
+
+// After the address book copied it to addressbook_addressbook_user at 202612081300
+$updates['202612151400'][] = "drop table if exists sync_addressbook_user;";
+
+// Devices may always delete items, the permissions of the items still apply
+$updates['202612151700'][] = "alter table sync_settings drop column allowDeletes;";

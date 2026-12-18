@@ -6,6 +6,7 @@ namespace GO\Email\Model;
 use GO\Base\Fs\File;
 use go\core\ErrorHandler;
 use GO\Base\Util\StringHelper;
+use go\modules\community\files\service\FilesService;
 
 class SavedMessage extends ComposerMessage
 {
@@ -60,6 +61,83 @@ class SavedMessage extends ComposerMessage
 		$mimeData = $file->contents();
 		
 		return $this->createFromMimeData($mimeData, $preserveHtmlStyle);
+	}
+
+	/**
+	 * Reads a MIME file that the client asked for and creates a SavedMessage model from it.
+	 *
+	 * A file in the file storage must be either a file in the files module or a linked e-mail (savemailas module, stored
+	 * in file_storage_path/email) that the current user may read. A temporary file is always in the current user's own
+	 * temporary folder, because \GO::config()->tmpdir is that folder.
+	 *
+	 * Use {@see createFromMimeFile()} for paths that don't come from the client.
+	 *
+	 * @param mixed $path Relative path from file_storage_path or tmpdir where the MIME file is stored
+	 * @param bool $isTempFile Indicates if path it relative from tmpdir or file_storage_path
+	 * @param bool $preserveHtmlStyle
+	 * @return SavedMessage|null
+	 * @throws \GO\Base\Exception\AccessDenied
+	 */
+	public function createFromReadableMimeFile($path, bool $isTempFile = false, bool $preserveHtmlStyle = true): ?SavedMessage
+	{
+		if(!is_string($path) || $path === '') {
+			throw new \GO\Base\Exception\AccessDenied();
+		}
+
+		if(!$isTempFile) {
+			$mimeData = $this->readableFilesModuleContents($path);
+			if ($mimeData !== null) {
+				return $this->createFromMimeData($mimeData, $preserveHtmlStyle);
+			}
+			$path = $this->findReadableLinkedEmailPath($path);
+			(new \GO\Base\Fs\File(\GO::config()->file_storage_path . $path))->checkFileStoragePath();
+		}
+
+		return $this->createFromMimeFile($path, $isTempFile, $preserveHtmlStyle);
+	}
+
+	/**
+	 * The content of a file in the files module that the current user may read
+	 *
+	 * @param string $path Path in the files module
+	 * @return string|null Null when it isn't such a file, like a linked e-mail
+	 */
+	private function readableFilesModuleContents(string $path): ?string
+	{
+		if(!FilesService::isAvailable()) {
+			return null;
+		}
+
+		$files = FilesService::get();
+		try {
+			return $files->contents($files->findFileByPath($path)->id);
+		} catch(\go\core\exception\NotFound|\go\core\exception\Forbidden $e) {
+			return null;
+		}
+	}
+
+	/**
+	 * Get the path of a linked e-mail (savemailas module) that the current user may read
+	 *
+	 * @param string $path Relative path from file_storage_path
+	 * @return string The path of the linked e-mail, relative from file_storage_path
+	 * @throws \GO\Base\Exception\AccessDenied Also when the file doesn't exist, so it can't be used to find files
+	 */
+	private function findReadableLinkedEmailPath(string $path): string
+	{
+
+		// The same message can be linked more than once with different permissions. findByAttribute() ignores them, so
+		// check every link.
+		if(\GO::modules()->isInstalled('savemailas')) {
+			$linkedEmails = \GO\Savemailas\Model\LinkedEmail::model()->findByAttribute('path', $path);
+			foreach($linkedEmails as $linkedEmail) {
+				if($linkedEmail->checkPermissionLevel(\GO\Base\Model\Acl::READ_PERMISSION)) {
+					return $linkedEmail->path;
+				}
+			}
+		}
+
+		throw new \GO\Base\Exception\AccessDenied();
 	}
 
 	/**

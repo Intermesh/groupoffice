@@ -265,3 +265,8 @@ $updates['202408051549'][] = "alter table em_accounts
 
 $updates['202408051549'][] = "alter table em_accounts
     modify smtp_username varchar(190) null;";
+
+// Move "Manage" to the new "Change accounts" right. "Manage" now only allows changing the module settings and
+// permissions, so only administrators keep it.
+$updates['202612031200'][] = "UPDATE core_permission SET rights = (rights & ~1) | 2 WHERE rights & 1 AND moduleId = (SELECT id FROM core_module WHERE name = 'email' AND package IS NULL);";
+$updates['202612031200'][] = "UPDATE core_acl_group SET level = 10 WHERE level > 10 AND aclId = (SELECT shadowAclId FROM core_module WHERE name = 'email' AND package IS NULL);";

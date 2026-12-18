@@ -40,5 +40,8 @@ return [
 				"tiktok" => "TikTok"
 		],
 
-		"salutationTemplate" => 'Hi {{contact.firstName}}'
+		"salutationTemplate" => 'Hi {{contact.firstName}}',
+		'You do not have create permissions for this address book' => 'You do not have create permissions for this address book',
+		'Organization not found' => 'Organization not found',
+		'Press Enter or click the button to create it.' => 'Press Enter or click the button to create it.'
 ];

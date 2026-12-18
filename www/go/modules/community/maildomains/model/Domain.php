@@ -42,6 +42,20 @@ final class Domain extends AclOwnerEntity
 	 */
 	public float $defaultQuota = 0;
 
+	/**
+	 * Default auto expunge period for new mailboxes. Use "0" to disable.
+	 *
+	 * @see Mailbox::$autoExpunge
+	 */
+	public string $defaultAutoExpunge = "30d";
+
+	/**
+	 * Default full text search indexing for new mailboxes
+	 *
+	 * @see Mailbox::$fts
+	 */
+	public bool $defaultFts = false;
+
 	public string $transport;
 	public bool $backupMx = false;
 	public ?int $createdBy;
@@ -90,6 +104,14 @@ final class Domain extends AclOwnerEntity
 				->join('community_maildomains_mailbox', 'cmm', '`cmd`.`id`=`cmm`.`domainId`', 'LEFT')
 				->groupBy(['`cmd`.`id`']))
 			->addMap('dkim', DkimKey::class, ['id' => 'domainId']);
+	}
+
+	protected function init()
+	{
+		parent::init();
+		if($this->isNew()) {
+			$this->userId = go()->getUserId();
+		}
 	}
 
 	/**
@@ -152,11 +174,27 @@ final class Domain extends AclOwnerEntity
 		return $this->id;
 	}
 
+	/**
+	 * The total number of bytes of assigned quota
+	 * @return float
+	 */
+	public function getTotalQuota(): float
+	{
+		return $this->totalQuota;
+	}
+
+	/**
+	 * @return float
+	 */
 	public function getSumUsedQuota(): float
 	{
 		return $this->sumUsedQuota ?? 0;
 	}
 
+	/**
+	 * The real disk usage in bytes
+	 * @return float
+	 */
 	public function getSumUsage(): float
 	{
 		return $this->sumUsage;

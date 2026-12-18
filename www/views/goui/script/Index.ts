@@ -1,30 +1,25 @@
-import {root} from "@intermesh/goui";
-import {authManager, client, customFields, main, modules, router} from "@intermesh/groupoffice-core";
+import {root, router} from "@intermesh/goui";
+import {authManager, client, customFields, main, modules} from "@intermesh/groupoffice-core";
 
 client.uri = BaseHref + "api/";
 
+// Loads all panels in the main view
+try {
+	await main.boot();
+} catch(e) {
+	// Don't keep the loading spinner of the login over the error
+	root.unmask();
+	throw e;
+}
 
-// Loads all module scripts before authentication
-await modules.loadCapabilities();
+// Add the Main view component holding all the module panels
+root.items.add(main);
 
-// Authenticate
-authManager.requireLogin().then(async () => {
+// fire off the router
+void router.start().finally(() => {
+	// The loading spinner since the login. Lists that still load show placeholder rows.
+	root.unmask();
 
-	// Load custom fields and server modules
-	await Promise.all([
-		customFields.init(),
-		modules.init()
-	])
-
-	// loads legacy module panels. We need to be authenticated for that.
-	modules.loadLegacyUI();
-
-	// Loads all panels
-	main.load();
-
-	// Add the Main component holding all the module panels
-	root.items.add(main);
-
-	// fire off the router
-	void router.start();
+	// TEMPORARY: "?f=" links of GO::createExternalUrl()
+	main.runExternalFunction();
 });

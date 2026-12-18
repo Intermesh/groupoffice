@@ -221,6 +221,7 @@ class File extends Base{
 	 * @return boolean 
 	 */
 	public function putContents($data, $flags=0, $context=null){
+		\go\core\fs\File::breakHardLink($this->path);
 		if(file_put_contents($this->path, $data, $flags, $context)){
 			$this->setDefaultPermissions();
 			return true;
@@ -277,23 +278,9 @@ class File extends Base{
 	 */
 	public function mimeType()
 	{
-		$types = file_get_contents(__DIR__ . '/mime.types');
-
-		if($this->extension()!='')
-		{			
-
-			$pos = stripos($types, ' '.$this->extension());
-
-			if($pos)
-			{
-				$pos++;
-
-				$start_of_line = \GO\Base\Util\StringHelper::rstrpos($types, "\n", $pos);
-				$end_of_mime = strpos($types, ' ', $start_of_line);
-				$mime = substr($types, $start_of_line+1, $end_of_mime-$start_of_line-1);
-
-				return $mime;
-			}
+		$contentType = \go\core\fs\File::contentTypeOfExtension($this->extension());
+		if(isset($contentType)) {
+			return $contentType;
 		}
 
 		//if($this->exists()){ Don't use exists function because MemoryFile returns true but it does not exist on disk
@@ -390,6 +377,10 @@ class File extends Base{
 			}
 		}
 		
+		if(!\go\core\fs\FileSystemObject::isValidName($newFileName)) {
+			throw new \InvalidArgumentException("Invalid file name");
+		}
+
 		$newPath = $destination->path().'/'.$newFileName;
 		
 		if($appendNumberToNameIfDestinationExists){
@@ -472,8 +463,15 @@ class File extends Base{
 		if(!$newFileName)
 			$newFileName=$this->name();
 			
+		if(!\go\core\fs\FileSystemObject::isValidName($newFileName)) {
+			throw new \InvalidArgumentException("Invalid file name");
+		}
+
 		$newPath = $destinationFolder->path().'/'.$newFileName;
 		\GO::debug('copy: '.$this->path.' > '.$newPath);
+
+		// copy() writes into an existing file
+		\go\core\fs\File::breakHardLink($newPath);
 		
 		if(!copy($this->path, $newPath)){
 			

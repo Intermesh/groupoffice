@@ -1,7 +1,11 @@
 export * from "./CommentsPanel.js";
+export * from "./CommentEditor.js";
+export * from "./CommentDialog.js";
+export * from "./Format.js";
+export * from "./TextContrast.js";
 
-import {client, entities, JmapDataSource, modules, router} from "@intermesh/groupoffice-core";
-import {t, Window} from "@intermesh/goui";
+import {client, entities, JmapDataSource, main, modules, } from "@intermesh/groupoffice-core";
+import {t, Window,router} from "@intermesh/goui";
 import {CommentDetail} from "./CommentDetail";
 import {CommentsPanel} from "./CommentsPanel";
 import {CommentEditor} from "./CommentEditor";
@@ -35,31 +39,22 @@ modules.register({
 				void Window.error("Could not find entity " + comment.entity);
 			}
 
-			ent.goto(comment.entityId);
+			ent!.goto(comment.entityId);
 		});
 
-		go.Alerts.on("beforeshow", function (alerts: any, alertConfig: any) {
-			const alert = alertConfig.alert;
+		main.notifier.regRenderer("Comment", (alert) => {
 			if (alert.tag == "mention") {
-				//replace panel promise
-				alertConfig.panelPromise = alertConfig.panelPromise.then(async (panelCfg: any) => {
+				const creator = alert.created.name || t("Unknown user");
 
-					let creator;
-					try {
-						creator = await go.Db.store("Principal").single(alert.createdBy);
-					} catch (e) {
-
-					}
-
-					if (!creator) {
-						creator = {name: t("Unknown user")};
-					}
-
-					panelCfg.html = go.util.Format.dateTime(alert.triggerAt) + ": " + t("You were mentioned in a comment by {creator}.", "comments", "community").replace("{creator}", creator.name) + "<br /><br /><i>" + alert.data.excerpt + "</i>";
-					panelCfg.notificationBody = go.util.Format.dateTime(alert.triggerAt) + ": " + t("You were mentioned in a comment by  {creator}.", "comments", "community").replace("{creator}", creator.name) + "\n\n" + alert.data.excerpt;
-					return panelCfg;
-
-				});
+				return {
+					title: alert.title,
+					icon: alert.icon,
+					category: 'event',
+					text: go.util.Format.dateTime(alert.triggerAt)+": " +
+						t("You were mentioned in a comment by {creator}.", "comments", "community")
+							.replace("{creator}", creator.name) +
+						"<br><br><i>"+alert.data.excerpt+"</i>"
+				}
 			}
 		});
 	},
@@ -68,12 +63,7 @@ modules.register({
 		links: [{
 			iconCls: "entity ic-note purple",
 			searchOnly: true,
-
-			/**
-			 * Return component for the detail view
-			 *
-			 */
-			linkDetail: function () {
+			linkDetail() {
 				return new CommentDetail();
 			}
 		}]

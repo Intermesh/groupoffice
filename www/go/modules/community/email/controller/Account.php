@@ -9,6 +9,9 @@ use go\core\util\ArrayObject;
 use go\modules\community\email\model;
 
 
+/**
+ * @extends EntityController<\go\modules\community\email\model\Account>
+ */
 class Account extends EntityController
 {
 
@@ -68,6 +71,7 @@ class Account extends EntityController
 	 * reset.
 	 * Note: you have to send a valid API key in order to do this
 	 *
+	 * @apiPermission Write permission on each account, checked by Account/set (defaultSet()).
 	 * @param array $params
 	 * @return ArrayObject
 	 * @throws InvalidArguments|NotFound

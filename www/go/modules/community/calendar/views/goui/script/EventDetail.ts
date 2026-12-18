@@ -13,21 +13,18 @@ import {
 	DetailPanel,
 	JmapDataSource,
 	jmapds,
-	linkbrowsebutton,
+	linkbrowsebutton, modules, Principal, PrincipalCombo, principalcombo,
 	RecurrenceField,
 } from "@intermesh/groupoffice-core";
 import {alertfield} from "./AlertField.js";
 import {CalendarEvent, CalendarItem} from "./CalendarItem.js";
-import {calendarStore, getParticipantStatusIcon, statusIcons, t, writeableCalendarStore} from "./Index.js";
+import {calendarStore, getParticipantStatusIcon, t, writeableCalendarStore} from "./Index.js";
 import {EventWindow} from "./EventWindow.js";
 import {CommentsPanel} from "@intermesh/community-comments";
 
 
 export class EventDetail extends DetailPanel<CalendarEvent> {
 
-	// title = t('New Event')
-	// width = 800
-	// height = 650
 	form: DataSourceForm
 
 	item?: CalendarItem
@@ -39,6 +36,7 @@ export class EventDetail extends DetailPanel<CalendarEvent> {
 
 	private selectCalendar: SelectField
 	private showCalendar: DisplayField;
+	private changeOrganizerField: PrincipalCombo
 
 	constructor() {
 		super("CalendarEvent");
@@ -68,14 +66,6 @@ export class EventDetail extends DetailPanel<CalendarEvent> {
 				}
 			}
 		}});
-		// alertUseDefault = checkbox({
-		// 	hidden:true,
-		// 	name:'useDefaultAlerts',
-		// 	listeners: {
-		// 		'setvalue': (_, newV) => {
-		// 			if(newV) {alertField.useDefault = true;}
-		// 		}
-		// 	}})
 
 
 		this.items.add(this.statusTbar);
@@ -94,7 +84,8 @@ export class EventDetail extends DetailPanel<CalendarEvent> {
 							else
 								recurrenceField.dataSet.start = start;
 
-							if (data.participants && this.item!.calendarPrincipal) {
+							// participants of the occurrence, an override can have participants while the series has none
+							if (this.item!.participants && this.item!.calendarPrincipal) {
 								this.statusTbar.show();
 								this.pressButton(this.item!.calendarPrincipal.participationStatus);
 							}
@@ -168,7 +159,7 @@ export class EventDetail extends DetailPanel<CalendarEvent> {
 							tagName: "div",
 							cls: "pad",
 							escapeValue: false,
-							renderer: (v, field) => Format.textToHtml(v)
+							renderer: (v) => Format.textToHtml(v)
 						}),
 						mapfield({
 							name: 'participants',
@@ -185,7 +176,7 @@ export class EventDetail extends DetailPanel<CalendarEvent> {
 								if (v.email == this.item?.calendarPrincipal?.email) {
 									type = ' (' + (this.item!.calendarPrincipal?.email === client.user.email ? t('You') : t('This')) + ')';
 								}
-								let name = v.name ? v.name + (v.email ? type + '<br>' + v.email : '') : v.email + type;
+								let name = v.name ? v.name.htmlEncode() + (v.email ? type + '<br>' + v.email.htmlEncode() : '') : Format.htmlEncode(v.email) + type;
 
 								return containerfield({cls: 'hbox', style: {alignItems: 'center', cursor: 'default'}},
 									comp({tagName: 'i', cls: 'icon', html: userIcon, style: {margin: '0 8px'}}),
@@ -205,6 +196,12 @@ export class EventDetail extends DetailPanel<CalendarEvent> {
 
 						}),
 						hr(),
+						this.changeOrganizerField = principalcombo({
+							entity: "User",
+							label: t("Change organizer"),
+						}).on('select', ({target, record}) => {
+							this.changeOrganizer(record, target);
+						}),
 						alertField,
 						mapfield({
 							name: 'links', cls: 'goui-pit',
@@ -225,7 +222,9 @@ export class EventDetail extends DetailPanel<CalendarEvent> {
 
 
 		this.addLinks();
-		this.scroller.items.add(new CommentsPanel(this.entityName));
+		if(modules.isAvailable("community", "comments")) {
+			this.scroller.items.add(new CommentsPanel(this.entityName));
+		}
 		this.addCustomFields();
 
 
@@ -234,7 +233,7 @@ export class EventDetail extends DetailPanel<CalendarEvent> {
 			this.editBtn = btn({
 				icon: "edit",
 				title: t("Edit"),
-				handler: (button, ev) => {
+				handler: () => {
 					void this.item!.open(()=>{},true);
 				},
 			}),
@@ -276,7 +275,25 @@ export class EventDetail extends DetailPanel<CalendarEvent> {
 		});
 	}
 
+	private changeOrganizer(p: Principal, fld: PrincipalCombo) {
+		const change:any = {};
 
+		for(const p in this.item!.participants) {
+			if (this.item!.participants[p].roles.owner) {
+				change['participants/'+p+'/roles'] = {attendee:true, owner: null};
+			}
+		}
+		change['participants/'+p.id] = {
+			email: p.email,
+			name: p.name,
+			roles: {attendee:true, owner:true},
+			kind: p.type,
+			participationStatus:"accepted",
+			expectReply:false
+		};
+
+		this.item!.patch(change, () => { this.reload();}, () => {fld.clear()}, true);
+	}
 
 	private updateStatus(v:'accepted'|'declined'|'tentative') {
 		this.item!.updateParticipation(v, () => {void this.loadEvent(this.item!)});
@@ -286,19 +303,25 @@ export class EventDetail extends DetailPanel<CalendarEvent> {
 
 	/**
 	 * Load's an event from the data source without recurrenceId
+	 * It's used for opening links, but we cannot link instances
 	 * @param id
 	 */
 	async load(id:EntityID): Promise<this> {
-		const r = await super.load(id);
+		// const r = await super.load(id);
+		if (!calendarStore.loaded) {
+			await calendarStore.load();
+		}
+
+		if (!this.entity) {
+			await super.load(id);
+		}
 
 		const item = (new CalendarItem({
 			key: id + "",
 			data:this.entity!
 		}))
+		return await this.loadEvent(item);
 
-		await this.loadEvent(item);
-
-		return r;
 	}
 
 	/**
@@ -322,7 +345,7 @@ export class EventDetail extends DetailPanel<CalendarEvent> {
 
 			this.statusTbar.items.replace(btn({
 				text: t("Add"),
-				handler: button => {
+				handler: () => {
 					const dlg = new EventWindow();
 					dlg.show();
 					dlg.loadEvent(this.item!);
@@ -331,7 +354,6 @@ export class EventDetail extends DetailPanel<CalendarEvent> {
 			this.statusTbar.show();
 
 		} else {
-			// await super.load(ev.data.id);
 
 			this.toolbar.show();
 
@@ -361,14 +383,18 @@ export class EventDetail extends DetailPanel<CalendarEvent> {
 					}
 				}
 				this.item = ev;
+				this.changeOrganizerField.hidden = !this.item?.participants || !this.item?.data.isOrigin || !modules.get("community", "calendar")!.userRights.mayChangeOrganizer;
 				this.editBtn.hidden = !this.item.mayChange;
-
 				this.showCalendar.hidden = this.item.mayMove
 				this.selectCalendar.hidden = !this.item.mayMove;
 			});
+
+			await super.load(ev.data.id)
 		}
 		this.scroller.hidden = false;
 		this.disabled = false;
+
+		return this;
 	}
 
 }

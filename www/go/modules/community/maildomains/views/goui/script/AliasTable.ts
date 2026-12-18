@@ -1,13 +1,5 @@
-import {
-	btn,
-	column, DataSourceStore, datasourcestore,
-	datecolumn, DefaultEntity, hr, menu,
-	Notifier, store,
-	t,
-	Table
-} from "@intermesh/goui";
-import {jmapds} from "@intermesh/groupoffice-core";
-import {MailboxDialog} from "./MailboxDialog";
+import {btn, column, DataSourceStore, datasourcestore, datecolumn, hr, menu, menucolumn, t, Table} from "@intermesh/goui";
+import {jmapds, principalDS} from "@intermesh/groupoffice-core";
 import {AliasDialog} from "./AliasDialog";
 
 export class AliasTable extends Table<DataSourceStore> {
@@ -15,12 +7,11 @@ export class AliasTable extends Table<DataSourceStore> {
 	constructor() {
 		const store = datasourcestore({
 			dataSource: jmapds("MailAlias"),
-			queryParams: {
-				limit: 50,
-				filter: {
-				}
-			},
-			sort: [{property: "address", isAscending: true}]
+			sort: [{property: "address", isAscending: true}],
+			relations: {
+				creator: {path: "createdBy", dataSource: principalDS},
+				modifier: {path: "createdBy", dataSource: principalDS}
+			}
 		});
 
 		const columns = [
@@ -58,13 +49,30 @@ export class AliasTable extends Table<DataSourceStore> {
 			datecolumn({
 				header: t("Created at"),
 				id: "createdAt",
-				width: 120
+				hidden: true,
+				sortable: true
+			}),
+
+			column({
+				header: t("Created by"),
+				id: "creator/name",
+				hidden: true,
+				sortable: true,
+				resizable: true
 			}),
 			datecolumn({
 				header: t("Modified at"),
 				id: "modifiedAt",
-				width: 120
+				hidden: true,
+				sortable: true
 			}),
+			column({
+				header: t("Modified by"),
+				id: "modifier/name",
+				hidden: true,
+				resizable: true
+			}),
+
 			column({
 				header: t("Active"),
 				id: "active",
@@ -72,48 +80,43 @@ export class AliasTable extends Table<DataSourceStore> {
 				width: 100,
 				sortable: false,
 				renderer: (v, _record) => {
-					return v === 1 ? t("Yes"): t("No");
+					return v ? t("Yes"): t("No");
 				}
 
 			}),
-			column({
-				width: 48,
+			menucolumn({
 				id: "btn",
-				sticky: true,
-				renderer: (columnValue: any, record, td, table, rowIndex) => {
-					return btn({
-						icon: "more_vert",
-						menu: menu({},
-							btn({
-								icon: "edit",
-								text: t("Edit"),
-								handler: async (btn) => {
-									const book = table.store.get(rowIndex)!;
-									const d = new AliasDialog();
-									await d.load(book.id);
-									d.show();
-								}
-							}),
-							hr(),
-							btn({
-								icon: "delete",
-								text: t("Delete"),
-								handler: async (btn) => {
-									const book = table.store.get(rowIndex)!;
-									jmapds("MailAlias").confirmDestroy([book.id]);
-								}
-							})
-
-						)
+				menu: menu({},
+					btn({
+						icon: "edit",
+						text: t("Edit"),
+						handler: async (btn) => {
+							const book = btn.parent!.dataSet.table.store.get(btn.parent!.dataSet.rowIndex)!;
+							const d = new AliasDialog();
+							await d.load(book.id);
+							d.show();
+						}
+					}),
+					hr(),
+					btn({
+						icon: "delete",
+						text: t("Delete"),
+						handler: async (btn) => {
+							const book = btn.parent!.dataSet.table.store.get(btn.parent!.dataSet.rowIndex)!;
+							jmapds("MailAlias").confirmDestroy([book.id]);
+						}
 					})
-				}
+
+				)
 			}),
 		];
 
 		super(store, columns );
-		this.fitParent = true;
 		this.rowSelectionConfig =  {
 			multiSelect: true
 		};
+		this.scrollLoad = true;
+
+		this.stateId = "maildomains-alias-table";
 	}
 }

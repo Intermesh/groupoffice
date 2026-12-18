@@ -96,6 +96,11 @@ $updates['202402221543'][] = function(){ // insert event overrides
 			$patch->participants = (object) $participants;
 		}
 
+		// in some rare cases the recurrence_id is null.
+		if(empty($row['recurrence_id'])) {
+			continue;
+		}
+
 		// add patch to calendar_recurrence_override
 		$recurrenceId = tz_convert($row['recurrence_id'],$event['timezone'])->format('Y-m-d H:i:s');
 		$insertPatchStmt->execute([$event['id'],$recurrenceId, json_encode($patch)]);
@@ -478,3 +483,113 @@ $updates['202602160945'][] = function() {
 };
 
 $updates['202602160945'][] = "ALTER TABLE `calendar_resource_group` ADD COLUMN `autoAccept` TINYINT(1) NOT NULL DEFAULT 1 AFTER `description`;";
+
+$updates['202604211050'][] = "ALTER TABLE `calendar_calendar` ADD COLUMN `webcalHash` CHAR(40) COLLATE ascii_bin NULL DEFAULT NULL AFTER `webcalUri`;";
+
+$updates['202605281632'][] = "ALTER TABLE `calendar_preferences` ADD COLUMN multiLine TINYINT(1) DEFAULT 0 NOT NULL AFTER `showDeclined`;";
+
+
+$updates['202610051128'][] = "update calendar_calendar set ownerId = null where groupId is not null;";
+
+$updates['202610051128'][] = "update calendar_event set replyTo = replace(lower(replyTo), 'mailto:', '')";
+
+$updates['202610061549'][] = "alter table calendar_view
+    drop foreign key calendar_View_ownerId;";
+
+$updates['202610061549'][] = "alter table calendar_view
+    add constraint calendar_View_ownerId
+        foreign key (ownerId) references core_user (id)
+            on delete cascade;";
+
+$updates['202610090902'][] = "update calendar_event set createdBy = null where createdBy not in (select id from core_user);";
+
+$updates['202610090902'][] = "update calendar_event set modifiedBy = createdBy where modifiedBy='0';";
+
+//ALTER TABLE calendar_event
+//    ADD INDEX calendar_event_range_idx (firstOccurrence, lastOccurrence, status, privacy);
+
+$updates['202610091000'][] = "ALTER TABLE `calendar_calendar_event`
+    ADD INDEX `calendar_calendar_event_calendar_event_idx` (`calendarId` ASC, `eventId` ASC),
+    DROP INDEX `fk_calendar_calendar_event_calendar_calendar1_idx`,
+    DROP INDEX `fk_calendar_calendar_event_calendar_event1_idx`;";
+
+// Resource principals were not updated when the admin of the resource group changed.
+$updates['202610121000'][] = "UPDATE core_principal p
+	JOIN core_entity et ON et.id = p.entityTypeId AND et.name = 'Calendar'
+	JOIN calendar_calendar c ON c.id = p.entityId
+	JOIN calendar_resource_group rg ON rg.id = c.groupId
+	JOIN core_user u ON u.id = rg.defaultOwnerId
+	SET p.email = u.email, p.description = IFNULL(c.description, u.displayName)
+	WHERE c.groupId IS NOT NULL;";
+
+// The CalDAV uri is per calendar. An event is stored once for all calendars it's in, and every CalDAV client must keep
+// the name it used for its copy.
+$updates['202611091200'][] = "ALTER TABLE `calendar_calendar_event`
+	ADD `uri` VARCHAR(512) NULL AFTER `calendarId`,
+	ADD INDEX `calendar_calendar_event_uri_idx` (`calendarId` ASC, `uri`(191) ASC);";
+
+$updates['202611091200'][] = "UPDATE calendar_calendar_event cce
+	JOIN calendar_event e ON e.eventId = cce.eventId
+	SET cce.uri = e.uri;";
+
+$updates['202611091200'][] = "ALTER TABLE `calendar_event` DROP COLUMN `uri`;";
+
+$updates['202611091200'][] = "delete from calendar_schedule_object;";
+
+$updates['202611121200'][] = "ALTER TABLE `calendar_preferences` ADD COLUMN showCategoryColor TINYINT(1) DEFAULT 0 NOT NULL AFTER `multiLine`;";
+
+$updates['202611181200'][] = "ALTER TABLE `calendar_preferences` ADD COLUMN printWeekInGrid TINYINT(1) DEFAULT 0 NOT NULL AFTER `showCategoryColor`;";
+
+// Subscribers of a calendar can choose to get the notifications that the creator of an event set #37829
+$updates['202611231200'][] = "ALTER TABLE `calendar_calendar_user` ADD COLUMN `useCreatorAlerts` TINYINT(1) NULL DEFAULT NULL AFTER `includeInAvailability`;";
+
+// The cached iCalendar data of a private event may contain the participants, which others may no longer see. The data
+// of the owners is kept, because it may be the original data of an invitation.
+$updates['202611231300'][] = "UPDATE calendar_event_user eu
+	JOIN calendar_event e ON e.eventId = eu.eventId
+	SET eu.veventBlobId = NULL
+	WHERE e.privacy != 'public'
+	AND NOT EXISTS (
+		SELECT 1 FROM calendar_calendar_event cce
+		JOIN calendar_calendar cal ON cal.id = cce.calendarId
+		WHERE cce.eventId = e.eventId AND cal.ownerId = eu.userId
+	);";
+
+// The web client saved the "until" of a recurrence as a date. For events with a time that left out the occurrence on
+// that day. Store it as the end of that day, like CalendarEvent does on save, and include that day in lastOccurrence.
+$updates['202611232200'][] = function() {
+	$db = go()->getDbConnection();
+	$stmt = $db->select('eventId, recurrenceRule, timeZone, duration, lastOccurrence')
+		->from('calendar_event')
+		->where('showWithoutTime', '=', 0)
+		->andWhere('recurrenceRule', 'LIKE', '%"until":"____-__-__"%');
+
+	foreach($stmt as $row) {
+		$rule = json_decode($row['recurrenceRule']);
+		if(empty($rule->until) || strlen($rule->until) != 10) {
+			continue;
+		}
+		$rule->until .= 'T23:59:59';
+
+		$tz = $row['timeZone'] ? new DateTimeZone($row['timeZone']) : null;
+		// a local date time in the time zone of the event
+		$lastOccurrence = (new DateTime($rule->until, $tz))->add(new DateInterval($row['duration']))->format('Y-m-d H:i:s');
+		if(isset($row['lastOccurrence']) && $row['lastOccurrence'] > $lastOccurrence) {
+			$lastOccurrence = $row['lastOccurrence']; // an override may be later
+		}
+
+		$db->update('calendar_event', [
+			'recurrenceRule' => json_encode($rule),
+			'lastOccurrence' => $lastOccurrence
+		], ['eventId' => $row['eventId']])->execute();
+
+		// the cached iCalendar data has the old UNTIL
+		$db->update('calendar_event_user', ['veventBlobId' => null], ['eventId' => $row['eventId']])->execute();
+	}
+};
+
+// The creator of a private event may see its details again, also in a calendar of someone else #38473, and ActiveSync
+// now leaves out the details and participants of private events of others, like JMAP and CalDAV. A new modifiedAt makes
+// ActiveSync send private events again and changes their CalDAV ETag, so a client can't save a copy with other details
+// over the event. icsBlob() makes the cached iCalendar data again, because it's older than the event.
+$updates['202612111500'][] = "UPDATE calendar_event SET modifiedAt = UTC_TIMESTAMP() WHERE privacy != 'public';";

@@ -10,10 +10,10 @@ use go\core\mail\Address;
 
 /**
  * Message object
- * 
+ *
  * Represents an IMAP message
  *
- * 
+ *
  * @copyright (c) 2014, Intermesh BV http://www.intermesh.nl
  * @author Merijn Schering <mschering@intermesh.nl>
  * @license http://www.gnu.org/licenses/agpl-3.0.html AGPLv3
@@ -22,116 +22,111 @@ class Message extends Model {
 
 	const XPRIORITY_HIGH = 1;
 	const XPRIORITY_NORMAL = 3;
-	CONST XPRIORITY_LOW = 5;
-
-	/**
-	 *
-	 * @var Mailbox 
-	 */
-	public $mailbox;
+	const XPRIORITY_LOW = 5;
 
 	/**
 	 * UID on IMAP server
-	 * 
-	 * @var string 
 	 */
-	public $uid;
+	public int $uid;
 
 	/**
 	 * Flags
-	 * 
+	 *
 	 * eg. \Seen \Recent $Forwarded
-	 * 
-	 * @var array 
+	 *
+	 * @var string[]
 	 */
-	public $flags;
+	public array $flags = [];
 
 	/**
 	 * The date it arrived on the server
-	 * 
-	 * @var DateTime 
 	 */
-	public $internaldate;
+	public ?DateTime $internaldate = null;
 
 	/**
 	 * Size in bytes
-	 * 
-	 * @var int 
 	 */
-	public $size;
+	public ?int $size = null;
+
+	/**
+	 * The ID of the message that stays the same when it is moved, or null when the server has none
+	 *
+	 * The EMAILID of OBJECTID (RFC 8474), on Gmail its X-GM-MSGID.
+	 */
+	public ?string $emailId = null;
+
+	/**
+	 * The ID of the thread of the message, or null when the server has none
+	 *
+	 * The THREADID of OBJECTID (RFC 8474), on Gmail its X-GM-THRID.
+	 */
+	public ?string $threadId = null;
+
+	/**
+	 * The mod sequence of the last change, when CONDSTORE is turned on, see {@see Connection::enable()}
+	 */
+	public ?int $modSeq = null;
 
 	/**
 	 * The time from the Date header field.
-	 * 
-	 * @var DateTime 
 	 */
-	public $date;
+	public ?DateTime $date = null;
 
 	/**
 	 * The from address
-	 * 
-	 * @var Address
 	 */
-	public $from;
+	public ?Address $from = null;
 
 	/**
 	 * The Subject
-	 * 
-	 * @var string 
 	 */
-	public $subject;
+	public ?string $subject = null;
 
 	/**
 	 * The to recipients
-	 * 
+	 *
 	 * @var Address[]
 	 */
-	public $to;
+	public array $to = [];
 
 	/**
 	 * The cc recipients
-	 * 
+	 *
 	 * @var Address[]
 	 */
-	public $cc;
+	public array $cc = [];
 
 	/**
 	 * The bcc recipients
-	 * 
+	 *
 	 * @var Address[]
 	 */
-	public $bcc;
+	public array $bcc = [];
 
 	/**
-	 * The to recipients
-	 * 
-	 * @var Address[]
+	 * The address for replies
 	 */
-	public $replyTo;
+	public ?Address $replyTo = null;
 
 	/**
 	 * Content type header
-	 * 
+	 *
 	 * eg. text/plain; charset=utf-8
-	 * 
-	 * @var string 
 	 */
-	public $contentType;
+	public ?string $contentType = null;
 
 	/**
 	 * Message-ID header
-	 * 
+	 *
 	 * eg. "8f803852b52b786691c667ed2976e62e@intermesh.group-office.com"
-	 * 
+	 *
 	 * Note: The angle bracket pair (<>) is stripped off
-	 * 
-	 * @var string 
 	 */
-	public $messageId;
-	
+	public ?string $messageId = null;
+
 	/**
 	 * List of message ID's
-	 * 
+	 *
 	 * eg.
 	 * ``````````````````````````````````````````````````````````````
 	 * [
@@ -139,125 +134,99 @@ class Message extends Model {
 	 *	"8f803852b52b786691c667ed2976e62e@intermesh.group-office.com"
 	 * ]
 	 * ```````````````````````````````````````````````````````````````````````````
-	 * 
+	 *
 	 * Note: The angle bracket pair (<>) is stripped off
-	 * 
-	 * @var string[] 
+	 *
+	 * @var string[]
 	 */
-	public $references;
-	
+	public array $references = [];
+
 	/**
 	 * In-Reply-To header
-	 * 
+	 *
 	 * eg. "8f803852b52b786691c667ed2976e62e@intermesh.group-office.com"
-	 * 
+	 *
 	 * Note: The angle bracket pair (<>) is stripped off
-	 * 
-	 * @var string 
 	 */
-	public $inReplyTo;
+	public ?string $inReplyTo = null;
 
 	/**
-	 * X Priority header
-	 * 
-	 * 
-	 * 
-	 * @var string 
+	 * X Priority header, see the XPRIORITY constants
 	 */
-	public $xPriority = self::XPRIORITY_NORMAL;
+	public int $xPriority = self::XPRIORITY_NORMAL;
 
 	/**
-	 * Array of thread UIDs,
-	 * @var array 
+	 * Array of thread UIDs
 	 */
-	public $thread;
-
-//	public $contentTransferEncoding;
+	public ?array $thread = null;
 
 	/**
 	 * Send a notification to this address
-	 * 
-	 * @var Address
 	 */
-	public $dispositionNotificationTo;	
-	
-	private $structure;
-	private $body;
-	private $quote;
+	public ?Address $dispositionNotificationTo = null;
+
+	private Structure|false|null $structure = null;
+	private string|false|null $body = null;
 
 	/**
-	 * The structure of the message
-	 * @var string 
+	 * The BODYSTRUCTURE as tokens, see {@see Structure}
 	 */
-	private $bodyStructureStr;
+	private ?array $bodyStructure = null;
 
-	public function __construct(Mailbox $mailbox, $uid) {
-		$this->mailbox = $mailbox;
+	public function __construct(public Mailbox $mailbox, int|string $uid) {
 		$this->uid = (int) $uid;
 	}
-	
+
 	/**
 	 * Find a message by uid
-	 * 
-	 * @param Connection $connection
-	 * @param string $mailboxName
-	 * @param int $uid
-	 * @return self
 	 */
-	public static function findByUid(Connection $connection, $mailboxName, $uid) {
+	public static function findByUid(Connection $connection, string $mailboxName, int $uid): Message|false {
 		$mailbox = Mailbox::findByName($connection, $mailboxName);
-		return $mailbox->getMessage($uid);
+		return $mailbox ? $mailbox->getMessage($uid) : false;
 	}
-	
-	/**
-	 * 
-	 * @param string $str
-	 */
-	public function setBodyStructureStr($str){
-		$this->bodyStructureStr = $str;
-	}	
-	
-	private function getBodyStructureStr() {
-		
-		//$this->_bodyStructureStr may also have been set by _parseFetchResponse
-		if(!isset($this->bodyStructureStr)){
-		
-			$conn = $this->mailbox->connection;
 
-			if(!$this->mailbox->selected) {
-				$this->mailbox->select();
+	/**
+	 * Set the BODYSTRUCTURE of a FETCH response, so it doesn't have to be fetched again
+	 */
+	public function setBodyStructure(array $bodyStructure): void {
+		$this->bodyStructure = $bodyStructure;
+	}
+
+	/**
+	 * @return array|false The BODYSTRUCTURE as tokens, or false when the server didn't return it
+	 * @throws Exception
+	 */
+	private function getBodyStructure(): array|false {
+
+		// may also have been set by Mailbox when it fetched the message
+		if (!isset($this->bodyStructure)) {
+			$this->mailbox->select();
+
+			$result = $this->mailbox->getConnection()->execute("UID FETCH " . $this->uid . " BODYSTRUCTURE");
+			foreach ($result->find('FETCH') as $response) {
+				$items = $response->getFetchItems();
+				if (isset($items['BODYSTRUCTURE']) && is_array($items['BODYSTRUCTURE']) && (int) ($items['UID'] ?? $this->uid) === $this->uid) {
+					$this->bodyStructure = $items['BODYSTRUCTURE'];
+				}
 			}
 
-			$command = "UID FETCH " . $this->uid . " BODYSTRUCTURE";
-			$conn->sendCommand($command);
-			$response = $conn->getResponse();
-
-			if(!isset($response['data'][0][0])){
-//				throw new \Exception("No structure returned");
+			if (!isset($this->bodyStructure)) {
 				return false;
 			}
-
-			$this->bodyStructureStr = $response['data'][0][0];
 		}
 
-		return $this->bodyStructureStr;
-		
+		return $this->bodyStructure;
 	}
 
 	/**
-	 * Get's the message structure object
-	 * 
-	 * @return Structure
+	 * Get the message structure object
+	 *
+	 * @return Structure|false False when the server returned no structure
 	 */
-	public function getStructure() {
-		
+	public function getStructure(): Structure|false {
 		if (!isset($this->structure)) {
-			$struct =  $this->getBodyStructureStr();
-			
-			if(!$struct) {
-				return false;
-			}
-			$this->structure = new Structure($this, $struct);
+			$struct = $this->getBodyStructure();
+			$this->structure = $struct ? new Structure($this, $struct) : false;
 		}
 
 		return $this->structure;
@@ -265,267 +234,294 @@ class Message extends Model {
 
 	/**
 	 * Get the full MIME source
-	 * 
-	 * @param resource $filePointer
-	 * @param string
+	 *
+	 * @param resource|null $filePointer Stream to write the source to
+	 * @return string The source, or an empty string when it was written to the file pointer
 	 * @throws Exception
 	 */
-	public function getSource($filePointer = null){		
-		
-		if(isset($filePointer)){
-			
-			if(!is_resource($filePointer)){
-				throw new Exception("Invalid file pointer given");
-			}
-			
-			$streamer = new Streamer($filePointer);
-		}else
-		{
-			$streamer = null;
-		}		
-		
-		$str = $this->fetchPartData("HEADER", true, $streamer);		
-		$str .= $this->fetchPartData("TEXT", true, $streamer);
-		
-		return $str;		
+	public function getSource($filePointer = null): string {
+		if (isset($filePointer) && !is_resource($filePointer)) {
+			throw new Exception("Invalid file pointer given");
+		}
+
+		if (!isset($filePointer)) {
+			return $this->fetchPartData("HEADER") . $this->fetchPartData("TEXT");
+		}
+
+		$this->fetchPartData("HEADER", true, new Streamer($filePointer));
+		$this->fetchPartData("TEXT", true, new Streamer($filePointer));
+		return "";
 	}
-	
+
 	/**
-	 * Get's the body as string.
-	 * 
-	 * It also appends all inline attachments that are not found in the body by content-id.
-	 * 
+	 * Get the body
+	 *
+	 * As HTML it also appends all inline attachments that are not found in the body by content-id.
+	 *
 	 * @see https://msdn.microsoft.com/en-us/library/gg672007%28v=exchg.80%29.aspx
 	 * @param Part[] $parts
-	 * @param string
 	 */
-	private function findBody(array $parts, $asHtml=true) {		
-		
+	private function findBody(array $parts, bool $asHtml = true): string {
+
 		$part = array_shift($parts);
 
-		if(!$part) {
+		if (!$part) {
 			return "";
-		}	
-	
-		switch($part->getContentType()) {
-			
+		}
+
+		switch ($part->getContentType()) {
+
 			case 'text/html':
 			case 'text/plain':
-				
-				if($part instanceof MultiPart) {
-					throw new \Exception("MultiPart with text??? ".var_export($part, true));
+				if (!$part instanceof SinglePart) {
+					throw new Exception("MultiPart with text??? " . var_export($part, true));
 				}
-				
-				if($asHtml) {
-					$body = $part->toHtml();
 
-					//append all inline attachments that do not occur in the body
-					foreach($parts as $part) {						
-						if(method_exists($part, 'toHtml') &&  $part->disposition != 'attachment' && (empty($part->id) || strpos($body, $part->id)===false)) {
-							$partStr = $part->toHtml();
-							if($partStr) {
-								$body .= $partStr;
-							}
-						}
-					}
-				}  else {
-					return $part->toText();
+				if (!$asHtml) {
+					return (string) $part->toText();
 				}
-				
-//				var_dump($body);
-				return $body;				
-				
-			case  'multipart/alternative':							
-				
-				//filter out alternative body we don't want				
-				$discard = $asHtml ? 'text/plain' : 'text/html';				
+
+				$body = (string) $part->toHtml();
+
+				//append all inline attachments that do not occur in the body
+				foreach ($parts as $inline) {
+					if ($inline instanceof SinglePart && $inline->disposition != 'attachment' && (empty($inline->id) || !str_contains($body, $inline->id))) {
+						$body .= (string) $inline->toHtml();
+					}
+				}
+				return $body;
+
+			case 'multipart/alternative':
+				if (!$part instanceof MultiPart) {
+					return "";
+				}
+				//filter out alternative body we don't want
+				$discard = $asHtml ? 'text/plain' : 'text/html';
 				$filteredParts = [];
 				$found = false;
-				foreach($part->parts as $part) {
-					if($found || $part->getContentType() != $discard) {
-						$filteredParts[] = $part;
-					}else
-					{
+				foreach ($part->parts as $alternative) {
+					if ($found || $alternative->getContentType() != $discard) {
+						$filteredParts[] = $alternative;
+					} else {
 						$found = true;
 					}
 				}
-				
+
 				return $this->findBody($filteredParts, $asHtml);
-				
-			case  'multipart/related':
-			case  'multipart/mixed':
+
 			default:
-				if(!empty($part->parts)) {
-					return $this->findBody($part->parts);
-				}else
-				{
-					return "";
+				// multipart/related, multipart/mixed
+				if ($part instanceof MultiPart && !empty($part->parts)) {
+					return $this->findBody($part->parts, $asHtml);
 				}
-			
+				return "";
 		}
 	}
 
 	/**
-	 * Returns body in HTML
-	 * 
-	 * @param string
+	 * Get the body
+	 *
+	 * @param bool $asHtml Get the HTML body, or the text body
+	 * @return string|false False when the message has no parts
 	 */
-	public function getBody($asHtml = true) {
+	public function getBody(bool $asHtml = true): string|false {
 
 		if (!isset($this->body)) {
-			
-//			var_dump($this->getStructure()->toArray());
-			if (empty($this->getStructure()->getParts())) {
+			$structure = $this->getStructure();
+			if (!$structure || empty($structure->getParts())) {
 				go()->debug("No body parts found in message!");
 				return false;
-			}			
-	
-			$this->body = $this->findBody($this->getStructure()->getParts(),$asHtml);
-			
+			}
+
+			$this->body = $this->findBody($structure->getParts(), $asHtml);
 		}
-		
+
 		return $this->body;
 	}
 
 	/**
 	 * Get attachment parts
-	 * 
-	 * @return SinglePart[]
+	 *
+	 * @return Part[]
 	 */
-	public function getAttachments() {
-
-		$attachments = $this->getStructure()->findPartsBy(function(Part $part){
-			return !empty($part->getFilename());
-		});
-
-//		if ($this->getStructure()->parts[0]->subtype == 'alternative') {
-//			return [];
-//		}
-//
-//		if (count($this->getStructure()->parts) == 1 && $this->getStructure()->parts[0]->type == 'multipart') {
-//			$parts = $this->getStructure()->parts[0]->parts;
-//		} else {
-//			$parts = $this->getStructure()->parts;
-//		}
-//
-//		foreach ($parts as $part) {
-//			if ($part->partNumber != "1" && $part->type != "multipart") {
-//				$attachments[] = $part;
-//			}
-//		}
-
-		return $attachments;
+	public function getAttachments(): array {
+		$structure = $this->getStructure();
+		if (!$structure) {
+			return [];
+		}
+		return $structure->findPartsBy(fn(Part $part) => !empty($part->getFilename()));
 	}
 
 	/**
 	 * True if message is answered
-	 * 
-	 * @return boolean
 	 */
-	public function getAnswered() {
+	public function getAnswered(): bool {
 		return in_array('\\Answered', $this->flags);
 	}
-	
+
 	/**
 	 * Set this message as answered
-	 * 
-	 * @param boolean $value
 	 */
-	public function setAnswered($value) {
+	public function setAnswered(bool $value): void {
 		$this->mailbox->setFlags($this->uid, ['\\Answered'], !$value);
 	}
 
 	/**
 	 * True if message is forwarded
-	 * 
-	 * @return boolean
 	 */
-	public function getForwarded() {
+	public function getForwarded(): bool {
 		return in_array('$Forwarded', $this->flags);
 	}
-	
+
 	/**
 	 * Set forwarded flag
-	 * 
-	 * @param boolean $value
 	 */
-	public function setForwarded($value) {
+	public function setForwarded(bool $value): void {
 		$this->mailbox->setFlags($this->uid, ['$Forwarded'], !$value);
 	}
 
 	/**
 	 * True if message is viewed
-	 * 
-	 * @return boolean
 	 */
-	public function getSeen() {
-		return in_array('\Seen', $this->flags);
+	public function getSeen(): bool {
+		return in_array('\\Seen', $this->flags);
 	}
-	
+
 	/**
 	 * Set the seen flag
-	 * 
-	 * @param boolean $value
 	 */
-	public function setSeen($value) {
+	public function setSeen(bool $value): void {
 		$this->mailbox->setFlags($this->uid, ['\\Seen'], !$value);
 	}
-	
+
 	/**
 	 * True if message is flagged
-	 * 
-	 * @return boolean
 	 */
-	public function getFlagged() {
-		return in_array('\Flagged', $this->flags);
+	public function getFlagged(): bool {
+		return in_array('\\Flagged', $this->flags);
 	}
-	
+
 	/**
 	 * Set the "\Flagged" flag
-	 * 
-	 * @param boolean $value
 	 */
-	public function setFlagged($value) {
+	public function setFlagged(bool $value): void {
 		$this->mailbox->setFlags($this->uid, ['\\Flagged'], !$value);
 	}
-	
+
 	/**
 	 * True if message is marked deleted
-	 * 
-	 * @return boolean
 	 */
-	public function getDeleted() {
-		return in_array('\Deleted', $this->flags);
+	public function getDeleted(): bool {
+		return in_array('\\Deleted', $this->flags);
 	}
-	
-	
+
+
+	/**
+	 * The header fields read by {@see getHeaders()}, by section
+	 *
+	 * @var array<string, array{name: string, value: string}[]>
+	 */
+	private array $headers = [];
+
+	/**
+	 * Get all header fields, in their order and with the fields that occur more than once
+	 *
+	 * The values are raw, as in the message: not decoded and with the line breaks of folded lines, like the "Raw" form
+	 * of JMAP (RFC 8621). Decode them with {@see \go\core\mail\Util::mimeHeaderDecode()} or parse addresses with
+	 * {@see \go\core\mail\AddressList}.
+	 *
+	 * @param string $section "HEADER" for the message, "1.2.MIME" for the headers of a part, "2.HEADER" for those of
+	 *   an attached message
+	 * @return array{name: string, value: string}[] eg. [['name' => 'Received', 'value' => ' from mx.example.com'], ...]
+	 * @throws \InvalidArgumentException When the section isn't a header section
+	 * @throws Exception
+	 */
+	public function getHeaders(string $section = 'HEADER'): array {
+		$section = strtoupper($section);
+		if (!preg_match('/^(\d+(\.\d+)*\.MIME|(\d+(\.\d+)*\.)?HEADER)$/', $section)) {
+			throw new \InvalidArgumentException("Invalid header section: " . json_encode($section));
+		}
+		if (!isset($this->headers[$section])) {
+			$this->headers[$section] = self::parseHeaderFields((string) $this->fetchPartData($section));
+		}
+		return $this->headers[$section];
+	}
+
+	/**
+	 * The raw values of a header field, see {@see getHeaders()}
+	 *
+	 * @param string $name eg. "List-Unsubscribe", not case sensitive
+	 * @return string[] Empty when the message doesn't have it
+	 * @throws Exception
+	 */
+	public function getHeaderValues(string $name, string $section = 'HEADER'): array {
+		$values = [];
+		foreach ($this->getHeaders($section) as $field) {
+			if (strcasecmp($field['name'], $name) === 0) {
+				$values[] = $field['value'];
+			}
+		}
+		return $values;
+	}
+
+	/**
+	 * Split a header block into its fields
+	 *
+	 * @param string $block eg. "Subject: Hello\r\n world\r\nFrom: alice@example.com\r\n\r\n"
+	 * @return array{name: string, value: string}[]
+	 */
+	public static function parseHeaderFields(string $block): array {
+		$fields = [];
+		foreach (preg_split('/\r?\n/', $block) as $line) {
+			if ($line === '') {
+				// the end of the header
+				break;
+			}
+			if (($line[0] === ' ' || $line[0] === "\t") && $fields) {
+				// a folded line continues the field before it
+				$fields[count($fields) - 1]['value'] .= "\r\n" . $line;
+				continue;
+			}
+			$colon = strpos($line, ':');
+			if ($colon === false || $colon === 0) {
+				// not a header field
+				continue;
+			}
+			$fields[] = ['name' => rtrim(substr($line, 0, $colon)), 'value' => substr($line, $colon + 1)];
+		}
+		return $fields;
+	}
+
 	/**
 	 * Get the data of a body part
-	 * 
-	 * @param boolean $peek Don't mark message as read
-	 * @param Streamer $streamer
-	 * @param string|boolean Returns boolean if streamer is given and operation was successful
+	 *
+	 * @param string $partNumber eg. "1.2", "HEADER" or "TEXT"
+	 * @param bool $peek Don't mark message as read
+	 * @return string|bool|null The data, true if a streamer is given, or null when the server returned no data
+	 * @throws Exception
 	 */
-	public function fetchPartData($partNumber, $peek = true, Streamer|null $streamer = null) {
-		
-		$peek_str = $peek ? '.PEEK' : '';
+	public function fetchPartData(string $partNumber, bool $peek = true, ?Streamer $streamer = null): string|bool|null {
 
-		$command = "UID FETCH " . $this->uid . " BODY" . $peek_str . "[" . $partNumber. "]";
+		$command = "UID FETCH " . $this->uid . " BODY" . ($peek ? '.PEEK' : '') . "[" . $partNumber . "]";
 
-		$conn = $this->mailbox->connection;		
+		$result = $this->mailbox->getConnection()->execute($command, $streamer);
 
-		$conn->sendCommand($command);
-		$response = $conn->getResponse($streamer);
-		
-		if(!$response['success']){
-			throw new Exception("Could not fetch data: ".$conn->lastCommandStatus);
+		if (!$result->isOk()) {
+			throw new Exception("Could not fetch data: " . $result->getStatusText());
 		}
-		
-		if(!preg_match('/BODY\[[^\]]+\] "(.*)"/s', $response['data'][0][0], $matches)){				
-			
-			//throw new \Exception("Invalid data from IMAP");
-			return null;
-		}		
-		return $matches[1];	
+
+		if (isset($streamer)) {
+			return true;
+		}
+
+		// eg. * 1 FETCH (UID 1 BODY[1.2] {312}
+		foreach ($result->find('FETCH') as $response) {
+			foreach ($response->getFetchItems() as $name => $value) {
+				if (str_starts_with($name, 'BODY[')) {
+					return is_string($value) ? $value : null;
+				}
+			}
+		}
+		return null;
 	}
 }

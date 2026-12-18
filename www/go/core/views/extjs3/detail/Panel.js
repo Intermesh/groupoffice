@@ -70,16 +70,15 @@ go.detail.Panel = Ext.extend(Ext.Panel, {
 
 		this.on('afterrender', function() {
 
-			this.internalReset();
+			this.hideItems();
 
 			this.body.on("click", this.onBodyClick, this);
 		}, this);
 	},
 
 	onBodyClick : function (e, target) {
-
 		//prevent navigating away.
-		if(target.tagName == "A" && target.attributes.href && target.attributes.href.value && target.attributes.href.value.substring(0,4) == "http") {
+		if(target.tagName == "A" && target.attributes.href && (!target.attributes.target || target.attributes.target.value != "_blank") && target.attributes.href.value && target.attributes.href.value.substring(0,4) == "http") {
 			window.open(target.attributes.href.value);
 			e.preventDefault();
 		}
@@ -117,7 +116,7 @@ go.detail.Panel = Ext.extend(Ext.Panel, {
 
 		//for(let i = 0,relName; relName = this.relations[i]; i++) {
 		this.relations.forEach(function(relName) {
-			var relation = this.entityStore.entity.findRelation(relName),
+			var relation = window.groupofficeCore.entities.findRelation(this.entityStore.entity,relName),
 				entityStore = go.Db.store(relation.store);
 
 			if(entityStore) {
@@ -143,6 +142,13 @@ go.detail.Panel = Ext.extend(Ext.Panel, {
 	internalReset: function() {
 		this.data = {};
 		this.currentId = null;
+
+
+
+		this.hideItems();
+	},
+
+	hideItems: function() {
 
 		if(this.getTopToolbar()) {
 			this.getTopToolbar().setDisabled(true);
@@ -211,7 +217,7 @@ go.detail.Panel = Ext.extend(Ext.Panel, {
 		this.data = data;
 
 		if(this.comments) {
-			this.comments.load(this.data.id);
+			this.comments.load(this.data.id, this.data.permissionLevel);
 		}
 
 		if(!this.relations.length) {
@@ -255,7 +261,12 @@ go.detail.Panel = Ext.extend(Ext.Panel, {
 		}
 
 		this.currentId = id;
+		const reloading = this.reloading;
 		this.loading = this.entityStore.single(id).then((entity) => {
+			if(entity && !reloading) {
+				// For AI assistants that need to know which item "this contact" is
+				window.groupofficeCore?.activeItem?.set(this.entityStore.entity.name, id, entity.name || entity.title || entity.subject || "");
+			}
 			try {
 				return this.internalLoad(entity);
 			} catch (e) {
@@ -294,6 +305,7 @@ go.detail.Panel = Ext.extend(Ext.Panel, {
 
 			this.add(wrapper);
 			this.comments = new GO.comments.CommentsPanel(this.entityStore.entity.name);
+			this.comments.focusEditorOnload = this.support;
 			wrapper.comp = this.comments;
 		}
 	},

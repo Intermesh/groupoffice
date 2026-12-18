@@ -1,4 +1,10 @@
-GO.moduleManager.onModuleReady('email', function () {
+// GO.moduleManager.onModuleReady('email', function () {
+
+GO.mainLayout.on('authenticated', (mainLayout, user, password) => {
+	if(!go.Modules.isAvailable("community", "emailfavorites") || !go.Modules.isAvailable("legacy", "email")) {
+		return;
+	}
+
 	Ext.override(GO.email.EmailClient, {
 		initComponent: GO.email.EmailClient.prototype.initComponent.createSequence(function () {
 			const store = new go.data.Store({
@@ -45,9 +51,10 @@ GO.moduleManager.onModuleReady('email', function () {
 							const record = item.parentMenu.record;
 
 							Ext.MessageBox.confirm(t("Delete"), t("Are you sure you want to delete this item?"), function (btn) {
-								if (btn == "yes") {
+								if (btn === "yes") {
 									go.Db.store("Favoritefolder").destroy(record.data.id).catch((result) => {
-										GO.errorDialog.show(result.error.description);
+
+										GO.errorDialog.show(result.description);
 									});
 								}
 							}, this);
@@ -192,7 +199,9 @@ GO.moduleManager.onModuleReady('email', function () {
 
 			this.treePanel.insert(0, this.favoritesGrid);
 
-			store.load();
+			this.favoritesGrid.on('render', () => {
+				store.load();
+			});
 		})
 	});
 });

@@ -1,4 +1,4 @@
-import {btn, column, comp, datasourcestore, menu, t, Table} from "@intermesh/goui";
+import {btn, column, comp, datasourcestore, menu, menucolumn, t, Table} from "@intermesh/goui";
 import {Oauth2ClientDialog} from "./Oauth2ClientDialog";
 import {Oauth2ClientDS} from "./Index";
 
@@ -19,11 +19,6 @@ export class Oauth2ClientTable extends Table {
 				id: "clientId",
 				header: t("Client Id"),
 				sortable: true
-			}),
-			column({
-				id: "clientSecret",
-				header: t("Client Secret"),
-				hidden: true
 			}),
 			column({
 				header: t("Project ID"),
@@ -58,38 +53,31 @@ export class Oauth2ClientTable extends Table {
 				renderer: (v) =>
 					v ? comp({tagName: "i", cls: "icon go-module-icon-openid"}) : ""
 			}),
-			column({
-				header: "",
+			menucolumn({
 				id: "id",
-				width: 50,
-				sticky: true,
-				sortable: false,
-				renderer: (v, record) => {
-					return btn({
-						icon: "more_vert",
-						menu: menu({},
-							btn({
-								text: "Edit",
-								icon: "edit",
-								handler: () => {
-									const dlg = new Oauth2ClientDialog();
-									dlg.on("close", () => {
-										void store.reload();
-									})
-									dlg.load(v).then(() => {
-										dlg.show();
-									})
-								}
-							}),
-							btn({
-								text: "Delete",
-								icon: "delete",
-								handler: () => {
-									void Oauth2ClientDS.confirmDestroy([v]);
-								}
-							}))
-					})
-				}
+				menu: menu({},
+					btn({
+						text: "Edit",
+						icon: "edit",
+						handler: (btn) => {
+							const record = store.get(btn.parent!.dataSet.rowIndex)!;
+							const dlg = new Oauth2ClientDialog();
+							dlg.on("close", () => {
+								void store.reload();
+							})
+							dlg.load(record.id).then(() => {
+								dlg.show();
+							})
+						}
+					}),
+					btn({
+						text: "Delete",
+						icon: "delete",
+						handler: (btn) => {
+							const record = store.get(btn.parent!.dataSet.rowIndex)!;
+							void Oauth2ClientDS.confirmDestroy([record.id]);
+						}
+					}))
 			})
 		];
 		super(store, columns);

@@ -13,15 +13,20 @@ import {
 	store,
 	t,
 	tbar,
-	DateRangeField
+	DateRangeField, btn
 } from "@intermesh/goui";
-import {principalcombo} from "@intermesh/groupoffice-core";
+import {emptystate, principalcombo, SlideOutWest} from "@intermesh/groupoffice-core";
 import {LogEntryGrid} from "./LogEntryGrid.js";
 import {TypeGrid} from "./TypeGrid.js";
 
 export class Main extends Component {
 	private west: Component;
 	private center: Component;
+
+	/**
+	 * On smaller screens the filters slide over the log, like the west panel of other modules
+	 */
+	private readonly slideOut: SlideOutWest;
 
 	private logEntryGrid!: LogEntryGrid;
 	private typeGrid!: TypeGrid;
@@ -33,11 +38,20 @@ export class Main extends Component {
 		super();
 
 		this.cls = "hbox fit";
+		this.slideOut = new SlideOutWest(this, true);
 
 		this.logEntryGrid = new LogEntryGrid();
+		this.logEntryGrid.stateId = "history-logentry-grid";
+		this.logEntryGrid.emptyState = emptystate({
+			store: this.logEntryGrid.store,
+			icon: "history",
+			heading: t("Nothing logged in this period"),
+			description: t("The history shows who created, changed or deleted items, when users logged in and out, failed login attempts, file downloads and sent e-mails. Choose another date range to see other entries."),
+			filterNames: ["search", "user", "actions", "entities"]
+		});
 
 		this.items.add(
-			this.west = this.createWest(),
+			this.slideOut.west = this.west = this.createWest(),
 			splitter({
 				resizeComponent: this.west
 			}),
@@ -60,6 +74,11 @@ export class Main extends Component {
 				cls: "scroll ",
 				width: 340
 			},
+			tbar({cls: this.slideOut.deviceCls + " border-bottom"},
+				h3(t("Filters")),
+				"->",
+				this.slideOut.closeButton()
+			),
 			fieldset({},
 
 				this.dateRangeField = daterangefield({
@@ -71,7 +90,7 @@ export class Main extends Component {
 					}
 				}),
 				principalcombo({
-					entity: "user",
+					entity: "User",
 					label: t("Users"),
 					placeholder: t("All users"),
 					required: false,
@@ -152,8 +171,9 @@ export class Main extends Component {
 				flex: 1
 			},
 			tbar({
-					cls: "border-bottom"
+					cls: "border-bottom table-aligned"
 				},
+				this.slideOut.openButton({icon: "menu", title: t("Filters")}),
 				"->",
 				searchbtn({
 					listeners: {
@@ -162,7 +182,11 @@ export class Main extends Component {
 							void this.logEntryGrid.store.load();
 						}
 					}
-				})
+				}),
+				// a sort button in compact rows
+				this.logEntryGrid.initVisibleColumnButton(btn({
+					icon: "view_column",
+				}))
 			),
 			comp({
 					cls: "scroll bg-lowest",

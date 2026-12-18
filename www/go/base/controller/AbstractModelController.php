@@ -54,6 +54,8 @@ class AbstractModelController extends AbstractController {
 
 		$model = $this->getModelFromParams($params);
 
+		$params = $this->removeProtectedAttributes($model, $params);
+
 		$ret = $this->beforeSubmit($response, $model, $params);
 		
 		if($ret!==false)
@@ -79,28 +81,8 @@ class AbstractModelController extends AbstractController {
 					//where 1 is the id of the model
 
 					$linkProps = explode(':', $params['link']);			
-					$linkModel = \GO::getModel($linkProps[0])->findByPk($linkProps[1]);
+					$linkModel = $this->getRequestedModel($linkProps[0])->findByPk($linkProps[1]);
 					$model->link($linkModel);			
-				}
-
-				if(!empty($_FILES['importFiles'])){
-
-					$attachments = $_FILES['importFiles'];
-					$count = count($attachments['name']);
-
-					$params['enclosure'] = $params['importEnclosure'];
-					$params['delimiter'] = $params['importDelimiter'];
-
-					for($i=0;$i<$count;$i++){
-						if(is_uploaded_file($attachments['tmp_name'][$i])) {
-							$params['file']= $attachments['tmp_name'][$i];
-							//$params['model'] = $params['importModel'];
-
-							$controller = new $params['importController'];
-
-							$controller->run("import",$params,false);
-						}
-					}
 				}
 
 
@@ -126,6 +108,36 @@ class AbstractModelController extends AbstractController {
 			}	
 		}
 		return $response;
+	}
+
+	/**
+	 * Remove the owner (user_id) and the ACL of a model from the attributes that the client submitted.
+	 *
+	 * For a model with its own ACL, user_id is the owner of the ACL. Changing the ACL id would give the model the
+	 * permissions of another item, and deleting the model would delete that ACL. Only admins may change these, for
+	 * example the user of an e-mail account. On models that use the ACL of another model, like a time entry of a project,
+	 * user_id is just data and stays.
+	 *
+	 * @param \GO\Base\Db\ActiveRecord $model
+	 * @param array $attributes submitted attributes
+	 * @return array the attributes without the protected ones
+	 */
+	protected function removeProtectedAttributes(\GO\Base\Db\ActiveRecord $model, array $attributes): array
+	{
+		if(\GO::user() && \GO::user()->isAdmin()) {
+			return $attributes;
+		}
+
+		if($model->aclField() && !$model->isJoinedAclField) {
+			unset($attributes[$model->aclField()], $attributes['user_id']);
+		}
+
+		if($model->aclOverwrite()) {
+			// overwriting the ACL is done with the "overwriteAcl" attribute, never by setting the id
+			unset($attributes[$model->aclOverwrite()]);
+		}
+
+		return $attributes;
 	}
 
 	/**
@@ -163,7 +175,9 @@ class AbstractModelController extends AbstractController {
 			
 			//We need to set the attributes here so we can pass an addressbook_id for a contact for example.
 			//Without this attribute we can't check the permissions for the contact properly.
-			$model->setAttributes($params);
+			//The protected attributes are left out, otherwise a user could pass the id of an ACL they manage as acl_id
+			//and skip the permission check for new models of getPermissionLevelForNewModel().
+			$model->setAttributes($this->removeProtectedAttributes($model, $params));
 		}
 		
 		return $model;
@@ -667,23 +681,28 @@ class AbstractModelController extends AbstractController {
 	 */
 	protected function actionExport($params) {	
 		
+		if(!empty($params['type']) && !\GO\Base\Export\AbstractExport::isExportClass($params['type'])) {
+			throw new \GO\Base\Exception\AccessDenied();
+		}
+
 		\GO::setMaxExecutionTime(0);
-		
-		$orientation = false;
-		
+
+
 		$showHeader = false;
-  	$humanHeaders = true;
+  	    $humanHeaders = true;
 		$includeHidden = false;
 		
-		if(!empty($params['includeHeaders']))
+		if (!empty($params['includeHeaders'])) {
 			$showHeader = true;
+		}
 		
-		if(!empty($params['humanHeaders']))
+		if (!empty($params['humanHeaders'])) {
 			$humanHeaders = false;
+		}
 		
-		if(!empty($params['includeHidden']))
-			$includeHidden = true;		
-		
+		if (!empty($params['includeHidden'])) {
+			$includeHidden = true;
+		}
 		$checkboxSettings = array(
 			'export_include_headers'=>$showHeader,
 			'export_human_headers'=>!$humanHeaders,
@@ -696,16 +715,16 @@ class AbstractModelController extends AbstractController {
 		//define('EXPORTING', true);
 		//used by custom fields to format diffently
 
-		if(!empty($params['exportOrientation']) && ($params['exportOrientation']=="H"))
+		$orientation = 'P';
+		if(!empty($params['exportOrientation']) && ($params['exportOrientation']=="H")) {
 			$orientation = 'L'; // Set the orientation to Landscape
-		else
-			$orientation = 'P'; // Set the orientation to Portrait
+		}
 
-		if(!empty($params['documentTitle']))
+		if(!empty($params['documentTitle'])) {
 			$title = $params['documentTitle'];
-		else
+		} else {
 			$title = \GO::session()->values[$params['name']]['name'];
-			
+		}
 		$findParams = \GO::session()->values[$params['name']]['findParams'];
 		$findParams->limit(0); // Let the export handle all found records without a limit
 		$findParams->getCriteria()->recreateTemporaryTables();
@@ -726,37 +745,58 @@ class AbstractModelController extends AbstractController {
 		$this->afterStore($response, $params, $store, $storeParams);
 		
 		$columnModel = $store->getColumnModel();
-		$this->formatColumns($columnModel);		
-		
-		
+		$this->formatColumns($columnModel);
+
+		$fields = \go\core\model\Field::findByEntity($model->customFieldsEntityType()->getId())
+			->orderBy(['fs.sortOrder' => 'ASC', 'f.sortOrder' => 'ASC']);
+
 		if(!$includeHidden && !empty($params['columns'])) {
 			$includeColumns = explode(',',$params['columns']);
 			
 			foreach($includeColumns as $incColumn){
-				if(!$columnModel->getColumn($incColumn))
-					$columnModel->addColumn (new \GO\Base\Data\Column($incColumn,$incColumn));
+				if(str_starts_with($incColumn, 'customFields.')) {
+					foreach($fields as $field) {
+						if('customFields.'.$field->databaseName === $incColumn) {
+							$column = new \GO\Base\Data\Column($incColumn, $field->name);
+							$databaseName = $field->databaseName;
+							$column->setFormat(function($model) use ($databaseName) {
+								return $model->getCustomFields(true)[$databaseName] ?? "";
+							});
+							$columnModel->addColumn($column);
+							break;
+						}
+					}
+				} else if(!$columnModel->getColumn($incColumn)) {
+					$columnModel->addColumn(new \GO\Base\Data\Column($incColumn, $incColumn));
+				}
 			}
 			
 			$columnModel->sort($includeColumns);
 			
 			foreach($columnModel->getColumns() as $c){
-				if(!in_array($c->getDataIndex(), $includeColumns))
+				if(!in_array($c->getDataIndex(), $includeColumns)) {
 					$columnModel->removeColumn($c->getDataIndex());
+				}
 			}
 		} elseif ($includeHidden) {
 			
-			$columnOrder = array();
-			$colNames = $model->getColumns();
-			if (\GO::modules()->customfields) {
-				$cfRecord = $model->getCustomfieldsRecord(false);
-				if ($cfRecord) {
-					$cfColNames = $cfRecord->getColumns();
-					unset($cfColNames['model_id']);
-					$colNames = array_merge($colNames,$cfColNames);
+			$columnOrder = array_keys($model->getColumns());
+
+			if($model->hasCustomFields()) {
+				// Replace the single "customFields" object column with one column per custom field
+				$columnModel->removeColumn('customFields');
+
+				foreach($fields as $field) {
+					$dataIndex = 'customFields.' . $field->databaseName;
+					$column = new \GO\Base\Data\Column($dataIndex, $field->name);
+					$databaseName = $field->databaseName;
+					$column->setFormat(function($model) use ($databaseName) {
+						return $model->getCustomFields(true)[$databaseName] ?? "";
+					});
+					$columnModel->addColumn($column);
+					$columnOrder[] = $dataIndex;
 				}
 			}
-			foreach ($colNames as $colName=>$record)
-				$columnOrder[] = $colName;
 			$columnModel->sort($columnOrder);
 		}
 		$extraParams = empty($params['params']) ? array() : json_decode($params['params'], true);
@@ -769,15 +809,15 @@ class AbstractModelController extends AbstractController {
 			if (!empty($select) && substr($select,0,1)!=',')
 				$select = ','.$select;
 						
-			if (\GO::modules()->customfields && $cfRecord)
-				$select = 't.*,cf.*'.$select;
-			else
-				$select = 't.*'.$select;
-
-			$findParams->select($select);
+			// Custom field columns are added by joinCustomFields() in ActiveRecord::find()
+			// The fields are set by the server code, not by the request.
+			// nosemgrep: go-sql-from-request
+			$findParams->select('t.*'.$select);
 		}
 		
 		if(!empty($params['type']))
+			// Checked with AbstractExport::isExportClass() in the beginning of this method.
+			// nosemgrep: go-class-from-request
 			$export = new $params['type']($store, $columnModel,$model, $findParams, $showHeader, $humanHeaders, $title, $orientation, $extraParams);
 		else
 			$export = new \GO\Base\Export\ExportCSV($store, $columnModel, $model, $findParams, $showHeader, $humanHeaders, $title, $orientation, $extraParams); // The default Export is the CSV outputter.
@@ -787,6 +827,15 @@ class AbstractModelController extends AbstractController {
 	
 	protected function beforeExport(&$store, &$columnModel,&$model, &$findParams, &$showHeader, &$humanHeaders, &$title, &$orientation, &$extraParams){
 		
+	}
+
+	/**
+	 * Only the command line may import a file that is on the server, otherwise it must be uploaded
+	 *
+	 * @return bool
+	 */
+	protected function mayImportServerFile(): bool {
+		return \GO::environment()->isCli();
 	}
 	
 	/**
@@ -814,16 +863,27 @@ class AbstractModelController extends AbstractController {
 		$attributeIndexMap = isset($params['attributeIndexMap'])
 			? $attributeIndexMap = json_decode($params['attributeIndexMap'],true)
 			: array();
-		
+
+		// The file is converted and its records are imported, so over the web it must be a file the user uploaded
+		if(!$this->mayImportServerFile() && !is_uploaded_file($params['file'] ?? '')) {
+			throw new \GO\Base\Exception\AccessDenied();
+		}
+
+		if (!isset($params['importType']))
+			$params['importType'] = 'Csv';
+
+		if(!in_array($params['importType'], ['Csv', 'Xls'], true)) {
+			throw new \GO\Base\Exception\AccessDenied();
+		}
+
 		if(is_file($params['file'])){
-						
-			if (!isset($params['importType']))
-				$params['importType'] = 'Csv';
-			
+
 			$fileClassName = 'GO\\Base\\Fs\\'.$params['importType'].'File';
 			if ($params['importType']=='Xls' && !empty($params['maxColumnNr']))
-				$importFile = new $fileClassName($params['file'],$params['maxColumnNr']);
+				$importFile = new \GO\Base\Fs\XlsFile($params['file'],$params['maxColumnNr']);
 			else
+				// importType is checked against Csv and Xls above.
+				// nosemgrep: go-class-from-request
 				$importFile = new $fileClassName($params['file']);
 		
 			if(!empty($params['delimiter']))
@@ -922,7 +982,7 @@ class AbstractModelController extends AbstractController {
 					}
 
 					// True is set because import needs to be checked by the model.
-					$model->setAttributes($attributes, $params['importType']!='Xls');
+					$model->setAttributes($this->removeProtectedAttributes($model, $attributes), $params['importType']!='Xls');
 
 
 
@@ -1090,12 +1150,26 @@ class AbstractModelController extends AbstractController {
 		}
 		
 		$mergeModels = json_decode($params['merge_models'], true);
-		
-		$targetModel = \GO::getModel($params['model_name'])->findByPk($params['target_model_id']);
-		
+
+		$model = $this->getRequestedModel($params['model_name']);
+		$targetModel = $model->findByPk($params['target_model_id']);
+		$delete = !empty($params['delete_merge_models']);
+
+		// Merging moves links, files and comments before the merged models are deleted, so check all permissions first
+		if(!$targetModel || !$targetModel->checkPermissionLevel(\GO\Base\Model\Acl::WRITE_PERMISSION)) {
+			throw new \GO\Base\Exception\AccessDenied();
+		}
+		$models = [];
 		foreach($mergeModels as $id){
-			$mergeModel = \GO::getModel($params['model_name'])->findByPk($id);
-			$targetModel->mergeWith($mergeModel, !empty($params['merge_attributes']), !empty($params['delete_merge_models']));			
+			$mergeModel = $model->findByPk($id);
+			if(!$mergeModel || !$mergeModel->checkPermissionLevel($delete ? \GO\Base\Model\Acl::DELETE_PERMISSION : \GO\Base\Model\Acl::WRITE_PERMISSION)) {
+				throw new \GO\Base\Exception\AccessDenied();
+			}
+			$models[] = $mergeModel;
+		}
+
+		foreach($models as $mergeModel){
+			$targetModel->mergeWith($mergeModel, !empty($params['merge_attributes']), $delete);
 		}
 		
 		return array('success'=>true);
@@ -1108,7 +1182,7 @@ class AbstractModelController extends AbstractController {
 		$sort = 0;
 		foreach ($records as $attributes) {
 			$model = \GO::getModel($this->model)->findByPk($attributes['id']);
-			$model->setAttributes($attributes);
+			$model->setAttributes($this->removeProtectedAttributes($model, $attributes));
 			
 			if($model->getSortOrderColumn())
 				$model->{$model->getSortOrderColumn()} = $sort;

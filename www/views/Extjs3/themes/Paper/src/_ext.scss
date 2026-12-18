@@ -10,7 +10,7 @@
 	display: inline-block;
 	font-size: utils.sp(13);
 	font-weight: 600;
-	color: rgba(white, 0.87);
+	color: rgba(white, 0.8);
 	//margin-top: dp(1.5);
 	min-width:utils.dp(21);
 	//width: content-box;
@@ -22,6 +22,10 @@
 	border-radius: utils.dp(10.5); // only round with 1 char
 	background-color: #727272; //var(--fg-secondary-text);
 
+	.dark & {
+		background-color: rgba(0,0,0, .4)
+	}
+
 	.x-tree-node & {
 		//position: absolute;
 		//right: 8px;
@@ -29,10 +33,35 @@
 }
 
 .ext-el-mask {
-	background-color: var(--bg-dim);
+	&:not(.goui-mask) {
+		background-color: var(--bg-dim);
+	}
 	&-msg { // replace with loading bar
 		@extend .x-mask-loading;
 	}
+
+	// The message below the loading spinner of a mask with the GOUI style, see Ext.Element.doMask() in overrides.js
+	.go-mask-text {
+		position: absolute;
+		top: 50%;
+		left: 0;
+		right: 0;
+		margin-top: utils.dp(44);
+		padding: 0 utils.dp(16);
+		text-align: center;
+		color: white;
+		font-size: utils.dp(16);
+	}
+}
+
+// Rows of blank placeholders while a grid loads, see go.grid.LoadMask. The style of the rows is .goui-skeleton of GOUI.
+.x-grid3-scroller.skeleton-loading > .x-grid3-body {
+	display: none;
+}
+
+.go-grid-skeleton {
+	table-layout: fixed;
+	border-collapse: collapse;
 }
 
 @keyframes rotate {
@@ -1253,6 +1282,11 @@ span.x-tree-node-cb input:not(.x-tree-node-cb) { // email folder subscription
 .x-grid3-no-row-borders{
 	.x-grid3-row{
 		border-bottom: 0px;
+		background-image: none;
+
+		&::before {
+			bottom: 0;
+		}
 	}
 }
 
@@ -1316,6 +1350,14 @@ span.x-tree-node-cb input:not(.x-tree-node-cb) { // email folder subscription
 			padding-right:0;
 		}
 	}
+
+	// Like the first cell on the left, so the text keeps away from the rounded corner of the row. The GridView override
+	// in overrides.js sets the class, because hidden columns can follow the last visible one.
+	&-cell-last-visible {
+		.x-grid3-cell-inner, .x-grid3-hd-inner {
+			padding-right: utils.dp(16);
+		}
+	}
 	&-cell-inner, &-hd-inner {
 		@extend .ellipsis;
 		// min-height: dp(40); //Seems to cause slightly off positioning in grid cells
@@ -1350,32 +1392,76 @@ span.x-tree-node-cb input:not(.x-tree-node-cb) { // email folder subscription
 
 	&-row {
 		border:0;
-		border-bottom:1px solid var(--fg-divider);
+		// The row line is a background image, so it can start and end where the rounded corners of the row colour do.
+		// The transparent border keeps room for it.
+		border-bottom:1px solid transparent;
+		background-image: linear-gradient(var(--fg-divider), var(--fg-divider));
+		background-origin: border-box;
+		background-repeat: no-repeat;
+		background-position: center bottom;
+		background-size: calc(100% - 2 * var(--row-line-inset)) 1px;
+
+		// The row colour is painted on a pseudo element, so it can have rounded corners and space at the sides like a
+		// button. isolation makes the row a stacking context, so z-index -1 paints it under the cells.
+		position: relative;
+		isolation: isolate;
+		--row-radius-top: #{config.$tableRowBorderRadius};
+		--row-radius-bottom: #{config.$tableRowBorderRadius};
+		--row-inset: #{config.$tableRowInset};
+		--row-line-inset: #{config.$tableRowInset + config.$tableRowBorderRadius};
+
+		// One end of a row is out of view when the grid scrolls horizontally. Square rows from edge to edge then. The
+		// GridView override in overrides.js sets the class.
+		.x-grid3-overflow-x & {
+			--row-radius-top: 0;
+			--row-radius-bottom: 0;
+			// with a unit: calc(100% - 2 * 0) is invalid and makes the row line fill the row
+			--row-inset: 0px;
+			--row-line-inset: 0px;
+		}
+
+		&::before {
+			content: "";
+			position: absolute;
+			// cover the row line too, like the background of the row did
+			inset: 0 var(--row-inset) -1px;
+			z-index: -1;
+			border-radius: var(--row-radius-top) var(--row-radius-top) var(--row-radius-bottom) var(--row-radius-bottom);
+			background-color: var(--row-bg, transparent);
+			pointer-events: none;
+		}
 
 		&:hover {
-			background-color:compat.$cHover;
+			--row-bg: #{compat.$cHover};
 		}
 
 		&-selected {
 			&:hover {
-				background-color: compat.$cSelected;
+				--row-bg: #{compat.$cSelected};
 			}
-			background-color: compat.$cSelected;
+			--row-bg: #{compat.$cSelected};
 
-			//border-bottom-color: transparent;
-			background-image: none;
+			// Selected rows next to each other look like one block
+			& + & {
+				--row-radius-top: 0;
+			}
+
+			&:has(+ &) {
+				--row-radius-bottom: 0;
+			}
 		}
-		
+
 		&-alt{ // for strips
-			background-color:compat.$cHover;
-		}		
+			--row-bg: #{compat.$cHover};
+		}
+		/*
 		.ux-row-action {
 			opacity: 0;
 			transition : opacity 90ms compat.$curve-standard;
 		}
 		&:hover .ux-row-action {
 			opacity: 1
-		}
+		}*/
 	}
 	&-col {
 		padding: utils.dp(4) 0;
@@ -1476,6 +1562,16 @@ span.x-tree-node-cb input:not(.x-tree-node-cb) { // email folder subscription
 	color:#000;
 	border-top-color:#fff;
 	border-right-color:#6fa0df !important;
+}
+
+// Space between the headers and the first row, like GOUI tables. Not when the headers are hidden: hideHeaders hides
+// them with an inline style and go-grid3-hide-headers with CSS.
+.x-grid3-header:not([style*="display: none"]) + .x-grid3-scroller > .x-grid3-body {
+	padding-top: utils.dp(8);
+}
+
+.go-grid3-hide-headers .x-grid3-header + .x-grid3-scroller > .x-grid3-body {
+	padding-top: 0;
 }
 
 .x-grid3-locked td.x-grid3-row-marker div, .x-grid3-locked .x-grid3-row-selected td.x-grid3-row-marker div{
@@ -1699,10 +1795,12 @@ td.x-grid3-hd-over .x-grid3-hd-inner, td.sort-desc .x-grid3-hd-inner, td.sort-as
 .x-tree{
 	&-node-el {
 		padding: utils.dp(6) utils.dp(8);
-		padding-right: 0;
 		display: table;
-		width: 100%;
-		
+		// rounded with space at the sides like the grid rows. A table includes its padding in its width.
+		width: calc(100% - 2 * #{config.$tableRowInset});
+		margin: 0 config.$tableRowInset;
+		border-radius: config.$tableRowBorderRadius;
+
 		.secondary {
 			float: right;
 			

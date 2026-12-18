@@ -1,0 +1,3418 @@
+[
+    {
+        "call": "get_capability()",
+        "result": "* CAPABILITY IMAP4rev1 UNSELECT IDLE NAMESPACE QUOTA ID XLIST CHILDREN X-GM-EXT-1 UIDPLUS COMPRESS=DEFLATE ENABLE MOVE CONDSTORE ESEARCH UTF8=ACCEPT LIST-EXTENDED LIST-STATUS LITERAL- SPECIAL-USE APPENDLIMIT=35651584 A2 OK Success"
+    },
+    {
+        "call": "has_capability(\"SORT\")",
+        "result": false
+    },
+    {
+        "call": "has_capability(\"THREAD=REFERENCES\")",
+        "result": false
+    },
+    {
+        "call": "has_capability(\"QUOTA\")",
+        "result": true
+    },
+    {
+        "call": "has_capability(\"ACL\")",
+        "result": false
+    },
+    {
+        "call": "has_capability(\"MOVE\")",
+        "result": true
+    },
+    {
+        "call": "has_capability(\"NAMESPACE\")",
+        "result": true
+    },
+    {
+        "call": "has_capability(\"LIST-EXTENDED\")",
+        "result": true
+    },
+    {
+        "call": "has_capability(\"LIST-STATUS\")",
+        "result": true
+    },
+    {
+        "call": "has_capability(\"SPECIAL-USE\")",
+        "result": true
+    },
+    {
+        "call": "has_capability(\"UIDPLUS\")",
+        "result": true
+    },
+    {
+        "call": "has_capability(\"CONDSTORE\")",
+        "result": true
+    },
+    {
+        "call": "has_capability(\"QRESYNC\")",
+        "result": false
+    },
+    {
+        "call": "get_mailbox_delimiter()",
+        "result": "/"
+    },
+    {
+        "call": "get_namespaces()",
+        "result": [
+            {
+                "name": "",
+                "delimiter": "/"
+            }
+        ]
+    },
+    {
+        "call": "get_folders(\"\", false)",
+        "result": {
+            "Concepten": {
+                "delimiter": "/",
+                "name": "Concepten",
+                "marked": false,
+                "noselect": false,
+                "can_have_children": true,
+                "has_children": false
+            },
+            "Drafts": {
+                "delimiter": "/",
+                "name": "Drafts",
+                "marked": false,
+                "noselect": false,
+                "can_have_children": true,
+                "has_children": false
+            },
+            "INBOX": {
+                "delimiter": "/",
+                "name": "INBOX",
+                "marked": false,
+                "noselect": false,
+                "can_have_children": true,
+                "has_children": false
+            },
+            "Prullenbak": {
+                "delimiter": "/",
+                "name": "Prullenbak",
+                "marked": false,
+                "noselect": false,
+                "can_have_children": true,
+                "has_children": false
+            },
+            "Sent": {
+                "delimiter": "/",
+                "name": "Sent",
+                "marked": false,
+                "noselect": false,
+                "can_have_children": true,
+                "has_children": false
+            },
+            "Spam": {
+                "delimiter": "/",
+                "name": "Spam",
+                "marked": false,
+                "noselect": false,
+                "can_have_children": true,
+                "has_children": false
+            },
+            "Trash": {
+                "delimiter": "/",
+                "name": "Trash",
+                "marked": false,
+                "noselect": false,
+                "can_have_children": true,
+                "has_children": false
+            },
+            "Verzonden items": {
+                "delimiter": "/",
+                "name": "Verzonden items",
+                "marked": false,
+                "noselect": false,
+                "can_have_children": true,
+                "has_children": false
+            },
+            "[Gmail]": {
+                "delimiter": "/",
+                "name": "[Gmail]",
+                "marked": false,
+                "noselect": true,
+                "can_have_children": true,
+                "has_children": true
+            },
+            "[Gmail]/All Mail": {
+                "delimiter": "/",
+                "name": "[Gmail]/All Mail",
+                "marked": false,
+                "noselect": false,
+                "can_have_children": true,
+                "has_children": false
+            },
+            "[Gmail]/Drafts": {
+                "delimiter": "/",
+                "name": "[Gmail]/Drafts",
+                "marked": false,
+                "noselect": false,
+                "can_have_children": true,
+                "has_children": false
+            },
+            "[Gmail]/Important": {
+                "delimiter": "/",
+                "name": "[Gmail]/Important",
+                "marked": false,
+                "noselect": false,
+                "can_have_children": true,
+                "has_children": false
+            },
+            "[Gmail]/Sent Mail": {
+                "delimiter": "/",
+                "name": "[Gmail]/Sent Mail",
+                "marked": false,
+                "noselect": false,
+                "can_have_children": true,
+                "has_children": false
+            },
+            "[Gmail]/Spam": {
+                "delimiter": "/",
+                "name": "[Gmail]/Spam",
+                "marked": false,
+                "noselect": false,
+                "can_have_children": true,
+                "has_children": false
+            },
+            "[Gmail]/Starred": {
+                "delimiter": "/",
+                "name": "[Gmail]/Starred",
+                "marked": false,
+                "noselect": false,
+                "can_have_children": true,
+                "has_children": false
+            },
+            "[Gmail]/Trash": {
+                "delimiter": "/",
+                "name": "[Gmail]/Trash",
+                "marked": false,
+                "noselect": false,
+                "can_have_children": true,
+                "has_children": false
+            }
+        }
+    },
+    {
+        "call": "get_subscribed_folders()",
+        "result": {
+            "[Gmail]": {
+                "delimiter": "/",
+                "name": "[Gmail]",
+                "marked": false,
+                "noselect": true,
+                "nonexistent": false,
+                "noinferiors": false,
+                "haschildren": true,
+                "hasnochildren": false,
+                "subscribed": true
+            },
+            "[Gmail]/All Mail": {
+                "delimiter": "/",
+                "name": "[Gmail]/All Mail",
+                "marked": false,
+                "noselect": false,
+                "nonexistent": false,
+                "noinferiors": false,
+                "haschildren": false,
+                "hasnochildren": true,
+                "subscribed": true
+            },
+            "[Gmail]/Drafts": {
+                "delimiter": "/",
+                "name": "[Gmail]/Drafts",
+                "marked": false,
+                "noselect": false,
+                "nonexistent": false,
+                "noinferiors": false,
+                "haschildren": false,
+                "hasnochildren": true,
+                "subscribed": true
+            },
+            "[Gmail]/Important": {
+                "delimiter": "/",
+                "name": "[Gmail]/Important",
+                "marked": false,
+                "noselect": false,
+                "nonexistent": false,
+                "noinferiors": false,
+                "haschildren": false,
+                "hasnochildren": true,
+                "subscribed": true
+            },
+            "[Gmail]/Sent Mail": {
+                "delimiter": "/",
+                "name": "[Gmail]/Sent Mail",
+                "marked": false,
+                "noselect": false,
+                "nonexistent": false,
+                "noinferiors": false,
+                "haschildren": false,
+                "hasnochildren": true,
+                "subscribed": true
+            },
+            "[Gmail]/Spam": {
+                "delimiter": "/",
+                "name": "[Gmail]/Spam",
+                "marked": false,
+                "noselect": false,
+                "nonexistent": false,
+                "noinferiors": false,
+                "haschildren": false,
+                "hasnochildren": true,
+                "subscribed": true
+            },
+            "[Gmail]/Starred": {
+                "delimiter": "/",
+                "name": "[Gmail]/Starred",
+                "marked": false,
+                "noselect": false,
+                "nonexistent": false,
+                "noinferiors": false,
+                "haschildren": false,
+                "hasnochildren": true,
+                "subscribed": true
+            },
+            "[Gmail]/Trash": {
+                "delimiter": "/",
+                "name": "[Gmail]/Trash",
+                "marked": false,
+                "noselect": false,
+                "nonexistent": false,
+                "noinferiors": false,
+                "haschildren": false,
+                "hasnochildren": true,
+                "subscribed": true
+            },
+            "Concepten": {
+                "delimiter": "/",
+                "name": "Concepten",
+                "marked": false,
+                "noselect": false,
+                "nonexistent": false,
+                "noinferiors": false,
+                "haschildren": false,
+                "hasnochildren": true,
+                "subscribed": true
+            },
+            "Drafts": {
+                "delimiter": "/",
+                "name": "Drafts",
+                "marked": false,
+                "noselect": false,
+                "nonexistent": false,
+                "noinferiors": false,
+                "haschildren": false,
+                "hasnochildren": true,
+                "subscribed": true
+            },
+            "INBOX": {
+                "delimiter": "/",
+                "name": "INBOX",
+                "marked": false,
+                "noselect": false,
+                "nonexistent": false,
+                "noinferiors": false,
+                "haschildren": false,
+                "hasnochildren": true,
+                "subscribed": true
+            },
+            "Prullenbak": {
+                "delimiter": "/",
+                "name": "Prullenbak",
+                "marked": false,
+                "noselect": false,
+                "nonexistent": false,
+                "noinferiors": false,
+                "haschildren": false,
+                "hasnochildren": true,
+                "subscribed": true
+            },
+            "Sent": {
+                "delimiter": "/",
+                "name": "Sent",
+                "marked": false,
+                "noselect": false,
+                "nonexistent": false,
+                "noinferiors": false,
+                "haschildren": false,
+                "hasnochildren": true,
+                "subscribed": true
+            },
+            "Spam": {
+                "delimiter": "/",
+                "name": "Spam",
+                "marked": false,
+                "noselect": false,
+                "nonexistent": false,
+                "noinferiors": false,
+                "haschildren": false,
+                "hasnochildren": true,
+                "subscribed": true
+            },
+            "Trash": {
+                "delimiter": "/",
+                "name": "Trash",
+                "marked": false,
+                "noselect": false,
+                "nonexistent": false,
+                "noinferiors": false,
+                "haschildren": false,
+                "hasnochildren": true,
+                "subscribed": true
+            },
+            "Verzonden items": {
+                "delimiter": "/",
+                "name": "Verzonden items",
+                "marked": false,
+                "noselect": false,
+                "nonexistent": false,
+                "noinferiors": false,
+                "haschildren": false,
+                "hasnochildren": true,
+                "subscribed": true
+            }
+        }
+    },
+    {
+        "call": "list_folders(true, false)",
+        "result": {
+            "[Gmail]": {
+                "delimiter": "/",
+                "name": "[Gmail]",
+                "marked": false,
+                "noselect": true,
+                "nonexistent": false,
+                "noinferiors": false,
+                "haschildren": true,
+                "hasnochildren": false,
+                "subscribed": true
+            },
+            "[Gmail]/All Mail": {
+                "delimiter": "/",
+                "name": "[Gmail]/All Mail",
+                "marked": false,
+                "noselect": false,
+                "nonexistent": false,
+                "noinferiors": false,
+                "haschildren": false,
+                "hasnochildren": true,
+                "subscribed": true
+            },
+            "[Gmail]/Drafts": {
+                "delimiter": "/",
+                "name": "[Gmail]/Drafts",
+                "marked": false,
+                "noselect": false,
+                "nonexistent": false,
+                "noinferiors": false,
+                "haschildren": false,
+                "hasnochildren": true,
+                "subscribed": true
+            },
+            "[Gmail]/Important": {
+                "delimiter": "/",
+                "name": "[Gmail]/Important",
+                "marked": false,
+                "noselect": false,
+                "nonexistent": false,
+                "noinferiors": false,
+                "haschildren": false,
+                "hasnochildren": true,
+                "subscribed": true
+            },
+            "[Gmail]/Sent Mail": {
+                "delimiter": "/",
+                "name": "[Gmail]/Sent Mail",
+                "marked": false,
+                "noselect": false,
+                "nonexistent": false,
+                "noinferiors": false,
+                "haschildren": false,
+                "hasnochildren": true,
+                "subscribed": true
+            },
+            "[Gmail]/Spam": {
+                "delimiter": "/",
+                "name": "[Gmail]/Spam",
+                "marked": false,
+                "noselect": false,
+                "nonexistent": false,
+                "noinferiors": false,
+                "haschildren": false,
+                "hasnochildren": true,
+                "subscribed": true
+            },
+            "[Gmail]/Starred": {
+                "delimiter": "/",
+                "name": "[Gmail]/Starred",
+                "marked": false,
+                "noselect": false,
+                "nonexistent": false,
+                "noinferiors": false,
+                "haschildren": false,
+                "hasnochildren": true,
+                "subscribed": true
+            },
+            "[Gmail]/Trash": {
+                "delimiter": "/",
+                "name": "[Gmail]/Trash",
+                "marked": false,
+                "noselect": false,
+                "nonexistent": false,
+                "noinferiors": false,
+                "haschildren": false,
+                "hasnochildren": true,
+                "subscribed": true
+            },
+            "Concepten": {
+                "delimiter": "/",
+                "name": "Concepten",
+                "marked": false,
+                "noselect": false,
+                "nonexistent": false,
+                "noinferiors": false,
+                "haschildren": false,
+                "hasnochildren": true,
+                "subscribed": true
+            },
+            "Drafts": {
+                "delimiter": "/",
+                "name": "Drafts",
+                "marked": false,
+                "noselect": false,
+                "nonexistent": false,
+                "noinferiors": false,
+                "haschildren": false,
+                "hasnochildren": true,
+                "subscribed": true
+            },
+            "INBOX": {
+                "delimiter": "/",
+                "name": "INBOX",
+                "marked": false,
+                "noselect": false,
+                "nonexistent": false,
+                "noinferiors": false,
+                "haschildren": false,
+                "hasnochildren": true,
+                "subscribed": true
+            },
+            "Prullenbak": {
+                "delimiter": "/",
+                "name": "Prullenbak",
+                "marked": false,
+                "noselect": false,
+                "nonexistent": false,
+                "noinferiors": false,
+                "haschildren": false,
+                "hasnochildren": true,
+                "subscribed": true
+            },
+            "Sent": {
+                "delimiter": "/",
+                "name": "Sent",
+                "marked": false,
+                "noselect": false,
+                "nonexistent": false,
+                "noinferiors": false,
+                "haschildren": false,
+                "hasnochildren": true,
+                "subscribed": true
+            },
+            "Spam": {
+                "delimiter": "/",
+                "name": "Spam",
+                "marked": false,
+                "noselect": false,
+                "nonexistent": false,
+                "noinferiors": false,
+                "haschildren": false,
+                "hasnochildren": true,
+                "subscribed": true
+            },
+            "Trash": {
+                "delimiter": "/",
+                "name": "Trash",
+                "marked": false,
+                "noselect": false,
+                "nonexistent": false,
+                "noinferiors": false,
+                "haschildren": false,
+                "hasnochildren": true,
+                "subscribed": true
+            },
+            "Verzonden items": {
+                "delimiter": "/",
+                "name": "Verzonden items",
+                "marked": false,
+                "noselect": false,
+                "nonexistent": false,
+                "noinferiors": false,
+                "haschildren": false,
+                "hasnochildren": true,
+                "subscribed": true
+            }
+        }
+    },
+    {
+        "call": "list_folders(false, true)",
+        "result": {
+            "[Gmail]": {
+                "delimiter": "/",
+                "name": "[Gmail]",
+                "marked": false,
+                "noselect": true,
+                "nonexistent": "NonExistent",
+                "noinferiors": false,
+                "haschildren": true,
+                "hasnochildren": false,
+                "subscribed": true,
+                "messages": 0,
+                "unseen": 0
+            },
+            "[Gmail]/All Mail": {
+                "delimiter": "/",
+                "name": "[Gmail]/All Mail",
+                "marked": false,
+                "noselect": false,
+                "nonexistent": false,
+                "noinferiors": false,
+                "haschildren": false,
+                "hasnochildren": true,
+                "subscribed": true,
+                "messages": 995,
+                "unseen": 139
+            },
+            "[Gmail]/Drafts": {
+                "delimiter": "/",
+                "name": "[Gmail]/Drafts",
+                "marked": false,
+                "noselect": false,
+                "nonexistent": false,
+                "noinferiors": false,
+                "haschildren": false,
+                "hasnochildren": true,
+                "subscribed": true,
+                "messages": 5,
+                "unseen": 0
+            },
+            "[Gmail]/Important": {
+                "delimiter": "/",
+                "name": "[Gmail]/Important",
+                "marked": false,
+                "noselect": false,
+                "nonexistent": false,
+                "noinferiors": false,
+                "haschildren": false,
+                "hasnochildren": true,
+                "subscribed": true,
+                "messages": 161,
+                "unseen": 3
+            },
+            "[Gmail]/Sent Mail": {
+                "delimiter": "/",
+                "name": "[Gmail]/Sent Mail",
+                "marked": false,
+                "noselect": false,
+                "nonexistent": false,
+                "noinferiors": false,
+                "haschildren": false,
+                "hasnochildren": true,
+                "subscribed": true,
+                "messages": 155,
+                "unseen": 0
+            },
+            "[Gmail]/Spam": {
+                "delimiter": "/",
+                "name": "[Gmail]/Spam",
+                "marked": false,
+                "noselect": false,
+                "nonexistent": false,
+                "noinferiors": false,
+                "haschildren": false,
+                "hasnochildren": true,
+                "subscribed": true,
+                "messages": 3,
+                "unseen": 3
+            },
+            "[Gmail]/Starred": {
+                "delimiter": "/",
+                "name": "[Gmail]/Starred",
+                "marked": false,
+                "noselect": false,
+                "nonexistent": false,
+                "noinferiors": false,
+                "haschildren": false,
+                "hasnochildren": true,
+                "subscribed": true,
+                "messages": 1,
+                "unseen": 0
+            },
+            "[Gmail]/Trash": {
+                "delimiter": "/",
+                "name": "[Gmail]/Trash",
+                "marked": false,
+                "noselect": false,
+                "nonexistent": false,
+                "noinferiors": false,
+                "haschildren": false,
+                "hasnochildren": true,
+                "subscribed": true,
+                "messages": 0,
+                "unseen": 0
+            },
+            "Concepten": {
+                "delimiter": "/",
+                "name": "Concepten",
+                "marked": false,
+                "noselect": false,
+                "nonexistent": false,
+                "noinferiors": false,
+                "haschildren": false,
+                "hasnochildren": true,
+                "subscribed": true,
+                "messages": 0,
+                "unseen": 0
+            },
+            "Drafts": {
+                "delimiter": "/",
+                "name": "Drafts",
+                "marked": false,
+                "noselect": false,
+                "nonexistent": false,
+                "noinferiors": false,
+                "haschildren": false,
+                "hasnochildren": true,
+                "subscribed": true,
+                "messages": 1,
+                "unseen": 0
+            },
+            "INBOX": {
+                "delimiter": "/",
+                "name": "INBOX",
+                "marked": false,
+                "noselect": false,
+                "nonexistent": false,
+                "noinferiors": false,
+                "haschildren": false,
+                "hasnochildren": true,
+                "subscribed": true,
+                "messages": 817,
+                "unseen": 135
+            },
+            "Prullenbak": {
+                "delimiter": "/",
+                "name": "Prullenbak",
+                "marked": false,
+                "noselect": false,
+                "nonexistent": false,
+                "noinferiors": false,
+                "haschildren": false,
+                "hasnochildren": true,
+                "subscribed": true,
+                "messages": 6,
+                "unseen": 0
+            },
+            "Sent": {
+                "delimiter": "/",
+                "name": "Sent",
+                "marked": false,
+                "noselect": false,
+                "nonexistent": false,
+                "noinferiors": false,
+                "haschildren": false,
+                "hasnochildren": true,
+                "subscribed": true,
+                "messages": 5,
+                "unseen": 0
+            },
+            "Spam": {
+                "delimiter": "/",
+                "name": "Spam",
+                "marked": false,
+                "noselect": false,
+                "nonexistent": false,
+                "noinferiors": false,
+                "haschildren": false,
+                "hasnochildren": true,
+                "subscribed": true,
+                "messages": 0,
+                "unseen": 0
+            },
+            "Trash": {
+                "delimiter": "/",
+                "name": "Trash",
+                "marked": false,
+                "noselect": false,
+                "nonexistent": false,
+                "noinferiors": false,
+                "haschildren": false,
+                "hasnochildren": true,
+                "subscribed": true,
+                "messages": 2,
+                "unseen": 0
+            },
+            "Verzonden items": {
+                "delimiter": "/",
+                "name": "Verzonden items",
+                "marked": false,
+                "noselect": false,
+                "nonexistent": false,
+                "noinferiors": false,
+                "haschildren": false,
+                "hasnochildren": true,
+                "subscribed": true,
+                "messages": 1,
+                "unseen": 0
+            }
+        }
+    },
+    {
+        "call": "get_quota()",
+        "result": {
+            "usage": 0,
+            "limit": 15728640
+        }
+    },
+    {
+        "call": "create_folder(\"GO IMAP scenario\")",
+        "result": true
+    },
+    {
+        "call": "create_folder(\"GO IMAP scenario/Ünïcødé € folder\")",
+        "result": true
+    },
+    {
+        "call": "create_folder(\"GO IMAP scenario/Archive\")",
+        "result": true
+    },
+    {
+        "call": "get_folder_tree(\"GO IMAP scenario\")",
+        "result": {
+            "GO IMAP scenario": {
+                "delimiter": "/",
+                "name": "GO IMAP scenario",
+                "marked": true,
+                "noselect": true,
+                "can_have_children": true,
+                "has_children": true
+            },
+            "GO IMAP scenario/Archive": {
+                "delimiter": "/",
+                "name": "GO IMAP scenario/Archive",
+                "marked": false,
+                "noselect": false,
+                "can_have_children": true,
+                "has_children": false
+            },
+            "GO IMAP scenario/Ünïcødé € folder": {
+                "delimiter": "/",
+                "name": "GO IMAP scenario/Ünïcødé € folder",
+                "marked": false,
+                "noselect": false,
+                "can_have_children": true,
+                "has_children": false
+            }
+        }
+    },
+    {
+        "call": "check_mbroot(\"INBOX\")",
+        "result": "INBOX/"
+    },
+    {
+        "call": "check_mbroot(\"GO IMAP scenario/\")",
+        "result": ""
+    },
+    {
+        "call": "select_mailbox(\"GO IMAP scenario/Does not exist\")",
+        "result": false
+    },
+    {
+        "call": "last_error(false)",
+        "result": "A19 NO [ NONEXISTENT ] Unknown Mailbox: GO IMAP scenario/Does not exist ( Failure ), Last command: A19 SELECT \"GO IMAP scenario/Does not exist\""
+    },
+    {
+        "call": "clear_errors()",
+        "result": null
+    },
+    {
+        "call": "last_error()",
+        "result": false
+    },
+    {
+        "call": "append_message(GO IMAP scenario, 01-plain-ascii.eml, '')",
+        "result": true
+    },
+    {
+        "call": "append_message(GO IMAP scenario, 02-alternative-utf8.eml, '\\Seen')",
+        "result": true
+    },
+    {
+        "call": "append_message(GO IMAP scenario, 03-attachment-rfc2231.eml, '')",
+        "result": true
+    },
+    {
+        "call": "append_message(GO IMAP scenario, 04-latin1-quoted-printable.eml, '\\Seen')",
+        "result": true
+    },
+    {
+        "call": "append_message(GO IMAP scenario, 05-forwarded-rfc822.eml, '')",
+        "result": true
+    },
+    {
+        "call": "append_message(GO IMAP scenario, 06-related-inline-image.eml, '\\Seen')",
+        "result": true
+    },
+    {
+        "call": "append_message(GO IMAP scenario, 07-unnamed-and-encoded-word-attachments.eml, '')",
+        "result": true
+    },
+    {
+        "call": "append_message(GO IMAP scenario, 08-uuencoded.eml, '\\Seen')",
+        "result": true
+    },
+    {
+        "call": "select_mailbox(\"GO IMAP scenario\")",
+        "result": true
+    },
+    {
+        "call": "get_status(\"GO IMAP scenario\")",
+        "result": {
+            "unseen": 5,
+            "messages": 8
+        }
+    },
+    {
+        "call": "get_uidnext(\"GO IMAP scenario\")",
+        "result": "9"
+    },
+    {
+        "call": "get_unseen(\"GO IMAP scenario\", true)",
+        "result": {
+            "count": 5,
+            "uids": [
+                "1",
+                "2",
+                "3",
+                "5",
+                "7"
+            ]
+        }
+    },
+    {
+        "call": "sort_mailbox(\"ARRIVAL\", false)",
+        "result": [
+            "1",
+            "2",
+            "3",
+            "4",
+            "5",
+            "6",
+            "7",
+            "8"
+        ]
+    },
+    {
+        "call": "sort_mailbox(\"DATE\", false)",
+        "result": [
+            "1",
+            "2",
+            "3",
+            "4",
+            "5",
+            "6",
+            "7",
+            "8"
+        ]
+    },
+    {
+        "call": "sort_mailbox(\"SUBJECT\", false)",
+        "result": [
+            "7",
+            "2",
+            "3",
+            "5",
+            "6",
+            "8",
+            "1",
+            "4"
+        ]
+    },
+    {
+        "call": "sort_mailbox(\"FROM\", false)",
+        "result": [
+            "1",
+            "3",
+            "6",
+            "7",
+            "8",
+            "5",
+            "2",
+            "4"
+        ]
+    },
+    {
+        "call": "sort_mailbox(\"SIZE\", false)",
+        "result": [
+            "1",
+            "8",
+            "4",
+            "3",
+            "6",
+            "7",
+            "2",
+            "5"
+        ]
+    },
+    {
+        "call": "sort_mailbox(\"ARRIVAL\", true)",
+        "result": [
+            "8",
+            "7",
+            "6",
+            "5",
+            "4",
+            "3",
+            "2",
+            "1"
+        ]
+    },
+    {
+        "call": "get_message_headers_set(0, 50, \"ARRIVAL\", true, \"ALL\")",
+        "result": [
+            {
+                "to": "bob@example.com",
+                "cc": "",
+                "bcc": "",
+                "from": "alice@example.com",
+                "subject": "Old style uuencoded attachment",
+                "uid": "8",
+                "size": "422",
+                "internal_date": "02-Jan-2026 03:11:05 +0000",
+                "date": "Fri, 02 Jan 2026 10:35:00 +0000",
+                "udate": 1767350100,
+                "internal_udate": 1767323465,
+                "x_priority": 3,
+                "reply_to": "",
+                "message_id": "<uuencoded@example.com>",
+                "references": "",
+                "in_reply_to": "",
+                "auto_submitted": "no",
+                "content_type": "text/plain",
+                "content_type_attributes": {
+                    "charset": "us-ascii"
+                },
+                "disposition_notification_to": "",
+                "content_transfer_encoding": "7bit",
+                "charset": "us-ascii",
+                "seen": true,
+                "flagged": 0,
+                "answered": 0,
+                "forwarded": 0,
+                "has_attachments": 0,
+                "labels": [],
+                "deleted": 0
+            },
+            {
+                "to": "bob@example.com",
+                "cc": "",
+                "bcc": "",
+                "from": "alice@example.com",
+                "subject": "Attachments without a name and with an encoded-word name",
+                "uid": "7",
+                "size": "759",
+                "internal_date": "02-Jan-2026 03:10:05 +0000",
+                "date": "Fri, 02 Jan 2026 10:30:00 +0000",
+                "udate": 1767349800,
+                "internal_udate": 1767323405,
+                "x_priority": 3,
+                "reply_to": "",
+                "message_id": "<unnamed-attachments@example.com>",
+                "references": "",
+                "in_reply_to": "",
+                "auto_submitted": "no",
+                "content_type": "multipart/mixed",
+                "content_type_attributes": [],
+                "disposition_notification_to": "",
+                "content_transfer_encoding": "",
+                "charset": "",
+                "seen": 0,
+                "flagged": 0,
+                "answered": 0,
+                "forwarded": 0,
+                "has_attachments": 1,
+                "labels": [],
+                "deleted": 0
+            },
+            {
+                "to": "bob@example.com",
+                "cc": "",
+                "bcc": "",
+                "from": "alice@example.com",
+                "subject": "Newsletter with an inline image",
+                "uid": "6",
+                "size": "729",
+                "internal_date": "02-Jan-2026 03:09:05 +0000",
+                "date": "Fri, 02 Jan 2026 10:25:00 +0000",
+                "udate": 1767349500,
+                "internal_udate": 1767323345,
+                "x_priority": 3,
+                "reply_to": "",
+                "message_id": "<related-inline@example.com>",
+                "references": "",
+                "in_reply_to": "",
+                "auto_submitted": "no",
+                "content_type": "multipart/related",
+                "content_type_attributes": {
+                    "type": "text/html"
+                },
+                "disposition_notification_to": "",
+                "content_transfer_encoding": "",
+                "charset": "",
+                "seen": true,
+                "flagged": 0,
+                "answered": 0,
+                "forwarded": 0,
+                "has_attachments": 0,
+                "labels": [],
+                "deleted": 0
+            },
+            {
+                "to": "carol@example.com",
+                "cc": "",
+                "bcc": "",
+                "from": "bob@example.com",
+                "subject": "Fwd: Message with an attachment",
+                "uid": "5",
+                "size": "886",
+                "internal_date": "02-Jan-2026 03:08:05 +0000",
+                "date": "Fri, 02 Jan 2026 10:20:00 +0000",
+                "udate": 1767349200,
+                "internal_udate": 1767323285,
+                "x_priority": 3,
+                "reply_to": "",
+                "message_id": "<forwarded-rfc822@example.com>",
+                "references": "",
+                "in_reply_to": "",
+                "auto_submitted": "no",
+                "content_type": "multipart/mixed",
+                "content_type_attributes": [],
+                "disposition_notification_to": "",
+                "content_transfer_encoding": "",
+                "charset": "",
+                "seen": 0,
+                "flagged": 0,
+                "answered": 0,
+                "forwarded": 0,
+                "has_attachments": 1,
+                "labels": [],
+                "deleted": 0
+            },
+            {
+                "to": "bob@example.com",
+                "cc": "",
+                "bcc": "",
+                "from": "René François <rene@example.com>",
+                "subject": "Réunion à Paris",
+                "uid": "4",
+                "size": "468",
+                "internal_date": "02-Jan-2026 03:07:05 +0000",
+                "date": "Fri, 02 Jan 2026 10:15:00 +0000",
+                "udate": 1767348900,
+                "internal_udate": 1767323225,
+                "x_priority": 3,
+                "reply_to": "",
+                "message_id": "<latin1-qp@example.com>",
+                "references": "",
+                "in_reply_to": "",
+                "auto_submitted": "no",
+                "content_type": "text/plain",
+                "content_type_attributes": {
+                    "charset": "iso-8859-1"
+                },
+                "disposition_notification_to": "",
+                "content_transfer_encoding": "quoted-printable",
+                "charset": "iso-8859-1",
+                "seen": true,
+                "flagged": 0,
+                "answered": 0,
+                "forwarded": 0,
+                "has_attachments": 0,
+                "labels": [],
+                "deleted": 0
+            },
+            {
+                "to": "bob@example.com",
+                "cc": "",
+                "bcc": "",
+                "from": "alice@example.com",
+                "subject": "Message with an attachment",
+                "uid": "3",
+                "size": "718",
+                "internal_date": "02-Jan-2026 03:06:05 +0000",
+                "date": "Fri, 02 Jan 2026 10:10:00 +0000",
+                "udate": 1767348600,
+                "internal_udate": 1767323165,
+                "x_priority": 3,
+                "reply_to": "",
+                "message_id": "<attachment-rfc2231@example.com>",
+                "references": "",
+                "in_reply_to": "",
+                "auto_submitted": "no",
+                "content_type": "multipart/mixed",
+                "content_type_attributes": [],
+                "disposition_notification_to": "",
+                "content_transfer_encoding": "",
+                "charset": "",
+                "seen": 0,
+                "flagged": 0,
+                "answered": 0,
+                "forwarded": 0,
+                "has_attachments": 1,
+                "labels": [],
+                "deleted": 0
+            },
+            {
+                "to": "bob@example.com, \"Carol, the second\" <carol@example.com>",
+                "cc": "dave@example.net",
+                "bcc": "",
+                "from": "Jürgen Müller <juergen@example.com>",
+                "subject": "Grüße aus Köln €",
+                "uid": "2",
+                "size": "827",
+                "internal_date": "02-Jan-2026 03:05:05 +0000",
+                "date": "Fri, 02 Jan 2026 10:05:00 +0100",
+                "udate": 1767344700,
+                "internal_udate": 1767323105,
+                "x_priority": 3,
+                "reply_to": "",
+                "message_id": "<alternative-utf8@example.com>",
+                "references": "<plain-ascii@example.com>",
+                "in_reply_to": "<plain-ascii@example.com>",
+                "auto_submitted": "no",
+                "content_type": "multipart/alternative",
+                "content_type_attributes": [],
+                "disposition_notification_to": "",
+                "content_transfer_encoding": "",
+                "charset": "",
+                "seen": 0,
+                "flagged": 0,
+                "answered": 0,
+                "forwarded": 0,
+                "has_attachments": 0,
+                "labels": [],
+                "deleted": 0
+            },
+            {
+                "to": "Bob Example <bob@example.com>",
+                "cc": "",
+                "bcc": "",
+                "from": "Alice Example <alice@example.com>",
+                "subject": "Plain text message",
+                "uid": "1",
+                "size": "335",
+                "internal_date": "02-Jan-2026 03:04:05 +0000",
+                "date": "Fri, 02 Jan 2026 10:00:00 +0000",
+                "udate": 1767348000,
+                "internal_udate": 1767323045,
+                "x_priority": 3,
+                "reply_to": "",
+                "message_id": "<plain-ascii@example.com>",
+                "references": "",
+                "in_reply_to": "",
+                "auto_submitted": "no",
+                "content_type": "text/plain",
+                "content_type_attributes": {
+                    "charset": "us-ascii"
+                },
+                "disposition_notification_to": "",
+                "content_transfer_encoding": "7bit",
+                "charset": "us-ascii",
+                "seen": 0,
+                "flagged": true,
+                "answered": 0,
+                "forwarded": 0,
+                "has_attachments": 0,
+                "labels": [
+                    "\\\\starred"
+                ],
+                "deleted": 0
+            }
+        ]
+    },
+    {
+        "call": "get_message_headers_set(0, 2, \"SUBJECT\", false, \"ALL\")",
+        "result": [
+            {
+                "to": "bob@example.com",
+                "cc": "",
+                "bcc": "",
+                "from": "alice@example.com",
+                "subject": "Attachments without a name and with an encoded-word name",
+                "uid": "7",
+                "size": "759",
+                "internal_date": "02-Jan-2026 03:10:05 +0000",
+                "date": "Fri, 02 Jan 2026 10:30:00 +0000",
+                "udate": 1767349800,
+                "internal_udate": 1767323405,
+                "x_priority": 3,
+                "reply_to": "",
+                "message_id": "<unnamed-attachments@example.com>",
+                "references": "",
+                "in_reply_to": "",
+                "auto_submitted": "no",
+                "content_type": "multipart/mixed",
+                "content_type_attributes": [],
+                "disposition_notification_to": "",
+                "content_transfer_encoding": "",
+                "charset": "",
+                "seen": 0,
+                "flagged": 0,
+                "answered": 0,
+                "forwarded": 0,
+                "has_attachments": 1,
+                "labels": [],
+                "deleted": 0
+            },
+            {
+                "to": "bob@example.com, \"Carol, the second\" <carol@example.com>",
+                "cc": "dave@example.net",
+                "bcc": "",
+                "from": "Jürgen Müller <juergen@example.com>",
+                "subject": "Grüße aus Köln €",
+                "uid": "2",
+                "size": "827",
+                "internal_date": "02-Jan-2026 03:05:05 +0000",
+                "date": "Fri, 02 Jan 2026 10:05:00 +0100",
+                "udate": 1767344700,
+                "internal_udate": 1767323105,
+                "x_priority": 3,
+                "reply_to": "",
+                "message_id": "<alternative-utf8@example.com>",
+                "references": "<plain-ascii@example.com>",
+                "in_reply_to": "<plain-ascii@example.com>",
+                "auto_submitted": "no",
+                "content_type": "multipart/alternative",
+                "content_type_attributes": [],
+                "disposition_notification_to": "",
+                "content_transfer_encoding": "",
+                "charset": "",
+                "seen": 0,
+                "flagged": 0,
+                "answered": 0,
+                "forwarded": 0,
+                "has_attachments": 0,
+                "labels": [],
+                "deleted": 0
+            }
+        ]
+    },
+    {
+        "call": "search(\"ALL\")",
+        "result": [
+            "1",
+            "2",
+            "3",
+            "4",
+            "5",
+            "6",
+            "7",
+            "8"
+        ]
+    },
+    {
+        "call": "search(\"UNSEEN\")",
+        "result": [
+            "1",
+            "2",
+            "3",
+            "5",
+            "7"
+        ]
+    },
+    {
+        "call": "search(\"SEEN\")",
+        "result": [
+            "4",
+            "6",
+            "8"
+        ]
+    },
+    {
+        "call": "search(\"SUBJECT \\\"attachment\\\"\")",
+        "result": [
+            "3",
+            "5",
+            "8"
+        ]
+    },
+    {
+        "call": "search(\"FROM \\\"example.com\\\"\")",
+        "result": [
+            "1",
+            "2",
+            "3",
+            "4",
+            "5",
+            "6",
+            "7",
+            "8"
+        ]
+    },
+    {
+        "call": "search(\"BODY \\\"Grüße\\\"\")",
+        "result": [
+            "2"
+        ]
+    },
+    {
+        "call": "get_message_headers([\"1\",\"2\",\"3\",\"4\",\"5\",\"6\",\"7\",\"8\"], true)",
+        "result": {
+            "1": {
+                "to": "Bob Example <bob@example.com>",
+                "cc": "",
+                "bcc": "",
+                "from": "Alice Example <alice@example.com>",
+                "subject": "Plain text message",
+                "uid": "1",
+                "size": "335",
+                "internal_date": "02-Jan-2026 03:04:05 +0000",
+                "date": "Fri, 02 Jan 2026 10:00:00 +0000",
+                "udate": 1767348000,
+                "internal_udate": 1767323045,
+                "x_priority": 3,
+                "reply_to": "",
+                "message_id": "<plain-ascii@example.com>",
+                "references": "",
+                "in_reply_to": "",
+                "auto_submitted": "no",
+                "content_type": "text/plain",
+                "content_type_attributes": {
+                    "charset": "us-ascii"
+                },
+                "disposition_notification_to": "",
+                "content_transfer_encoding": "7bit",
+                "charset": "us-ascii",
+                "seen": 0,
+                "flagged": true,
+                "answered": 0,
+                "forwarded": 0,
+                "has_attachments": 0,
+                "labels": [
+                    "\\\\starred"
+                ],
+                "deleted": 0
+            },
+            "2": {
+                "to": "bob@example.com, \"Carol, the second\" <carol@example.com>",
+                "cc": "dave@example.net",
+                "bcc": "",
+                "from": "Jürgen Müller <juergen@example.com>",
+                "subject": "Grüße aus Köln €",
+                "uid": "2",
+                "size": "827",
+                "internal_date": "02-Jan-2026 03:05:05 +0000",
+                "date": "Fri, 02 Jan 2026 10:05:00 +0100",
+                "udate": 1767344700,
+                "internal_udate": 1767323105,
+                "x_priority": 3,
+                "reply_to": "",
+                "message_id": "<alternative-utf8@example.com>",
+                "references": "<plain-ascii@example.com>",
+                "in_reply_to": "<plain-ascii@example.com>",
+                "auto_submitted": "no",
+                "content_type": "multipart/alternative",
+                "content_type_attributes": [],
+                "disposition_notification_to": "",
+                "content_transfer_encoding": "",
+                "charset": "",
+                "seen": 0,
+                "flagged": 0,
+                "answered": 0,
+                "forwarded": 0,
+                "has_attachments": 0,
+                "labels": [],
+                "deleted": 0
+            },
+            "3": {
+                "to": "bob@example.com",
+                "cc": "",
+                "bcc": "",
+                "from": "alice@example.com",
+                "subject": "Message with an attachment",
+                "uid": "3",
+                "size": "718",
+                "internal_date": "02-Jan-2026 03:06:05 +0000",
+                "date": "Fri, 02 Jan 2026 10:10:00 +0000",
+                "udate": 1767348600,
+                "internal_udate": 1767323165,
+                "x_priority": 3,
+                "reply_to": "",
+                "message_id": "<attachment-rfc2231@example.com>",
+                "references": "",
+                "in_reply_to": "",
+                "auto_submitted": "no",
+                "content_type": "multipart/mixed",
+                "content_type_attributes": [],
+                "disposition_notification_to": "",
+                "content_transfer_encoding": "",
+                "charset": "",
+                "seen": 0,
+                "flagged": 0,
+                "answered": 0,
+                "forwarded": 0,
+                "has_attachments": 1,
+                "labels": [],
+                "deleted": 0
+            },
+            "4": {
+                "to": "bob@example.com",
+                "cc": "",
+                "bcc": "",
+                "from": "René François <rene@example.com>",
+                "subject": "Réunion à Paris",
+                "uid": "4",
+                "size": "468",
+                "internal_date": "02-Jan-2026 03:07:05 +0000",
+                "date": "Fri, 02 Jan 2026 10:15:00 +0000",
+                "udate": 1767348900,
+                "internal_udate": 1767323225,
+                "x_priority": 3,
+                "reply_to": "",
+                "message_id": "<latin1-qp@example.com>",
+                "references": "",
+                "in_reply_to": "",
+                "auto_submitted": "no",
+                "content_type": "text/plain",
+                "content_type_attributes": {
+                    "charset": "iso-8859-1"
+                },
+                "disposition_notification_to": "",
+                "content_transfer_encoding": "quoted-printable",
+                "charset": "iso-8859-1",
+                "seen": true,
+                "flagged": 0,
+                "answered": 0,
+                "forwarded": 0,
+                "has_attachments": 0,
+                "labels": [],
+                "deleted": 0
+            },
+            "5": {
+                "to": "carol@example.com",
+                "cc": "",
+                "bcc": "",
+                "from": "bob@example.com",
+                "subject": "Fwd: Message with an attachment",
+                "uid": "5",
+                "size": "886",
+                "internal_date": "02-Jan-2026 03:08:05 +0000",
+                "date": "Fri, 02 Jan 2026 10:20:00 +0000",
+                "udate": 1767349200,
+                "internal_udate": 1767323285,
+                "x_priority": 3,
+                "reply_to": "",
+                "message_id": "<forwarded-rfc822@example.com>",
+                "references": "",
+                "in_reply_to": "",
+                "auto_submitted": "no",
+                "content_type": "multipart/mixed",
+                "content_type_attributes": [],
+                "disposition_notification_to": "",
+                "content_transfer_encoding": "",
+                "charset": "",
+                "seen": 0,
+                "flagged": 0,
+                "answered": 0,
+                "forwarded": 0,
+                "has_attachments": 1,
+                "labels": [],
+                "deleted": 0
+            },
+            "6": {
+                "to": "bob@example.com",
+                "cc": "",
+                "bcc": "",
+                "from": "alice@example.com",
+                "subject": "Newsletter with an inline image",
+                "uid": "6",
+                "size": "729",
+                "internal_date": "02-Jan-2026 03:09:05 +0000",
+                "date": "Fri, 02 Jan 2026 10:25:00 +0000",
+                "udate": 1767349500,
+                "internal_udate": 1767323345,
+                "x_priority": 3,
+                "reply_to": "",
+                "message_id": "<related-inline@example.com>",
+                "references": "",
+                "in_reply_to": "",
+                "auto_submitted": "no",
+                "content_type": "multipart/related",
+                "content_type_attributes": {
+                    "type": "text/html"
+                },
+                "disposition_notification_to": "",
+                "content_transfer_encoding": "",
+                "charset": "",
+                "seen": true,
+                "flagged": 0,
+                "answered": 0,
+                "forwarded": 0,
+                "has_attachments": 0,
+                "labels": [],
+                "deleted": 0
+            },
+            "7": {
+                "to": "bob@example.com",
+                "cc": "",
+                "bcc": "",
+                "from": "alice@example.com",
+                "subject": "Attachments without a name and with an encoded-word name",
+                "uid": "7",
+                "size": "759",
+                "internal_date": "02-Jan-2026 03:10:05 +0000",
+                "date": "Fri, 02 Jan 2026 10:30:00 +0000",
+                "udate": 1767349800,
+                "internal_udate": 1767323405,
+                "x_priority": 3,
+                "reply_to": "",
+                "message_id": "<unnamed-attachments@example.com>",
+                "references": "",
+                "in_reply_to": "",
+                "auto_submitted": "no",
+                "content_type": "multipart/mixed",
+                "content_type_attributes": [],
+                "disposition_notification_to": "",
+                "content_transfer_encoding": "",
+                "charset": "",
+                "seen": 0,
+                "flagged": 0,
+                "answered": 0,
+                "forwarded": 0,
+                "has_attachments": 1,
+                "labels": [],
+                "deleted": 0
+            },
+            "8": {
+                "to": "bob@example.com",
+                "cc": "",
+                "bcc": "",
+                "from": "alice@example.com",
+                "subject": "Old style uuencoded attachment",
+                "uid": "8",
+                "size": "422",
+                "internal_date": "02-Jan-2026 03:11:05 +0000",
+                "date": "Fri, 02 Jan 2026 10:35:00 +0000",
+                "udate": 1767350100,
+                "internal_udate": 1767323465,
+                "x_priority": 3,
+                "reply_to": "",
+                "message_id": "<uuencoded@example.com>",
+                "references": "",
+                "in_reply_to": "",
+                "auto_submitted": "no",
+                "content_type": "text/plain",
+                "content_type_attributes": {
+                    "charset": "us-ascii"
+                },
+                "disposition_notification_to": "",
+                "content_transfer_encoding": "7bit",
+                "charset": "us-ascii",
+                "seen": true,
+                "flagged": 0,
+                "answered": 0,
+                "forwarded": 0,
+                "has_attachments": 0,
+                "labels": [],
+                "deleted": 0
+            }
+        }
+    },
+    {
+        "call": "get_flags()",
+        "result": [
+            {
+                "uid": 1,
+                "flags": [
+                    "\\Flagged"
+                ],
+                "date": "02-Jan-2026 03:04:05 +0000"
+            },
+            {
+                "uid": 2,
+                "flags": [
+                    ""
+                ],
+                "date": "02-Jan-2026 03:05:05 +0000"
+            },
+            {
+                "uid": 3,
+                "flags": [
+                    ""
+                ],
+                "date": "02-Jan-2026 03:06:05 +0000"
+            },
+            {
+                "uid": 4,
+                "flags": [
+                    "\\Seen"
+                ],
+                "date": "02-Jan-2026 03:07:05 +0000"
+            },
+            {
+                "uid": 5,
+                "flags": [
+                    ""
+                ],
+                "date": "02-Jan-2026 03:08:05 +0000"
+            },
+            {
+                "uid": 6,
+                "flags": [
+                    "\\Seen"
+                ],
+                "date": "02-Jan-2026 03:09:05 +0000"
+            },
+            {
+                "uid": 7,
+                "flags": [
+                    ""
+                ],
+                "date": "02-Jan-2026 03:10:05 +0000"
+            },
+            {
+                "uid": 8,
+                "flags": [
+                    "\\Seen"
+                ],
+                "date": "02-Jan-2026 03:11:05 +0000"
+            }
+        ]
+    },
+    {
+        "call": "get_message_header(\"1\", true)",
+        "result": {
+            "to": "Bob Example <bob@example.com>",
+            "cc": "",
+            "bcc": "",
+            "from": "Alice Example <alice@example.com>",
+            "subject": "Plain text message",
+            "uid": "1",
+            "size": "335",
+            "internal_date": "02-Jan-2026 03:04:05 +0000",
+            "date": "Fri, 02 Jan 2026 10:00:00 +0000",
+            "udate": 1767348000,
+            "internal_udate": 1767323045,
+            "x_priority": 3,
+            "reply_to": "",
+            "message_id": "<plain-ascii@example.com>",
+            "references": "",
+            "in_reply_to": "",
+            "auto_submitted": "no",
+            "content_type": "text/plain",
+            "content_type_attributes": {
+                "charset": "us-ascii"
+            },
+            "disposition_notification_to": "",
+            "content_transfer_encoding": "7bit",
+            "charset": "us-ascii",
+            "seen": 0,
+            "flagged": true,
+            "answered": 0,
+            "forwarded": 0,
+            "has_attachments": 0,
+            "labels": [
+                "\\\\starred"
+            ],
+            "deleted": 0
+        }
+    },
+    {
+        "call": "get_message_structure(\"1\")",
+        "result": {
+            "1": {
+                "type": "text",
+                "subtype": "plain",
+                "charset": "us-ascii",
+                "id": false,
+                "description": false,
+                "encoding": "7bit",
+                "size": "54",
+                "lines": "2",
+                "md5": false,
+                "disposition": false,
+                "language": false,
+                "name": false,
+                "location": false
+            }
+        }
+    },
+    {
+        "call": "has_alternative_body(structure of 1)",
+        "result": false
+    },
+    {
+        "call": "find_body_parts(structure of 1, text, html)",
+        "result": {
+            "text_found": false,
+            "parts": []
+        }
+    },
+    {
+        "call": "find_body_parts(structure of 1, text, plain)",
+        "result": {
+            "text_found": true,
+            "parts": [
+                {
+                    "type": "text",
+                    "subtype": "plain",
+                    "charset": "us-ascii",
+                    "id": false,
+                    "description": false,
+                    "encoding": "7bit",
+                    "size": "54",
+                    "lines": "2",
+                    "md5": false,
+                    "disposition": false,
+                    "language": false,
+                    "name": false,
+                    "location": false,
+                    "number": 1
+                }
+            ]
+        }
+    },
+    {
+        "call": "find_message_attachments(structure of 1)",
+        "result": [
+            {
+                "type": "text",
+                "subtype": "plain",
+                "charset": "us-ascii",
+                "id": false,
+                "description": false,
+                "encoding": "7bit",
+                "size": "54",
+                "lines": "2",
+                "md5": false,
+                "disposition": false,
+                "language": false,
+                "name": false,
+                "location": false,
+                "number": 1
+            }
+        ]
+    },
+    {
+        "call": "get_message_part_decoded(\"1\", 1, \"7bit\", \"us-ascii\", true)",
+        "result": "Hello Bob,\r\n\r\nThis is a plain text message.\r\n\r\nAlice\r\n"
+    },
+    {
+        "call": "save_to_file(1, 1, '7bit')",
+        "result": {
+            "saved": true,
+            "size": 54,
+            "sha1": "84091c1e630a6b89222b54ef8817c62f5ebdc2bc"
+        }
+    },
+    {
+        "call": "get_message_part(\"1\", \"HEADER\", true)",
+        "result": "From: Alice Example <alice@example.com>\r\nTo: Bob Example <bob@example.com>\r\nSubject: Plain text message\r\nDate: Fri, 02 Jan 2026 10:00:00 +0000\r\nMessage-ID: <plain-ascii@example.com>\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=us-ascii\r\nContent-Transfer-Encoding: 7bit\r\n\r\n"
+    },
+    {
+        "call": "save_to_file(1, -1, '')",
+        "result": {
+            "saved": true,
+            "size": 339,
+            "sha1": "03f0a068c44386814b6cb46eac85860b7f841bb7"
+        }
+    },
+    {
+        "call": "get_message_header(\"2\", true)",
+        "result": {
+            "to": "bob@example.com, \"Carol, the second\" <carol@example.com>",
+            "cc": "dave@example.net",
+            "bcc": "",
+            "from": "Jürgen Müller <juergen@example.com>",
+            "subject": "Grüße aus Köln €",
+            "uid": "2",
+            "size": "827",
+            "internal_date": "02-Jan-2026 03:05:05 +0000",
+            "date": "Fri, 02 Jan 2026 10:05:00 +0100",
+            "udate": 1767344700,
+            "internal_udate": 1767323105,
+            "x_priority": 3,
+            "reply_to": "",
+            "message_id": "<alternative-utf8@example.com>",
+            "references": "<plain-ascii@example.com>",
+            "in_reply_to": "<plain-ascii@example.com>",
+            "auto_submitted": "no",
+            "content_type": "multipart/alternative",
+            "content_type_attributes": [],
+            "disposition_notification_to": "",
+            "content_transfer_encoding": "",
+            "charset": "",
+            "seen": 0,
+            "flagged": 0,
+            "answered": 0,
+            "forwarded": 0,
+            "has_attachments": 0,
+            "labels": [],
+            "deleted": 0
+        }
+    },
+    {
+        "call": "get_message_structure(\"2\")",
+        "result": {
+            "1": {
+                "type": "text",
+                "subtype": "plain",
+                "charset": "utf-8",
+                "id": false,
+                "description": false,
+                "encoding": "quoted-printable",
+                "size": "55",
+                "lines": "2",
+                "md5": false,
+                "disposition": false,
+                "language": false,
+                "name": false,
+                "location": false
+            },
+            "2": {
+                "type": "text",
+                "subtype": "html",
+                "charset": "utf-8",
+                "id": false,
+                "description": false,
+                "encoding": "quoted-printable",
+                "size": "98",
+                "lines": "2",
+                "md5": false,
+                "disposition": false,
+                "language": false,
+                "name": false,
+                "location": false
+            },
+            "type": "message",
+            "subtype": "ALTERNATIVE"
+        }
+    },
+    {
+        "call": "has_alternative_body(structure of 2)",
+        "result": true
+    },
+    {
+        "call": "find_body_parts(structure of 2, text, html)",
+        "result": {
+            "text_found": true,
+            "parts": [
+                {
+                    "type": "text",
+                    "subtype": "html",
+                    "charset": "utf-8",
+                    "id": false,
+                    "description": false,
+                    "encoding": "quoted-printable",
+                    "size": "98",
+                    "lines": "2",
+                    "md5": false,
+                    "disposition": false,
+                    "language": false,
+                    "name": false,
+                    "location": false,
+                    "number": 2
+                }
+            ]
+        }
+    },
+    {
+        "call": "find_body_parts(structure of 2, text, plain)",
+        "result": {
+            "text_found": true,
+            "parts": [
+                {
+                    "type": "text",
+                    "subtype": "plain",
+                    "charset": "utf-8",
+                    "id": false,
+                    "description": false,
+                    "encoding": "quoted-printable",
+                    "size": "55",
+                    "lines": "2",
+                    "md5": false,
+                    "disposition": false,
+                    "language": false,
+                    "name": false,
+                    "location": false,
+                    "number": 1
+                }
+            ]
+        }
+    },
+    {
+        "call": "find_message_attachments(structure of 2)",
+        "result": [
+            {
+                "type": "text",
+                "subtype": "plain",
+                "charset": "utf-8",
+                "id": false,
+                "description": false,
+                "encoding": "quoted-printable",
+                "size": "55",
+                "lines": "2",
+                "md5": false,
+                "disposition": false,
+                "language": false,
+                "name": false,
+                "location": false,
+                "number": 1
+            },
+            {
+                "type": "text",
+                "subtype": "html",
+                "charset": "utf-8",
+                "id": false,
+                "description": false,
+                "encoding": "quoted-printable",
+                "size": "98",
+                "lines": "2",
+                "md5": false,
+                "disposition": false,
+                "language": false,
+                "name": false,
+                "location": false,
+                "number": 2
+            }
+        ]
+    },
+    {
+        "call": "get_message_part_decoded(\"2\", 1, \"quoted-printable\", \"utf-8\", true)",
+        "result": "Grüße aus Köln, it costs 10 €.\r\n"
+    },
+    {
+        "call": "save_to_file(2, 1, 'quoted-printable')",
+        "result": {
+            "saved": true,
+            "size": 37,
+            "sha1": "b3b6634dee8d71f67add319d1667930d4f7cdb80"
+        }
+    },
+    {
+        "call": "get_message_part_decoded(\"2\", 2, \"quoted-printable\", \"utf-8\", true)",
+        "result": "<html><body><p>Grüße aus <b>Köln</b>, it costs 10 €.</p></body></html>\r\n"
+    },
+    {
+        "call": "save_to_file(2, 2, 'quoted-printable')",
+        "result": {
+            "saved": true,
+            "size": 77,
+            "sha1": "b4fdeb0d3727b74b2bb0dff01e6e5b559c7d21b7"
+        }
+    },
+    {
+        "call": "get_message_part(\"2\", \"HEADER\", true)",
+        "result": "From: =?UTF-8?Q?J=C3=BCrgen_M=C3=BCller?= <juergen@example.com>\r\nTo: bob@example.com, \"Carol, the second\" <carol@example.com>\r\nCc: dave@example.net\r\nSubject: =?UTF-8?B?R3LDvMOfZSBhdXMgS8O2bG4g4oKs?=\r\nDate: Fri, 02 Jan 2026 10:05:00 +0100\r\nMessage-ID: <alternative-utf8@example.com>\r\nIn-Reply-To: <plain-ascii@example.com>\r\nReferences: <plain-ascii@example.com>\r\nMIME-Version: 1.0\r\nContent-Type: multipart/alternative; boundary=\"alt-boundary\"\r\n\r\n"
+    },
+    {
+        "call": "save_to_file(2, -1, '')",
+        "result": {
+            "saved": true,
+            "size": 831,
+            "sha1": "8aae80611ce808ec77355ddce3afae6118d0aae5"
+        }
+    },
+    {
+        "call": "get_message_header(\"3\", true)",
+        "result": {
+            "to": "bob@example.com",
+            "cc": "",
+            "bcc": "",
+            "from": "alice@example.com",
+            "subject": "Message with an attachment",
+            "uid": "3",
+            "size": "718",
+            "internal_date": "02-Jan-2026 03:06:05 +0000",
+            "date": "Fri, 02 Jan 2026 10:10:00 +0000",
+            "udate": 1767348600,
+            "internal_udate": 1767323165,
+            "x_priority": 3,
+            "reply_to": "",
+            "message_id": "<attachment-rfc2231@example.com>",
+            "references": "",
+            "in_reply_to": "",
+            "auto_submitted": "no",
+            "content_type": "multipart/mixed",
+            "content_type_attributes": [],
+            "disposition_notification_to": "",
+            "content_transfer_encoding": "",
+            "charset": "",
+            "seen": 0,
+            "flagged": 0,
+            "answered": 0,
+            "forwarded": 0,
+            "has_attachments": 1,
+            "labels": [],
+            "deleted": 0
+        }
+    },
+    {
+        "call": "get_message_structure(\"3\")",
+        "result": {
+            "1": {
+                "type": "text",
+                "subtype": "plain",
+                "charset": "utf-8",
+                "id": false,
+                "description": false,
+                "encoding": "7bit",
+                "size": "28",
+                "lines": "1",
+                "md5": false,
+                "disposition": false,
+                "language": false,
+                "name": false,
+                "location": false
+            },
+            "2": {
+                "type": "application",
+                "subtype": "pdf",
+                "name": "=?UTF-8?Q?r=C3=A9sum=C3=A9_final.pdf?=",
+                "id": false,
+                "description": false,
+                "encoding": "base64",
+                "size": "116",
+                "md5": false,
+                "disposition": "ATTACHMENT",
+                "filename": "=?UTF-8?Q?r=C3=A9sum=C3=A9_final.pdf?=",
+                "language": false,
+                "charset": false,
+                "lines": false,
+                "location": false
+            },
+            "type": "message",
+            "subtype": "MIXED"
+        }
+    },
+    {
+        "call": "has_alternative_body(structure of 3)",
+        "result": false
+    },
+    {
+        "call": "find_body_parts(structure of 3, text, html)",
+        "result": {
+            "text_found": false,
+            "parts": []
+        }
+    },
+    {
+        "call": "find_body_parts(structure of 3, text, plain)",
+        "result": {
+            "text_found": true,
+            "parts": [
+                {
+                    "type": "text",
+                    "subtype": "plain",
+                    "charset": "utf-8",
+                    "id": false,
+                    "description": false,
+                    "encoding": "7bit",
+                    "size": "28",
+                    "lines": "1",
+                    "md5": false,
+                    "disposition": false,
+                    "language": false,
+                    "name": false,
+                    "location": false,
+                    "number": 1
+                }
+            ]
+        }
+    },
+    {
+        "call": "find_message_attachments(structure of 3)",
+        "result": [
+            {
+                "type": "text",
+                "subtype": "plain",
+                "charset": "utf-8",
+                "id": false,
+                "description": false,
+                "encoding": "7bit",
+                "size": "28",
+                "lines": "1",
+                "md5": false,
+                "disposition": false,
+                "language": false,
+                "name": false,
+                "location": false,
+                "number": 1
+            },
+            {
+                "type": "application",
+                "subtype": "pdf",
+                "name": "=?UTF-8?Q?r=C3=A9sum=C3=A9_final.pdf?=",
+                "id": false,
+                "description": false,
+                "encoding": "base64",
+                "size": "116",
+                "md5": false,
+                "disposition": "ATTACHMENT",
+                "filename": "=?UTF-8?Q?r=C3=A9sum=C3=A9_final.pdf?=",
+                "language": false,
+                "charset": false,
+                "lines": false,
+                "location": false,
+                "number": 2
+            }
+        ]
+    },
+    {
+        "call": "get_message_part_decoded(\"3\", 1, \"7bit\", \"utf-8\", true)",
+        "result": "See the attached document.\r\n"
+    },
+    {
+        "call": "save_to_file(3, 1, '7bit')",
+        "result": {
+            "saved": true,
+            "size": 28,
+            "sha1": "717f105ad3289388efb342b2882cda834b572ad9"
+        }
+    },
+    {
+        "call": "get_message_part_decoded(\"3\", 2, \"base64\", false, true)",
+        "result": "%PDF-1.4\n%äüöß\n1 0 obj\n<</Type/Catalog>>\nendobj\ntrailer\n<</Root 1 0 R>>\n%%EOF\n"
+    },
+    {
+        "call": "save_to_file(3, 2, 'base64')",
+        "result": {
+            "saved": true,
+            "size": 82,
+            "sha1": "7ac86c96afd42782e8632b8c4b0fa23ad4df4589"
+        }
+    },
+    {
+        "call": "get_message_part(\"3\", \"HEADER\", true)",
+        "result": "From: alice@example.com\r\nTo: bob@example.com\r\nSubject: Message with an attachment\r\nDate: Fri, 02 Jan 2026 10:10:00 +0000\r\nMessage-ID: <attachment-rfc2231@example.com>\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"mixed-boundary\"\r\n\r\n"
+    },
+    {
+        "call": "save_to_file(3, -1, '')",
+        "result": {
+            "saved": true,
+            "size": 722,
+            "sha1": "d19e2c79b68c8a1a0f4ddc39d4c29776ca91412c"
+        }
+    },
+    {
+        "call": "get_message_header(\"4\", true)",
+        "result": {
+            "to": "bob@example.com",
+            "cc": "",
+            "bcc": "",
+            "from": "René François <rene@example.com>",
+            "subject": "Réunion à Paris",
+            "uid": "4",
+            "size": "468",
+            "internal_date": "02-Jan-2026 03:07:05 +0000",
+            "date": "Fri, 02 Jan 2026 10:15:00 +0000",
+            "udate": 1767348900,
+            "internal_udate": 1767323225,
+            "x_priority": 3,
+            "reply_to": "",
+            "message_id": "<latin1-qp@example.com>",
+            "references": "",
+            "in_reply_to": "",
+            "auto_submitted": "no",
+            "content_type": "text/plain",
+            "content_type_attributes": {
+                "charset": "iso-8859-1"
+            },
+            "disposition_notification_to": "",
+            "content_transfer_encoding": "quoted-printable",
+            "charset": "iso-8859-1",
+            "seen": true,
+            "flagged": 0,
+            "answered": 0,
+            "forwarded": 0,
+            "has_attachments": 0,
+            "labels": [],
+            "deleted": 0
+        }
+    },
+    {
+        "call": "get_message_structure(\"4\")",
+        "result": {
+            "1": {
+                "type": "text",
+                "subtype": "plain",
+                "charset": "iso-8859-1",
+                "id": false,
+                "description": false,
+                "encoding": "quoted-printable",
+                "size": "151",
+                "lines": "4",
+                "md5": false,
+                "disposition": false,
+                "language": false,
+                "name": false,
+                "location": false
+            }
+        }
+    },
+    {
+        "call": "has_alternative_body(structure of 4)",
+        "result": false
+    },
+    {
+        "call": "find_body_parts(structure of 4, text, html)",
+        "result": {
+            "text_found": false,
+            "parts": []
+        }
+    },
+    {
+        "call": "find_body_parts(structure of 4, text, plain)",
+        "result": {
+            "text_found": true,
+            "parts": [
+                {
+                    "type": "text",
+                    "subtype": "plain",
+                    "charset": "iso-8859-1",
+                    "id": false,
+                    "description": false,
+                    "encoding": "quoted-printable",
+                    "size": "151",
+                    "lines": "4",
+                    "md5": false,
+                    "disposition": false,
+                    "language": false,
+                    "name": false,
+                    "location": false,
+                    "number": 1
+                }
+            ]
+        }
+    },
+    {
+        "call": "find_message_attachments(structure of 4)",
+        "result": [
+            {
+                "type": "text",
+                "subtype": "plain",
+                "charset": "iso-8859-1",
+                "id": false,
+                "description": false,
+                "encoding": "quoted-printable",
+                "size": "151",
+                "lines": "4",
+                "md5": false,
+                "disposition": false,
+                "language": false,
+                "name": false,
+                "location": false,
+                "number": 1
+            }
+        ]
+    },
+    {
+        "call": "get_message_part_decoded(\"4\", 1, \"quoted-printable\", \"iso-8859-1\", true)",
+        "result": "Bonjour, la réunion est déplacée à jeudi. Ceci est une ligne très longue qui est coupée par un saut de ligne doux en quoted-printable.\r\n"
+    },
+    {
+        "call": "save_to_file(4, 1, 'quoted-printable')",
+        "result": {
+            "saved": true,
+            "size": 136,
+            "sha1": "6ce8f54c08fe3e377ffccf7bbb6d57899f8d7da7"
+        }
+    },
+    {
+        "call": "get_message_part(\"4\", \"HEADER\", true)",
+        "result": "From: =?ISO-8859-1?Q?Ren=E9_Fran=E7ois?= <rene@example.com>\r\nTo: bob@example.com\r\nSubject: =?ISO-8859-1?Q?R=E9union_=E0_Paris?=\r\nDate: Fri, 02 Jan 2026 10:15:00 +0000\r\nMessage-ID: <latin1-qp@example.com>\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=iso-8859-1\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n"
+    },
+    {
+        "call": "save_to_file(4, -1, '')",
+        "result": {
+            "saved": true,
+            "size": 472,
+            "sha1": "e90bd3b63c16c0f5b9d7f99d7d755f3028236301"
+        }
+    },
+    {
+        "call": "get_message_header(\"5\", true)",
+        "result": {
+            "to": "carol@example.com",
+            "cc": "",
+            "bcc": "",
+            "from": "bob@example.com",
+            "subject": "Fwd: Message with an attachment",
+            "uid": "5",
+            "size": "886",
+            "internal_date": "02-Jan-2026 03:08:05 +0000",
+            "date": "Fri, 02 Jan 2026 10:20:00 +0000",
+            "udate": 1767349200,
+            "internal_udate": 1767323285,
+            "x_priority": 3,
+            "reply_to": "",
+            "message_id": "<forwarded-rfc822@example.com>",
+            "references": "",
+            "in_reply_to": "",
+            "auto_submitted": "no",
+            "content_type": "multipart/mixed",
+            "content_type_attributes": [],
+            "disposition_notification_to": "",
+            "content_transfer_encoding": "",
+            "charset": "",
+            "seen": 0,
+            "flagged": 0,
+            "answered": 0,
+            "forwarded": 0,
+            "has_attachments": 1,
+            "labels": [],
+            "deleted": 0
+        }
+    },
+    {
+        "call": "get_message_structure(\"5\")",
+        "result": {
+            "1": {
+                "type": "text",
+                "subtype": "plain",
+                "charset": "utf-8",
+                "id": false,
+                "description": false,
+                "encoding": "7bit",
+                "size": "22",
+                "lines": "1",
+                "md5": false,
+                "disposition": false,
+                "language": false,
+                "name": false,
+                "location": false
+            },
+            "2": {
+                "type": "message",
+                "subtype": "rfc822",
+                "id": false,
+                "description": false,
+                "encoding": "7bit",
+                "size": "421",
+                "md5": false,
+                "disposition": "ATTACHMENT",
+                "filename": "original.eml",
+                "name": "original.eml",
+                "language": false,
+                "charset": false,
+                "lines": false,
+                "location": false
+            },
+            "type": "message",
+            "subtype": "MIXED"
+        }
+    },
+    {
+        "call": "has_alternative_body(structure of 5)",
+        "result": false
+    },
+    {
+        "call": "find_body_parts(structure of 5, text, html)",
+        "result": {
+            "text_found": false,
+            "parts": []
+        }
+    },
+    {
+        "call": "find_body_parts(structure of 5, text, plain)",
+        "result": {
+            "text_found": true,
+            "parts": [
+                {
+                    "type": "text",
+                    "subtype": "plain",
+                    "charset": "utf-8",
+                    "id": false,
+                    "description": false,
+                    "encoding": "7bit",
+                    "size": "22",
+                    "lines": "1",
+                    "md5": false,
+                    "disposition": false,
+                    "language": false,
+                    "name": false,
+                    "location": false,
+                    "number": 1
+                }
+            ]
+        }
+    },
+    {
+        "call": "find_message_attachments(structure of 5)",
+        "result": [
+            {
+                "type": "text",
+                "subtype": "plain",
+                "charset": "utf-8",
+                "id": false,
+                "description": false,
+                "encoding": "7bit",
+                "size": "22",
+                "lines": "1",
+                "md5": false,
+                "disposition": false,
+                "language": false,
+                "name": false,
+                "location": false,
+                "number": 1
+            },
+            {
+                "type": "message",
+                "subtype": "rfc822",
+                "id": false,
+                "description": false,
+                "encoding": "7bit",
+                "size": "421",
+                "md5": false,
+                "disposition": "ATTACHMENT",
+                "filename": "original.eml",
+                "name": "original.eml",
+                "language": false,
+                "charset": false,
+                "lines": false,
+                "location": false,
+                "number": 2
+            }
+        ]
+    },
+    {
+        "call": "get_message_part_decoded(\"5\", 1, \"7bit\", \"utf-8\", true)",
+        "result": "Forwarding this one.\r\n"
+    },
+    {
+        "call": "save_to_file(5, 1, '7bit')",
+        "result": {
+            "saved": true,
+            "size": 22,
+            "sha1": "803b4945181b20c2aaebc2b49b971063ef845b8a"
+        }
+    },
+    {
+        "call": "get_message_part_decoded(\"5\", 2, \"7bit\", false, true)",
+        "result": "From: alice@example.com\r\nTo: bob@example.com\r\nSubject: The original\r\nDate: Thu, 01 Jan 2026 09:00:00 +0000\r\nMessage-ID: <original@example.com>\r\nMIME-Version: 1.0\r\nContent-Type: multipart/alternative; boundary=\"inner-boundary\"\r\n\r\n--inner-boundary\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nThe original text.\r\n\r\n--inner-boundary\r\nContent-Type: text/html; charset=utf-8\r\n\r\n<p>The original text.</p>\r\n\r\n--inner-boundary--\r\n"
+    },
+    {
+        "call": "save_to_file(5, 2, '7bit')",
+        "result": {
+            "saved": true,
+            "size": 421,
+            "sha1": "44928e79ef0d46989636bc8d56838551ad70bf9a"
+        }
+    },
+    {
+        "call": "get_message_part(\"5\", \"HEADER\", true)",
+        "result": "From: bob@example.com\r\nTo: carol@example.com\r\nSubject: Fwd: Message with an attachment\r\nDate: Fri, 02 Jan 2026 10:20:00 +0000\r\nMessage-ID: <forwarded-rfc822@example.com>\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"outer-boundary\"\r\n\r\n"
+    },
+    {
+        "call": "save_to_file(5, -1, '')",
+        "result": {
+            "saved": true,
+            "size": 890,
+            "sha1": "e1fe513ae0bf45867f6398e8cc448bcbdb2e4aca"
+        }
+    },
+    {
+        "call": "get_message_header(\"6\", true)",
+        "result": {
+            "to": "bob@example.com",
+            "cc": "",
+            "bcc": "",
+            "from": "alice@example.com",
+            "subject": "Newsletter with an inline image",
+            "uid": "6",
+            "size": "729",
+            "internal_date": "02-Jan-2026 03:09:05 +0000",
+            "date": "Fri, 02 Jan 2026 10:25:00 +0000",
+            "udate": 1767349500,
+            "internal_udate": 1767323345,
+            "x_priority": 3,
+            "reply_to": "",
+            "message_id": "<related-inline@example.com>",
+            "references": "",
+            "in_reply_to": "",
+            "auto_submitted": "no",
+            "content_type": "multipart/related",
+            "content_type_attributes": {
+                "type": "text/html"
+            },
+            "disposition_notification_to": "",
+            "content_transfer_encoding": "",
+            "charset": "",
+            "seen": true,
+            "flagged": 0,
+            "answered": 0,
+            "forwarded": 0,
+            "has_attachments": 0,
+            "labels": [],
+            "deleted": 0
+        }
+    },
+    {
+        "call": "get_message_structure(\"6\")",
+        "result": {
+            "1": {
+                "type": "text",
+                "subtype": "html",
+                "charset": "utf-8",
+                "id": false,
+                "description": false,
+                "encoding": "7bit",
+                "size": "76",
+                "lines": "2",
+                "md5": false,
+                "disposition": false,
+                "language": false,
+                "name": false,
+                "location": false
+            },
+            "2": {
+                "type": "image",
+                "subtype": "png",
+                "id": "<logo@example.com>",
+                "description": false,
+                "encoding": "base64",
+                "size": "98",
+                "md5": false,
+                "disposition": "INLINE",
+                "filename": "logo.png",
+                "name": "logo.png",
+                "language": false,
+                "charset": false,
+                "lines": false,
+                "location": false
+            },
+            "type": "message",
+            "subtype": "RELATED"
+        }
+    },
+    {
+        "call": "has_alternative_body(structure of 6)",
+        "result": false
+    },
+    {
+        "call": "find_body_parts(structure of 6, text, html)",
+        "result": {
+            "text_found": true,
+            "parts": [
+                {
+                    "type": "text",
+                    "subtype": "html",
+                    "charset": "utf-8",
+                    "id": false,
+                    "description": false,
+                    "encoding": "7bit",
+                    "size": "76",
+                    "lines": "2",
+                    "md5": false,
+                    "disposition": false,
+                    "language": false,
+                    "name": false,
+                    "location": false,
+                    "number": 1
+                }
+            ]
+        }
+    },
+    {
+        "call": "find_body_parts(structure of 6, text, plain)",
+        "result": {
+            "text_found": false,
+            "parts": []
+        }
+    },
+    {
+        "call": "find_message_attachments(structure of 6)",
+        "result": [
+            {
+                "type": "text",
+                "subtype": "html",
+                "charset": "utf-8",
+                "id": false,
+                "description": false,
+                "encoding": "7bit",
+                "size": "76",
+                "lines": "2",
+                "md5": false,
+                "disposition": false,
+                "language": false,
+                "name": false,
+                "location": false,
+                "number": 1
+            },
+            {
+                "type": "image",
+                "subtype": "png",
+                "id": "<logo@example.com>",
+                "description": false,
+                "encoding": "base64",
+                "size": "98",
+                "md5": false,
+                "disposition": "INLINE",
+                "filename": "logo.png",
+                "name": "logo.png",
+                "language": false,
+                "charset": false,
+                "lines": false,
+                "location": false,
+                "number": 2
+            }
+        ]
+    },
+    {
+        "call": "get_message_part_decoded(\"6\", 1, \"7bit\", \"utf-8\", true)",
+        "result": "<html><body><p>Our logo:</p><img src=\"cid:logo@example.com\"></body></html>\r\n"
+    },
+    {
+        "call": "save_to_file(6, 1, '7bit')",
+        "result": {
+            "saved": true,
+            "size": 76,
+            "sha1": "03418b4a7a1ae096d6b5fabee5a7f4dc7dc1ecc7"
+        }
+    },
+    {
+        "call": "get_message_part_decoded(\"6\", 2, \"base64\", false, true)",
+        "result": {
+            "base64": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+        }
+    },
+    {
+        "call": "save_to_file(6, 2, 'base64')",
+        "result": {
+            "saved": true,
+            "size": 70,
+            "sha1": "b2bbe763c7e1828c750d53f78550709a6fea19be"
+        }
+    },
+    {
+        "call": "get_message_part(\"6\", \"HEADER\", true)",
+        "result": "From: alice@example.com\r\nTo: bob@example.com\r\nSubject: Newsletter with an inline image\r\nDate: Fri, 02 Jan 2026 10:25:00 +0000\r\nMessage-ID: <related-inline@example.com>\r\nMIME-Version: 1.0\r\nContent-Type: multipart/related; boundary=\"related-boundary\"; type=\"text/html\"\r\n\r\n"
+    },
+    {
+        "call": "save_to_file(6, -1, '')",
+        "result": {
+            "saved": true,
+            "size": 733,
+            "sha1": "5639ea357fbdf6c821d444a8f4ef1a30c723b26d"
+        }
+    },
+    {
+        "call": "get_message_header(\"7\", true)",
+        "result": {
+            "to": "bob@example.com",
+            "cc": "",
+            "bcc": "",
+            "from": "alice@example.com",
+            "subject": "Attachments without a name and with an encoded-word name",
+            "uid": "7",
+            "size": "759",
+            "internal_date": "02-Jan-2026 03:10:05 +0000",
+            "date": "Fri, 02 Jan 2026 10:30:00 +0000",
+            "udate": 1767349800,
+            "internal_udate": 1767323405,
+            "x_priority": 3,
+            "reply_to": "",
+            "message_id": "<unnamed-attachments@example.com>",
+            "references": "",
+            "in_reply_to": "",
+            "auto_submitted": "no",
+            "content_type": "multipart/mixed",
+            "content_type_attributes": [],
+            "disposition_notification_to": "",
+            "content_transfer_encoding": "",
+            "charset": "",
+            "seen": 0,
+            "flagged": 0,
+            "answered": 0,
+            "forwarded": 0,
+            "has_attachments": 1,
+            "labels": [],
+            "deleted": 0
+        }
+    },
+    {
+        "call": "get_message_structure(\"7\")",
+        "result": {
+            "1": {
+                "type": "text",
+                "subtype": "html",
+                "charset": "utf-8",
+                "id": false,
+                "description": false,
+                "encoding": "7bit",
+                "size": "25",
+                "lines": "1",
+                "md5": false,
+                "disposition": false,
+                "language": false,
+                "name": false,
+                "location": false
+            },
+            "2": {
+                "type": "application",
+                "subtype": "octet-stream",
+                "id": false,
+                "description": false,
+                "encoding": "base64",
+                "size": "18",
+                "md5": false,
+                "disposition": false,
+                "language": false,
+                "name": false,
+                "charset": false,
+                "lines": false,
+                "location": false
+            },
+            "3": {
+                "type": "text",
+                "subtype": "plain",
+                "charset": "utf-8",
+                "name": "=?UTF-8?Q?=C3=9Cbersicht_2026.txt?=",
+                "id": false,
+                "description": false,
+                "encoding": "quoted-printable",
+                "size": "16",
+                "lines": "1",
+                "md5": false,
+                "disposition": "ATTACHMENT",
+                "filename": "=?UTF-8?Q?=C3=9Cbersicht_2026.txt?=",
+                "language": false,
+                "location": false
+            },
+            "type": "message",
+            "subtype": "MIXED"
+        }
+    },
+    {
+        "call": "has_alternative_body(structure of 7)",
+        "result": false
+    },
+    {
+        "call": "find_body_parts(structure of 7, text, html)",
+        "result": {
+            "text_found": true,
+            "parts": [
+                {
+                    "type": "text",
+                    "subtype": "html",
+                    "charset": "utf-8",
+                    "id": false,
+                    "description": false,
+                    "encoding": "7bit",
+                    "size": "25",
+                    "lines": "1",
+                    "md5": false,
+                    "disposition": false,
+                    "language": false,
+                    "name": false,
+                    "location": false,
+                    "number": 1
+                }
+            ]
+        }
+    },
+    {
+        "call": "find_body_parts(structure of 7, text, plain)",
+        "result": {
+            "text_found": false,
+            "parts": []
+        }
+    },
+    {
+        "call": "find_message_attachments(structure of 7)",
+        "result": [
+            {
+                "type": "text",
+                "subtype": "html",
+                "charset": "utf-8",
+                "id": false,
+                "description": false,
+                "encoding": "7bit",
+                "size": "25",
+                "lines": "1",
+                "md5": false,
+                "disposition": false,
+                "language": false,
+                "name": false,
+                "location": false,
+                "number": 1
+            },
+            {
+                "type": "application",
+                "subtype": "octet-stream",
+                "id": false,
+                "description": false,
+                "encoding": "base64",
+                "size": "18",
+                "md5": false,
+                "disposition": false,
+                "language": false,
+                "name": false,
+                "charset": false,
+                "lines": false,
+                "location": false,
+                "number": 2
+            },
+            {
+                "type": "text",
+                "subtype": "plain",
+                "charset": "utf-8",
+                "name": "=?UTF-8?Q?=C3=9Cbersicht_2026.txt?=",
+                "id": false,
+                "description": false,
+                "encoding": "quoted-printable",
+                "size": "16",
+                "lines": "1",
+                "md5": false,
+                "disposition": "ATTACHMENT",
+                "filename": "=?UTF-8?Q?=C3=9Cbersicht_2026.txt?=",
+                "language": false,
+                "location": false,
+                "number": 3
+            }
+        ]
+    },
+    {
+        "call": "get_message_part_decoded(\"7\", 1, \"7bit\", \"utf-8\", true)",
+        "result": "<p>Two attachments.</p>\r\n"
+    },
+    {
+        "call": "save_to_file(7, 1, '7bit')",
+        "result": {
+            "saved": true,
+            "size": 25,
+            "sha1": "4abf19c052a1ae94faee65eb8db52ac9f946d547"
+        }
+    },
+    {
+        "call": "get_message_part_decoded(\"7\", 2, \"base64\", false, true)",
+        "result": "\u0000\u0001\u0002\u0003\u0004\u0005\u0006\u0007\b\t"
+    },
+    {
+        "call": "save_to_file(7, 2, 'base64')",
+        "result": {
+            "saved": true,
+            "size": 10,
+            "sha1": "494179714a6cd627239dfededf2de9ef994caf03"
+        }
+    },
+    {
+        "call": "get_message_part_decoded(\"7\", 3, \"quoted-printable\", \"utf-8\", true)",
+        "result": "Übersicht\r\n"
+    },
+    {
+        "call": "save_to_file(7, 3, 'quoted-printable')",
+        "result": {
+            "saved": true,
+            "size": 12,
+            "sha1": "2ed0cb69b798bb832523d956cadd068058adf0ad"
+        }
+    },
+    {
+        "call": "get_message_part(\"7\", \"HEADER\", true)",
+        "result": "From: alice@example.com\r\nTo: bob@example.com\r\nSubject: Attachments without a name and with an encoded-word name\r\nDate: Fri, 02 Jan 2026 10:30:00 +0000\r\nMessage-ID: <unnamed-attachments@example.com>\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"mixed-boundary\"\r\n\r\n"
+    },
+    {
+        "call": "save_to_file(7, -1, '')",
+        "result": {
+            "saved": true,
+            "size": 763,
+            "sha1": "dc69b1bc14283d75f1c81624c0e37b08bd143208"
+        }
+    },
+    {
+        "call": "get_message_header(\"8\", true)",
+        "result": {
+            "to": "bob@example.com",
+            "cc": "",
+            "bcc": "",
+            "from": "alice@example.com",
+            "subject": "Old style uuencoded attachment",
+            "uid": "8",
+            "size": "422",
+            "internal_date": "02-Jan-2026 03:11:05 +0000",
+            "date": "Fri, 02 Jan 2026 10:35:00 +0000",
+            "udate": 1767350100,
+            "internal_udate": 1767323465,
+            "x_priority": 3,
+            "reply_to": "",
+            "message_id": "<uuencoded@example.com>",
+            "references": "",
+            "in_reply_to": "",
+            "auto_submitted": "no",
+            "content_type": "text/plain",
+            "content_type_attributes": {
+                "charset": "us-ascii"
+            },
+            "disposition_notification_to": "",
+            "content_transfer_encoding": "7bit",
+            "charset": "us-ascii",
+            "seen": true,
+            "flagged": 0,
+            "answered": 0,
+            "forwarded": 0,
+            "has_attachments": 0,
+            "labels": [],
+            "deleted": 0
+        }
+    },
+    {
+        "call": "get_message_structure(\"8\")",
+        "result": {
+            "1": {
+                "type": "text",
+                "subtype": "plain",
+                "charset": "us-ascii",
+                "id": false,
+                "description": false,
+                "encoding": "7bit",
+                "size": "161",
+                "lines": "4",
+                "md5": false,
+                "disposition": false,
+                "language": false,
+                "name": false,
+                "location": false
+            }
+        }
+    },
+    {
+        "call": "has_alternative_body(structure of 8)",
+        "result": false
+    },
+    {
+        "call": "find_body_parts(structure of 8, text, html)",
+        "result": {
+            "text_found": false,
+            "parts": []
+        }
+    },
+    {
+        "call": "find_body_parts(structure of 8, text, plain)",
+        "result": {
+            "text_found": true,
+            "parts": [
+                {
+                    "type": "text",
+                    "subtype": "plain",
+                    "charset": "us-ascii",
+                    "id": false,
+                    "description": false,
+                    "encoding": "7bit",
+                    "size": "161",
+                    "lines": "4",
+                    "md5": false,
+                    "disposition": false,
+                    "language": false,
+                    "name": false,
+                    "location": false,
+                    "number": 1
+                }
+            ]
+        }
+    },
+    {
+        "call": "find_message_attachments(structure of 8)",
+        "result": [
+            {
+                "type": "text",
+                "subtype": "plain",
+                "charset": "us-ascii",
+                "id": false,
+                "description": false,
+                "encoding": "7bit",
+                "size": "161",
+                "lines": "4",
+                "md5": false,
+                "disposition": false,
+                "language": false,
+                "name": false,
+                "location": false,
+                "number": 1
+            }
+        ]
+    },
+    {
+        "call": "get_message_part_decoded(\"8\", 1, \"7bit\", \"us-ascii\", true)",
+        "result": "The attachment is uuencoded in the body.\r\n\r\nbegin 644 notes.txt\r\nM2&5L;&\\@9G)O;2!A('5U96YC;V1E9\"!A='1A8VAM96YT+@I396-O;F0@;&EN\r\n#92X*\r\n`\r\nend\r\n\r\nRegards, Alice\r\n"
+    },
+    {
+        "call": "save_to_file(8, 1, '7bit')",
+        "result": {
+            "saved": true,
+            "size": 161,
+            "sha1": "57c5d40270b6b8b76d018e657ca0b437d3f8a73e"
+        }
+    },
+    {
+        "call": "get_message_part(\"8\", \"HEADER\", true)",
+        "result": "From: alice@example.com\r\nTo: bob@example.com\r\nSubject: Old style uuencoded attachment\r\nDate: Fri, 02 Jan 2026 10:35:00 +0000\r\nMessage-ID: <uuencoded@example.com>\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=us-ascii\r\nContent-Transfer-Encoding: 7bit\r\n\r\n"
+    },
+    {
+        "call": "save_to_file(8, -1, '')",
+        "result": {
+            "saved": true,
+            "size": 426,
+            "sha1": "3a9047d175a57a8520d5a2b2d17df6ae435148f7"
+        }
+    },
+    {
+        "call": "get_message_part_decoded(\"8\", 1, \"uuencode\", false, true)",
+        "result": "Hello from a uuencoded attachment.\nSecond line.\n"
+    },
+    {
+        "call": "set_message_flag([\"1\"], \"\\\\Flagged\")",
+        "result": true
+    },
+    {
+        "call": "set_message_flag([\"1\",\"2\"], \"\\\\Seen\")",
+        "result": true
+    },
+    {
+        "call": "set_message_flag([\"2\"], \"\\\\Seen\", true)",
+        "result": true
+    },
+    {
+        "call": "get_flags()",
+        "result": [
+            {
+                "uid": 1,
+                "flags": [
+                    "\\Flagged",
+                    "\\Seen"
+                ],
+                "date": "02-Jan-2026 03:04:05 +0000"
+            },
+            {
+                "uid": 2,
+                "flags": [
+                    ""
+                ],
+                "date": "02-Jan-2026 03:05:05 +0000"
+            },
+            {
+                "uid": 3,
+                "flags": [
+                    ""
+                ],
+                "date": "02-Jan-2026 03:06:05 +0000"
+            },
+            {
+                "uid": 4,
+                "flags": [
+                    "\\Seen"
+                ],
+                "date": "02-Jan-2026 03:07:05 +0000"
+            },
+            {
+                "uid": 5,
+                "flags": [
+                    ""
+                ],
+                "date": "02-Jan-2026 03:08:05 +0000"
+            },
+            {
+                "uid": 6,
+                "flags": [
+                    "\\Seen"
+                ],
+                "date": "02-Jan-2026 03:09:05 +0000"
+            },
+            {
+                "uid": 7,
+                "flags": [
+                    ""
+                ],
+                "date": "02-Jan-2026 03:10:05 +0000"
+            },
+            {
+                "uid": 8,
+                "flags": [
+                    "\\Seen"
+                ],
+                "date": "02-Jan-2026 03:11:05 +0000"
+            }
+        ]
+    },
+    {
+        "call": "copy([\"1\"], \"GO IMAP scenario/Archive\")",
+        "result": true
+    },
+    {
+        "call": "move([\"2\"], \"GO IMAP scenario/Ünïcødé € folder\")",
+        "result": true
+    },
+    {
+        "call": "delete([\"3\"])",
+        "result": true
+    },
+    {
+        "call": "expunge()",
+        "result": true
+    },
+    {
+        "call": "search(\"ALL\")",
+        "result": [
+            "1",
+            "4",
+            "5",
+            "6",
+            "7",
+            "8"
+        ]
+    },
+    {
+        "call": "get_status(\"GO IMAP scenario/Ünïcødé € folder\")",
+        "result": {
+            "unseen": 1,
+            "messages": 1
+        }
+    },
+    {
+        "call": "get_status(\"GO IMAP scenario/Archive\")",
+        "result": {
+            "unseen": 0,
+            "messages": 1
+        }
+    },
+    {
+        "call": "select_mailbox(\"GO IMAP scenario/Ünïcødé € folder\")",
+        "result": {
+            "name": "GO IMAP scenario/Ünïcødé € folder",
+            "uidnext": "2",
+            "uidvalidity": "53",
+            "highestmodseq": "222196",
+            "messages": "1",
+            "flags": [
+                "\\Answered",
+                "\\Flagged",
+                "\\Draft",
+                "\\Deleted",
+                "\\Seen",
+                "$NotPhishing",
+                "$Phishing"
+            ],
+            "permanentflags": [
+                "\\Answered",
+                "\\Flagged",
+                "\\Draft",
+                "\\Deleted",
+                "\\Seen",
+                "$NotPhishing",
+                "$Phishing",
+                "\\*"
+            ]
+        }
+    },
+    {
+        "call": "search(\"ALL\")",
+        "result": [
+            "1"
+        ]
+    },
+    {
+        "call": "rename_folder(\"GO IMAP scenario/Archive\", \"GO IMAP scenario/Archive renamed\")",
+        "result": false
+    },
+    {
+        "call": "unsubscribe(\"GO IMAP scenario/Archive renamed\")",
+        "result": true
+    },
+    {
+        "call": "subscribe(\"GO IMAP scenario/Archive renamed\")",
+        "result": true
+    },
+    {
+        "call": "select_mailbox(\"INBOX\")",
+        "result": {
+            "name": "INBOX",
+            "uidnext": "1323",
+            "uidvalidity": "2",
+            "highestmodseq": "222215",
+            "messages": "817",
+            "flags": [
+                "\\Answered",
+                "\\Flagged",
+                "\\Draft",
+                "\\Deleted",
+                "\\Seen",
+                "$NotPhishing",
+                "$Phishing"
+            ],
+            "permanentflags": [
+                "\\Answered",
+                "\\Flagged",
+                "\\Draft",
+                "\\Deleted",
+                "\\Seen",
+                "$NotPhishing",
+                "$Phishing",
+                "\\*"
+            ]
+        }
+    },
+    {
+        "call": "delete_folder(\"GO IMAP scenario/Ünïcødé € folder\")",
+        "result": true
+    },
+    {
+        "call": "delete_folder(\"GO IMAP scenario/Archive renamed\")",
+        "result": true
+    },
+    {
+        "call": "delete_folder(\"GO IMAP scenario\")",
+        "result": true
+    },
+    {
+        "call": "get_folders(\"\", false)",
+        "result": {
+            "Concepten": {
+                "delimiter": "/",
+                "name": "Concepten",
+                "marked": false,
+                "noselect": false,
+                "can_have_children": true,
+                "has_children": false
+            },
+            "Drafts": {
+                "delimiter": "/",
+                "name": "Drafts",
+                "marked": false,
+                "noselect": false,
+                "can_have_children": true,
+                "has_children": false
+            },
+            "INBOX": {
+                "delimiter": "/",
+                "name": "INBOX",
+                "marked": false,
+                "noselect": false,
+                "can_have_children": true,
+                "has_children": false
+            },
+            "Prullenbak": {
+                "delimiter": "/",
+                "name": "Prullenbak",
+                "marked": false,
+                "noselect": false,
+                "can_have_children": true,
+                "has_children": false
+            },
+            "Sent": {
+                "delimiter": "/",
+                "name": "Sent",
+                "marked": false,
+                "noselect": false,
+                "can_have_children": true,
+                "has_children": false
+            },
+            "Spam": {
+                "delimiter": "/",
+                "name": "Spam",
+                "marked": false,
+                "noselect": false,
+                "can_have_children": true,
+                "has_children": false
+            },
+            "Trash": {
+                "delimiter": "/",
+                "name": "Trash",
+                "marked": false,
+                "noselect": false,
+                "can_have_children": true,
+                "has_children": false
+            },
+            "Verzonden items": {
+                "delimiter": "/",
+                "name": "Verzonden items",
+                "marked": false,
+                "noselect": false,
+                "can_have_children": true,
+                "has_children": false
+            },
+            "[Gmail]": {
+                "delimiter": "/",
+                "name": "[Gmail]",
+                "marked": false,
+                "noselect": true,
+                "can_have_children": true,
+                "has_children": true
+            },
+            "[Gmail]/All Mail": {
+                "delimiter": "/",
+                "name": "[Gmail]/All Mail",
+                "marked": false,
+                "noselect": false,
+                "can_have_children": true,
+                "has_children": false
+            },
+            "[Gmail]/Drafts": {
+                "delimiter": "/",
+                "name": "[Gmail]/Drafts",
+                "marked": false,
+                "noselect": false,
+                "can_have_children": true,
+                "has_children": false
+            },
+            "[Gmail]/Important": {
+                "delimiter": "/",
+                "name": "[Gmail]/Important",
+                "marked": false,
+                "noselect": false,
+                "can_have_children": true,
+                "has_children": false
+            },
+            "[Gmail]/Sent Mail": {
+                "delimiter": "/",
+                "name": "[Gmail]/Sent Mail",
+                "marked": false,
+                "noselect": false,
+                "can_have_children": true,
+                "has_children": false
+            },
+            "[Gmail]/Spam": {
+                "delimiter": "/",
+                "name": "[Gmail]/Spam",
+                "marked": false,
+                "noselect": false,
+                "can_have_children": true,
+                "has_children": false
+            },
+            "[Gmail]/Starred": {
+                "delimiter": "/",
+                "name": "[Gmail]/Starred",
+                "marked": false,
+                "noselect": false,
+                "can_have_children": true,
+                "has_children": false
+            },
+            "[Gmail]/Trash": {
+                "delimiter": "/",
+                "name": "[Gmail]/Trash",
+                "marked": false,
+                "noselect": false,
+                "can_have_children": true,
+                "has_children": false
+            }
+        }
+    },
+    {
+        "call": "disconnect()",
+        "result": true
+    }
+]

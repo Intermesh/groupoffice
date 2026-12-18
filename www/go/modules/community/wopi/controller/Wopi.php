@@ -4,15 +4,16 @@ namespace go\modules\community\wopi\controller;
 use go\core\Controller;
 use go\modules\community\wopi\model;
 use go\core\http\Request;
-use go\core\exception\NotFound;
-use GO\Files\Model\File;
 use go\core\model\Acl;
 use go\core\exception\Forbidden;
 use go\core\http\Exception;
 use go\core\auth\TemporaryState;
 use go\core\http\Response;
 use go\core\util\StringUtil;
-use go\modules\community\history\Module;
+use go\modules\community\files\service\FileInfo;
+use go\modules\community\files\service\FileLocked;
+use go\modules\community\files\service\FilesService;
+use go\modules\community\files\service\OnExists;
 
 /**
  * The controller for the Service entity
@@ -37,8 +38,13 @@ class Wopi extends Controller
       throw new \Exception("No access_token query parameter given");
     }
 
-    $token = model\Token::find()->where(['token' => $accessToken])->single();
-    if (!$token || $token->isExpired()) {
+    // The token is only valid for the file it was issued for. All WOPI routes are /files/{fileId}[/contents]
+    if (!preg_match('/files\/([0-9]+)(\/contents)?$/', Request::get()->getPath(), $matches)) {
+      throw new Forbidden();
+    }
+
+    $token = model\Token::findValid((string) $accessToken, (int) $matches[1]);
+    if (!$token) {
       throw new Forbidden();
     }
 
@@ -46,9 +52,16 @@ class Wopi extends Controller
 
     $s = new TemporaryState();
     $s->setUserId($token->userId);
-    go()->setAuthState($s);    
+    go()->setAuthState($s);
 
-    
+    // Checks if the user still has access to the wopi module
+    parent::authenticate();
+
+    // The user's access to the service may have been revoked after the token was issued
+    $service = $this->getService();
+    if(!$service || !$service->hasPermissionLevel(Acl::LEVEL_READ)) {
+      throw new Forbidden();
+    }
   }
 
   const CAPABILITIES = [
@@ -68,73 +81,67 @@ class Wopi extends Controller
 
  
   /**
-   * @return File
+   * The file of the token. The user must be able to read it.
    */
-  private function findFile($fileId)
+  private function findFile($fileId): FileInfo
   {
-    $file = File::model()->findByPk($fileId);
-    if (!$file) {
-      throw new NotFound("File not found");
+    if((int) $fileId !== (int) $this->token->fileId) {
+      throw new Forbidden();
     }
+
+    $file = FilesService::get()->getFile((int) $fileId);
 
     Response::get()->setHeader('X-WOPI-ItemVersion', (string) $file->version);
 
     return $file;
   }
 
+  /**
+   * Output the contents of the file (WOPI GetFile)
+   *
+   * @apiPermission A WOPI access token for this file (authenticate() and findFile()) and read permission on the file.
+   */
   public function getFile($fileId)
   {
     $file = $this->findFile($fileId);
-
-		if($file->fsFile->isLink())
-			throw new Forbidden("Symlinks are forbidden");
-
-    if(!$file->checkPermissionLevel(Acl::LEVEL_READ)) {
-      throw new Forbidden();
-    }
 
     Response::get()->setHeader('Content-Disposition', 'attachment');
     Response::get()->setHeader('Content-Type', 'application/octet-stream;');
     Response::get()->setHeader('X-WOPI-ItemVersion', (string) $file->version);
     Response::get()->output();
 
-	  if(\go\core\model\Module::isInstalled('community', 'history')) {
-		  Module::logActiveRecord($file, 'download');
-	  }
-
-		$file->fsFile->output();
+		// Checks read permission and refuses a link in one of the parent folders. Logs the download.
+		FilesService::get()->output($file->id);
   }
 
-  private function checkLock($fileId, $requireLock = true) {
+  /**
+   * Check the lock ID that the editor sent against the lock of the file
+   *
+   * Everyone who edits the document together shares the lock, so its ID is enough, also when another user locked the
+   * file.
+   *
+   * @return string|null The lock ID to change the file with
+   * @throws Exception 409 when the file has a lock with another ID
+   */
+  private function checkLock(FileInfo $file): ?string {
+    $lockId = (string) Request::get()->getHeader("X-WOPI-Lock");
+		go()->debug("checkLock(" . $file->id . ") X-WOPI-Lock: " . $lockId . ", file lock: " . ($file->lock?->id ?? ''));
 
-		go()->debug("checkLock($fileId, " . var_export($requireLock, true).")");
-
-    $lockID = Request::get()->getHeader("X-WOPI-Lock");
-		go()->debug("X-WOPI-Lock: " . $lockID);
-
-		$file = $this->findFile($fileId);
-
-		go()->debug("File lock: " . $file->locked_user_id ." / ". $file->lock_id);
-
-    if(!$file->locked_user_id) {
-      Response::get()->setHeader("X-WOPI-Lock", "");
-      if(!$requireLock) {
-        return;
-      }       
+    if($file->lock && $file->lock->id !== $lockId) {
+      Response::get()->setHeader("X-WOPI-Lock", $file->lock->id);
       throw new Exception(409);
     }
-    
-    if($file->lock_id != $lockID) {
-      Response::get()->setHeader("X-WOPI-Lock", $file->lock_id);
-      throw new Exception(409);
-    } else {
-			// for co-editing set to current user
-			$file->locked_user_id = go()->getUserId();
-			$file->ignoreLockChange = true;
-		}
 
-		go()->debug("File lock: " . $file->locked_user_id ." / ". $file->lock_id);
+    return $lockId === '' ? null : $lockId;
+  }
 
+  /**
+   * Respond with 409 and the current lock ID, when the lock changed after it was checked
+   */
+  private function conflict(int $fileId): Exception
+  {
+    Response::get()->setHeader("X-WOPI-Lock", FilesService::get()->getFile($fileId)->lock?->id ?? "");
+    return new Exception(409);
   }
 
   private $service;
@@ -151,44 +158,94 @@ class Wopi extends Controller
     return $this->service;
   }
 
+  /**
+   * Check if the file may be changed through this WOPI service. Both the user's file permissions and the service
+   * permissions must allow it.
+   *
+   * @param FileInfo $file
+   * @return bool
+   */
+  private function canWrite(FileInfo $file): bool
+  {
+    return FilesService::get()->permissionLevel($file->id) >= Acl::LEVEL_WRITE && !$file->isTemporary && $this->getService()->hasPermissionLevel(Acl::LEVEL_WRITE);
+  }
+
+  /**
+   * @throws Forbidden
+   */
+  private function requireWrite(FileInfo $file): void
+  {
+    if(!$this->canWrite($file)) {
+      throw new Forbidden();
+    }
+  }
+
+  /**
+   * Replace the contents of the file (WOPI PutFile)
+   *
+   * @apiPermission A WOPI access token for this file, and write permission on the file and on the WOPI service.
+   */
   public function putFile($fileId)
   {
     $file = $this->findFile($fileId);
 
-    if(!$file->checkPermissionLevel(Acl::LEVEL_WRITE)) {
-      throw new Forbidden();
+    $this->requireWrite($file);
+
+    $lockId = $this->checkLock($file);
+
+    $content = self::requestBody();
+    try {
+      // The old content is kept as a version
+      $file = FilesService::get()->replace($file->id, $content, $lockId);
+    } catch(FileLocked) {
+      throw $this->conflict($file->id);
+    } finally {
+      $content->delete();
     }
 
-    $this->checkLock($fileId, $file->size > 0);
-
-    $content = fopen('php://input', 'rb');
-
-		// If versioning is enabled then replace the old file with the new one.
-		$newFile = \GO\Base\Fs\File::tempFile();
-		$newFile->putContents($content);
-
-			//don't set isUploaded file because it fails on windows somehow.
-		if(!$file->replace($newFile, false)){
-			throw new \Exception("Unable to create version of file: ".$file->name);
-    }
-    
     Response::get()->setHeader("X-WOPI-ItemVersion", (string) $file->version);
     
 		return $this->checkFileInfo($fileId);
   }
 
+  /**
+   * The body of the request in a temporary file
+   */
+  private static function requestBody(): \go\core\fs\File
+  {
+    $file = \go\core\fs\File::tempFile('tmp');
+    $in = fopen('php://input', 'rb');
+    $out = fopen($file->getPath(), 'wb');
+    try {
+      if($in === false || $out === false || stream_copy_to_stream($in, $out) === false) {
+        throw new \Exception("Could not read the request body");
+      }
+    } finally {
+      if($in) {
+        fclose($in);
+      }
+      if($out) {
+        fclose($out);
+      }
+    }
+
+    return $file;
+  }
+
+  /**
+   * Get the properties of the file (WOPI CheckFileInfo)
+   *
+   * @apiPermission A WOPI access token for this file and read permission on the file.
+   */
   public function checkFileInfo($fileId)
   {
 
 		go()->debug("checkFileInfo($fileId)");
 
+    // Checks read permission
     $file = $this->findFile($fileId);
 
-    if(!$file->checkPermissionLevel(Acl::LEVEL_READ)) {
-      throw new Forbidden();
-    }
-
-    $canWrite = $file->checkPermissionLevel(Acl::LEVEL_WRITE) && !$file->isTempFile() && $this->getService()->hasPermissionLevel(Acl::LEVEL_WRITE);
+    $canWrite = $this->canWrite($file);
     $user = go()->getAuthState()->getUser(['displayName', 'username']);
 
 
@@ -212,7 +269,7 @@ class Wopi extends Controller
       'UserCanRename' => $canWrite,
       'UserCanNotWriteRelative' => !$canWrite,
       'PostMessageOrigin' => $origin,
-      'LastModifiedTime' => date('c', $file->mtime), // ISO 8601 TIME FORMAT	
+      'LastModifiedTime' => gmdate('Y-m-d\TH:i:s.0000000\Z', $file->modifiedAt->getTimestamp()), // WOPI round-trip format in UTC, Collabora rejects an offset like +00:00
       'UserFriendlyName' => $user->displayName,
       'HostEditUrl' => Request::get()->getBaseUrl() . "/wopi/edit/" . $this->token->serviceId . "/". $file->id,
       'HostViewUrl' => Request::get()->getBaseUrl() . "/wopi/edit/" . $this->token->serviceId . "/". $file->id,
@@ -232,117 +289,160 @@ class Wopi extends Controller
   }
 
   // TODO lock in GO and webdav too!
+  /**
+   * Lock the file (WOPI Lock)
+   *
+   * @apiPermission A WOPI access token for this file (authenticate()) and read permission on the file (findFile()).
+   */
   public function lock($fileId)
   {
 		$file = $this->findFile($fileId);
 
+    $lockId = (string) Request::get()->getHeader("X-WOPI-Lock");
     $oldLockId = Request::get()->getHeader("X-WOPI-OldLock");
 
+    // A lock that expired (for example because the editor crashed and never unlocked) isn't returned
+    $lock = $file->lock;
+
     if($oldLockId) {
-      if(!$file->lock_id) {
+      if(!$lock) {
         Response::get()->setHeader("X-WOPI-Lock", "");
         throw new Exception(409);
       }
-      if($file->lock_id != $oldLockId) {
-        Response::get()->setHeader("X-WOPI-Lock", $file->lock_id);
+      if($lock->id !== $oldLockId) {
+        Response::get()->setHeader("X-WOPI-Lock", $lock->id);
         throw new Exception(409);
       }
 
-			$file->locked_user_id = 0;
-			$file->lock_id ="";
-
-    }
-
-    $id = Request::get()->getHeader("X-WOPI-Lock");
-
-    if($file->lock_id) {
-      if($file->lock_id == $id) {
-        return;
-      }
-      Response::get()->setHeader("X-WOPI-Lock",$file->lock_id);
+    } else if($lock && $lock->id !== $lockId && !$this->hasOwnUserLock($file)) {
+      Response::get()->setHeader("X-WOPI-Lock", $lock->id);
       throw new Exception(409, "Already locked");
     }
-		$file->lock_id = $id;
-		$file->locked_user_id = go()->getUserId();
-		$file->save();
 
-		go()->debug("WOPI: lock($fileId) = " . $file->lock_id);
-		Response::get()->setHeader("X-WOPI-Lock",$file->lock_id);
+    // Locking again with the current lock ID refreshes the lock
+		$this->setLock($file, $lockId, $oldLockId ?: null);
   }
 
+  /**
+   * Check if the current user locked the file with "Lock" in the menu. That user may still edit it.
+   */
+  private function hasOwnUserLock(FileInfo $file): bool
+  {
+    return $file->lock && $file->lock->isUserLock() && !$file->isLockedForCurrentUser();
+  }
+
+  /**
+   * Set or refresh the WOPI lock of the file
+   *
+   * A lock that the user set with "Lock" in the menu is kept: it gets the WOPI lock ID, but no expiry time, so it stays
+   * after editing. When users edit together, the editor sends the requests of the one session with the token of any of
+   * them, so another user may hold the lock.
+   */
+  private function setLock(FileInfo $file, string $id, ?string $oldId = null): void
+  {
+    if($id === '') {
+      throw new Exception(400, "No lock ID given");
+    }
+
+    try {
+      $file = FilesService::get()->lock($file->id, $id, $oldId);
+    } catch(FileLocked) {
+      throw $this->conflict($file->id);
+    }
+
+		go()->debug("WOPI: lock(" . $file->id . ") = " . $file->lock->id);
+		Response::get()->setHeader("X-WOPI-Lock", $file->lock->id);
+  }
+
+  /**
+   * Get the lock of the file (WOPI GetLock)
+   *
+   * @apiPermission A WOPI access token for this file (authenticate()) and read permission on the file (findFile()).
+   */
   public function getLock($fileId)
   { 
     $file = $this->findFile($fileId);
 
+		go()->debug("WOPI: getLock($fileId) = " . ($file->lock?->id ?? ''));
 
-		go()->debug("WOPI: getLock($fileId) = " . $file->lock_id);
-
-    if(!$file->lock_id) {
-      Response::get()->setHeader("X-WOPI-Lock", "");   
+    // Also the own lock of the user: the editor needs its lock ID
+    if(!$file->lock) {
+      Response::get()->setHeader("X-WOPI-Lock", "");
     } else{
-      Response::get()->setHeader("X-WOPI-Lock", $file->lock_id);
-      if($file->locked_user_id != go()->getUserId()) {
+      Response::get()->setHeader("X-WOPI-Lock", $file->lock->id);
+      // A WOPI lock of another user can be of the same editing session when users edit together. Only a lock that
+      // another user set with "Lock" in the menu is a lock of another interface.
+      if($file->lock->isUserLock() && $file->isLockedForCurrentUser()) {
         throw new Exception(409, "Locked by another user");
       }
-    }     
+    }
   }
 
+  /**
+   * Refresh the lock of the file (WOPI RefreshLock)
+   *
+   * @apiPermission A WOPI access token for this file (authenticate()) and read permission on the file (findFile()).
+   */
   public function refreshLock($fileId)
-  { 
-//    $this->findFile($fileId);
-//    $id = Request::get()->getHeader("X-WOPI-Lock");
-//    go()->debug($id);
-//
-//    $lock = Lock::find()->where(['id' => $id])->andWhere('expiresAt', '>', new DateTime())->single();
-//
-//    if(!$lock) {
-//
-//      $existing = Lock::find()->where(['fileId' => $fileId])->andWhere('expiresAt', '>', new DateTime())->single();
-//      if($existing) {
-//        Response::get()->setHeader("X-WOPI-Lock", $existing->id);
-//        throw new Exception(409, "Locked by another");
-//      }
-//
-//      throw new NotFound();
-//    }
-//
-//    if(!$lock->refresh()->save()) {
-//      throw new Exception(500, "Could not save lock");
-//    }
+  {
+		go()->debug("WOPI: refreshLock($fileId)");
+    $file = $this->findFile($fileId);
+    $id = (string) Request::get()->getHeader("X-WOPI-Lock");
 
+		// Also the own lock of the user: the lock ID must match
+		if($file->lock && $file->lock->id !== $id) {
+			Response::get()->setHeader("X-WOPI-Lock", $file->lock->id);
+			throw new Exception(409, "Locked by another");
+		}
+
+		$this->setLock($file, $id);
   }
 
+  /**
+   * Unlock the file (WOPI Unlock)
+   *
+   * @apiPermission A WOPI access token for this file (authenticate()) and read permission on the file (findFile()).
+   */
   public function unlock($fileId)
   { 
     $file = $this->findFile($fileId);
-    $id = Request::get()->getHeader("X-WOPI-Lock");
+    $id = (string) Request::get()->getHeader("X-WOPI-Lock");
 
+		go()->debug("WOPI: unlock($fileId) " . ($file->lock?->id ?? '') . " = " . $id);
 
-		go()->debug("WOPI: unlock($fileId) " . $file->lock_id. " = ". $id);
-
-
-    if($file->lock_id != $id) {
-			if($file->lock_id) {
-        Response::get()->setHeader("X-WOPI-Lock", $file->lock_id);
-      } else {
-        Response::get()->setHeader("X-WOPI-Lock", ""); 
-      }
+    // A file without lock, or with an expired one, is unlocked already
+    if(!$file->lock || $file->lock->id !== $id) {
+      Response::get()->setHeader("X-WOPI-Lock", $file->lock?->id ?? "");
       throw new Exception(409, "Locked by another user");
     }
 
-		$file->lock_id = "";
-		$file->locked_user_id = 0;
-		$file->save();
+		// The lock ID matches, also when another user of the same editing session locked the file. A lock that the user
+		// set with "Lock" in the menu stays.
+		try {
+			FilesService::get()->unlock($file->id, $id);
+		} catch(FileLocked) {
+			throw $this->conflict($file->id);
+		}
   }
 
+  /**
+   * Save the contents as a new file in the folder of the file (WOPI PutRelativeFile)
+   *
+   * @apiPermission A WOPI access token for the base file, and write permission on it and on the WOPI service. Overwriting an existing file also requires write permission on that file.
+   */
   public function putRelative($fileId)
   {
 
 		go()->debug("putRelative($fileId)");
-    $baseFile = $this->findFile($fileId);   
+    $baseFile = $this->findFile($fileId);
+
+    // The new file is created in the folder of the base file
+    $this->requireWrite($baseFile);
 
     $filename = Request::get()->getHeader("X-WOPI-SuggestedTarget");
     
+    $existing = null;
+    $lockId = null;
     if($filename) {
 
       if(Request::get()->getHeader("X-WOPI-RelativeTarget")) {
@@ -351,17 +451,15 @@ class Wopi extends Controller
       $filename = mb_convert_encoding($filename, "UTF-8", "UTF-7");
       if(substr($filename, 0, 1) == ".") {
         //name is just an extension
-        $filename = $baseFile->fsFile->nameWithoutExtension() . $filename;
+        $filename = pathinfo($baseFile->name, PATHINFO_FILENAME) . $filename;
       }
 
       if(StringUtil::length($filename) > 190) {
         throw new Exception(400, "Filename too long. Max is 190.");
       }
 
-      $file = new File();
-      $file->folder_id = $baseFile->folder_id;
-      $file->name = $filename;
-      $file->appendNumberToNameIfExists();
+      // A number is added to the name when it exists
+      $onExists = OnExists::Rename;
     } else{
 
       $filename = Request::get()->getHeader("X-WOPI-RelativeTarget");
@@ -376,42 +474,47 @@ class Wopi extends Controller
         throw new Exception(400, "Filename too long. Max is 190.");
       }
       
-      $overWrite = strtolower(Request::get()->getHeader("X-WOPI-OverwriteRelativeTarget")) == "true";
+      $overWrite = strtolower((string) Request::get()->getHeader("X-WOPI-OverwriteRelativeTarget")) == "true";
 
-      $file = File::model()->findSingleByAttributes(['folder_id'=> $baseFile->folder_id, 'name' => $filename]);
+      $existing = FilesService::get()->findFileInFolder($baseFile->folderId, $filename);
 
-      if($file) {
-        $this->checkLock($file->id, false);
+      if($existing) {
+        $lockId = $this->checkLock($existing);
 
         if(!$overWrite) {        
           throw new Exception(409, "File already exists");
         }
-      } else {
-        $file = new File();
-        $file->folder_id = $baseFile->folder_id;
-        $file->name = $filename;
+
+        $this->requireWrite($existing);
       }
+      $onExists = OnExists::Fail;
     }
 
+    $content = self::requestBody();
+    try {
+      if($existing) {
+        // The old content is kept as a version
+        $file = FilesService::get()->replace($existing->id, $content, $lockId);
+      } else {
+        $file = FilesService::get()->add($baseFile->folderId, $content, $filename, $onExists);
+      }
+    } catch(FileLocked) {
+      throw $this->conflict($existing->id);
+    } catch(\go\modules\community\files\service\FileExists) {
+      // Added by someone else after the check
+      throw new Exception(409, "File already exists");
+    } catch(\InvalidArgumentException) {
+      throw new Exception(400, "Invalid file name");
+    } finally {
+      $content->delete();
+    }
 
     Response::get()->setHeader("X-WOPI-ValidRelativeTarget", mb_convert_encoding($file->name, "UTF-7", "UTF-8"));
-    $content = fopen('php://input', 'rb');		
-		    
-    if($file->isNew) {
-       $file->putContents($content);
-    } else
-    {
-      // If versioning is enabled then replace the old file with the new one.
-      $newFile = \GO\Base\Fs\File::tempFile();
-      $newFile->putContents($content);
-      if(!$file->replace($newFile, false)){
-        throw new \Exception("Unable to create version of file: ".$file->name);
-      }
-    }
 
     $response = [
       'Name' => $file->name,
-      'Url' => $this->getService()->autoWopiClientUri() . "files/" . $file->id .'?access_token=' . Request::get()->getQueryParam('access_token'),
+      // The token is bound to a file, so the client gets a new one for the new file
+      'Url' => $this->getService()->autoWopiClientUri() . "files/" . $file->id .'?access_token=' . model\Token::get((int) $this->token->serviceId, (int) $this->token->userId, (int) $file->id)->getToken(),
       'HostEditUrl' => Request::get()->getBaseUrl() . "/wopi/edit/" . $this->token->serviceId . "/". $file->id,
       'HostViewUrl' => Request::get()->getBaseUrl() . "/wopi/edit/" . $this->token->serviceId . "/". $file->id
     ];
@@ -419,37 +522,59 @@ class Wopi extends Controller
     return $response;
   }
 
+  /**
+   * Rename the file (WOPI RenameFile)
+   *
+   * @apiPermission A WOPI access token for this file, and write permission on the file and on the WOPI service.
+   */
   public function renameFile($fileId)
   { 
-    $this->checkLock($fileId);
+    $file = $this->findFile($fileId);
 
-    $file = $this->findFile($fileId);    
+    $this->requireWrite($file);
+
+    $lockId = $this->checkLock($file);
 
     $name = Request::get()->getHeader("X-WOPI-RequestedName");
     $name = mb_convert_encoding($name, "UTF-8", "UTF-7");
 
-    $file->name = $name;
-    if(!$file->save()) {
-      throw new \Exception("Could not save file");
-    }    
+    try {
+      FilesService::get()->rename($file->id, $name, $lockId);
+    } catch(FileLocked) {
+      throw $this->conflict($file->id);
+    } catch(\go\modules\community\files\service\FileExists|\InvalidArgumentException) {
+      // The editor shows the reason
+      Response::get()->setHeader("X-WOPI-InvalidFileNameError", "The name is invalid or exists already");
+      throw new Exception(400);
+    }
   }
 
+  /**
+   * Delete the file (WOPI DeleteFile)
+   *
+   * @apiPermission A WOPI access token for this file, write and delete permission on the file, and write permission on the WOPI service.
+   */
   public function delete($fileId)
   {
-    $this->checkLock($fileId, false);
-
     $file = $this->findFile($fileId);
-    
-    if(!$file->checkPermissionLevel(Acl::LEVEL_DELETE)) {
-      throw new Forbidden();
-    }
 
-    $success = $file->delete();
-    if(!$success) {
-      throw new Exception(500, "Could not delete file");
+    $this->requireWrite($file);
+
+    $lockId = $this->checkLock($file);
+
+    // Checks the delete permission and moves the file to the trash
+    try {
+      FilesService::get()->delete($file->id, $lockId);
+    } catch(FileLocked) {
+      throw $this->conflict($file->id);
     }
    }
 
+  /**
+   * Store user information (WOPI PutUserInfo). Not implemented.
+   *
+   * @apiPermission Module access: not implemented, it always returns HTTP status 501. Wopi::authenticate() requires a WOPI access token.
+   */
   public function putUserInfo($fileId)
   { 
     throw new Exception(501);

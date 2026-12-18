@@ -2,6 +2,7 @@
 namespace GO\Base\Model;
 
 use GO;
+use go\core\model\Permission;
 use go\core\model\User;
 use go\modules\business\license\exception\LicenseException;
 
@@ -28,7 +29,6 @@ use go\modules\business\license\exception\LicenseException;
  * @property \GO\Base\Module $moduleManager The module class to install, initialize etc the module.
  * @property int $aclId
  * @property boolean $admin_menu
- * @property int $sort_order
  * @property int $version
  * @property int $acl_write
  * @property boolean $enabled
@@ -67,10 +67,8 @@ class Module extends \GO\Base\Db\ActiveRecord {
 		}
 		$moduleId = $this->id;
 
-		$groupedRights = "SELECT BIT_OR(rights) as rights FROM core_permission WHERE groupId IN (SELECT groupId from core_user_group WHERE userId = ".$userId.") AND moduleId = ".$moduleId.";";
-
-		$rights = \go()->getDbConnection()->query($groupedRights)->fetch(\PDO::FETCH_COLUMN);
-		if($rights === false) {
+		$rights = Permission::findUserRights($moduleId, $userId);
+		if($rights === null) {
 			return 0;
 		}
 		if($rights & 1) { // we only have mayManage for old modules
@@ -92,15 +90,7 @@ class Module extends \GO\Base\Db\ActiveRecord {
 	}
 
 	private function userRights($userId) {
-		$r = go()->getDbConnection()->selectSingleValue("MAX(rights)")
-			->from("core_permission")
-			->where('moduleId', '=', $this->id)
-			->where("groupId", "IN",
-				go()->getDbConnection()
-					->select("groupId")
-					->from("core_user_group")
-					->where(['userId' => $userId])
-			)->single();
+		$r = Permission::findUserRights($this->id, $userId);
 
 		if($r === null) {
 			$rights = ["mayRead" => false];
@@ -109,8 +99,6 @@ class Module extends \GO\Base\Db\ActiveRecord {
 			}
 			return (object) $rights;
 		}
-
-		$r = decbin($r);
 
 		$rights = ["mayRead" => true];
 
@@ -148,22 +136,7 @@ class Module extends \GO\Base\Db\ActiveRecord {
 
 		return $this->userRights($userId);
 	}
-	
-	protected function nextSortOrder() {
-		$query = new \go\core\db\Query();			
-		$query->from("core_module");
 
-		if($this->package == "core") {
-			$query->selectSingleValue("COALESCE(MAX(sort_order), 0) + 1")
-				->where(['package' => "core"]);
-		} else
-		{
-			$query->selectSingleValue("COALESCE(MAX(sort_order), 100) + 1")
-				->where('package', '!=', "core");
-		}
-
-		return max($query->single(), 100);
-	}
 	
 	/**
 	 * Install's a module with all it's dependencies
@@ -172,7 +145,7 @@ class Module extends \GO\Base\Db\ActiveRecord {
 	 * @return \GO\Base\Model\Module
 	 * @throws \GO\Base\Exception\Save
 	 */
-	public static function install($name,$ignoreDependentModule=false, $sort_order = null){
+	public static function install($name,$ignoreDependentModule=false){
 		
 		
 		GO::debug("install($name,$ignoreDependentModule)");
@@ -180,7 +153,6 @@ class Module extends \GO\Base\Db\ActiveRecord {
 		if(!($module = Module::model()->findByName($name))){
 			$module = new Module();
 			$module->name=$name;
-			$module->sort_order = $sort_order;
 
 			if(!$ignoreDependentModule) {
 
@@ -249,9 +221,7 @@ class Module extends \GO\Base\Db\ActiveRecord {
 			return '';
 	}
 	
-	public function getSortOrderColumn() {
-		return 'sort_order';
-	}
+
 	
 	public function validate() {
 		
@@ -263,8 +233,7 @@ class Module extends \GO\Base\Db\ActiveRecord {
 	}
 	protected function beforeSave() {
 		if($this->isNew){			
-			$this->version = $this->moduleManager->databaseVersion();		
-			$this->admin_menu = $this->moduleManager->adminModule();
+			$this->version = $this->moduleManager->databaseVersion();
 		}
 
 		if($this->isModified('enabled')) {
@@ -283,7 +252,7 @@ class Module extends \GO\Base\Db\ActiveRecord {
 	
 	protected function afterSave($wasNew) {
 		
-		if(!$this->admin_menu && $wasNew) {
+		if(!$this->moduleManager->adminModule() && $wasNew) {
 			go()->getDbConnection()->insert('core_permission', ['moduleId' => $this->id, 'groupId' => \go\core\model\Group::ID_INTERNAL])->execute();
 		}
 
@@ -397,6 +366,6 @@ class Module extends \GO\Base\Db\ActiveRecord {
 	 * @return self
 	 */
 	public function findByName($name) {
-		return $this->findSingleByAttributes(['name'=> $name, 'package' => null], (new \GO\Base\Db\FindParams())->ignoreAcl());
+		return $this->findSingleByAttributes(['name'=> $name, 'package' => $name == "core" ? "core" : null], (new \GO\Base\Db\FindParams())->ignoreAcl());
 	}
 }

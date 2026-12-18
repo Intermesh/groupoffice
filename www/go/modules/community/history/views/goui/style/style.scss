@@ -21,3 +21,8 @@
     height: auto;
   }
 }
+
+// the avatar in the cell at the start of a compact row, see LogEntryGrid
+.goui-avatar.history-creator-avatar {
+  margin: 0 auto;
+}

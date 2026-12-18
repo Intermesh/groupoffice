@@ -1,277 +1,272 @@
-import {AppSettingsPanel, User} from "@intermesh/groupoffice-core";
+import {AppSettingsPanel, customFields, FormFieldset, User, userDS} from "@intermesh/groupoffice-core";
 import {
 	ArrayField,
 	arrayfield,
-	autocompletechips,
 	btn,
-	column,
 	comp,
 	ContainerField,
 	containerfield,
 	datasourceform,
 	DataSourceForm,
-	datasourcestore,
 	datefield,
 	fieldset,
 	hr,
 	radio,
 	select,
 	t,
-	table,
 	textarea,
 	textfield
 } from "@intermesh/goui";
-import {Contact, contactDS, typeStoreData} from "./Index";
+import {organizationchips} from "./OrganizationChips";
 
+/**
+ * Edits the profile contact of the user (the contact with goUserId = user id) through the "profile" property of the
+ * user, like the old ExtJS panel did. The server then finds or creates the right contact.
+ */
 export class UserProfileSettingsPanel extends AppSettingsPanel {
-	private readonly form: DataSourceForm<Contact>;
+	private readonly form: DataSourceForm<User>;
 
 	constructor() {
 		super();
 
 		this.title = t("Profile");
+		this.icon = "person";
 
 		this.form = datasourceform({
-				dataSource: contactDS
+				dataSource: userDS
 			},
+			// keepUnknownValues is false so the contact id isn't sent. With an id the server only links that contact
+			// as profile and ignores the other values.
+			containerfield({name: "profile", keepUnknownValues: false},
 
-			fieldset({},
-				textfield({
-					name: "name",
-					label: t("Name")
-				}),
-				textfield({
-					name: "jobTitle",
-					label: t("Job title")
-				}),
-				textfield({
-					name: "department",
-					label: t("Department")
-				}),
-				radio({
-					name: "gender",
-					type: "box",
-					value: null,
-					options: [
-						{value: null, text: t("Unknown")},
-						{value: "M", text: t("Male")},
-						{value: "F", text: t("Female")},
-						{value: "N", text: t("Non-binary")},
-						{value: "P", text: t("Won't say")}
-					]
-				}),
-				autocompletechips({
-					label: t("Organizations"),
-					name: "organizationIds",
-					list: table({
-						fitParent: true,
-						headers: false,
-						store: datasourcestore({
-							dataSource: contactDS,
-							filters: {
-								defaults: {
-									isOrganization: true
-								}
-							}
-						}),
-						columns: [
-							column({
-								id: "name"
-							})
+				fieldset({},
+					// The parts of the name, like in the contact dialog. The server builds the name from them.
+					comp({cls: "flow"},
+						textfield({name: "prefixes", label: t("Prefix"), width: 100}),
+						textfield({name: "firstName", label: t("First"), flex: 1}),
+						textfield({name: "middleName", label: t("Middle"), width: 120}),
+						textfield({name: "lastName", label: t("Last"), flex: 1}),
+						textfield({name: "suffixes", label: t("Suffix"), width: 100})
+					),
+					comp({cls: "flow"},
+						textfield({name: "initials", label: t("Initials"), width: 120}),
+						textfield({name: "salutation", label: t("Salutation"), flex: 1})
+					),
+					textfield({
+						name: "jobTitle",
+						label: t("Job title")
+					}),
+					textfield({
+						name: "department",
+						label: t("Department")
+					}),
+					radio({
+						name: "gender",
+						type: "box",
+						value: null,
+						options: [
+							{text: t("Unknown"), value: null},
+							{text: t("Male"), value: 'M'},
+							{text: t("Female"), value: 'F'},
+							{text: t("Non-binary"), value: 'N'},
+							{text: t("Won't say"), value: 'P'},
 						]
 					}),
-					chipRenderer: async (chip, value) => {
-						contactDS.single(value).then(record => {
-							chip.text = record.name!;
-						});
-					},
-					listeners: {
-						autocomplete: ({target, input}) => {
-							target.list.store.setFilter("autocomplete", {text: input});
-							void target.list.store.load();
+					organizationchips({
+						label: t("Organizations"),
+						name: "organizationIds"
+					})
+				),
+				fieldset({},
+					hr(),
+					comp({tagName: "h3", html: t("Communication")}),
+					arrayfield({
+						name: "phoneNumbers",
+						buildField: () => {
+							return containerfield({cls: "group"},
+								select({
+									name: "type",
+									label: t("Type"),
+									valueField: "value",
+									textRenderer: (t) => {
+										return t.name
+									},
+									options: this.getSelectTypes("phoneTypes"),
+									value: "work"
+								}),
+								textfield({
+									name: "number",
+									label: t("Number"),
+									required: true
+								}),
+								btn({
+									icon: "delete",
+									handler: (btn) => {
+										btn.findAncestorByType(ContainerField)!.remove();
+									}
+								})
+							);
 						}
-					}
-				})
-			),
-			fieldset({},
-				hr(),
-				comp({tagName: "h3", html: t("Communication")}),
-				arrayfield({
-					name: "phoneNumbers",
-					buildField: () => {
-						return containerfield({cls: "group"},
-							select({
-								name: "type",
-								label: t("Type"),
-								valueField: "value",
-								textRenderer: (t) => {
-									return t.name
-								},
-								options: typeStoreData("phoneTypes"),
-								value: "work"
-							}),
-							textfield({
-								name: "number",
-								label: t("Number"),
-								required: true
-							}),
-							btn({
-								icon: "delete",
-								handler: (btn) => {
-									btn.findAncestorByType(ContainerField)!.remove();
-								}
-							})
-						);
-					}
-				}),
-				btn({
-					width: 250,
-					text: t("Add phone number"),
-					handler: () => {
-						(this.form.findField("phoneNumbers")! as ArrayField).addValue({});
-					}
-				}),
-				arrayfield({
-					name: "addresses",
-					buildField: () => {
-						return containerfield({},
-							comp({cls: "hbox gap"},
-								comp({cls: "flow gap", flex: 1},
+					}),
+					btn({
+						width: 250,
+						text: t("Add phone number"),
+						handler: () => {
+							(this.form.findField("phoneNumbers")! as ArrayField).addValue({});
+						}
+					}),
+					arrayfield({
+						name: "addresses",
+						buildField: () => {
+							return containerfield({},
+								comp({cls: "hbox gap"},
+									comp({cls: "flow gap", flex: 1},
+										select({
+											name: "type",
+											label: t("Type"),
+											textRenderer: (t) => {
+												return t.name
+											},
+											options: this.getSelectTypes("addressTypes"),
+											value: "work"
+										}),
+										textarea({
+											name: "address",
+											label: t("Address"),
+											autoHeight: true
+										}),
+										textfield({
+											name: "zipCode",
+											label: t("ZIP code")
+										}),
+										textfield({
+											name: "city",
+											label: t("City")
+										}),
+										textfield({
+											name: "state",
+											label: t("State")
+										}),
+										select({
+											name: "countryCode",
+											label: t("Country"),
+											options: this.getCountries(),
+											textRenderer: (t) => {
+												return t.name
+											}
+										})
+									),
+									hr(),
+									btn({
+										icon: "delete",
+										handler: (btn) => {
+											btn.findAncestorByType(ContainerField)!.remove();
+										}
+									})
+								)
+							)
+						}
+					}),
+					btn({
+						width: 250,
+						text: t("Add street address"),
+						handler: () => {
+							(this.form.findField("addresses")! as ArrayField).addValue({});
+						}
+					}),
+				),
+				fieldset({},
+					hr(),
+					comp({tagName: "h3", html: t("Other")}),
+					comp({cls: "flow gap", flex: 1},
+						arrayfield({
+							name: "dates",
+							buildField: () => {
+								return containerfield({cls: "group"},
 									select({
 										name: "type",
 										label: t("Type"),
+										valueField: "value",
 										textRenderer: (t) => {
 											return t.name
 										},
-										options: typeStoreData("addressTypes"),
-										value: "work"
+										options: this.getSelectTypes("dateTypes"),
+										value: "birthday"
 									}),
-									textarea({
-										name: "address",
-										label: t("Address"),
-										autoHeight: true
+									datefield({
+										name: "date",
+										label: t("Date"),
+										required: true
 									}),
-									textfield({
-										name: "zipCode",
-										label: t("ZIP code")
-									}),
-									textfield({
-										name: "city",
-										label: t("City")
-									}),
-									textfield({
-										name: "state",
-										label: t("State")
-									}),
-									select({
-										name: "countryCode",
-										label: t("Country"),
-										options: this.getCountries(),
-										textRenderer: (t) => {
-											return t.name
+									btn({
+										icon: "delete",
+										handler: (btn) => {
+											btn.findAncestorByType(ContainerField)!.remove();
 										}
 									})
-								),
-								hr(),
-								btn({
-									icon: "delete",
-									handler: (btn) => {
-										btn.findAncestorByType(ContainerField)!.remove();
-									}
-								})
-							)
-						)
-					}
-				}),
-				btn({
-					width: 250,
-					text: t("Add street address"),
-					handler: () => {
-						(this.form.findField("addresses")! as ArrayField).addValue({});
-					}
-				}),
-			),
-			fieldset({},
-				hr(),
-				comp({tagName: "h3", html: t("Other")}),
-				comp({cls: "flow gap", flex: 1},
-					arrayfield({
-						name: "dates",
-						buildField: () => {
-							return containerfield({cls: "group"},
-								select({
-									name: "type",
-									label: t("Type"),
-									valueField: "value",
-									textRenderer: (t) => {
-										return t.name
-									},
-									options: typeStoreData("dateTypes"),
-									value: "birthday"
-								}),
-								datefield({
-									name: "date",
-									label: t("Date"),
-									required: true
-								}),
-								btn({
-									icon: "delete",
-									handler: (btn) => {
-										btn.findAncestorByType(ContainerField)!.remove();
-									}
-								})
-							)
-						}
-					}),
-					btn({
-						width: 250,
-						text: t("Add date"),
-						handler: () => {
-							(this.form.findField("dates")! as ArrayField).addValue({});
-						}
-					})
+								)
+							}
+						}),
+						btn({
+							width: 250,
+							text: t("Add date"),
+							handler: () => {
+								(this.form.findField("dates")! as ArrayField).addValue({});
+							}
+						})
+					),
+					comp({cls: "flow gap", flex: 1},
+						arrayfield({
+							name: "urls",
+							buildField: () => {
+								return containerfield({cls: "group"},
+									select({
+										name: "type",
+										label: t("Type"),
+										valueField: "value",
+										textRenderer: (t) => {
+											return t.name
+										},
+										options: this.getSelectTypes("urlTypes"),
+										value: "homepage"
+									}),
+									textfield({
+										name: "url",
+										label: t("URL"),
+										required: true
+									}),
+									btn({
+										icon: "delete",
+										handler: (btn) => {
+											btn.findAncestorByType(ContainerField)!.remove();
+										}
+									})
+								)
+							}
+						}),
+						btn({
+							width: 250,
+							text: t("Add online url"),
+							handler: () => {
+								(this.form.findField("urls")! as ArrayField).addValue({});
+							}
+						})
+					)
 				),
-				comp({cls: "flow gap", flex: 1},
-					arrayfield({
-						name: "urls",
-						buildField: () => {
-							return containerfield({cls: "group"},
-								select({
-									name: "type",
-									label: t("Type"),
-									valueField: "value",
-									textRenderer: (t) => {
-										return t.name
-									},
-									options: typeStoreData("urlTypes"),
-									value: "homepage"
-								}),
-								textfield({
-									name: "url",
-									label: t("URL"),
-									required: true
-								}),
-								btn({
-									icon: "delete",
-									handler: (btn) => {
-										btn.findAncestorByType(ContainerField)!.remove();
-									}
-								})
-							)
-						}
-					}),
-					btn({
-						width: 250,
-						text: t("Add online url"),
-						handler: () => {
-							(this.form.findField("urls")! as ArrayField).addValue({});
-						}
-					})
-				)
+				...customFields.getFieldSets("Contact")
+					.filter(fs => fs.permissionLevel > 10)
+					.map(fs => new FormFieldset(fs))
 			)
 		);
 
 		this.items.add(this.form);
+	}
+
+	/**
+	 * The profile is always shown, also for users without access to the address book, like the old ExtJS panel did.
+	 */
+	public isAllowed(user: User): boolean {
+		return true;
 	}
 
 	async save() {
@@ -279,9 +274,8 @@ export class UserProfileSettingsPanel extends AppSettingsPanel {
 	}
 
 	async load(user: User) {
-		const contact = await contactDS.single(user.id);
-		this.form.currentId = contact.id;
-		this.form.value = contact;
+		this.form.currentId = user.id;
+		this.form.value = {profile: user.profile ?? {}};
 	}
 
 	// Separate from getSelectTypes because translate on types doesn't work without package and module
@@ -289,6 +283,15 @@ export class UserProfileSettingsPanel extends AppSettingsPanel {
 		const countries = t("countries");
 
 		return Object.entries(countries).map(([value, name]) => ({
+			value,
+			name
+		}));
+	}
+
+	private getSelectTypes(translateKey: string) {
+		const types = t(translateKey, "community", "addressbook");
+
+		return Object.entries(types).map(([value, name]) => ({
 			value,
 			name
 		}));

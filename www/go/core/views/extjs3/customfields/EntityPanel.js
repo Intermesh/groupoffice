@@ -192,7 +192,7 @@ go.customfields.EntityPanel = Ext.extend(go.grid.GridPanel, {
 			}
 		});
 
-		go.customfields.SystemSettingsPanel.superclass.initComponent.call(this);
+		go.customfields.EntityPanel.superclass.initComponent.call(this);
 
 		this.on('render', function () {
 			this.load();

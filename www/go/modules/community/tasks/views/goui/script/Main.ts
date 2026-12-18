@@ -1,16 +1,25 @@
-import {client, filterpanel, jmapds, MainThreeColumnPanel} from "@intermesh/groupoffice-core";
+import {client, emptystate, filterpanel, jmapds, MainThreeColumnPanel} from "@intermesh/groupoffice-core";
 import {
-	btn, checkbox, CheckboxField,
+	btn,
+	checkbox,
+	CheckboxField,
 	checkboxselectcolumn,
 	column,
-	comp, EntityID,
+	comp,
+	EntityID,
 	Filter,
 	h3,
 	hr,
-	menu, mstbar, MultiSelectToolbar, router,
+	menu,
+	menucolumn,
+	mstbar,
+	router,
 	searchbtn,
-	t, Table,
-	tbar, Toolbar, Window
+	t,
+	Table,
+	tbar,
+	Toolbar,
+	Window
 } from "@intermesh/goui";
 import {tasklistgrid, TasklistGrid} from "./TasklistGrid.js";
 import {TaskGrid} from "./TaskGrid.js";
@@ -58,7 +67,7 @@ export class Main extends MainThreeColumnPanel {
 				cls: "vbox scroll fit",
 				width: 300
 			},
-			this.showCenterButton(),
+			// this.showCenterButton(),
 			schedulefilter({
 				columns: [
 					column({
@@ -127,7 +136,7 @@ export class Main extends MainThreeColumnPanel {
 				})
 			),
 			tbar({
-					cls: "border-bottom"
+					cls: "border-bottom table-aligned"
 				},
 				h3({
 					text: t("Lists")
@@ -167,7 +176,6 @@ export class Main extends MainThreeColumnPanel {
 					cls: "scroll"
 				},
 				this.taskListGrid = tasklistgrid({
-					fitParent: true,
 					cls: "no-row-lines",
 					dropOn: true,
 					sortableGroup: "TaskToList",
@@ -201,48 +209,44 @@ export class Main extends MainThreeColumnPanel {
 							sortable: true,
 							resizable: false
 						}),
-						column({
+						menucolumn({
 							id: "btn",
-							sticky: true,
-							width: 32,
-							renderer: (columnValue, record, td, table, storeIndex, column) => {
-								return btn({
-									icon: "more_vert",
-									menu: menu({},
-										btn({
-											icon: "edit",
-											text: t("Edit..."),
-											handler: async () => {
-												const dlg = new TasklistDialog();
-												await dlg.load(record.id);
-												dlg.show();
-											}
-										}),
-										btn({
-											icon: "delete",
-											text: t("Delete..."),
-											handler: () => {
-												void jmapds("TaskList").confirmDestroy([record.id]);
-											}
-										}),
-										hr(),
-										btn({
-											icon: "remove_circle",
-											text: t("Unsubscribe"),
-											handler: async () => {
-												await jmapds("TaskList").update(record.id, {isSubscribed: false});
-											}
-										})
-									)
+							menu: menu({},
+								btn({
+									icon: "edit",
+									text: t("Edit..."),
+									handler: async (btn) => {
+										const record = btn.parent!.dataSet.table.store.get(btn.parent!.dataSet.rowIndex)!;
+										const dlg = new TasklistDialog();
+										await dlg.load(record.id);
+										dlg.show();
+									}
+								}),
+								btn({
+									icon: "delete",
+									text: t("Delete..."),
+									handler: (btn) => {
+										const record = btn.parent!.dataSet.table.store.get(btn.parent!.dataSet.rowIndex)!;
+										void jmapds("TaskList").confirmDestroy([record.id]);
+									}
+								}),
+								hr(),
+								btn({
+									icon: "remove_circle",
+									text: t("Unsubscribe"),
+									handler: async (btn) => {
+										const record = btn.parent!.dataSet.table.store.get(btn.parent!.dataSet.rowIndex)!;
+										await jmapds("TaskList").update(record.id, {isSubscribed: false});
+									}
 								})
-							}
+							)
 						})
 					]
 				})
 			),
 
 			tbar({
-					cls: "border-bottom"
+					cls: "border-bottom table-aligned"
 				},
 				h3({
 					text: t("Categories")
@@ -261,7 +265,6 @@ export class Main extends MainThreeColumnPanel {
 				},
 				this.taskCategoryGrid = taskcategorygrid({
 					cls: "no-row-lines",
-					fitParent: true,
 					rowSelectionConfig: {
 						multiSelect: true,
 						listeners: {
@@ -283,33 +286,28 @@ export class Main extends MainThreeColumnPanel {
 							header: t("Name"),
 							resizable: false
 						}),
-						column({
+						menucolumn({
 							id: "btn",
-							sticky: true,
-							width: 32,
-							renderer: (columnValue, record, td, table1, storeIndex) => {
-								return btn({
-									icon: "more_vert",
-									menu: menu({},
-										btn({
-											icon: "edit",
-											text: t("Edit"),
-											handler: async () => {
-												const dlg = new TaskCategoryDialog();
-												await dlg.load(record.id);
-												dlg.show();
-											}
-										}),
-										btn({
-											icon: "delete",
-											text: t("Delete"),
-											handler: async () => {
-												await jmapds("TaskCategory").confirmDestroy([record.id]);
-											}
-										})
-									)
+							menu: menu({},
+								btn({
+									icon: "edit",
+									text: t("Edit"),
+									handler: async (btn) => {
+										const record = btn.parent!.dataSet.table.store.get(btn.parent!.dataSet.rowIndex)!;
+										const dlg = new TaskCategoryDialog();
+										await dlg.load(record.id);
+										dlg.show();
+									}
+								}),
+								btn({
+									icon: "delete",
+									text: t("Delete"),
+									handler: async (btn) => {
+										const record = btn.parent!.dataSet.table.store.get(btn.parent!.dataSet.rowIndex)!;
+										await jmapds("TaskCategory").confirmDestroy([record.id]);
+									}
 								})
-							}
+							)
 						})
 					]
 				})
@@ -337,9 +335,17 @@ export class Main extends MainThreeColumnPanel {
 
 	protected createCenter() {
 		this.taskGrid = new TaskGrid();
-		this.taskGrid.fitParent = true;
-		this.taskGrid.draggable = true;
+		this.taskGrid.draggableRows = true;
 		this.taskGrid.sortableGroup = "TaskToList";
+		this.taskGrid.emptyState = emptystate({
+			store: this.taskGrid.store,
+			icon: "task_alt",
+			heading: t("No tasks yet"),
+			description: t("Keep track of what needs to be done, with a due date, a priority and reminders. Assign tasks to colleagues and share task lists."),
+			addText: t("Add task"),
+			filterNames: ["text", "status", "completed", "assignedToMe", "user", "customfilters"],
+			onAdd: () => this.addTask()
+		});
 		void this.taskGrid.store.load();
 
 		this.taskGrid.rowSelectionConfig = {
@@ -362,14 +368,14 @@ export class Main extends MainThreeColumnPanel {
 				flex: 1
 			},
 			this.taskGridToolbar = tbar({
-					cls: "bg-mid border-bottom"
+					cls: "bg-mid border-bottom table-aligned"
 				},
 				this.showWestButton(),
 				"->",
 				searchbtn({
 					listeners: {
 						input: ({text}) => {
-							(this.taskGrid.store.queryParams.filter as Filter).text = text;
+							this.taskGrid.store.setFilter("text", {text});
 							void this.taskGrid.store.load();
 						}
 					}
@@ -377,10 +383,7 @@ export class Main extends MainThreeColumnPanel {
 				btn({
 					cls: "primary filled",
 					icon: "add",
-					handler: () => {
-						const dlg = new TaskDialog();
-						dlg.show();
-					}
+					handler: () => this.addTask()
 				}),
 				btn({
 					icon: "more_vert",
@@ -421,7 +424,7 @@ export class Main extends MainThreeColumnPanel {
 								}),
 								btn({
 									icon: "csv",
-									text: "Comma Seperated Values",
+									text: t("Comma Separated Values"),
 									handler: () => {
 										go.util.exportToFile(
 											"Task",
@@ -497,6 +500,11 @@ export class Main extends MainThreeColumnPanel {
 				this.taskGrid
 			)
 		);
+	}
+
+	private addTask() {
+		const dlg = new TaskDialog();
+		dlg.show();
 	}
 
 	protected createEast() {

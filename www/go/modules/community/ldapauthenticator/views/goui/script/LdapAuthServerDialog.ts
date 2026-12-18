@@ -1,4 +1,4 @@
-import {Checkbox, FormWindow, groupDS} from "@intermesh/groupoffice-core";
+import {CustomFieldCheckbox, FormWindow, groupchips, groupDS} from "@intermesh/groupoffice-core";
 import {
 	ArrayField,
 	arrayfield,
@@ -7,7 +7,7 @@ import {
 	column,
 	comp, containerfield,
 	datasourcestore, Field,
-	fieldset, InputField, NumberField, numberfield, select,
+	fieldset, InputField, NumberField, numberfield, passwordfield, select,
 	t,
 	table, tbar, textarea, TextField, textfield
 } from "@intermesh/goui";
@@ -22,6 +22,7 @@ export class LdapAuthServerDialog extends FormWindow {
 	private syncUsersDelePercFld: NumberField;
 	private syncGroupsDelePercFld: NumberField;
 	private syncGroupsDeleteCb: CheckboxField;
+	private syncGroupsCb!: CheckboxField;
 
 	constructor() {
 		super("LdapAuthServer");
@@ -29,24 +30,27 @@ export class LdapAuthServerDialog extends FormWindow {
 		this.closable = true;
 		this.maximizable = true;
 		this.width = 800;
+		this.height = 800;
+		this.title = t("Server");
 
 		this.ldapUserNameFld = textfield({
 			name: 'username',
+			disabled: true,
 			label: t('Username'),
 			autocomplete: "new-password",
+			ignorePasswordManagers: true,
 			placeholder: "cn=Administrator,dc=com"
 		});
-		this.ldapPasswordFld = textfield({
+		this.ldapPasswordFld = passwordfield({
 			name: 'password',
 			disabled: true,
 			label: t('Password'),
-			type: "password",
-			autocomplete: "new-password"
+			autocomplete: "off"
 		});
 
 		const imapFs = fieldset({
 				hidden: true,
-				legend: t("IMAP Server", "community", "ldapauthenticator"),
+				legend: t("IMAP Server"),
 			},
 			checkbox({
 				type: "switch",
@@ -57,33 +61,45 @@ export class LdapAuthServerDialog extends FormWindow {
 				name: "imapHostname",
 				label: t("Imap Hostname")
 			}),
-			numberfield({
-				decimals: 0,
-				name: "imapPort",
-				label: t("Port"),
-				value: 143
-			}),
-			select({
-				name: "imapEncryption",
-				label: t("Encryption"),
-				value: "tls",
-				options: [
-					{value: "tls", name: "TLS"},
-					{value: "ssl", name: "SSL"},
-					{value: null, name: t("None")}
-				],
-				listeners: {
-					change: ({newValue}) => {
-						this.form.findField("imapValidateCertificate")!.disabled = (newValue == null)
+
+			comp({
+				cls: "flow"
+			},
+
+				select({
+					flex: 1,
+					name: "imapEncryption",
+					label: t("Encryption"),
+					value: "tls",
+					options: [
+						{value: "tls", name: "TLS"},
+						{value: "ssl", name: "SSL"},
+						{value: null, name: t("None")}
+					],
+					listeners: {
+						setvalue: ({newValue}) => {
+							setTimeout(() => {
+								this.form.findField("imapValidateCertificate")!.disabled = (newValue == null)
+							})
+						}
 					}
-				}
-			}),
-			checkbox({
-				type: "switch",
-				name: 'imapValidateCertificate',
-				label: t("Validate certificate"),
-				value: true
-			})
+				}),
+				checkbox({
+					flex: 2,
+					type: "switch",
+					name: 'imapValidateCertificate',
+					label: t("Validate certificate"),
+					value: true
+				}),
+				numberfield({
+					flex: 1,
+					decimals: 0,
+					thousandsSeparator: "",
+					name: "imapPort",
+					label: t("Port"),
+					value: 143
+				}),
+			)
 		);
 
 		const smtpFs = fieldset({
@@ -94,12 +110,49 @@ export class LdapAuthServerDialog extends FormWindow {
 				name: "smtpHostname",
 				label: t("SMTP Hostname"),
 			}),
-			numberfield({
-				decimals: 0,
-				name: "smtpPort",
-				label: t("Port"),
-				value: 587
-			}),
+			comp({
+					cls: "flow"
+				},
+
+				select({
+					flex: 1,
+					name: "smtpEncryption",
+					label: t("Encryption"),
+					value: "tls",
+					options: [
+						{value: "tls", name: "TLS"},
+						{value: "ssl", name: "SSL"},
+						{value: null, name: t("None")}
+					],
+					listeners: {
+						change: ({newValue}) => {
+							setTimeout(()=>{
+								this.form.findField("smtpValidateCertificate")!.disabled = (newValue == null)
+							})
+						}
+					}
+				}),
+
+				checkbox({
+					flex: 2,
+					type: "switch",
+					name: 'smtpValidateCertificate',
+					label: t("Validate certicate"),
+					value: true
+				}),
+
+				numberfield({
+					flex: 1,
+					decimals: 0,
+					thousandsSeparator: "",
+					name: "smtpPort",
+					label: t("Port"),
+					value: 587
+				}),
+
+			),
+
+
 			checkbox({
 				type: "switch",
 				label: t("Use user credentials", "community", "ldapauthenticator"),
@@ -112,14 +165,13 @@ export class LdapAuthServerDialog extends FormWindow {
 						if (spf && suf) {
 							suf.hidden = newValue;
 							spf.hidden = newValue;
-							suf.required = !newValue;
-							spf.required = !newValue;
 							suf.disabled = newValue;
 							spf.disabled = newValue;
 						}
 					}
 				}
 			}),
+
 			textfield({
 				name: "smtpUsername",
 				label: t("Username")
@@ -131,34 +183,13 @@ export class LdapAuthServerDialog extends FormWindow {
 
 			}),
 
-			select({
-				name: "smtpEncryption",
-				label: t("Encryption"),
-				value: "tls",
-				options: [
-					{value: "tls", name: "TLS"},
-					{value: "ssl", name: "SSL"},
-					{value: null, name: t("None")}
-				],
-				listeners: {
-					change: ({newValue}) => {
-						this.form.findField("smtpValidateCertificate")!.disabled = (newValue == null)
-					}
-				}
-			}),
 
-			checkbox({
-				type: "switch",
-				name: 'smtpValidateCertificate',
-				label: t("Validate certicate"),
-				value: true
-			})
 		);
 
 		const ldapServerFs = fieldset({
 				legend: t("LDAP Server", "community", "ldapauthenticator"),
 			},
-			comp({html: t("Enter the domains this imap server should be used to authenticate. Users must login with their e-mail address and if the domain matches this profile it will be used.", "communty", "imapauthenticator")}),
+			comp({html: t("Enter the domains this ldap server should be used to authenticate. Users must login with their e-mail address and if the domain matches this profile it will be used.", "community", "ldapauthenticator")}),
 			this.arrayFld = arrayfield({
 				required: true,
 				name: "domains",
@@ -205,34 +236,43 @@ export class LdapAuthServerDialog extends FormWindow {
 				label: t("Hostname"),
 				required: true
 			}),
-			numberfield({
-				required: true,
-				label: t("Port"),
-				name: "port",
-				value: 389,
-				decimals: 0
-			}),
-			select({
-				name: "encryption",
-				label: t("Encryption"),
-				value: "tls",
-				options: [
-					{value: "tls", name: "TLS"},
-					{value: "ssl", name: "SSL"},
-					{value: null, name: t("None")}
-				],
-				listeners: {
-					change: ({newValue}) => {
-						this.form.findField("ldapVerifyCertificate")!.disabled = (newValue == null)
+			comp({cls: "flow"},
+
+				select({
+					flex: 1,
+					name: "encryption",
+					label: t("Encryption"),
+					value: "tls",
+					options: [
+						{value: "tls", name: "TLS"},
+						{value: "ssl", name: "SSL"},
+						{value: null, name: t("None")}
+					],
+					listeners: {
+						setvalue: ({newValue}) => {
+							setTimeout(() => {
+								this.form.findField("ldapVerifyCertificate")!.disabled = (newValue == null)
+							})
+						}
 					}
-				}
-			}),
-			checkbox({
-				type: "switch",
-				name: 'ldapVerifyCertificate',
-				label: t("Verify SSL certicate"),
-				value: true
-			}),
+				}),
+				checkbox({
+					flex: 2,
+					type: "switch",
+					name: 'ldapVerifyCertificate',
+					label: t("Verify SSL certicate"),
+					value: true
+				}),
+				numberfield({
+					flex: 1,
+					required: true,
+					label: t("Port"),
+					thousandsSeparator: "",
+					name: "port",
+					value: 389,
+					decimals: 0
+				})
+			),
 			this.ldapUseAuthCb = checkbox({
 				type: "switch",
 				label: t('Use authentication', 'ldapauthenticator'),
@@ -281,6 +321,7 @@ export class LdapAuthServerDialog extends FormWindow {
 			}),
 			textfield({
 				name: "peopleDN",
+				label: "peopleDN",
 				required: true,
 				value: "ou=people,dc=example,dc=com",
 				hint: t("For Microsoft ActiveDirectory it's typically 'cn=Users,dc=example,dc=com'."),
@@ -295,9 +336,8 @@ export class LdapAuthServerDialog extends FormWindow {
 			this.createEmailCheckbox = checkbox({
 				type: "switch",
 				label: t("Create e-mail account for users"),
-				name: 'createUserEmail',
 				listeners: {
-					change: ({newValue, oldValue}) => {
+					setvalue: ({newValue, oldValue}) => {
 						imapFs.hidden = !newValue;
 						smtpFs.hidden = !newValue;
 						imapFs.findChildrenByType(InputField).forEach((fld) => {
@@ -313,54 +353,14 @@ export class LdapAuthServerDialog extends FormWindow {
 		const userOptionsFs = fieldset({
 				legend: t("User Options", "community", "ldapauthenticator"),
 			},
-			autocompletechips({
-				name: "groups",
-				label: t("Groups"),
-				list: table({
-					fitParent: true,
-					headers: false,
-					store: datasourcestore({
-						dataSource: groupDS,
-						queryParams: {
-							limit: 50
-						}
-					}),
-					rowSelectionConfig: {
-						multiSelect: true
-					},
-					columns: [
-						checkboxselectcolumn({
-							id: "id"
-						}),
-						column({
-							header: "Name",
-							id: "name",
-							sortable: true,
-							resizable: true
-						})
-					]
-				}),
-				hint: t("Users will automatically be added to these groups"),
-				chipRenderer: async (chip, value) => {
-					const record = await groupDS.single(value.groupId ? value.groupId : value);
-					chip.text = record.name;
-				},
-				pickerRecordToValue(field, record): any {
-					return record.id;
-				},
-				listeners: {
-					autocomplete: ({target, input}) => {
-						target.list.store.setFilter("search", {text: input});
-						void target.list.store.load();
-					}
-				}
-			})
+			groupchips()
 		);
 		this.syncUsersDelePercFld = numberfield({
 			name: "syncUsersMaxDeletePercentage",
 			label: t("Max delete percentage", "community", "ldapauthenticator"),
 			value: 5,
-			decimals: 0
+			decimals: 0,
+			max: 100
 		});
 		this.syncUsersDeleteCb = checkbox({
 			type: "switch",
@@ -375,16 +375,19 @@ export class LdapAuthServerDialog extends FormWindow {
 		this.syncGroupsDelePercFld = numberfield({
 			name: "syncGroupsMaxDeletePercentage",
 			label: t("Max delete percentage", "community", "ldapauthenticator"),
+			hidden: true,
 			value: 5,
-			decimals: 0
+			decimals: 0,
+			max: 100
 		});
 		this.syncGroupsDeleteCb = checkbox({
 			type: "switch",
 			label: t("Delete groups"),
 			name: "syncGroupsDelete",
+			hidden: true,
 			listeners: {
-				change: ({newValue, oldValue}) => {
-					this.syncGroupsDelePercFld.hidden = !newValue;
+				setvalue: ({newValue}) => {
+					this.syncGroupsDelePercFld.hidden = !newValue || !this.syncGroupsCb?.value;
 				}
 			}
 		});
@@ -404,22 +407,25 @@ export class LdapAuthServerDialog extends FormWindow {
 						}
 						this.syncUsersDeleteCb.disabled = !newValue;
 						this.syncUsersDelePercFld.disabled = !newValue;
-						this.syncGroupsDelePercFld.hidden = !this.syncUsersDeleteCb.value;
 						// this.syncUsersDeleteCb.hidden = !newValue;
 					}
 				}
 			}),
 			this.syncUsersDeleteCb,
 			this.syncUsersDelePercFld,
-			checkbox({
+			this.syncGroupsCb = checkbox({
 				type: "switch",
 				value: false,
 				label: t('Synchronize groups'),
 				name: 'syncGroups',
 				listeners: {
-					change: ({newValue, oldValue}) => {
-						this.syncGroupsDeleteCb.value = !newValue;
-						this.syncGroupsDeleteCb.hidden = !newValue
+					setvalue: ({newValue}) => {
+						this.syncGroupsDeleteCb.hidden = !newValue;
+						this.syncGroupsDelePercFld.hidden = !newValue || !this.syncGroupsDeleteCb.value;
+					},
+					change: () => {
+						// Deleting groups must be switched on deliberately, like in the old ExtJS form
+						this.syncGroupsDeleteCb.value = false;
 					}
 				}
 			}),
@@ -437,20 +443,30 @@ export class LdapAuthServerDialog extends FormWindow {
 		this.generalTab.items.add(ldapServerFs, userFs, imapFs, smtpFs, userOptionsFs, syncFs);
 
 		this.form.on("load", ({data}) => {
-			this.ldapUseAuthCb.value = false;
-			if (data.username && data.password) {
-				this.ldapUseAuthCb.value = true;
-			}
-			if (data.imapHostname && data.imapHostname.length > 0) {
-				this.createEmailCheckbox.value = true;
-			}
-			if (data.smtpUsername && data.smtpUsername.length > 0) {
-				this.form.findField("smtpUseUserCredentials")!.value = true;
+
+			// The password is write only and never loaded, so the username tells if authentication is used
+			this.ldapUseAuthCb.value = !!data.username;
+			this.createEmailCheckbox.value = !!data.imapHostname;
+		});
+
+		this.form.on("beforeload", ({data}) => {
+			// The server returns [{serverId, groupId}], the group chips use group IDs
+			if (data.groups) {
+				data.groups = data.groups.map((g: any) => g.groupId);
 			}
 		});
 
 		this.form.on("beforesave", ({data}) => {
 			const currentId = this.form.currentId;
+
+			if (!this.ldapUseAuthCb.value) {
+				data.username = null;
+				data.password = null;
+			}
+
+			if (!this.createEmailCheckbox.value) {
+				data.imapHostname = null;
+			}
 
 			if (data.groups) {
 				const arGrp = data.groups;

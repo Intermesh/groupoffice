@@ -24,9 +24,17 @@ return array (
   'Synchronization' => 'Synchronisatie',
   'Delete older events and tasks at the client (they will be kept in Group-Office)' => 'Verwijder oude afspraken en taken op de client (Ze blijven bewaard in {product_name})',
   'Model' => 'Model',
-  'Allow delete via synchronization' => 'Verwijderen toestaan via synchronisatie',
-  'By default devices are not allowed to delete items. This was added due to a bug in Android 12 that deleted contacts after an update.' => 'Standaard mogen apparaten items niet verwijderen. Dit werd toegevoegd als gevolg van een bug in Android 12 dat verwijderde contacten na een update.',
   'Notebooks' => 'Notitieboeken',
   'Address books' => 'Adresboeken',
   'Tasklists' => 'Taaklijsten',
+  '** 2-Factor authentication **' => '** Tweestapsverificatie **',
+  '2fa-body' => 'Hallo,
+
+Log in bij {product_name} om het instellen van uw account te voltooien:
+
+{URL}
+
+Met vriendelijke groet,
+
+{TITLE}',
 );

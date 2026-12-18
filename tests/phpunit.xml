@@ -10,6 +10,7 @@
   <testsuites>
     <testsuite name="core">
       <directory>./go/core</directory>
+      <directory>./go/base/mail</directory>
     </testsuite>
     <testsuite name="modules">
       <directory>./go/modules</directory>
@@ -18,6 +19,9 @@
       <directory>./go/api</directory>
     </testsuite>
   </testsuites>
+  <extensions>
+    <bootstrap class="go\ResetTimeZoneExtension"/>
+  </extensions>
   <!--	<filter>
 		<whitelist>
 			<directory>./</directory>

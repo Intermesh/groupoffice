@@ -67,7 +67,7 @@ go.modules.community.tasks.MainPanel = Ext.extend(go.modules.ModulePanel, {
 						[t("Due in seven days"), 'filter_7', 'purple', '7days'],
 						[t("All"), 'assignment', 'red', 'all'],
 						[t("Unscheduled"), 'event_busy', 'blue', 'unscheduled'],
-						[t("Scheduled"), 'events', 'orange', 'scheduled'],
+						[t("Scheduled"), 'event', 'orange', 'scheduled'],
 
 					]
 				})
@@ -478,11 +478,10 @@ go.modules.community.tasks.MainPanel = Ext.extend(go.modules.ModulePanel, {
 			}
 		});
 
+		this.tasklistsGrid.getStore().baseParams = this.tasklistsGrid.getStore().baseParams || {};
+		this.tasklistsGrid.getStore().baseParams.limit = this.support ? 1000 : 50;
 		if(this.support) {
 			this.tasklistsGrid.getStore().setFilter("role", {role: "support"});
-
-			this.tasklistsGrid.getStore().baseParams = this.tasklistsGrid.getStore().baseParams || {};
-			this.tasklistsGrid.getStore().baseParams.limit = 1000;
 		}
 
 		this.tasklistsGrid.on('selectionchange', this.onTasklistSelectionChange, this); //add buffer because it clears selection first

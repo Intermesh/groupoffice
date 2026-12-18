@@ -1,0 +1,18 @@
+From: alice@example.com
+To: bob@example.com
+Subject: Old style uuencoded attachment
+Date: Fri, 02 Jan 2026 10:35:00 +0000
+Message-ID: <uuencoded@example.com>
+MIME-Version: 1.0
+Content-Type: text/plain; charset=us-ascii
+Content-Transfer-Encoding: 7bit
+
+The attachment is uuencoded in the body.
+
+begin 644 notes.txt
+M2&5L;&\@9G)O;2!A('5U96YC;V1E9"!A='1A8VAM96YT+@I396-O;F0@;&EN
+#92X*
+`
+end
+
+Regards, Alice

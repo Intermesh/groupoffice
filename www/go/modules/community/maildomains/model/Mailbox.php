@@ -78,6 +78,7 @@ final class Mailbox extends AclItemEntity
 
 	private ?string $plainPassword = null;
 	private ?Domain $domain;
+	private bool $domainDefaultsApplied = false;
 
 	/**
 	 * @inheritDoc
@@ -135,6 +136,47 @@ final class Mailbox extends AclItemEntity
 	}
 
 	/**
+	 * Applies the mailbox defaults of the domain to a new mailbox before the given values are set,
+	 * so values the client sends explicitly always win.
+	 *
+	 * @inheritDoc
+	 */
+	public function setValues(array $values, bool $checkAPIRights = true): static
+	{
+		if ($this->isNew() && !$this->domainDefaultsApplied) {
+			$domain = $this->findDomainForValues($values);
+			if ($domain) {
+				$this->autoExpunge = $domain->defaultAutoExpunge;
+				$this->fts = $domain->defaultFts;
+				$this->domainDefaultsApplied = true;
+			}
+		}
+
+		return parent::setValues($values, $checkAPIRights);
+	}
+
+	/**
+	 * Find the domain by the domainId or username in the given values
+	 *
+	 * @param array $values
+	 * @return Domain|null
+	 * @throws \Exception
+	 */
+	private function findDomainForValues(array $values): ?Domain
+	{
+		if (!empty($values['domainId'])) {
+			return Domain::findById($values['domainId']);
+		}
+
+		if (!empty($values['username']) && str_contains($values['username'], '@')) {
+			$domainName = explode("@", $values['username'])[1];
+			return Domain::find()->where(['domain' => $domainName])->single();
+		}
+
+		return isset($this->domainId) ? $this->getDomain() : null;
+	}
+
+	/**
 	 * @return void
 	 * @throws Forbidden
 	 * @throws \Exception
@@ -142,6 +184,11 @@ final class Mailbox extends AclItemEntity
 	protected function internalValidate()
 	{
 		$d = $this->getDomain();
+
+		if(!$d) {
+			$this->setValidationError('domainId', ErrorCode::INVALID_INPUT, "The domain does not exist");
+			return;
+		}
 
 		if($this->isNew() && !$this->isModified(['quota'])) {
 			$this->quota = $d->defaultQuota;
@@ -170,6 +217,10 @@ final class Mailbox extends AclItemEntity
 
 		if ($this->isNew() || empty($this->homedir)) {
 			$d = $this->getDomain();
+			if(!$d) {
+				$this->setValidationError('domainId', ErrorCode::INVALID_INPUT, "The domain does not exist");
+				return false;
+			}
 			$parts = explode('@', $this->username);
 			$this->homedir = $d->domain . '/' . $parts[0];
 			$this->maildir = $d->domain . '/' . $parts[0] . '/Maildir';
@@ -262,23 +313,23 @@ final class Mailbox extends AclItemEntity
 	}
 
 
-	/**
-	 * Save mailbox usage from dovecot input
-	 *
-	 * @return bool
-	 * @throws \Exception
-	 */
-	public function cacheUsage()
-	{
-		$this->usage = $this->active ? $this->getUsageFromDovecot() : false;
-
-		if ($this->usage === false) {
-			$folder = $this->getMaildirFolder();
-			$this->usage = $folder->exists() ? $folder->calculateSize() / 1024 : 0;
-		}
-
-		return $this->save();
-	}
+//	/**
+//	 * Save mailbox usage from dovecot input
+//	 *
+//	 * @return bool
+//	 * @throws \Exception
+//	 */
+//	public function cacheUsage()
+//	{
+//		$this->usage = $this->active ? $this->getUsageFromDovecot() : false;
+//
+//		if ($this->usage === false) {
+//			$folder = $this->getMaildirFolder();
+//			$this->usage = $folder->exists() ? $folder->calculateSize() / 1024 : 0;
+//		}
+//
+//		return $this->save();
+//	}
 
 
 	/**

@@ -82,7 +82,7 @@ go.AuthenticationManager = (function () {
 						go.Jmap.processDebugResponse(result.debug, 'auth');
 					}
           
-          this.userAuthenticators = result.authenticators || [];
+          			this.userAuthenticators = result.authenticators || [];
 					this.loginToken = result.loginToken;
 					this.username = result.username;
 
@@ -122,25 +122,14 @@ go.AuthenticationManager = (function () {
 			});
 		},
 		
-		logout: function (first) {
-			if (Ext.Ajax.isLoading() || window.groupofficeCore.client.isBusy())
-			{
-				if (first) {
-					Ext.getBody().mask(t("Loading..."));
-				}
-				this.logout.defer(300, this, [true]);
-			} else
-			{
-				window.GOUI.browserStoreConnection.deleteDatabase().then(function() {
-					Ext.Ajax.request({
-						url: go.AuthenticationManager.getAuthUrl(),
-						method: "DELETE",
-						callback: function() {
-							go.reload();
-						}
-					});
-				});
-			}
+		/**
+		 * Waits for running requests, deletes the browser database, ends the session and reloads
+		 *
+		 * @param {boolean} [removeDrafts=true] Remove the unsaved form changes kept in the browser
+		 * @see authManager.logout() of groupoffice-core
+		 */
+		logout: function (removeDrafts) {
+			return window.groupofficeCore.authManager.logout(removeDrafts !== false);
 		},
 
 		doAuthentication: function (authenticators, cb, scope) {

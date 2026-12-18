@@ -21,7 +21,7 @@ use go\core\util\DateTime;
  */
 class Alert extends UserProperty {
 
-	/* relatedTo */
+	/* relativeTo */
 	const Start = 'start';
 	const End = 'end';
 
@@ -38,8 +38,8 @@ class Alert extends UserProperty {
 	/** Time to trigger the alarm. */
 	protected DateTimeInterface|null $when;
 
-	/** @var string 'start' | 'end' of the startdate of the event */
-	protected string $relatedTo = self::Start;
+	/** @var string 'start' | 'end': whether the offset is relative to the start or the end of the event */
+	protected string $relativeTo = self::Start;
 
 	/** when to user has dismissed the alert or when the server has carried out sending the email */
 	public DateTimeInterface|null $acknowledged;
@@ -58,7 +58,7 @@ class Alert extends UserProperty {
 	public function getTrigger() {
 		return isset($this->offset) ? [
 			'offset' => $this->offset,
-			'relatedTo' => $this->relatedTo
+			'relativeTo' => $this->relativeTo
 		] : [
 			'when' => $this->when
 		];
@@ -67,15 +67,17 @@ class Alert extends UserProperty {
 	public function setTrigger($v) {
 		if(isset($v['offset'])) {
 			$this->offset = $v['offset'];
-			$this->relatedTo = isset($v['relatedTo']) ? $v['relatedTo'] : self::Start;
+			// "relatedTo" is the name that the server returned before, so a client may send it back
+			$relativeTo = $v['relativeTo'] ?? $v['relatedTo'] ?? self::Start;
+			$this->relativeTo = $relativeTo === self::End ? self::End : self::Start;
 		} elseif(isset($v['when'])) {
-			$this->when = $v['when'];
+			$this->when = $v['when'] instanceof DateTimeInterface ? $v['when'] : new DateTime($v['when']);
 		}
 	}
 
-	public function schedule(CalendarEvent $item) : ?\go\core\model\Alert {
+	public function schedule(CalendarEvent $item, ?int $userId = null) : ?\go\core\model\Alert {
 
-		$alert = $this->buildCoreAlert($item);
+		$alert = $this->buildCoreAlert($item, $userId);
 		if(!$alert) {
 			return null;
 		}
@@ -91,18 +93,20 @@ class Alert extends UserProperty {
 	 * Generate a Group-Office alert based on the calendar alert
 	 *
 	 * @param CalendarEvent|null $event
+	 * @param int|null $userId
 	 * @return \go\core\model\Alert|null
-	 * @throws \DateMalformedIntervalStringException
+	 * @throws \DateMalformedStringException
 	 */
-	public function buildCoreAlert(?CalendarEvent $event = null) : ?\go\core\model\Alert
+	public function buildCoreAlert(?CalendarEvent $event = null, ?int $userId = null) : ?\go\core\model\Alert
 	{
 		if(!isset($event)) {
 			$event = $this->owner;
 		}
 		$coreAlert = new \go\core\model\Alert();
 		$coreAlert->setEntity($event);
-		$coreAlert->userId = go()->getUserId();
+		$coreAlert->userId = $userId ?? $event->forUserId();
 		$coreAlert->tag = $this->id;
+		$utcTz = new \DateTimeZone("UTC");
 
 		if (isset($this->offset)) {
 			$offset = $this->offset;
@@ -114,16 +118,17 @@ class Alert extends UserProperty {
 				$coreAlert->recurrenceId = $recurrenceId->format('Y-m-d\TH:i:s');
 				$date = clone $next;
 				$next->add(new \DateInterval($event->duration));
-				if ($this->relatedTo === self::End) {
+				if ($this->relativeTo === self::End) {
+					// Todo: this is not finished/supported
 					$date = $next;
 				} else {
-					$coreAlert->staleAt = (clone $next)->setTimezone(new \DateTimeZone("UTC"));
+					$coreAlert->staleAt = (clone $next)->setTimezone($utcTz);
 				}
 
 			} else {
-				$date = clone ($this->relatedTo === self::End ? $event->end() : $event->start());
-				if($this->relatedTo === self::Start) // don't stale if event is set to trigger after the event
-					$coreAlert->staleAt = (clone $event->end())->setTimezone(new \DateTimeZone("UTC"));
+				$date = clone ($this->relativeTo === self::End ? $event->end() : $event->start());
+				if($this->relativeTo === self::Start) // don't stale if event is set to trigger after the event
+					$coreAlert->staleAt = (clone $event->end())->setTimezone($utcTz);
 			}
 
 			if($event->showWithoutTime) {
@@ -131,7 +136,7 @@ class Alert extends UserProperty {
 				$date->add(new \DateInterval("PT9H"));
 			}
 
-			$date->setTimezone(new \DateTimeZone("UTC"));
+			$date->setTimezone($utcTz);
 
 			try {
 				if ($offset[0] == '-') {
@@ -148,10 +153,18 @@ class Alert extends UserProperty {
 			$coreAlert->triggerAt =  $date;
 		} else if (isset($this->when)) {
 			$coreAlert->triggerAt = $this->when;
+			// Like an alert before the start, it expires when the event ends. Not for a recurring event, as the time
+			// belongs to one occurrence, and not when it's set to trigger after the event.
+			if(!$event->isRecurring()) {
+				$end = (clone $event->end())->setTimezone($utcTz);
+				if($this->when < $end) {
+					$coreAlert->staleAt = $end;
+				}
+			}
 		}
 
-		// don't create alerts in the past
-		if($coreAlert->triggerAt < new DateTime()) {
+		// don't create alerts that are already stale
+		if(isset($coreAlert->staleAt) && $coreAlert->staleAt < new DateTime('now', $utcTz)) {
 			return null;
 		}
 

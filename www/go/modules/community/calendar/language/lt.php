@@ -31,7 +31,7 @@ return array (
   'after' => 'po',
   'Video meeting' => 'Video susitikimas',
   'Server URL' => 'Serverio URL',
-  'Enable JWT authentification' => 'Įgalinti JWT autentifikavimą',
+  'Enable JWT authentication' => 'Įgalinti JWT autentifikavimą',
   'App Secret' => 'Programėlės slaptasis raktas',
   'App ID' => 'Programos ID',
   'Events with time' => 'Įvykiai su nurodytu laiku',
@@ -135,4 +135,9 @@ return array (
   'New Event' => 'Naujas įvykis',
   'You' => 'Tu',
   'This' => 'Šis',
+  'Print week and workweek in a grid with hours' => 'Spausdinti savaitę ir darbo savaitę tinklelyje su valandomis',
+  'Only events from the first day of last month onward are published' => 'Skelbiami tik įvykiai nuo praėjusio mėnesio pirmos dienos',
+  'Public URL' => 'Viešas URL',
+  'Excluded' => 'Pašalintas',
+  'Override' => 'Pakeistas',
 );

@@ -1,4 +1,4 @@
-import {btn, column, comp, datasourcestore, DataSourceStore, menu, t, Table, Window} from "@intermesh/goui";
+import {btn, column, comp, datasourcestore, DataSourceStore, menu, menucolumn, t, Table, Window} from "@intermesh/goui";
 import {jmapds} from "@intermesh/groupoffice-core";
 import {ImapAuthServerDialog} from "./ImapAuthServerDialog";
 
@@ -7,7 +7,7 @@ export class ImapAuthServerTable extends Table<DataSourceStore> {
 
 		const store = datasourcestore({
 			dataSource: jmapds("ImapAuthServer"),
-			sort: [{property: "imapHostName", isAscending: true}],
+			sort: [{property: "imapHostname", isAscending: true}],
 		});
 
 		const columns = [
@@ -24,38 +24,31 @@ export class ImapAuthServerTable extends Table<DataSourceStore> {
 				header: "ID",
 				width: 120,
 			}),
-			column({
+			menucolumn({
 				id: "smtpHostname",
-				header: "",
-				width: 50,
-				sticky: true,
-				sortable: false,
-				renderer: (v, record) => {
-					return btn({
-						icon: "more_vert",
-						menu: menu({},
-							btn({
-								text: "Edit",
-								icon: "edit",
-								handler: () => {
-									const dlg = new ImapAuthServerDialog();
-									dlg.on("close", () => {
-										void store.reload();
-									})
-									dlg.load(record.id).then(() => {
-										dlg.show();
-									})
-								}
-							}),
-							btn({
-								text: "Delete",
-								icon: "delete",
-								handler: () => {
-									void jmapds("ImapAuthServer").confirmDestroy([record.id]);
-								}
-							}))
-					})
-				}
+				menu: menu({},
+					btn({
+						text: "Edit",
+						icon: "edit",
+						handler: (btn) => {
+							const record = store.get(btn.parent!.dataSet.rowIndex)!;
+							const dlg = new ImapAuthServerDialog();
+							dlg.on("close", () => {
+								void store.reload();
+							})
+							dlg.load(record.id).then(() => {
+								dlg.show();
+							})
+						}
+					}),
+					btn({
+						text: "Delete",
+						icon: "delete",
+						handler: (btn) => {
+							const record = store.get(btn.parent!.dataSet.rowIndex)!;
+							void jmapds("ImapAuthServer").confirmDestroy([record.id]);
+						}
+					}))
 			})
 		];
 		super(store, columns);

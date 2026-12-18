@@ -1,4 +1,4 @@
-import {browser, btn, fieldset, Notifier, t, textfield} from "@intermesh/goui";
+import {browser, btn, fieldset, Notifier, passwordfield, t, textfield} from "@intermesh/goui";
 import {client, FormWindow} from "@intermesh/groupoffice-core";
 
 export class OIDConnectClientDialog extends FormWindow {
@@ -17,32 +17,28 @@ export class OIDConnectClientDialog extends FormWindow {
 
 				textfield({
 					name: "name",
-					id: "name",
 					label: t("Name"),
 					required: true
 				}),
 				textfield({
 					name: "url",
-					id: "url",
 					label: t("Configuration URL"),
 					hint: t("The Open ID endpoint that implements the .well-known/openid-configuration path")
 				}),
 
 				textfield({
 					name: "clientId",
-					id: "clientId",
 					label: t("Client ID")
 				}),
 
-				textfield({
-					type: "password",
+				passwordfield({
+					autocomplete: "off",
 					name: "clientSecret",
-					id: "clientSecret",
 					label: t("Client secret")
 				}),
 
 				textfield({
-					label: "Redirect URI",
+					label: t("Redirect URI"),
 					readOnly: true,
 					value: client.pageUrl("community/oidc/auth"),
 					hint: t("Use this redirect URI in your provider's App registration"),

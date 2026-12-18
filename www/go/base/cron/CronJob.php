@@ -33,7 +33,9 @@
  * @property int $completedat // timestamp of the latest run
  * 
  */
-
+/**
+ * @deprecated - Use JMAP cron classes
+ */
 namespace GO\Base\Cron;
 
 use GO;
@@ -281,7 +283,8 @@ class CronJob extends \GO\Base\Db\ActiveRecord {
 	 */
 	private function _calculateNextRun(){
 		$completeExpression = new \GO\Base\Util\Cron($this->_buildExpression());
-		return $completeExpression->getNextRunDate()->getTimestamp();
+		// Use the system time zone like the new framework cron jobs. The PHP time zone is UTC during an upgrade.
+		return $completeExpression->getNextRunDate('now', 0, false, go()->getSettings()->defaultTimezone)->getTimestamp();
 	}
 	
 	public function run(){

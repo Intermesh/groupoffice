@@ -1,12 +1,15 @@
 import {
 	btn,
 	column,
-	Component,
+	comp,
 	datasourcestore,
-	EntityID, h3,
+	EntityID,
+	Fieldset,
 	hr,
 	menu,
+	menucolumn,
 	mstbar,
+	selectmodebtn,
 	t,
 	table,
 	tbar
@@ -14,24 +17,18 @@ import {
 
 import {OIDConnectClientDialog} from "./OIDConnectClientDialog.js";
 import {OIDConnectClientDS} from "./Index.js";
-/*
-@deprocated - the GOUI System settings will use Settings instead
- */
-export class SystemSettings extends Component {
+
+export class SystemSettings extends Fieldset {
 
 	constructor() {
 		super();
 
-
 		this.cls = "vbox";
+
+		this.legend = t("OpenID Connect clients")
 
 		const store = datasourcestore({
 			dataSource: OIDConnectClientDS,
-			queryParams: {
-				limit: 50,
-				filter: {
-				}
-			},
 			sort: [{property: "name", isAscending: true}]
 		});
 
@@ -42,6 +39,18 @@ export class SystemSettings extends Component {
 		 	rowSelectionConfig: {
 				multiSelect: true
 		 	},
+			listeners: {
+				delete: async () =>  {
+					const ids = tbl.rowSelection!.getSelected()!.map(row => row.record.id);
+					await OIDConnectClientDS.confirmDestroy(ids);
+				},
+				rowdblclick: async ({storeIndex}) => {
+					this.openOIDConnectClientDialog(store.get(storeIndex)!.id);
+				},
+				render: () => {
+					void store.load();
+				}
+			},
 			columns: [
 				column({
 					id: "name",
@@ -51,102 +60,79 @@ export class SystemSettings extends Component {
 				}),
 
 				column({
-					width: 48,
-					id: "btn",
-					sticky: true,
-					renderer: (columnValue: any, record, td, table, rowIndex) => {
-						return btn({
-							icon: "more_vert",
-							menu: menu({},
-								btn({
-									icon: "edit",
-									text: t("Edit"),
-									handler: async (btn) => {
-										const book = table.store.get(rowIndex)!;
-										this.openOIDConnectClientDialog(book.id);
-									}
-								}),
-								hr(),
-								btn({
-									icon: "delete",
-									text: t("Delete"),
-									handler: async (btn) => {
-										const book = table.store.get(rowIndex)!;
-										void OIDConnectClientDS.confirmDestroy([book.id]);
-									}
-								})
-
-							)
-						})
-					}
+					id: "url",
+					resizable: true,
+					header: "URL",
+					sortable: true
 				}),
+
+				menucolumn({
+					menu: menu({},
+						btn({
+							text: t("Edit"),
+							icon: "edit",
+							handler: (b) => {
+								const book = tbl.store.get(b.parent!.dataSet.rowIndex)!;
+								this.openOIDConnectClientDialog(book.id);
+							}
+						}),
+						hr(),
+						btn({
+							icon: "delete",
+							text: t("Delete"),
+							handler: async (b) => {
+								const book = tbl.store.get(b.parent!.dataSet.rowIndex)!;
+								void OIDConnectClientDS.confirmDestroy([book.id]);
+							}
+						})
+					)
+				})
 			]
 		})
 
 		this.items.add(
-			tbar({},
-				h3(t("OpenID Connect clients")),
-				'->',
-				// searchbtn({
-				// 	listeners: {
-				// 		input: ( {text}) => {
-				// 			tbl!.store.setFilter("text", {text}).load()
-				// 		}
-				// 	}
-				// }),
-				btn({
-					cls: "primary filled",
-					icon: "add",
-					text: t("Add"),
-					handler: async (_btn) => {
-						await this.openOIDConnectClientDialog();
-					}
-				}),
+			comp({cls: "card vbox"},
+				tbar({cls: "bg-low border-bottom"},
 
-				mstbar({table: tbl},
-					"->",
+					'->',
+
+					selectmodebtn({table: tbl, icon: "checklist", text: "", title: t("Select")}),
+
 					btn({
-						icon: "delete",
-						handler: async (btn) => {
-
-							const ids = tbl.rowSelection!.getSelected().map(row => row.record.id);
-
-							const result = await OIDConnectClientDS.confirmDestroy(ids);
-
-							if(result != false) {
-								btn.parent!.hide();
-							}
-
+						cls: "primary filled",
+						icon: "add",
+						text: t("Add"),
+						handler: async () => {
+							this.openOIDConnectClientDialog();
 						}
-					})
-				)
+					}),
 
-			),
+					mstbar({table: tbl},
+						"->",
+						btn({
+							icon: "delete",
+							handler: async (btn) => {
 
-			tbl
+								tbl.delete();
+								btn.parent!.hide();
+
+							}
+						})
+					)
+				),
+
+				tbl
+			)
 		);
-
-		tbl.on("rowdblclick", async ({storeIndex}) => {
-			await this.openOIDConnectClientDialog(store.get(storeIndex)!.id);
-		});
-
-		tbl.on("delete", async ({target}) => {
-			const ids = target.rowSelection!.getSelected().map(row => row.id);
-			await OIDConnectClientDS
-				.confirmDestroy(ids);
-		});
-
-		this.on("render", () => {
-			store.load();
-		})
 	}
 
-	private async openOIDConnectClientDialog(id?: EntityID): Promise<void> {
+	private openOIDConnectClientDialog(id?: EntityID) {
 		const dlg = new OIDConnectClientDialog();
 		dlg.show();
 		if (id) {
-			await dlg.load(id);
+			void dlg.load(id);
 		}
+		return dlg;
 	}
 
 	onSubmit() {

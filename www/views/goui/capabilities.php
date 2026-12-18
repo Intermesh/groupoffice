@@ -6,7 +6,7 @@ use go\core\model\Module;
 
 App::get();
 
-$mods = Module::find();
+$mods = Module::find()->where(['enabled' => true]);
 
 $baseUrl = \go\core\http\Request::get()->getPath(). '/';
 
@@ -24,6 +24,14 @@ foreach($mods as $mod) {
 //		'folder' => (string)$gouiScript
 	];
 
+	$module = $mod->module();
+	if($module instanceof \go\core\Module && $mod->isAvailable()) {
+		$loginData = $module->getLoginData();
+		if($loginData !== null) {
+			$r['loginData'] = $loginData;
+		}
+	}
+
 	if($gouiScript->exists()) {
 		// @intermesh/addressbook-main is revolved via an importmap
 		$r['entry'] =  "@intermesh/" . ($mod->package ?? "legacy"). "-" . $mod->name; //$baseUrl . $gouiScript->getRelativePath(go()->getEnvironment()->getInstallFolder());
@@ -33,6 +41,6 @@ foreach($mods as $mod) {
 
 $response['languages'] = go()->getLanguage()->getLanguages();
 
-$response['settings'] = go()->getSettings()->toArray();
+$response['settings'] = go()->getSettings()->toArray(\go\core\model\Settings::CLIENT_SETTINGS);
 
 Response::get()->output($response);

@@ -1,16 +1,16 @@
 import {
-	arrayfield,
-	ArrayField,
+	arrayfield, browser,
 	btn,
-	Button, comp,
+	Button,
+	comp,
 	Component,
 	ContainerField,
 	containerfield,
 	datasourcestore,
-	DataSourceStore, DisplayField,
-	displayfield, EntityID,
+	DisplayField,
+	displayfield,
+	EntityID,
 	hr,
-	HtmlField,
 	htmlfield,
 	menu,
 	Notifier,
@@ -29,16 +29,16 @@ export class CommentEditor extends Component {
 	public readonly editor;
 
 
-	constructor(submitButton = true) {
+	constructor() {
 		super();
 
 		this.title = t("Comment");
 
 		this.cls = "vbox";
 
-		this.on("render",  () => {
+		this.on("render", () => {
 			void this.store.load();
-		})
+		});
 
 		this.items.add(
 			this.editor = htmlfield({
@@ -53,7 +53,8 @@ export class CommentEditor extends Component {
 									entity: "User",
 									text: text
 								},
-								limit: 10
+								limit: 10,
+								sort: [{property: "description"}]
 							});
 							const get = await principalDS.get(r.ids);
 							return get.list.map(p => {
@@ -68,7 +69,7 @@ export class CommentEditor extends Component {
 						void Image.replaceImages(target.el);
 					},
 
-					attach: async ({file}) => {
+					attachfile: async ({file}) => {
 						this.mask();
 						const blob = await client.upload(file);
 						this.unmask();
@@ -89,20 +90,18 @@ export class CommentEditor extends Component {
 								img.dataset.blobId = r.id;
 								img.removeAttribute("id");
 							}
-							Notifier.success("Uploaded " + file.name + " successfully");
+							Notifier.success(t("Uploaded {name} successfully").replace("{name}", file.name));
 						}).catch((err) => {
 							console.error(err);
-							Notifier.error("Failed to upload " + file.name);
+							Notifier.error(t("Failed to upload {name}").replace("{name}", file.name));
 						}).finally(() => {
 							root.unmask();
 						});
 					}
 				}
-			})
-			,
+			}),
 
 			this.attachments = arrayfield({
-				// style: {padding: "0 1.2rem"},
 				itemContainerCls: "",
 				name: "attachments",
 				buildField: (v) => {
@@ -128,19 +127,16 @@ export class CommentEditor extends Component {
 				itemContainerCls: "",
 				name: "labels",
 				buildField: (v) => {
-
-					return	displayfield({
+					return displayfield({
 						tagName: "div",
 						cls: "comment-editor-label",
 						htmlEncode: false,
 						flex: 1,
-						renderer: (value, record) => {
-
+						renderer: (value) => {
 							return commentLabelDS.single(value).then(lbl => {
 								return comp({
-									cls: "hbox fit",
-
-								},
+										cls: "hbox fit",
+									},
 									comp({
 										html: `<i class="icon" style="color: #${lbl.color}">label</i> ${lbl.name.htmlEncode()}`,
 										flex: 1
@@ -150,9 +146,9 @@ export class CommentEditor extends Component {
 										handler: (button) => {
 											button.findAncestorByType(DisplayField)!.remove()
 										}
-									}))
-
-								});
+									})
+								);
+							});
 						}
 					});
 				}
@@ -169,19 +165,35 @@ export class CommentEditor extends Component {
 				tabIndex: -1, // Skip toolbar in tabbing through forms
 			}),
 			hr()
-			)
+		);
 
 
 		this.editor.getToolbar().items.insert(0,
-			this.addBtn = btn({
-				disabled: true,
-				icon: "label",
-				title: t("Add labels"),
-				menu: menu({}),
-				tabIndex: -1, // Skip toolbar in tabbing through forms
+			 btn({
+				type: "button",
+				title: t("Attach files"),
+				icon: "attach_file",
+				tabIndex: -1,
+				handler: async () => {
+
+					const files = await browser.pickLocalFiles(true);
+					this.mask();
+					const blobs = await client.uploadMultiple(files);
+					this.unmask();
+
+
+					const atts = this.attachments.value;
+					for (let blob of blobs) {
+						atts.push({
+							name: blob.name,
+							blobId: blob.id
+						});
+					}
+					this.attachments.value = atts;
+
+				}
 			}),
-			hr()
-			)
+		);
 
 		this.store = datasourcestore({
 			dataSource: commentLabelDS,
@@ -217,6 +229,6 @@ export class CommentEditor extends Component {
 					}
 				}
 			}
-		})
+		});
 	}
 }

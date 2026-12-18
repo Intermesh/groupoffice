@@ -2,11 +2,10 @@
 namespace go\modules\community\oidc;
 
 use BadRequestException;
-use go\core\App;
 use go\core\auth\Authenticate;
+use go\core\auth\ExternalUserLink;
 use go\core\http\Response;
 use go\core\jmap\State;
-use go\core\model\User;
 use go\modules\community\oidc\model\Authenticator;
 use go\modules\community\oidc\model\Client;
 class Module extends \go\core\Module
@@ -33,17 +32,13 @@ class Module extends \go\core\Module
 		return parent::afterInstall($model);
 	}
 
-	public function defineListeners()
-	{
-		App::on(App::EVENT_HEAD, static::class, 'onHead');
-	}
 	public function pageAuth(int|null $clientId = null)
 	{
 		//disable browser caching
 		Response::get()->noCache();
 
 		go()->setAuthState(new State());
-		go()->getAuthState()->getPageUrl();
+		//go()->getAuthState()->getPageUrl();
 
 		go()->sessionStart();
 
@@ -61,16 +56,10 @@ class Module extends \go\core\Module
 
 		$info = $client->requestUserInfo();
 
-		if(empty($info['email'])) {
-			throw new \Exception("Could not get e-mail from openid provider");
-		}
-
 		go()->getSettings()->allowRegistration = true;
 
-		$user = User::findOrCreateByUsername($info['email'], $info['email'], $info['name']);
-
-		//register as oauth user
-		go()->getDbConnection()->insertIgnore("oidc_user", ['userId' => $user->id, 'clientId' => $client->id])->execute();
+		// Found by the subject at the provider. The e-mail address is only used to link a user the first time.
+		$user = (new ExternalUserLink('oidc_user', $client->id))->findOrCreateUser($info);
 
 		$auth = new Authenticate();
 		$auth->setAuthenticated($user);
@@ -82,32 +71,21 @@ class Module extends \go\core\Module
 
 
 
-	public static function onHead() {
-		$clients = Client::find()->orderBy(['name' => 'DESC'])->all();
-		if(!count($clients)) {
-			return;
+	/**
+	 * The clients for the sign-in buttons of the login screen
+	 */
+	public function getLoginData(): ?array
+	{
+		$clients = Client::find(['id', 'name'])->orderBy(['name' => 'ASC'])->all();
+		if (!count($clients)) {
+			return null;
 		}
-		echo '<script>Ext.override(go.login.LoginDialog, {
 
-		initComponent: go.login.LoginDialog.prototype.initComponent.createSequence(function () {';
-
-		foreach($clients as $client) {
-			echo '
-			this.addSignInButton({
-				xtype: "button",
-				width: "100%",
-				cls: "oidc-signin-btn",
-				text: t("Sign in with {name}").replace("{name}", "'.addslashes($client->name).'"),
-				handler: function() {
-					document.location = BaseHref + \'api/page.php/community/oidc/auth/'.$client->id.'\';
-				}
-			})
-';
-
-		}
-		echo '})
-	});</script>';
-
+		return ['clients' => array_map(fn(Client $c) => ['id' => $c->id, 'name' => $c->name], $clients)];
 	}
 
+	public function getDocumentationURL(): ?string
+	{
+		return "https://www.group-office.com/docs/latest/system-settings/openid-connect.html";
+	}
 }

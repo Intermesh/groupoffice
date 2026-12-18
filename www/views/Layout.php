@@ -12,7 +12,7 @@ $primaryColor = go()->getSettings()->primaryColor ?? 'rgb(22, 82, 161)';
 
 $webclient->loadScripts();
 $themeUrl = $webclient->getThemeUrl();
-$authController = new \GO\Core\Controller\AuthController(); // for some reason the event listeners are in this class
+$authController = new \GO\Core\Controller\AuthController(false); // for some reason the event listeners are in this class
 $cssMtime = filemtime(GO::view()->getTheme()->getPath() . "style.css");
 $lang = go()->getLanguage()->getIsoCode();
 ?><!DOCTYPE html>
@@ -43,9 +43,9 @@ $lang = go()->getLanguage()->getIsoCode();
 <?php endif; ?>
     <title><?= $goTitle; ?><?= isset($title) ? ' - ' . $title : "" ?></title>
 
-    <link rel="preload" href="<?= $themeUrl;?>fonts/icons.woff2" as="font" type="font/woff2" crossorigin>
+<!--    <link rel="preload" href="--><?php //= $themeUrl;?><!--fonts/icons.woff2" as="font" type="font/woff2" crossorigin>-->
     <link rel="stylesheet" media="print, screen"  href="<?= $themeUrl;?>style.css?v=<?=$cssMtime ?>">
-    <link rel="stylesheet" href="<?= $webclient->getBaseUrl();?>node_modules/@intermesh/groupoffice-core/dist/<?= $webclient->gouiStyleSheet ?>">
+    <link rel="stylesheet" href="<?= $webclient->getBaseUrl();?>node_modules/@intermesh/groupoffice-core/dist/<?= $webclient->gouiStyleSheet ?>?v=<?= $cssMtime; ?>">
 
 <?php if($webclient->loadExt) {
 	$webclient->drawScripts();

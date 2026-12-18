@@ -1,19 +1,14 @@
-import {BaseEntity} from "@intermesh/goui";
+import {BaseEntity, t} from "@intermesh/goui";
 import {UserSettingsPanel} from "./UserSettingsPanel.js";
-import {client, JmapDataSource, modules, moduleSettings} from "@intermesh/groupoffice-core";
+import {JmapDataSource, modules} from "@intermesh/groupoffice-core";
+import {EmailTemplatesSettingsPanel} from "./EmailTemplatesSettingsPanel";
 
 modules.register({
 	package: "legacy",
 	name: "email",
-	async init() {
-		client.on("authenticated", ({session}) => {
-			if (!session.capabilities['go:legacy:email']) {
-				return;
-			}
-
-			moduleSettings.addPanel(UserSettingsPanel);
-		});
-	}
+	mainPanel: "GO.email.EmailClient",
+	title: t("E-mail"),
+	userSettingsPanels:[UserSettingsPanel, EmailTemplatesSettingsPanel]
 });
 
 export interface Template extends BaseEntity {

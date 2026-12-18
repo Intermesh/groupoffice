@@ -11,32 +11,25 @@ namespace go\core {
 	use go\core\db\Connection;
 	use go\core\db\Database;
 	use go\core\db\DbException;
-	use go\core\db\Table;
 	use go\core\event\EventEmitterTrait;
 	use go\core\event\Listeners;
 	use go\core\fs\Blob;
 	use go\core\fs\Folder;
 	use go\core\http\PostResponseProcessor;
-	use go\core\http\Response;
-	use go\core\jmap\Request;
+	use go\core\jmap\Capabilities;
 	use go\core\mail\Mailer;
 	use go\core\model\Group;
 	use go\core\model\Module as ModuleModel;
 	use go\core\orm\Entity;
 	use go\core\orm\EntityType;
 	use go\core\orm\exception\SaveException;
-	use go\core\orm\Property;
 	use go\core\orm\SearchableTrait;
-	use go\core\Settings as CoreSettings;
 	use go\core\util\ArrayObject;
 	use go\core\util\ClassFinder;
 	use go\core\webclient\Extjs3;
 	use go\core\model\User;
 	use go\core\model\Settings;
-	use Faker;
-
 	use InvalidArgumentException;
-	use PDOException;
 	use Throwable;
 	use const GO_CONFIG_FILE;
 
@@ -194,6 +187,13 @@ namespace go\core {
 				'mayChangeGroups',
 				'mayChangeCustomFields'
 			];
+		}
+
+		public function getCapabilities(model\Module $module): array
+		{
+			$capabilities = parent::getCapabilities($module);
+			$capabilities['urn:ietf:params:jmap:core'] = Capabilities::get();
+			return $capabilities;
 		}
 
 		/**
@@ -363,7 +363,7 @@ namespace go\core {
 					}
 				} else
 				{
-					$usage = (int) GO::config()->get_setting('file_storage_usage', 0 ,0);
+					$usage = go()->getSettings()->fileStorageUsage;
 					$this->storageFreeSpace = $quota - $usage;
 				}
 			}
@@ -467,8 +467,13 @@ namespace go\core {
 			//defaults
 			$config = new ArrayObject([
 				"frameAncestors" => "",
+				// IP addresses or CIDR ranges of reverse proxies / load balancers that set "X-Forwarded-For"
+				"trustedProxies" => [],
+				"wopiAllowInternal" => false, // Allow WOPI service URLs that resolve to private/loopback addresses
+				"davclientAllowInternal" => false, // Allow DAV client accounts on servers that resolve to private/loopback addresses
+				"searchMaxExecutionTime" => 10, // Seconds after which the database aborts a global search or links query. 0 for no limit.
+				"passwordHashCost" => null, // bcrypt cost of user passwords, OAuth client secrets and remember me tokens. Null uses the PHP default. Only lower it for tests.
 				"theme" => "Paper",
-				"allow_themes" => true,
 				"file_storage_path" => '/var/lib/groupoffice',
 				"tmpdir" => sys_get_temp_dir() . '/groupoffice',
 				"debug" => false,
@@ -476,12 +481,14 @@ namespace go\core {
 				"mailerDebugLevel" => 0,
 				"servermanager" => false,
 				"sseEnabled" => true,
+				"ssePushSpread" => 5,
 				"max_users" => 0,
 				'quota' => 0,
 				"allowed_modules" => "",
-				"product_name" => "Group-Office",
+				"product_name" => "GroupOffice",
 				"lockWithFlock" => false,
 				"checkForUpdates" => true,
+				"coreImap" => false, // E-mail accounts connect with GO\Base\Mail\CoreImap, the IMAP client on top of go\core\imap. Accounts with other logins than a password, Google or Microsoft OAuth2 keep the old client.
 
 				"db_host" => "localhost",
 				"db_port" => 3306,
@@ -916,15 +923,22 @@ namespace go\core {
 				//hack for wopi subdomain
 				$domain = str_replace('.wopi.', '.', $domain);
 
-				$workingFile = '/etc/groupoffice/multi_instance/' . $domain . '/' . $name;
+				$root = '/etc/groupoffice/multi_instance/';
+
+				// make sure HTTP_HOST is not doing path traversal
 				try {
-					if (file_exists($workingFile)) {
-						return $workingFile;
-					}
-				}
-				catch(Exception $e) {
+					$workingFile = realpath($root . $domain . '/' . $name);
+				}  catch(Exception $e) {
 					//ignore open_basedir error
 				}
+				if($workingFile) {
+					if (!str_starts_with($workingFile, $root)) {
+						throw new Exception("Invalid config file location: " . $workingFile . ' => ' . $root);
+					}
+
+					return $workingFile;
+				}
+
 			}
 			
 			$workingFile = dirname(__DIR__, 2) . '/' . $name;
@@ -997,11 +1011,17 @@ namespace go\core {
 
 		/**
 		 * Display's logo without authentication via /api/page.php/core/logo
+		 *
+		 * /api/page.php/core/logo/dark shows the logo for the dark theme, or the normal logo when there's none.
+		 *
+		 * @param string $theme "dark" for the logo of the dark theme
 		 * @throws Exception
 		 * @noinspection PhpUnused
 		 */
-		public function pageLogo() {
-			$blob = Blob::findById(App::get()->getSettings()->logoId);
+		public function pageLogo(string $theme = "") {
+			$settings = App::get()->getSettings();
+			$blobId = $theme == "dark" && isset($settings->logoIdDark) ? $settings->logoIdDark : $settings->logoId;
+			$blob = isset($blobId) ? Blob::findById($blobId) : null;
 
 			if (!$blob) {
 				echo "Not found";
@@ -1009,7 +1029,8 @@ namespace go\core {
 				exit();
 			}
 
-			$blob->output(true);
+			// the logo is only used as an image
+			$blob->output(true, 'image');
 		}
 
 
@@ -1019,44 +1040,29 @@ namespace go\core {
 		public function demo(Generator $faker) {
 
 			go()->getSettings()->passwordMinLength = 4;
+			go()->getSettings()->title = \go\core\demo\Scenario::COMPANY;
+			go()->getSettings()->save();
+			\go\core\demo\Scenario::logoInDefaultEmailTemplate();
 
-			$demo = User::find()->where('username', '=', 'demo')->single();
-			if(!$demo) {
+			// The team of the demo scenario. "demo" / "demo" is the login of the online demo.
+			foreach(\go\core\demo\Scenario::team() as [$username, $displayName]) {
+				if(User::find()->where('username', '=', $username)->single()) {
+					continue;
+				}
+				echo ".";
 				$user = new User();
-				$user->username = "demo";
-				$user->displayName = $faker->name;
-				$user->email = $user->recoveryEmail = 'demo@group-office.com';
+				$user->username = $username;
+				$user->displayName = $displayName;
+				$user->email = $user->recoveryEmail = \go\core\demo\Scenario::email($username);
 				$user->validatePasswordEnabled(false);
-				$user->setPassword("demo");
+				$user->setPassword($username == 'demo' ? 'demo' : bin2hex(random_bytes(16)));
 
 				if (!$user->save()) {
 					throw new SaveException($user);
 				}
 
-
 				// Generates tasklists, notebooks etc.
 				$user->toArray();
-
-
-				for ($i = 0; $i < 10; $i++) {
-					echo ".";
-					$user = new User();
-//				$blob = Blob::fromTmp(new File($faker->image(null, 640, 480, 'people')));
-//				$blob->save();
-//				$user->avatarId = $blob->id;
-					$user->username = $faker->username;
-					$user->displayName = $faker->name;
-					$user->email = $user->recoveryEmail = $user->username . '@' . $faker->domainName;
-					$user->validatePasswordEnabled(false);
-					$user->setPassword($faker->password);
-
-					if (!$user->save()) {
-						throw new SaveException($user);
-					}
-
-					// Generates tasklists, notebooks etc.
-					$user->toArray();
-				}
 			}
 		}
 
@@ -1121,6 +1127,10 @@ namespace go\core {
 
 			//Avoid session id in url's to prevent session hijacking.
 			ini_set('session.use_only_cookies',1);
+
+			// Don't accept session ID's that weren't created by the server. Otherwise somebody could choose the ID of
+			// another user's session.
+			ini_set('session.use_strict_mode', 1);
 
 			session_set_cookie_params([
 				'httponly' => true,

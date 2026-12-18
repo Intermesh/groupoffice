@@ -34,7 +34,12 @@ class PublicCertificateController extends \GO\Base\Controller\AbstractModelContr
 			throw new \InvalidArgumentException('Invalid parameter posted');
 		}
 
-		$blob = \go\core\fs\Blob::findById($params['blobId']);
+		$blob = \go\core\fs\Blob::findReadable($params['blobId']);
+		if (!$blob) {
+			throw new \go\core\exception\NotFound();
+		}
+		// Path of a blob the user may read
+		// nosemgrep: go-path-from-request
 		$content = file_get_contents($blob->path());
 		$success = PublicCertificate::import($content, [$params['email']]);
 		return ['success' => $success];

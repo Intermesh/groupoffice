@@ -1827,3 +1827,191 @@ $updates['202604131511'][] ="delete from core_entity where clientName in (
 		'UserDisplay',
 		'TasklistCompat'
     )";
+
+$updates['202604221150'][] = "ALTER TABLE core_email_template CHANGE subject subject VARCHAR(255) CHARACTER SET utf8mb4 DEFAULT NULL COLLATE utf8mb4_unicode_ci";
+$updates['202604230937'][] = "delete from core_setting where name='primaryColorTransparent';";
+
+$updates['202608241101'][] = "ALTER TABLE `core_principal` ADD UNIQUE INDEX `entityId` (`entityTypeId` ASC, `entityId` ASC)";
+
+
+$updates['202610021331'][] = "CREATE TABLE `core_app_password`
+(
+    `id`           INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    `userId`       INT(11)      NOT NULL,
+    `label`        VARCHAR(150) NOT NULL,
+    `passwordHash` VARCHAR(255) NOT NULL,
+    `createdAt`    DATETIME     NOT NULL,
+    `lastUsedAt`   DATE         NULL,
+    `lastUsedIp`   VARCHAR(39)  NULL,
+    PRIMARY KEY (`id`),
+    CONSTRAINT `core_app_password_core_user`
+        FOREIGN KEY (`userId`)
+            REFERENCES `core_user` (`id`)
+            ON DELETE CASCADE
+            ON UPDATE NO ACTION
+);";
+
+$updates['202610021331'][] = "CREATE TABLE `core_app_password_scope`
+(
+    `id`            INT UNSIGNED                                    NOT NULL AUTO_INCREMENT,
+    `appPasswordId` INT UNSIGNED                                    NOT NULL,
+    `protocol`      ENUM ('dav', 'caldav', 'carddav', 'activesync') NOT NULL,
+    PRIMARY KEY (`id`),
+    CONSTRAINT `core_app_password_core_app_password_scope`
+        FOREIGN KEY (`appPasswordId`)
+            REFERENCES `core_app_password` (`id`)
+            ON DELETE CASCADE
+            ON UPDATE NO ACTION
+);";
+
+
+$updates['202610021331'][] = "ALTER TABLE `core_app_password` MODIFY `lastUsedIp` VARCHAR(45) NULL;";
+
+$updates['202610021331'][] = "ALTER TABLE `core_app_password_scope` ADD UNIQUE KEY `appPasswordId_protocol` (`appPasswordId`, `protocol`);";
+
+// Refresh tokens of the OAuth2 server can be revoked now. Refresh tokens that were issued before this update are not in
+// this table so they are no longer valid. The clients have to log in again.
+$updates['202610191400'][] = "CREATE TABLE `core_oauth_refresh_token` (
+  `identifier` varchar(128) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  `expiryDateTime` datetime NOT NULL,
+  `userIdentifier` int(11) NOT NULL,
+  `clientId` int(11) NOT NULL,
+  PRIMARY KEY (`identifier`),
+  KEY `userIdentifier` (`userIdentifier`),
+  KEY `clientId` (`clientId`),
+  CONSTRAINT `core_oauth_refresh_token_core_user` FOREIGN KEY (`userIdentifier`) REFERENCES `core_user` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `core_oauth_refresh_token_core_oauth_client` FOREIGN KEY (`clientId`) REFERENCES `core_oauth_client` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;";
+// Installations since March 2024 have no principal for the admin user created by the installer, so alerts created by
+// the admin (e.g. import and export progress) failed. Add principals for all users that don't have one.
+$updates['202611061200'][] = "INSERT INTO core_principal (id, name, email, type, description, timeZone, entityTypeId, avatarId, entityId, aclId)
+SELECT u.id, u.displayName, u.email, 'individual', u.username, u.timezone, e.id, u.avatarId, u.id, g.aclId
+FROM core_user u
+INNER JOIN core_group g ON g.isUserGroupFor = u.id
+INNER JOIN core_entity e ON e.name = 'User' AND e.moduleId = (SELECT id FROM core_module WHERE name = 'core' AND package = 'core')
+WHERE NOT EXISTS (SELECT 1 FROM core_principal p WHERE CAST(p.id AS BINARY) = CAST(u.id AS BINARY) OR (p.entityTypeId = e.id AND p.entityId = u.id));";
+
+
+$updates['202611091340'][] = "ALTER TABLE core_change
+  ADD INDEX aclId_entityTypeId_modSeq (aclId, entityTypeId, modSeq, entityId, destroyed);";
+
+$updates['202611091340'][] = "ALTER TABLE core_change_user
+  ADD INDEX userId_entityTypeId_modSeq (userId, entityTypeId, modSeq, entityId)";
+
+// OAuth clients that registered themselves, like AI assistants, need the user's consent
+$updates['202611131400'][] = "ALTER TABLE core_oauth_client ADD registration VARCHAR(16) CHARACTER SET ascii COLLATE ascii_bin NULL DEFAULT NULL";
+
+// A client ID metadata document is fetched again a day after it was saved
+$updates['202611131500'][] = "ALTER TABLE core_oauth_client ADD modifiedAt DATETIME NULL DEFAULT NULL";
+
+// The highest modSeq per entity type and ACL. It makes the JMAP state per user, so a client only sees a new state when
+// something changed that the user can see. It starts empty: the upgrade ends with rebuildCache(), which resets all sync
+// state and empties core_change anyway.
+$updates['202611301500'][] = "CREATE TABLE IF NOT EXISTS `core_acl_modseq` (
+  `entityTypeId` INT(11) NOT NULL,
+  `aclId` INT(11) NOT NULL,
+  `modSeq` INT(11) NOT NULL,
+  PRIMARY KEY (`entityTypeId`, `aclId`),
+  KEY `aclId` (`aclId`),
+  CONSTRAINT `core_acl_modseq_core_entity` FOREIGN KEY (`entityTypeId`) REFERENCES `core_entity` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `core_acl_modseq_core_acl` FOREIGN KEY (`aclId`) REFERENCES `core_acl` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB;";
+
+// The highest modSeq per entity type that the garbage collector removed from core_change. A client state below it can't
+// be synced with changes anymore.
+$updates['202611301600'][] = "ALTER TABLE `core_entity` ADD COLUMN `changesGcModSeq` INT(11) NOT NULL DEFAULT 0 AFTER `highestModSeq`";
+
+// For the incremental per user JMAP state: SSE connections only read the ACLs that changed since their previous check
+$updates['202612011200'][] = "ALTER TABLE `core_acl_modseq` ADD INDEX `entityTypeId_modSeq` (`entityTypeId`, `modSeq`)";
+
+// The ACL part of the per user JMAP state reads the highest modSeq of each group of the user
+$updates['202612011500'][] = "ALTER TABLE `core_acl_group_changes` ADD INDEX `groupId_modSeq` (`groupId`, `modSeq`)";
+
+// Simplified Chinese was renamed from "cn" to "zh_cn"
+$updates['202612031200'][] = "update core_user set language = 'zh_cn' where language = 'cn'";
+$updates['202612031200'][] = "update core_setting set value = 'zh_cn' where name = 'language' and value = 'cn' and moduleId = (select id from core_module where name = 'core' and package = 'core')";
+$updates['202612031200'][] = "update core_email_template set language = 'zh_cn' where language = 'cn'";
+$updates['202612031200'][] = "update core_pdf_template set language = 'zh_cn' where language = 'cn'";
+
+
+// 26.1
+$updates['202612031200'][] = "alter table core_module
+    drop column sort_order;";
+
+$updates['202612031200'][] = "alter table core_module
+    drop column admin_menu;";
+
+
+$updates['202612031200'][] = "create table if not exists core_module_user
+(
+	userId   int          not null,
+    moduleId int          not null,
+    pinned   int unsigned null comment 'Pinned sort order, NULL if not pinned',
+    primary key (userId, moduleId),
+    constraint core_module_user_core_module_id_fk
+        foreign key (moduleId) references core_module (id)
+            on delete cascade,
+    constraint core_module_user_core_user_id_fk
+        foreign key (userId) references core_user (id)
+            on delete cascade
+);";
+
+$updates['202612031200'][] = "UPDATE `go_cron` SET `active`=0 WHERE 1;";
+
+$updates['202612031200'][] = "alter table core_alert
+    add isSent boolean default false not null;";
+
+// The old cron jobs don't run anymore. Schedule the e-mail reminders when they were scheduled in the old system.
+$updates['202612031200'][] = function() {
+	\go\core\cron\EmailReminders::migrateLegacySchedule();
+};
+
+// Show the old cron jobs in the scheduled tasks, switched off when they weren't scheduled in the old system
+$updates['202612031200'][] = function() {
+	\go\core\cron\EmailReminders::installDisabled("*/5 * * * *");
+};
+
+// The version of which an administrator saw the changes in the "What's new" window
+$updates['202612031200'][] = "alter table core_user add whatsNewVersion varchar(20) null;";
+
+$updates['202612031200'][] = "UPDATE core_module SET enabled=1 WHERE name='studio' AND package='business';";
+
+// The highest modSeq per entity type and ACL. It makes the JMAP state per user, so a client only sees a new state when
+// something changed that the user can see. It starts empty: the upgrade ends with rebuildCache(), which resets all sync
+// state and empties core_change anyway.
+$updates['202612031200'][] = "CREATE TABLE IF NOT EXISTS `core_acl_modseq` (
+  `entityTypeId` INT(11) NOT NULL,
+  `aclId` INT(11) NOT NULL,
+  `modSeq` INT(11) NOT NULL,
+  PRIMARY KEY (`entityTypeId`, `aclId`),
+  KEY `aclId` (`aclId`),
+  CONSTRAINT `core_acl_modseq_core_entity` FOREIGN KEY (`entityTypeId`) REFERENCES `core_entity` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `core_acl_modseq_core_acl` FOREIGN KEY (`aclId`) REFERENCES `core_acl` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB;";
+
+// The highest modSeq per entity type that the garbage collector removed from core_change. A client state below it can't
+// be synced with changes anymore.
+$updates['202612031200'][] = "ALTER TABLE `core_entity` ADD COLUMN `changesGcModSeq` INT(11) NOT NULL DEFAULT 0 AFTER `highestModSeq`";
+
+
+// For the incremental per user JMAP state: SSE connections only read the ACLs that changed since their previous check
+$updates['202612031200'][] = "ALTER TABLE `core_acl_modseq` ADD INDEX `entityTypeId_modSeq` (`entityTypeId`, `modSeq`)";
+
+// The ACL part of the per user JMAP state reads the highest modSeq of each group of the user
+$updates['202612031200'][] = "ALTER TABLE `core_acl_group_changes` ADD INDEX `groupId_modSeq` (`groupId`, `modSeq`)";
+
+// "Start in module" was replaced by the first pinned tab
+$updates['202612151600'][] = "ALTER TABLE `core_user` DROP COLUMN `start_module`";
+
+// Users who created a blob may read it for a while, also when deduplication gave them an existing blob. See
+// Blob::mayRead(). No foreign key to core_blob: Blob::findStale() treats every such key as a reference, so a grant would
+// keep the blob from being garbage collected.
+$updates['202612171400'][] = "CREATE TABLE `core_blob_grant` (
+  `blobId` BINARY(40) NOT NULL,
+  `userId` INT(11) NOT NULL,
+  `expiresAt` DATETIME NOT NULL,
+  PRIMARY KEY (`blobId`, `userId`),
+  KEY `expiresAt` (`expiresAt`),
+  KEY `userId` (`userId`),
+  CONSTRAINT `core_blob_grant_core_user` FOREIGN KEY (`userId`) REFERENCES `core_user` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB";

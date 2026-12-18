@@ -79,24 +79,22 @@ Ext.extend(GO.site.HtmlEditorImageInsert, Ext.util.Observable, {
 				id:this.id
 			},
 			success:function(response, options, result){														
-				GO.files.createSelectFileBrowser();
-				GO.selectFileBrowser.setFileClickHandler(this.selectImage, this);
-				GO.selectFileBrowser.setFilesFilter(this.filesFilter);
-				GO.selectFileBrowser.setRootID(result.files_folder_id, result.files_folder_id);
-				GO.selectFileBrowserWindow.show();
-				GO.selectFileBrowserWindow.show.defer(200, GO.selectFileBrowserWindow);
+				window.groupofficeCore.files.pickFiles({rootFolderId: result.files_folder_id, extensions: this.filesFilter}).then((files) => {
+					if (files.length) {
+						this.selectImage(files[0]);
+					}
+				});
 			},
 			scope:this
 		});
 	},
 
-	selectImage : function(r){	
+	selectImage : function(file){
 		
-		this.selectedRecord = r;
-		this.selectedPath = r.data.path;
+		this.selectedRecord = file;
+		this.selectedPath = file.path;
 	
-		this.showImageEditor(r.data.id,this.selectedPath);
-		GO.selectFileBrowserWindow.hide();
+		this.showImageEditor(file.id,this.selectedPath);
 	},
 	setSiteId : function(site_id){
 		this.id = site_id;

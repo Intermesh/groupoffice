@@ -68,8 +68,25 @@ GO.moduleManager.onModuleReady('email',function(){
 			
 			
 			this.on('beforesendmail',this.askPassword,this);
-			
-		}),	
+
+			this.on('sendfailure', this.onSmimeSendFailure, this);
+
+		}),
+
+		// The server lost the password, for example when the PHP session was cleaned up. Ask for it again.
+		onSmimeSendFailure : function(composer, action, draft, autoSave) {
+			if(!action.result || action.result.exceptionCode !== 4011) {
+				return true;
+			}
+
+			var record = this.fromCombo.store.getById(this.fromCombo.getValue());
+			delete GO.smime.passwordsInSession[record.data.account_id];
+
+			if(!draft && !autoSave) {
+				this.askPassword();
+			}
+			return false;
+		},
 		
 		
 		askPassword : function(){				

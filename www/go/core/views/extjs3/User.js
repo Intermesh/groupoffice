@@ -21,6 +21,12 @@ go.User = new (Ext.extend(Ext.util.Observable, {
 		// Needed for every non-GET request when using the access token as cookie.
 		Ext.Ajax.defaultHeaders['X-CSRF-Token'] = session.CSRFToken;
 
+		// The security token of the old framework belongs to the access token, so it changes after logging in
+		if(session.securityToken) {
+			GO.securityToken = session.securityToken;
+			Ext.Ajax.extraParams = Ext.apply(Ext.Ajax.extraParams || {}, {security_token: session.securityToken});
+		}
+
 		window.groupofficeCore.client.session = session;
 
 		this.capabilities = go.Jmap.capabilities = session.capabilities;
@@ -50,11 +56,10 @@ go.User = new (Ext.extend(Ext.util.Observable, {
 			this.checkForNewDevices(user);
 
 			document.body.classList.add(user.themeColorScheme);
+			// for the color of the status bar when the page starts, see index.php
+			localStorage.setItem('themeColorScheme', user.themeColorScheme);
 			changeTheme(prefersColorQuery);
-			// TODO: GOUI version has no meta theme-color declaration?
-			if(document.body.classList.contains("dark") && document.getElementsByTagName("meta")["theme-color"]) {
-				document.getElementsByTagName("meta")["theme-color"].content = "#202020";
-			}
+			window.groupofficeCore.updateThemeColor();
 
 			go.ActivityWatcher.activity();
 			go.ActivityWatcher.init(GO.settings.config.logoutWhenInactive);
@@ -107,7 +112,6 @@ go.User = new (Ext.extend(Ext.util.Observable, {
 			,'lastlogin' : user.lastLogin
 			,'max_rows_list' : user.max_rows_list
 			,'timezone' : user.timezone
-			,'start_module' : user.start_module
 			,'theme' : user.theme
 			,'mute_sound' : user.mute_sound
 			,'mute_reminder_sound' : user.mute_reminder_sound
@@ -133,7 +137,12 @@ go.User = new (Ext.extend(Ext.util.Observable, {
 				if(!m.enabled) {
 					continue;
 				}
-				
+
+				// The legacy module wins when a module has the same name, like community/files and the files module
+				if(m.package && GO.settings.modules[m.name] && !GO.settings.modules[m.name].package) {
+					continue;
+				}
+
 				GO.settings.modules[m.name] = m;
 				// m.url = 
 				GO.settings.modules[m.name].permission_level = m.permissionLevel;

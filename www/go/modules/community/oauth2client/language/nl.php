@@ -1,7 +1,7 @@
 <?php
 return array (
-  'name' => 'OAuth2 Client',
-  'description' => 'Met deze module configureert u eenvoudig een OAuth2 connectie.',
+  'name' => 'OAuth2-client',
+  'description' => 'Maakt verbinding met Google en Microsoft 365 voor e-mailaccounts en om met die accounts in te loggen.',
   'Click here' => 'Klik hier',
   'Hello' => 'Hallo',
   'to close this window.' => 'om dit scherm af te sluiten.',
@@ -22,4 +22,7 @@ return array (
   'Client Id' => 'Client Id',
   'API Project Id' => 'API Project-id',
   'Use this connection for single signon with OpenID Connect' => 'Deze verbinding gebruiken voor single signon met OpenID Connect',
+  'OAuth2 connection' => 'OAuth2-verbinding',
+  'Project Id' => 'Project-ID',
+  'Leave empty to keep the current secret' => 'Laat leeg om het huidige geheim te behouden',
 );

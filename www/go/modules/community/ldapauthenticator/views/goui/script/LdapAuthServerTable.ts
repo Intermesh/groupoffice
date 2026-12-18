@@ -1,4 +1,4 @@
-import {btn, column, datasourcestore, DataSourceStore, menu, t, Table} from "@intermesh/goui";
+import {btn, column, datasourcestore, DataSourceStore, menu, menucolumn, t, Table} from "@intermesh/goui";
 import {jmapds} from "@intermesh/groupoffice-core";
 import {LdapAuthServerDialog} from "./LdapAuthServerDialog";
 
@@ -23,38 +23,31 @@ export class LdapAuthServerTable extends Table<DataSourceStore> {
 				hidable: true,
 				width: 120,
 			}),
-			column({
+			menucolumn({
 				id: "protocolVersion",
-				header: "",
-				width: 50,
-				sticky: true,
-				sortable: false,
-				renderer: (v, record) => {
-					return btn({
-						icon: "more_vert",
-						menu: menu({},
-							btn({
-								text: "Edit",
-								icon: "edit",
-								handler: () => {
-									const dlg = new LdapAuthServerDialog();
-									dlg.on("close", () => {
-										void store.reload();
-									})
-									dlg.load(record.id).then(() => {
-										dlg.show();
-									})
-								}
-							}),
-							btn({
-								text: "Delete",
-								icon: "delete",
-								handler: () => {
-									void jmapds("LdapAuthServer").confirmDestroy([record.id]);
-								}
-							}))
-					})
-				}
+				menu: menu({},
+					btn({
+						text: "Edit",
+						icon: "edit",
+						handler: (btn) => {
+							const record = store.get(btn.parent!.dataSet.rowIndex)!;
+							const dlg = new LdapAuthServerDialog();
+							dlg.on("close", () => {
+								void store.reload();
+							})
+							dlg.load(record.id).then(() => {
+								dlg.show();
+							})
+						}
+					}),
+					btn({
+						text: "Delete",
+						icon: "delete",
+						handler: (btn) => {
+							const record = store.get(btn.parent!.dataSet.rowIndex)!;
+							void jmapds("LdapAuthServer").confirmDestroy([record.id]);
+						}
+					}))
 			})
 		];
 		super(store, columns);

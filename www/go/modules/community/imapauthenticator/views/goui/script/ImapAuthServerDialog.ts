@@ -1,4 +1,4 @@
-import {FormWindow, groupDS} from "@intermesh/groupoffice-core";
+import {FormWindow, groupchips, groupDS} from "@intermesh/groupoffice-core";
 import {
 	ArrayField,
 	arrayfield, autocompletechips,
@@ -23,12 +23,15 @@ export class ImapAuthServerDialog extends FormWindow {
 		this.closable = true;
 		this.maximizable = true;
 		this.width = 800
+		this.height = 1000;
+
+		this.title = t("Server")
 
 		const imapServerFs = fieldset({
 				legend: t("IMAP Server")
 			},
-			comp({html: t("Enter the domains this imap server should be used to authenticate. Users must login with their e-mail address and if the domain matches this profile it will be used.", "communty", "imapauthenticator")}),
-			comp({html: t("Use a '*' to match all domains.", "communty", "imapauthenticator")}),
+			comp({html: t("Enter the domains this imap server should be used to authenticate. Users must login with their e-mail address and if the domain matches this profile it will be used.", "community", "imapauthenticator")}),
+			comp({html: t("Use a '*' to match all domains.", "community", "imapauthenticator")}),
 			this.arrayFld = arrayfield({
 				required: true,
 				name: "domains",
@@ -75,33 +78,46 @@ export class ImapAuthServerDialog extends FormWindow {
 				label: t("Hostname"),
 				required: true
 			}),
-			numberfield({
-				decimals: 0,
-				name: "imapPort",
-				label: t("Port"),
-				required: true,
-				value: 143
-			}),
-			select({
-				name: "imapEncryption",
-				label: t("Encryption"),
-				value: "tls",
-				options: [
-					{value: "tls", name: "TLS"},
-					{value: "ssl", name: "SSL"},
-					{value: null, name: t("None")}
-				],
-				listeners: {
-					change: ({newValue}) => {
-						this.form.findField("imapValidateCertificate")!.disabled = (newValue == null)
+
+			comp({cls: "flow"},
+				select({
+					flex: 1,
+					name: "imapEncryption",
+					label: t("Encryption"),
+					value: "tls",
+					options: [
+						{value: "tls", name: "TLS"},
+						{value: "ssl", name: "SSL"},
+						{value: null, name: t("None")}
+					],
+					listeners: {
+						setvalue: ({newValue}) => {
+							setTimeout(() => {
+								this.form.findField("imapValidateCertificate")!.disabled = (newValue == null)
+							})
+						}
 					}
-				}
-			}),
-			checkbox({
-				type: "switch",
-				name: "imapValidateCertificate",
-				label: t("Validate certificate")
-			}),
+				}),
+				checkbox({
+					flex: 2,
+					type: "switch",
+					name: "imapValidateCertificate",
+					value: true,
+					label: t("Validate certificate")
+				}),
+
+				numberfield({
+					flex: 1,
+					decimals: 0,
+					name: "imapPort",
+					label: t("Port"),
+					required: true,
+					value: 143
+				}),
+			),
+
+
+
 			checkbox({
 				type: "switch",
 				name: "removeDomainFromUsername",
@@ -127,37 +143,48 @@ export class ImapAuthServerDialog extends FormWindow {
 				name: "smtpHostname",
 				label: t("Hostname"),
 			}),
-			numberfield({
-				decimals: 0,
-				name: "smtpPort",
-				label: t("Port"),
-				value: 587
-			}),
-			select({
-				name: "smtpEncryption",
-				label: t("Encryption"),
-				value: "tls",
-				options: [
-					{value: "tls", name: "TLS"},
-					{value: "ssl", name: "SSL"},
-					{value: null, name: t("None")}
-				],
-				listeners: {
-					change: ({newValue}) => {
-						this.form.findField("smtpValidateCertificate")!.disabled = (newValue == null)
+
+			comp({cls: "flow"},
+
+				select({
+					flex: 1,
+					name: "smtpEncryption",
+					label: t("Encryption"),
+					value: "tls",
+					options: [
+						{value: "tls", name: "TLS"},
+						{value: "ssl", name: "SSL"},
+						{value: null, name: t("None")}
+					],
+					listeners: {
+						setvalue: ({newValue}) => {
+							setTimeout(() => {
+								this.form.findField("smtpValidateCertificate")!.disabled = (newValue == null)
+							})
+						}
 					}
-				}
-			}),
+				}),
+				checkbox({
+					flex: 2,
+					type: "switch",
+					name: "smtpValidateCertificate",
+					value: true,
+					label: t("Validate certificate")
+				}),
+				numberfield({
+					flex: 1,
+					decimals: 0,
+					name: "smtpPort",
+					label: t("Port"),
+					value: 587
+				}),
+			),
+
 			checkbox({
 				type: "switch",
-				name: "smtpValidateCertificate",
-				label: t("Validate certificate")
-			}),
-			checkbox({
-				type: "switch",
+				name: "smtpUseUserCredentials",
 				label: t("Use IMAP credentials"),
 				hint: t("Enable this if the SMTP server credentials are identical to the IMAP server."),
-				value: true,
 				listeners: {
 					setvalue: ({newValue, oldValue}) => {
 						this.smtpUserNameFld.disabled = newValue;
@@ -175,54 +202,26 @@ export class ImapAuthServerDialog extends FormWindow {
 		const userOptionsFs = fieldset({
 				legend: t("User Options")
 			},
-			autocompletechips({
-				name: "groups",
-				label: t("Groups"),
-				list: table({
-					fitParent: true,
-					headers: false,
-					store: datasourcestore({
-						dataSource: groupDS,
-						queryParams: {
-							limit: 50
-						}
-					}),
-					rowSelectionConfig: {
-						multiSelect: true
-					},
-					columns: [
-						checkboxselectcolumn({
-							id: "id"
-						}),
-						column({
-							header: "Name",
-							id: "name",
-							sortable: true,
-							resizable: true
-						})
-					]
-				}),
-				hint: t("Users will automatically be added to these groups"),
-				chipRenderer: async (chip, value) => {
-					const record = await groupDS.single(value.groupId ? value.groupId : value);
-					chip.text = record.name;
-				},
-				pickerRecordToValue(field, record): any {
-					return record.id;
-				},
-				listeners: {
-					autocomplete: ({target, input}) => {
-						target.list.store.setFilter("search", {text: input});
-						void target.list.store.load();
-					}
-				}
-			})
+			groupchips()
 		);
 
 		this.generalTab.items.add(imapServerFs, smtpServerFs, userOptionsFs);
 
+		this.form.on("beforeload", ({data}) => {
+			// The server returns [{serverId, groupId}], the group chips use group IDs
+			if (data.groups) {
+				data.groups = data.groups.map((g: any) => g.groupId);
+			}
+		});
+
 		this.form.on("beforesave", ({data}) => {
 			const currentId = this.form.currentId;
+
+			// The SMTP server uses the credentials of the user, don't keep old ones
+			if(data.smtpUseUserCredentials) {
+				data.smtpUsername = null;
+				data.smtpPassword = null;
+			}
 
 			if(data.groups) {
 				const arGrp = data.groups;

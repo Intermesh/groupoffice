@@ -4,9 +4,13 @@ namespace go\core\customfield;
 
 use Exception;
 use go\core\db\Criteria;
+use go\core\db\Table;
+use go\core\fs\Blob;
+use go\core\model\Field;
 use go\core\orm\CustomFieldsModel;
 use go\core\orm\Filters;
 use go\core\orm\Query;
+use go\core\validate\ErrorCode;
 
 final class Attachments extends MultiSelect
 {
@@ -46,7 +50,54 @@ final class Attachments extends MultiSelect
 		   CONSTRAINT `" . $multiSelectTableName . "_ibfk_2` FOREIGN KEY (`blobId`) REFERENCES `core_blob` (`id`) ON DELETE CASCADE
 		) ENGINE=InnoDB;";
 
-		return go()->getDbConnection()->query($sql);
+		$result = go()->getDbConnection()->query($sql);
+		Table::getInstance('core_blob')->clearReferencesCache();
+		return $result;
+	}
+
+	public function onFieldDelete(): bool
+	{
+		$success = parent::onFieldDelete();
+		Table::getInstance('core_blob')->clearReferencesCache();
+		return $success;
+	}
+
+	/**
+	 * A user may only attach blobs they may read, see {@see Blob::mayRead()}. Attachments the entity already has are
+	 * kept without a check.
+	 */
+	public function validate($value, Field $field, $model): bool
+	{
+		if (!parent::validate($value, $field, $model)) {
+			return false;
+		}
+
+		if (empty($value) || !is_array($value) || empty(go()->getUserId())) {
+			return true;
+		}
+
+		$existing = [];
+		if (!empty($model->id)) {
+			$existing = (new Query)
+				->selectSingleValue('blobId')
+				->from($this->getMultiSelectTableName())
+				->where(['modelId' => $model->id])
+				->all();
+		}
+
+		foreach ($value as $attachment) {
+			$blobId = $attachment['blobId'] ?? null;
+			if (empty($blobId) || in_array($blobId, $existing)) {
+				continue;
+			}
+			$blob = Blob::findById($blobId);
+			if ($blob && !$blob->mayRead()) {
+				$model->setValidationError("customFields." . $field->databaseName, ErrorCode::FORBIDDEN);
+				return false;
+			}
+		}
+
+		return true;
 	}
 
 	public function beforeSave($value, CustomFieldsModel $model, $entity, &$record): bool

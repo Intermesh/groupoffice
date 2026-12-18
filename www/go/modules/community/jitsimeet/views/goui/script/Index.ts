@@ -1,19 +1,21 @@
-import {appSystemSettings, client, modules} from "@intermesh/groupoffice-core";
-import {Settings} from "./Settings.js";
+import {client, modules} from "@intermesh/groupoffice-core";
 import {SystemSettings} from "./SystemSettings.js";
-import {CalendarEvent, CalendarItem, onlineMeetingServices} from "@intermesh/community-calendar";
-import {t} from "@intermesh/goui";
+import {onlineMeetingServices} from "@intermesh/community-calendar";
+import {t, translate} from "@intermesh/goui";
 
-
-
-function b64UrlEncode (data:string) {
-	const base64 = btoa(data);
-	return base64.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+/**
+ * Random room name of 16 hexadecimal characters, like the server creates in Settings::createMeetingUri().
+ * Jitsi Meet doesn't accept every character in a room name, such as "-".
+ */
+function randomRoom() {
+	return Array.from(crypto.getRandomValues(new Uint8Array(8)), b => b.toString(16).padStart(2, '0')).join('');
 }
 
 modules.register({
 	package: "community",
 	name: "jitsimeet",
+	systemSettingsPanels: [SystemSettings],
+	userSettingsPanels: [],
 	init: () => {
 
 		client.on("authenticated",  ({session}) => {
@@ -22,17 +24,13 @@ modules.register({
 				return;
 			}
 
-			if(session.capabilities["go:community:jitsimeet"].mayManage) {
-				// @deprecated
-				modules.addSystemSettingsPanel("community", "jitsimeet", "jitsimeet", "Jitsi Meet", "video_call", () => {
-					return new SystemSettings();
-				});
-			}
-
 			onlineMeetingServices.register("Jitsi Meet", async (calendarEventForm) => {
+
+				translate.setDefaultModule("community", "jitsimeet");
+
 				const m = modules.get('community', 'jitsimeet')!;
 
-				const room = b64UrlEncode(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(8))));
+				const room = randomRoom();
 
 				let uri;
 				if (!m.settings.videoJwtEnabled) {
@@ -55,12 +53,5 @@ modules.register({
 				calendarEventForm.patch({location: uri, description});
 			});
 		});
-	}
-});
-
-client.on("authenticated",  ({session}) => {
-
-	if (session.isAdmin) {
-		appSystemSettings.addPanel("community", "jitsimeet", Settings);
 	}
 });

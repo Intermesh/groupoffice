@@ -2,7 +2,7 @@ go.modules.community.tasks.TasklistsGrid = Ext.extend(go.NavGrid, {
 	autoHeight: true,
 	scrollLoader: false,
 	showMoreLoader: true,
-	loadMorePageSize: 20,
+	loadMorePageSize: 50,
 	cls: "go-tasks-task-list",
 
 	initColumns: function() {
@@ -14,17 +14,19 @@ go.modules.community.tasks.TasklistsGrid = Ext.extend(go.NavGrid, {
 			id: 'group',
 			header: t('Group'),
 			sortable: false,
-			dataIndex: 'group',
-			// groupRenderer: function(v, un, r, rowIndex, colIndex, ds) {
-			// 	if(!v) {
-			// 		return "";
-			// 	}
-			// }
+			dataIndex: 'group'
 		})
 
 	},
 
 	initComponent: function () {
+		let canEditTaskLists = false;
+		if(this.support) {
+			const modRights = go.Modules.get("business", "support").userRights;
+			canEditTaskLists =  modRights.mayChangeTasklists;
+		} else {
+			canEditTaskLists =  go.Modules.get("community", 'tasks') && go.Modules.get("community", 'tasks').userRights.mayChangeTasklists;
+		}
 
 		this.view = new go.grid.GroupingView({
 			showGroupName: false,
@@ -69,16 +71,17 @@ go.modules.community.tasks.TasklistsGrid = Ext.extend(go.NavGrid, {
 					itemId: "delete",
 					iconCls: 'ic-delete',
 					text: t("Delete")+'…',
+					hidden: !canEditTaskLists,
 					handler: function() {
 						Ext.MessageBox.confirm(t("Confirm delete"), t("Are you sure you want to delete this item?"), function (btn) {
-							if (btn != "yes") {
+							if (btn !== "yes") {
 								return;
 							}
 							go.Db.store(this.support ? "SupportList" : "Tasklist").set({destroy: [this.moreMenu.record.id]});
 						}, this);
 					},
 					scope: this
-				},'-',
+				}, new Ext.menu.Separator(),
 				{
 					text: t('Unsubscribe'),
 					iconCls: 'ic-remove-circle',
@@ -96,11 +99,10 @@ go.modules.community.tasks.TasklistsGrid = Ext.extend(go.NavGrid, {
 
 
 		this.on('beforeshowmenu', (menu, record) => {
-			menu.getComponent("edit").setDisabled(record.get("permissionLevel") < go.permissionLevels.manage);
-			menu.getComponent("delete").setDisabled(!go.Modules.get("community", 'tasks').userRights.mayChangeTasklists || record.get("permissionLevel") < go.permissionLevels.manage);
+			const permissionLevel = record.json.permissionLevel || 10;
+			// Editing the name and permissions needs manage permission. Deleting also needs the module right.
+			menu.getComponent("edit").setDisabled(permissionLevel < go.permissionLevels.manage);
+			menu.getComponent("delete").setDisabled(!canEditTaskLists || permissionLevel < go.permissionLevels.manage);
 		});
 	},
-
-	
-
 });

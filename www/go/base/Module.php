@@ -155,6 +155,10 @@ class Module extends Observable implements ArrayableInterface {
 		return $this->icon();
 	}
 
+	public function getCapabilities(\go\core\model\Module $module): array {
+		return ['go:legacy:'.$module->name => $module->getUserRights()];
+	}
+
 	/**
 	 * Default sort order when installing. If null it will be auto generated.
 	 * @return int|null
@@ -246,16 +250,16 @@ class Module extends Observable implements ArrayableInterface {
 	public function getDocumentationURL(): ?string {
 		return null;
 	}
-	
+
 	/**
 	 * Return true if this module belongs in the admin menu.
-	 * 
-	 * @return boolean 
+	 *
+	 * @return boolean
 	 */
 	public function adminModule(){
 		return false;
 	}
-	
+
 	/**
 	 * Return true if this module has a GUI
 	 * 
@@ -772,7 +776,7 @@ class Module extends Observable implements ArrayableInterface {
 
 			'packageTitle'=> $this->package(),
 			'enabled'=> $model && $model->enabled,
-			'installable'=> $this->isInstallable(),
+			'available'=> $this->isInstallable(),
 			'installed' => $model != false,
 
 			'model' => $model,

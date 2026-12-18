@@ -10,10 +10,12 @@ use go\core\jmap\Entity;
 use go\core\model\Module as ModuleModel;
 use go\core\orm\exception\SaveException;
 use go\core\orm\Mapping;
+use go\core\orm\Query;
 use go\core\util\DateTime;
 use go\core\validate\ErrorCode;
 use Exception;
 use go\core\db\Criteria;
+use Throwable;
 
 class CronJobSchedule extends Entity
 {
@@ -81,10 +83,10 @@ class CronJobSchedule extends Entity
 		}
 		
 		if ($this->isModified('nextRunAt') && isset($this->nextRunAt)) {
-			//round to next minute
-			if (!go()->getDebugger()->enabled) {
-				$seconds = 60 - $this->nextRunAt->format('s');
-				$this->nextRunAt->modify("+$seconds second");
+			//round up to the next minute, a time on the minute stays as it is
+			$seconds = (int) $this->nextRunAt->format('s');
+			if ($seconds > 0 && !go()->getDebugger()->enabled) {
+				$this->nextRunAt->modify("+" . (60 - $seconds) . " second");
 			}
 		} else if (($this->isModified('expression') || (!isset($this->nextRunAt)) && $this->enabled)) {
 			$this->nextRunAt = $this->getNextRunDate();
@@ -116,12 +118,15 @@ class CronJobSchedule extends Entity
 
 	/**
 	 * @return string
+	 * @throws Exception
 	 */
 	public function getCronClass(): string
 	{
 		$module = Module::findById($this->moduleId);
-		
-		if($module->package == "core" && $module->name == "core") {
+		// As per 26.1 the old ActiveRecard based cron system is gone. Therefore, we need to support the old namespacing
+		if (is_null($module->package)) {
+			return "GO\\".ucfirst($module->name) . "\\Cron\\" .$this->name;
+		} elseif($module->package == "core" && $module->name == "core") {
 			return "go\\core\\cron\\" . $this->name;
 		}
 		
@@ -133,7 +138,7 @@ class CronJobSchedule extends Entity
 	 * Run the job or schedule it if it has not been scheduled yet.
 	 * @throws Exception
 	 */
-	public function run()
+	public function run(): void
 	{
 		//set runningSince to now
 		$this->runningSince = $this->getLocalDateTime();
@@ -149,8 +154,7 @@ class CronJobSchedule extends Entity
 		try {
 			$cron = new $cls;			
 			$cron->run($this);
-			
-		} catch (\Throwable $ex) {
+		} catch (Throwable $ex) {
 			ErrorHandler::logException($ex);
 			$this->lastError = $ex->getMessage();
 		}
@@ -175,21 +179,39 @@ class CronJobSchedule extends Entity
 	 */
 	public static function runNext(): bool
 	{
-		$now = (new self)->getLocalDateTime();
-		$jobs = self::find()->where('enabled', '=', true)
-						->andWhere((new Criteria())
-							->andWhere('nextRunAt', '<=', $now)
-							->orWhere('nextRunAt', 'IS', null)
-						)
-						->orderBy(['nextRunAt' => 'ASC'])->all();
+		$jobs = static::findDue()->all();
+
 		if(count($jobs) === 0) {
 			return false;
 		}
+
 		foreach($jobs as $job) {
 			go()->debug("Running " . $job->name);
 			$job->run();
 		}
 		return true;
+	}
+
+	/**
+	 * Find the enabled jobs that are due or not scheduled yet, the first due first.
+	 *
+	 * A job of a disabled module isn't due. It keeps its own enabled state, so it runs again when the module is enabled.
+	 *
+	 * @return Query<static>
+	 */
+	public static function findDue(): Query
+	{
+		$now = (new self)->getLocalDateTime();
+		$query = static::find();
+		$alias = $query->getTableAlias();
+		return $query->join('core_module', 'module', 'module.id = ' . $alias . '.moduleId')
+			->where($alias . '.enabled', '=', true)
+			->andWhere('module.enabled', '=', true)
+			->andWhere((new Criteria())
+				->andWhere($alias . '.nextRunAt', '<=', $now)
+				->orWhere($alias . '.nextRunAt', 'IS', null)
+			)
+			->orderBy([$alias . '.nextRunAt' => 'ASC']);
 	}
 
 	/**

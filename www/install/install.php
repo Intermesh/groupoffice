@@ -1,8 +1,4 @@
 <?php
-use GO\Base\Cron\CronJob;
-use GO\Base\Model\Module;
-use GO\Base\Observable;
-use go\core\ErrorHandler;
 use go\core\event\EventEmitterTrait;
 use go\core\mail\Util;
 use go\core\App;
@@ -83,70 +79,12 @@ if (!empty($_POST)) {
 
 		App::get()->getInstaller()->install($admin);
 
-		//install not yet refactored modules
-		GO::$ignoreAclPermissions = true;
-		$modules = GO::modules()->getAvailableModules();
+		App::get()->getInstaller()->installLegacy();
 
-		foreach ($modules as $moduleClass) {
+		// Log in the new administrator. The license page that follows requires an administrator.
+		(new core\auth\Authenticate())->setAuthenticated(User::findById(1));
 
-			$moduleController = $moduleClass::get();
-			if ($moduleController instanceof core\Module) {
-				continue;
-			}
-			if ($moduleController->autoInstall() && $moduleController->isInstallable()) {
-			    try {
-                    Module::install($moduleController->name(), false, $moduleController::getDefaultSortOrder());
-                }
-                catch(Exception $e) {
-			        //could be a license error due to an unlicensed module depending
-                  //on a licensed module
-			        ErrorHandler::logException($e);
-                }
-			}
-		}
-
-
-		//Insert default cronjob record for email reminders
-		$cron = new CronJob();
-
-		$cron->name = 'Email Reminders';
-		$cron->active = true;
-		$cron->runonce = false;
-		$cron->minutes = '*/5'; // Every 5 minutes
-		$cron->hours = '*';
-		$cron->monthdays = '*';
-		$cron->months = '*';
-		$cron->weekdays = '*';
-		$cron->job = 'GO\Base\Cron\EmailReminders';
-
-		if(!$cron->save()) {
-			var_dump($cron->getValidationErrors());
-			throw new Exception("Could not save email reminders cron");
-		}
-
-		$cron = new CronJob();
-
-		$cron->name = 'Calculate disk usage';
-		$cron->active = true;
-		$cron->runonce = false;
-		$cron->minutes = '1';
-		$cron->hours = '1';
-		$cron->monthdays = '*';
-		$cron->months = '*';
-		$cron->weekdays = '*';
-		$cron->job = 'GO\Base\Cron\CalculateDiskUsage';
-
-		if(!$cron->save()) {
-			var_dump($cron->getValidationErrors());
-			throw new Exception("Could not save calculate disk usage cron");
-		}
-
-		Observable::cacheListeners();
-
-
-		User::findById(1)->legacyOnSave();
-
-        if(\go\modules\business\license\model\License::isValid()) {
+        if(go()->getEnvironment()->hasIoncube() && \go\modules\business\license\model\License::isValid()) {
             header("Location: finished.php");
         } else {
             header("Location: license.php?install=true");
@@ -191,7 +129,7 @@ require('header.php');
 			</p>
 			<p>
 				<label>Username</label>
-				<input type="text" autocomplete="username" name="username" pattern="[A-Za-z0-9\-_@\.]+" title="<?= htmlentities(go()->t("You have invalid characters in the username") . " (a-z, 0-9, -, _, ., @)"); ?>" value="<?= $_POST['username'] ?? "admin"; ?>" required />
+				<input type="text" autocomplete="username" name="username" pattern="[A-Za-z0-9\-_@\.]+" title="<?= htmlentities(go()->t("You have invalid characters in the username") . " (a-z, 0-9, -, _, ., @)"); ?>" value="<?= htmlentities($_POST['username'] ?? "admin"); ?>" required />
 			</p>
 
 			

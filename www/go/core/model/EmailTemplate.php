@@ -47,9 +47,9 @@ class EmailTemplate extends Entity
 	public ?string $moduleId;
 	public ?string $key = null;
 	public string $language = "en";
-	public string $body;
+	public string $body = "";
 	public string $name;
-	public string $subject;
+	public string $subject = "";
 
 	/**
 	 * 
@@ -175,8 +175,9 @@ class EmailTemplate extends Entity
 	}
 
 	/**
-	 * @todo Template permissions should be connected to an entity just like a comment.
 	 * @return int
+	 * @throws Exception
+	 * @todo Template permissions should be connected to an entity just like a comment.
 	 */
 	protected function internalGetPermissionLevel(): int
 	{
@@ -190,7 +191,7 @@ class EmailTemplate extends Entity
 
 	private function parseImages()
 	{
-		$cids = Blob::parseFromHtml($this->body);
+		$cids = Blob::parse($this->body);
 
 		$existing = [];
 		foreach ($this->attachments as $a) {
@@ -239,7 +240,7 @@ class EmailTemplate extends Entity
 	 */
 	public function toMessage(TemplateParser $templateParser): Message
 	{
-  	$message = go()->getMailer()->compose();
+  	    $message = go()->getMailer()->compose();
 		$subject = $templateParser->parse($this->subject);
 		$body = $templateParser->parse($this->body);
 

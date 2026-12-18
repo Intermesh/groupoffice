@@ -168,7 +168,7 @@ export class TaskGrid extends Table<DataSourceStore> {
 				}),
 				column({
 					id: "project",
-					header: t("Project", "projects3", "business"),
+					header: t("Project", "business", "projects3"),
 					width: 160,
 					sortable: true,
 					renderer: (columnValue) => {
@@ -328,7 +328,7 @@ export class TaskGrid extends Table<DataSourceStore> {
 			return groupRow;
 		}
 
-		this.draggable = true;
+		this.draggableRows = true;
 	}
 
 	private startDueRenderer(columnValue: string, record: StoreRecord, td: HTMLTableCellElement) {

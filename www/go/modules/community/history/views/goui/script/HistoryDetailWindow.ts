@@ -17,22 +17,24 @@ export class HistoryDetailWindow extends Window {
 		this.resizable = true;
 
 		this.items.add(
-			comp({cls: "pad scroll fit", flex: 1},
-				this.dateComp = comp(),
-				comp({tagName: "h4", text: t("Changes")}),
-				this.changesComp = comp()
+			comp({cls: "scroll", flex: 1},
+				comp({cls: "pad fit", flex: 1},
+					this.dateComp = comp(),
+					comp({tagName: "h4", text: t("Changes")}),
+					this.changesComp = comp()
+				)
 			)
 		);
 	}
 
-	private formatValue(v:any): string {
+	private formatValue(v: any): string {
 
-		if(v === null || v === undefined) {
+		if (v === null || v === undefined) {
 			return '<i>null</i>';
 		}
 		switch (typeof v) {
 			case "string":
-				if(v.match(/[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}/)) {
+				if (v.match(/^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}/)) {
 					return Format.dateTime(v);
 				} else {
 					return v.htmlEncode();
@@ -40,8 +42,8 @@ export class HistoryDetailWindow extends Window {
 
 			case "object":
 				let str = "";
-				for(let key in v) {
-					str += `${key}: ${this.formatValue(v[key])} \n`;
+				for (let key in v) {
+					str += `${key.htmlEncode()}: ${this.formatValue(v[key])}<br>`;
 				}
 				return str;
 
@@ -72,7 +74,7 @@ export class HistoryDetailWindow extends Window {
 
 					this.changesComp.items.add(
 						comp({
-							html: `<b>${key}: </b> ${this.formatValue(value)}`
+							html: `<b>${key.htmlEncode()}: </b> ${this.formatValue(value)}`
 						})
 					);
 				}
@@ -86,8 +88,8 @@ export class HistoryDetailWindow extends Window {
 
 					tableData.push({
 						name: change[0],
-						old: this.formatValue(change[1][0]),
-						new: this.formatValue(change[1][1])
+						old: this.formatValue(change[1][1]),
+						new: this.formatValue(change[1][0])
 					});
 				}
 
@@ -101,15 +103,18 @@ export class HistoryDetailWindow extends Window {
 							}),
 							column({
 								id: "old",
-								header: t("Old")
+								header: t("Old"),
+								// formatValue() returns HTML with the values encoded
+								htmlEncode: false
 							}),
 							column({
 								id: "new",
-								header: t("New")
+								header: t("New"),
+								// formatValue() returns HTML with the values encoded
+								htmlEncode: false
 							})
 						],
 						store: store({data: tableData}),
-						fitParent: true,
 						rowSelectionConfig: {
 							multiSelect: false
 						}

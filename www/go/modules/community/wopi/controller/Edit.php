@@ -5,7 +5,8 @@ use go\core\Controller;
 use go\core\exception\Forbidden;
 use go\core\model\Acl;
 use go\modules\community\wopi\model;
-use GO\Files\Model\File;
+use go\modules\community\files\service\FileInfo;
+use go\modules\community\files\service\FilesService;
 
 /**
  * The controller for the Service entity
@@ -16,6 +17,11 @@ use GO\Files\Model\File;
  */
 class Edit extends Controller
 {
+  /**
+   * Open a file in the editor of a WOPI service
+   *
+   * @apiPermission Read permission on the WOPI service and on the file (FilesService::getFile()).
+   */
   public function launch($serviceId, $fileId)
   {
 	  $service = model\Service::findById($serviceId);
@@ -28,13 +34,13 @@ class Edit extends Controller
 	  	throw new Forbidden();
 	  }
 
-    $token = model\Token::get($serviceId, go()->getUserId());
+	  $file = FilesService::get()->getFile((int) $fileId);
 
-	  $file = File::model()->findByPk($fileId);
+    $token = model\Token::get((int) $serviceId, go()->getUserId(), (int) $file->id);
 
     $actions = $this->findActions($serviceId, $file);
 
-    $defaultAction = $file->hasPermissionLevel(Acl::LEVEL_WRITE) && $service->hasPermissionLevel(Acl::LEVEL_WRITE) ? 'edit' : 'view';
+    $defaultAction = FilesService::get()->permissionLevel($file->id) >= Acl::LEVEL_WRITE && $service->hasPermissionLevel(Acl::LEVEL_WRITE) ? 'edit' : 'view';
 
     // Default to 'edit' action. If it's not there use the first action
     $action = isset($actions[$defaultAction]) ? $actions[$defaultAction] : array_shift($actions);
@@ -67,7 +73,7 @@ class Edit extends Controller
 	  }
   }
 
-  private function findActions($serviceId, File $file)
+  private function findActions($serviceId, FileInfo $file)
   {
 
     $service = model\Service::findById($serviceId);
@@ -110,6 +116,6 @@ class Edit extends Controller
       }
 
       return $a;
-    }, $service->findActions($file->extension));
+    }, $service->findActions($file->extension()));
   }
 }
