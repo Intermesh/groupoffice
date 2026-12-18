@@ -21,7 +21,7 @@ use go\modules\community\addressbook\model\Url;
  * - {salutation}, {date} and values added with {@see addValue()}.
  * - %contact:first_name%: the same, but only for fields that exist.
  * - <gotpl if="contact:first_name">...</gotpl>: the content only when the field has a value. In HTML it's stored as
- *   &lt;gotpl ...&gt;, see {@see $openTagSymbol}.
+ *   &lt;gotpl ...&gt;, see {@see $openTagSymbol}, but an element <gotpl> works too.
  *
  * Tags are case-insensitive. A tag with a prefix that has a model, or that's always known (user, usercompany and
  * company with a contact), is removed when the field is empty or doesn't exist. Other text in braces, like CSS, is left
@@ -156,6 +156,10 @@ class LegacyTemplateParser
 	 */
 	public function prepare(string $content, array $models = []): array
 	{
+		if ($this->openTagSymbol === '&lt;') {
+			// a condition that's an element of the HTML, like in a template that wasn't typed in the editor
+			$content = preg_replace('/<(\/?)gotpl(\s[^>]*)?>/i', '&lt;$1gotpl$2&gt;', $content);
+		}
 		$content = $this->fixTags($content);
 		$attributes = $this->attributesFor($content, $models);
 
