@@ -137,6 +137,43 @@ class ScanboxControllerTest extends TestCase
 		$this->assertSame($folder, dirname($file->path()));
 	}
 
+	public function testEmailBlobs(): void
+	{
+		$scanFolder = (new \ReflectionMethod(ScanboxController::class, '_getUserScanfolder'))->invoke(new ScanboxController());
+		$created = !is_dir($scanFolder);
+		if ($created) {
+			mkdir($scanFolder, 0777, true);
+		}
+		$content = '%PDF ' . uniqid();
+		file_put_contents($scanFolder . '/scan.pdf', $content);
+		try {
+			$response = $this->action('EmailBlobs', ['files' => json_encode([
+				['name' => 'scan', 'extension' => 'pdf', 'checked' => true],
+				['name' => 'missing', 'extension' => 'pdf', 'checked' => true],
+				['name' => 'other', 'extension' => 'pdf', 'checked' => false]
+			])]);
+
+			$this->assertCount(1, $response['results']);
+			$this->assertSame(sha1($content), $response['results'][0]['id']);
+			$this->assertSame('scan.pdf', $response['results'][0]['name']);
+			$this->assertSame(strlen($content), $response['results'][0]['size']);
+			$this->assertFileDoesNotExist($scanFolder . '/scan.pdf', 'The scan leaves the scan folder');
+			$this->assertSame($content, file_get_contents(\go\core\fs\Blob::findById(sha1($content))->path()));
+		} finally {
+			\go\core\fs\Blob::delete(['id' => sha1($content)]);
+			@unlink($scanFolder . '/scan.pdf');
+			if ($created) {
+				rmdir($scanFolder);
+			}
+		}
+	}
+
+	public function testEmailBlobsRefusesAPath(): void
+	{
+		$this->expectException(AccessDenied::class);
+		$this->action('EmailBlobs', ['files' => json_encode([['name' => '../../config', 'extension' => 'php', 'checked' => true]])]);
+	}
+
 	public function testDeleteRefusesAPath(): void
 	{
 		$this->expectException(AccessDenied::class);
