@@ -17,6 +17,16 @@ class Module extends core\Module {
 		return "Intermesh BV";
 	}	
 	
+	/**
+	 * Tests set it for e-mail templates with permissions of their own, see {@see emailTemplatesHaveAcl()}
+	 */
+	public static bool $emailTemplatesHaveAcl = false;
+
+	public function emailTemplatesHaveAcl(): bool
+	{
+		return self::$emailTemplatesHaveAcl;
+	}
+
 	public function defineListeners() {
 		A::on(Property::EVENT_MAPPING, static::class, 'onMap');
 

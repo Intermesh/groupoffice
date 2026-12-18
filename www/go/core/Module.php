@@ -95,6 +95,17 @@ abstract class Module extends Singleton implements ArrayableInterface {
 	 * The development status of this module
 	 * @return string
 	 */
+	/**
+	 * Whether the e-mail templates of this module have permissions of their own, like the templates that each user of the
+	 * e-mail module makes. Otherwise everyone with access to the module may use and change them.
+	 *
+	 * @return bool
+	 */
+	public function emailTemplatesHaveAcl(): bool
+	{
+		return false;
+	}
+
 	public function getStatus() : string{
 		return self::STATUS_BETA;
 	}

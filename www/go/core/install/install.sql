@@ -881,6 +881,7 @@ create table core_email_template
     id       int auto_increment
         primary key,
     moduleId int                                        not null,
+    aclId    int                                        null,
     `key`    varchar(20) collate ascii_bin              null,
     language varchar(20) collate ascii_bin default 'en' not null,
     name     varchar(190)                               not null,
@@ -888,7 +889,9 @@ create table core_email_template
     body     mediumtext                                 not null,
     constraint core_email_template_ibfk_2
         foreign key (moduleId) references core_module (id)
-            on delete cascade
+            on delete cascade,
+    constraint core_email_template_core_acl
+        foreign key (aclId) references core_acl (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 create index core_email_template_moduleId_key_index

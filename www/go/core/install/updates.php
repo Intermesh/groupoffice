@@ -2021,3 +2021,6 @@ $updates['202612181400'][] = "CREATE TABLE `core_quota` (
   UNIQUE KEY `core_quota_user_provider` (`userId`, `provider`),
   CONSTRAINT `core_quota_core_user` FOREIGN KEY (`userId`) REFERENCES `core_user` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci";
+
+// The e-mail templates of a module can have permissions of their own, like the templates of the e-mail module
+$updates['202612181700'][] = "ALTER TABLE `core_email_template` ADD COLUMN `aclId` INT(11) NULL DEFAULT NULL AFTER `moduleId`, ADD CONSTRAINT `core_email_template_core_acl` FOREIGN KEY (`aclId`) REFERENCES `core_acl` (`id`)";

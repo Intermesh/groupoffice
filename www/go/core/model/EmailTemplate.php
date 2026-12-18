@@ -9,7 +9,6 @@ use go\core\db\Criteria;
 use go\core\fs\Blob;
 use go\core\acl\model\AclOwnerEntity;
 use go\core\fs\Folder;
-use go\core\jmap\Entity;
 use go\core\mail\Attachment;
 use go\core\mail\Message;
 use go\core\model\Module as ModuleModel;
@@ -41,7 +40,14 @@ use go\core\validate\ErrorCode;
  * @license http://www.gnu.org/licenses/agpl-3.0.html AGPLv3
  */
 
-class EmailTemplate extends Entity
+/**
+ * An e-mail template of a module
+ *
+ * The templates of most modules are for everyone with access to the module, who may change them. A module whose
+ * templates have permissions of their own, like the templates of the e-mail module that each user makes, says so with
+ * {@see \go\core\Module::emailTemplatesHaveAcl()}. Then a template gets an ACL when it's created.
+ */
+class EmailTemplate extends AclOwnerEntity
 {
 	public ?string $id;
 	public ?string $moduleId;
@@ -175,13 +181,37 @@ class EmailTemplate extends Entity
 	}
 
 	/**
+	 * Without access to the module, none. With it: what the ACL of the template gives, or, for a template without one,
+	 * manage.
+	 *
 	 * @return int
 	 * @throws Exception
-	 * @todo Template permissions should be connected to an entity just like a comment.
 	 */
 	protected function internalGetPermissionLevel(): int
 	{
-		return Module::findById($this->moduleId)->getPermissionLevel() > 0 ? Acl::LEVEL_MANAGE : 0;
+		$module = Module::findById($this->moduleId);
+		if(!$module || $module->getPermissionLevel() <= 0) {
+			return 0;
+		}
+		if(!isset($this->aclId)) {
+			return Acl::LEVEL_MANAGE;
+		}
+		return parent::internalGetPermissionLevel();
+	}
+
+	protected static function aclIsOptional(): bool
+	{
+		return true;
+	}
+
+	/**
+	 * A template gets an ACL when its module wants one
+	 */
+	protected function needsAcl(): bool
+	{
+		$module = isset($this->moduleId) ? Module::findById($this->moduleId) : null;
+		$moduleClass = $module?->module();
+		return $moduleClass instanceof \go\core\Module && $moduleClass->emailTemplatesHaveAcl();
 	}
 
 	protected function canCreate(): bool

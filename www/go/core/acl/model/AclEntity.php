@@ -69,6 +69,20 @@ abstract class AclEntity extends Entity {
 	}
 
 	/**
+	 * Whether an entity may be without an ACL. Override it to return true for an entity whose ACL is only needed for some
+	 * of them, like the e-mail templates of one module.
+	 *
+	 * An entity without an ACL gives its permission level itself ({@see internalGetPermissionLevel()}), every user gets
+	 * its changes, and the queries that {@see applyAclToQuery()} filters return it.
+	 *
+	 * @return bool
+	 */
+	protected static function aclIsOptional(): bool
+	{
+		return false;
+	}
+
+	/**
 	 * The changes since a modSeq of the entities the user can read
 	 *
 	 * Only the ACLs with a change since the modSeq are checked, from core_acl_modseq, not all ACLs the user can read.
@@ -121,7 +135,7 @@ abstract class AclEntity extends Entity {
 
 		$groupIds = Acl::getUserGroupIds($userId);
 		if(empty($groupIds)) {
-			return $query->andWhere('0 = 1');
+			return static::aclIsOptional() ? $query->andWhere('change.aclId', '=', null) : $query->andWhere('0 = 1');
 		}
 
 		$changedAcls = (new DbQuery())
@@ -132,6 +146,12 @@ abstract class AclEntity extends Entity {
 			->andWhere('am.modSeq', '>', (int) $sinceModSeq)
 			->andWhere('ag.groupId', 'IN', $groupIds)
 			->andWhere('ag.level', '>=', static::getChangesAclLevel());
+
+		if(static::aclIsOptional()) {
+			return $query->andWhere(
+				(new Criteria())->where('change.aclId', '=', null)->orWhere('change.aclId', 'IN', $changedAcls)
+			);
+		}
 
 		return $query->andWhere('change.aclId', 'IN', $changedAcls);
 	}

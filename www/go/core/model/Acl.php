@@ -266,12 +266,28 @@ class Acl extends Entity {
 	 */
 	public static function applyToQuery(\go\core\db\Query $query, string $column, int $level = self::LEVEL_READ, int|null $userId = null, array|null $groups = null): void
 	{
+		$subQuery = self::readableAclsQuery($level, $userId, $groups);
+		if($subQuery) {
+			$query->where($column, 'IN', $subQuery);
+		}
+	}
 
+	/**
+	 * The ACLs that give the user a permission level, as a subquery of their IDs
+	 *
+	 * @param int $level
+	 * @param int|null $userId Leave to null for the current user
+	 * @param int[]|null $groups Supply user groups to check. $userId must be null when using this.
+	 * @return Query|null Null when every ACL does, for an admin
+	 * @throws Forbidden When nobody is logged in and no user is given
+	 */
+	public static function readableAclsQuery(int $level = self::LEVEL_READ, int|null $userId = null, array|null $groups = null): ?Query
+	{
 		if(!isset($userId)) {
 
 			// no acl for admins
 			if(go()->getAuthState()->isAdmin()) {
-				return;
+				return null;
 			}
 
 			$userId = App::get()->getAuthState() ? App::get()->getAuthState()->getUserId() : false;
@@ -281,7 +297,7 @@ class Acl extends Entity {
 			}
 		} else{
 			if(User::isAdminById($userId)) {
-				return;
+				return null;
 			}
 		}
 
@@ -300,8 +316,7 @@ class Acl extends Entity {
 		        ]);
 		}
 		$subQuery->andWhere('acl_g.level', '>=', $level);
-		$query->where($column, 'IN', $subQuery);
-		
+		return $subQuery;
 	}
 	
 	private static array $permissionLevelCache = [];

@@ -7,7 +7,9 @@ use go\core\model\Acl;
 use go\core\App;
 use go\core\orm\exception\SaveException;
 use go\core\orm\Query;
+use go\core\db\Criteria;
 use go\core\db\Expression;
+use go\core\validate\ErrorCode;
 
 /**
  * The AclEntity
@@ -35,10 +37,17 @@ abstract class AclOwnerEntity extends AclEntity {
 	{
 
 		if(!isset($this->{static::$aclColumnName})) {
-			$this->createAcl();
+			if($this->needsAcl()) {
+				$this->createAcl();
+			} else if(isset($this->setAcl)) {
+				$this->setValidationError('acl', ErrorCode::INVALID_INPUT, "This item has no permissions of its own");
+				return false;
+			}
 		}
 
-		$this->saveAcl();
+		if(isset($this->{static::$aclColumnName})) {
+			$this->saveAcl();
+		}
 
 		if(!parent::internalSave()) {
 			return false;
@@ -59,6 +68,17 @@ abstract class AclOwnerEntity extends AclEntity {
 		$arr =  parent::internalRequiredProperties();
 		$arr[] = static::$aclColumnName;
 		return $arr;
+	}
+
+	/**
+	 * Whether this entity gets an ACL when it's saved without one. Only an entity whose ACL is optional
+	 * ({@see aclIsOptional()}) can do without.
+	 *
+	 * @return bool
+	 */
+	protected function needsAcl(): bool
+	{
+		return !static::aclIsOptional();
 	}
 
 
@@ -195,7 +215,21 @@ abstract class AclOwnerEntity extends AclEntity {
 	{
 		$col = static::getMapping()->getColumn(static::$aclColumnName);
 		$tableAlias = $col->table->getAlias();
-		Acl::applyToQuery($query, $tableAlias . '.' . static::$aclColumnName, $level, $userId, $groups);
+
+		if(!static::aclIsOptional()) {
+			Acl::applyToQuery($query, $tableAlias . '.' . static::$aclColumnName, $level, $userId, $groups);
+			return $query;
+		}
+
+		// the entities without an ACL, or with one that allows it
+		$acls = Acl::readableAclsQuery($level, $userId, $groups);
+		if($acls) {
+			$query->andWhere(
+				(new Criteria())
+					->where($tableAlias . '.' . static::$aclColumnName, '=', null)
+					->orWhere($tableAlias . '.' . static::$aclColumnName, 'IN', $acls)
+			);
+		}
 
 		return $query;
 	}
@@ -218,8 +252,8 @@ abstract class AclOwnerEntity extends AclEntity {
 		return (new Query)->selectSingleValue(static::$aclColumnName)->distinct()->from($firstTable->getName());
 	}
 
-	public function findAclId(): int {
-		return $this->{static::$aclColumnName};
+	public function findAclId(): ?int {
+		return $this->{static::$aclColumnName} ?? null;
 	}
 
 	/**
@@ -249,6 +283,9 @@ abstract class AclOwnerEntity extends AclEntity {
 
 
 	private static function checkEmptyAcls() {
+		if(static::aclIsOptional()) {
+			return;
+		}
 		foreach(self::find(['id', static::$aclColumnName])->where(static::$aclColumnName, '=', null) as $model) {
 			$model->createAcl();
 			if(!$model->save()) {
