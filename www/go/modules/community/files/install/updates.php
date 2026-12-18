@@ -134,3 +134,7 @@ $updates['202612181600'][] = "CREATE TABLE `files_notification` (
 $updates['202612181600'][] = function () {
 	\go\modules\community\files\cron\SendNotifications::install("*/15 * * * *");
 };
+
+// The number of the content goes up also when versions aren't kept. It continues after the versions that are kept.
+$updates['202612181700'][] = "ALTER TABLE `files_node` ADD `version` int(11) NOT NULL DEFAULT 1 AFTER `lockExpiresAt`";
+$updates['202612181700'][] = "UPDATE `files_node` n JOIN (SELECT `nodeId`, MAX(`version`) AS `last` FROM `files_version` GROUP BY `nodeId`) v ON v.`nodeId` = n.`id` SET n.`version` = v.`last` + 1";

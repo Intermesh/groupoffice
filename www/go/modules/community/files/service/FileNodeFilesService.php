@@ -85,8 +85,6 @@ class FileNodeFilesService extends FilesService
 
 	private static function fileInfo(FileNode $file): FileInfo
 	{
-		$version = go()->getDbConnection()->selectSingleValue('MAX(version)')->from('files_version')
-			->where('nodeId', '=', $file->id)->single();
 		return new FileInfo(
 			(int) $file->id,
 			(int) $file->parentId,
@@ -95,7 +93,7 @@ class FileNodeFilesService extends FilesService
 			$file->mediaType ?? 'application/octet-stream',
 			$file->modified ?? $file->created ?? new \go\core\util\DateTime(),
 			$file->activeLock(),
-			(int) $version,
+			$file->contentVersion(),
 			$file->createdBy === null ? null : (int) $file->createdBy,
 			$file->expiresAt !== null
 		);

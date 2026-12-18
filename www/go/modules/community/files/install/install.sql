@@ -25,6 +25,7 @@ CREATE TABLE `files_node` (
   `lockId` varchar(192) DEFAULT NULL,
   `lockedBy` int(11) DEFAULT NULL,
   `lockExpiresAt` datetime DEFAULT NULL,
+  `version` int(11) NOT NULL DEFAULT 1,
   PRIMARY KEY (`id`),
   UNIQUE KEY `files_node_parent_name` (`parentId`, `name`),
   KEY `files_node_acl` (`aclId`),

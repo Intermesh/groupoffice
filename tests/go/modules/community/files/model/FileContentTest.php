@@ -81,6 +81,32 @@ class FileContentTest extends FileNodeTestCase
 		$this->assertSame(FileNode::maxVersions() + 2, max($versions));
 	}
 
+	/**
+	 * The number of the content goes up also when no versions are kept, so an editor doesn't serve the old content
+	 */
+	public function testTheContentVersionGoesUpWithoutKeptVersions(): void
+	{
+		$id = $this->createFile('a.txt', 'v1');
+		$this->assertSame(1, $this->node($id)->contentVersion());
+
+		$config = go()->getConfig();
+		go()->setConfig(array_merge($config, ['max_file_versions' => 0]));
+		try {
+			$this->replace($id, 'v2');
+		} finally {
+			go()->setConfig($config);
+		}
+		$this->assertSame(2, $this->node($id)->contentVersion());
+		$this->assertSame([], $this->versionsOf($id));
+
+		$this->replace($id, 'v3');
+		$this->assertSame(3, $this->node($id)->contentVersion());
+		$this->assertSame([2], array_column($this->versionsOf($id), 'version'), 'a kept version has the number of the content it was');
+
+		$this->call(self::$manager->id, 'FileNode/set', ['update' => [$id => ['comment' => 'not the content']]]);
+		$this->assertSame(3, $this->node($id)->contentVersion());
+	}
+
 	public function testReadersMayReadTheContentAndVersions(): void
 	{
 		$id = $this->createFile('a.txt', 'old content');

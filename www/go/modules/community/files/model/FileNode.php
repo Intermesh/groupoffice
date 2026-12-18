@@ -159,6 +159,12 @@ class FileNode extends AclOwnerEntity
 	protected ?DateTime $lockExpiresAt = null;
 
 	/**
+	 * Goes up every time the content changes, also when versions aren't kept. A kept version has the number of the content
+	 * it was.
+	 */
+	protected int $version = 1;
+
+	/**
 	 * The lock ID that the current request presents, see {@see useLock()}
 	 */
 	private ?string $presentedLockId = null;
@@ -445,6 +451,14 @@ class FileNode extends AclOwnerEntity
 	/**
 	 * "Directory" or "File"
 	 */
+	/**
+	 * The number of the content, which goes up every time it changes, like for the key of a document in an editor
+	 */
+	public function contentVersion(): int
+	{
+		return $this->version;
+	}
+
 	public function getType(): string
 	{
 		return $this->type;
@@ -1588,6 +1602,8 @@ class FileNode extends AclOwnerEntity
 				if (!$this->isModified(['modified'])) {
 					$this->modified = $now;
 				}
+				$oldContent['version'] = $this->version;
+				$this->version++;
 			}
 			$this->takeContentFromBlob();
 		}
@@ -1759,7 +1775,7 @@ class FileNode extends AclOwnerEntity
 	/**
 	 * Keep the replaced content as a version, and remove the oldest versions above {@see maxVersions()}
 	 *
-	 * @param array{blobId: ?string, size: ?int, mediaType: ?string, createdAt: mixed, createdBy: mixed} $old
+	 * @param array{blobId: ?string, size: ?int, mediaType: ?string, createdAt: mixed, createdBy: mixed, version: int} $old
 	 */
 	private function keepVersion(array $old): void
 	{
@@ -1768,12 +1784,9 @@ class FileNode extends AclOwnerEntity
 			return;
 		}
 
-		$last = (int) go()->getDbConnection()->selectSingleValue('MAX(version)')
-			->from('files_version')->where('nodeId', '=', $this->id)->single();
-
 		$version = new FileVersion();
 		$version->nodeId = $this->id;
-		$version->version = $last + 1;
+		$version->version = $old['version'];
 		$version->blobId = $old['blobId'];
 		$version->size = (int) $old['size'];
 		$version->mediaType = $old['mediaType'];
