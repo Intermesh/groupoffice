@@ -14,6 +14,10 @@ use go\modules\community\email\controller\Email as EmailController;
 use go\modules\community\email\Module;
 use go\modules\community\email\sync\EmailIndex;
 use go\core\fs\Blob;
+use go\core\model\Acl;
+use go\modules\community\addressbook\model\AddressBook;
+use go\modules\community\addressbook\model\Contact;
+use go\modules\community\email\write\AutoLinkTags;
 use PHPUnit\Framework\TestCase;
 
 require_once __DIR__ . '/../fixtures/AccountFixtureTrait.php';
@@ -156,6 +160,53 @@ class EmailBodyReaderTest extends TestCase
 		$this->assertSame([['partId' => '1.1', 'type' => 'text/plain']], $email['textBody']);
 		$this->assertSame("Café au lait", $email['bodyValues']['1.1']['value']);
 		$this->assertFalse($email['bodyValues']['1.1']['isTruncated']);
+	}
+
+	/**
+	 * A reopened draft gets the items it links to from the tags in its body: only those the user may read, and not
+	 * those of a quoted message
+	 */
+	public function testAutoLinksOfADraft(): void
+	{
+		$this->actAs('admin');
+		$books = [];
+		try {
+			$contacts = [];
+			foreach (['readable' => [self::$users['reader']->getPersonalGroup()->id => Acl::LEVEL_READ], 'hidden' => []] as $name => $acl) {
+				$book = new AddressBook();
+				$book->name = uniqid('emlinks');
+				$book->setAcl($acl);
+				$this->assertTrue($book->save(), $book->getValidationErrorsAsString());
+				$books[] = $book->id;
+				foreach ($name === 'readable' ? ['readable', 'quoted'] : [$name] as $contactName) {
+					$contact = new Contact();
+					$contact->addressBookId = $book->id;
+					$contact->firstName = $contactName;
+					$this->assertTrue($contact->save(), $contact->getValidationErrorsAsString());
+					$contacts[$contactName] = (string) $contact->id;
+				}
+			}
+			$tag = fn(string $id) => '<div>' . AutoLinkTags::create((int) $this->account->id, 'Contact', $id) . '</div>';
+			$html = '<p>Hi</p><blockquote>' . $tag($contacts['quoted']) . '</blockquote>' .
+				$tag($contacts['readable']) . $tag($contacts['hidden']);
+
+			$this->serve(fn() => array_merge(
+				$this->command('UID FETCH 5 BODY.PEEK[1.1]', "* 1 FETCH (UID 5 BODY[1.1] " . self::literal("Hi") . ")\r\n"),
+				$this->command('UID FETCH 5 BODY.PEEK[1.2]', "* 1 FETCH (UID 5 BODY[1.2] " . self::literal($html) . ")\r\n")
+			));
+			$this->actAs('reader');
+			$email = (new EmailController())->get(['ids' => [$this->emailId], 'properties' => ['subject', 'autoLinks']])->getArray()['list'][0];
+			$this->assertReplayComplete();
+
+			$this->assertSame('Order', $email['subject']);
+			$this->assertSame([['entity' => 'Contact', 'entityId' => $contacts['readable']]], $email['autoLinks']);
+			$this->assertArrayNotHasKey('bodyValues', $email);
+		} finally {
+			$this->actAs('admin');
+			if ($books) {
+				AddressBook::delete(['id' => $books]);
+			}
+		}
 	}
 
 	/**

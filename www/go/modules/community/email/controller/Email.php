@@ -17,6 +17,7 @@ use go\modules\community\email\body\EmailBodyReader;
 use go\modules\community\email\model;
 use go\modules\community\email\sync\AccountSync;
 use go\modules\community\email\sync\EmailIndex;
+use go\modules\community\email\write\AutoLinkTags;
 use go\modules\community\email\write\DraftBuilder;
 use go\modules\community\email\write\EmailWriter;
 use go\modules\community\email\write\InvalidPatch;
@@ -102,6 +103,9 @@ class Email extends EntityController
 	 * because a list of messages would then read every message from the server. The arguments bodyProperties,
 	 * fetchTextBodyValues, fetchHTMLBodyValues, fetchAllBodyValues and maxBodyValueBytes are supported.
 	 *
+	 * "autoLinks" is a GroupOffice extension, read from the body too: the items a draft links to when it's sent, see
+	 * {@see DraftBuilder::build()}.
+	 *
 	 * @throws \Exception
 	 * @see https://www.rfc-editor.org/rfc/rfc8621.html#section-4.2
 	 */
@@ -117,11 +121,12 @@ class Email extends EntityController
 				$headerTypes[$property] = $type;
 			}
 		}
-		if (empty($bodyProperties) && empty($headerTypes)) {
+		$autoLinks = is_array($properties) && in_array('autoLinks', $properties, true);
+		if (empty($bodyProperties) && empty($headerTypes) && !$autoLinks) {
 			return $this->defaultGet($params);
 		}
 
-		if (empty($bodyProperties)) {
+		if (empty($bodyProperties) && !$autoLinks) {
 			$params['properties'] = array_values(array_diff($properties, array_keys($headerTypes))) ?: ['id'];
 			$result = $this->defaultGet($params);
 			$list = $result['list'];
@@ -143,7 +148,7 @@ class Email extends EntityController
 		}
 
 		// without other properties defaultGet() would return all of them
-		$params['properties'] = array_values(array_diff($properties, EmailBodyReader::BODY_PROPERTIES, array_keys($headerTypes))) ?: ['id'];
+		$params['properties'] = array_values(array_diff($properties, EmailBodyReader::BODY_PROPERTIES, array_keys($headerTypes), ['autoLinks'])) ?: ['id'];
 		$result = $this->defaultGet($params);
 
 		// defaultGet() returned only what the user may read
@@ -152,9 +157,14 @@ class Email extends EntityController
 		foreach ($list as &$item) {
 			$email = model\Email::findById($item['id']);
 			if ($email) {
-				$item = array_merge($item, $reader->read($email, $bodyProperties, $params));
+				if ($bodyProperties) {
+					$item = array_merge($item, $reader->read($email, $bodyProperties, $params));
+				}
 				foreach ($headerTypes as $property => $type) {
 					$item[$property] = $email->messageIds($type);
+				}
+				if ($autoLinks) {
+					$item['autoLinks'] = self::autoLinks($reader, $email);
 				}
 			}
 		}
@@ -162,6 +172,33 @@ class Email extends EntityController
 		$result['list'] = $list;
 
 		return $result;
+	}
+
+	/**
+	 * The links of the autolink tags in the body of a message, to items the user may read. The whole body is read: the
+	 * tags are at its end.
+	 *
+	 * @return array{entity: string, entityId: string}[]
+	 */
+	private static function autoLinks(EmailBodyReader $reader, model\Email $email): array
+	{
+		$body = $reader->read($email, ['htmlBody', 'textBody', 'bodyValues'],
+			['bodyProperties' => ['partId', 'type'], 'fetchHTMLBodyValues' => true, 'fetchTextBodyValues' => true]);
+		$values = (array) ($body['bodyValues'] ?? []);
+		foreach (['htmlBody', 'textBody'] as $property) {
+			$found = [];
+			foreach ($body[$property] ?? [] as $part) {
+				$value = $values[$part['partId']]['value'] ?? null;
+				if (is_string($value)) {
+					$html = $part['type'] === 'text/html';
+					$found = array_merge($found, AutoLinkTags::find($value, $html, (int) $email->emailAccountId));
+				}
+			}
+			if ($found) {
+				return AutoLinkTags::readable($found);
+			}
+		}
+		return [];
 	}
 
 	/**
@@ -205,7 +242,7 @@ class Email extends EntityController
 		// new messages, like drafts
 		$createWriters = [];
 		[$result['created'], $result['notCreated']] = $this->addMessages($p['create'], DraftBuilder::PROPERTIES,
-			fn(array $email) => DraftBuilder::build(array_intersect_key($email, array_flip(DraftBuilder::PROPERTIES))),
+			fn(array $email, model\EmailAccount $account) => DraftBuilder::build(array_intersect_key($email, array_flip(DraftBuilder::PROPERTIES)), (int) $account->id),
 			$createWriters);
 
 		// account ID => e-mail IDs
@@ -379,7 +416,7 @@ class Email extends EntityController
 	 *
 	 * @param array<string, mixed> $messages By creation ID: mailboxIds, keywords, receivedAt and $properties
 	 * @param string[] $properties The other properties a message may have
-	 * @param \Closure(array<string, mixed>): Blob $source The MIME source of a message
+	 * @param \Closure(array<string, mixed>, model\EmailAccount): Blob $source The MIME source of a message in the account
 	 * @param array<int, EmailWriter> $writers By account ID. The caller closes them and writes the index changes.
 	 * @return array{array<string, array>|null, array<string, SetError>|null} created and notCreated
 	 */
@@ -395,7 +432,7 @@ class Email extends EntityController
 					$notCreated[$clientId] = new SetError('forbidden', go()->t("Permission denied"));
 					continue;
 				}
-				$blob = $source($message);
+				$blob = $source($message, $account);
 			} catch (InvalidPatch $e) {
 				$notCreated[$clientId] = new SetError('invalidProperties', $e->getMessage(), $e->properties);
 				continue;

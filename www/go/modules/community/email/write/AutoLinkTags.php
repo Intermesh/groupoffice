@@ -2,6 +2,10 @@
 
 namespace go\modules\community\email\write;
 
+use go\core\model\Acl;
+use go\core\model\Search;
+use go\core\orm\EntityType;
+
 /**
  * Autolink tags in the body of a message that is composed.
  *
@@ -93,6 +97,49 @@ class AutoLinkTags
 			return null;
 		});
 		return array_values($found);
+	}
+
+	/**
+	 * The links to items that the user may read, in the form of the JMAP property autoLinks of a draft
+	 *
+	 * Items of unknown entities, that don't exist or that the user may not read are left out: the client gives the
+	 * links, and a message that is sent is linked to them, see GO\Savemailas\SavemailasModule::onEmailSent().
+	 *
+	 * @param array $links [['entity' => 'Contact', 'entityId' => '1'], ...], like {@see find()} returns
+	 * @return array{entity: string, entityId: string}[]
+	 */
+	public static function readable(array $links): array
+	{
+		$readable = [];
+		foreach ($links as $link) {
+			$link = (array) $link;
+			$entity = $link['entity'] ?? null;
+			$id = $link['entityId'] ?? null;
+			if (!is_string($entity) || !(is_string($id) || is_int($id)) || (string) $id === '') {
+				continue;
+			}
+			try {
+				$entityType = EntityType::findByName($entity);
+			} catch (\Exception $e) {
+				// a tag can name an entity of a module that was removed
+				$entityType = null;
+			}
+			if (!$entityType) {
+				continue;
+			}
+			$key = $entityType->getName() . ',' . $id;
+			if (isset($readable[$key])) {
+				continue;
+			}
+			$found = Search::find(['entityId'])
+				->where(['entityTypeId' => $entityType->getId(), 'entityId' => (string) $id])
+				->filter(['permissionLevel' => Acl::LEVEL_READ])
+				->single();
+			if ($found) {
+				$readable[$key] = ['entity' => $entityType->getName(), 'entityId' => (string) $found->entityId];
+			}
+		}
+		return array_values($readable);
 	}
 
 	/**

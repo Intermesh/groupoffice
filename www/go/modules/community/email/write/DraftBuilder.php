@@ -27,7 +27,7 @@ final class DraftBuilder
 	 * The properties of the message itself. The caller handles mailboxIds, keywords and receivedAt.
 	 */
 	const PROPERTIES = ['from', 'sender', 'to', 'cc', 'bcc', 'replyTo', 'subject', 'sentAt', 'messageId', 'inReplyTo',
-		'references', 'textBody', 'htmlBody', 'attachments', 'bodyValues', self::FORWARDED_MESSAGE_ID];
+		'references', 'textBody', 'htmlBody', 'attachments', 'bodyValues', self::FORWARDED_MESSAGE_ID, 'autoLinks'];
 
 	/**
 	 * The message that a forward forwards, as Thunderbird writes it, so that a draft of a forward still knows it.
@@ -36,13 +36,23 @@ final class DraftBuilder
 	const FORWARDED_MESSAGE_ID = 'header:X-Forwarded-Message-Id:asMessageIds';
 
 	/**
+	 * The most items that one message links to
+	 */
+	const MAX_AUTO_LINKS = 50;
+
+	/**
 	 * The MIME source of the message, stored as a blob
 	 *
+	 * "autoLinks" is a GroupOffice extension: the items that the message is linked to when it's sent, like
+	 * [{"entity": "Contact", "entityId": "1"}]. They are kept as tags in the body, see {@see AutoLinkTags}, only for
+	 * items the user may read. Without it, tags in the body stay as they are.
+	 *
 	 * @param array<string, mixed> $email The properties of {@see PROPERTIES}
+	 * @param int|null $accountId The e-mail account of the message, needed for autoLinks
 	 * @throws InvalidPatch When a property is invalid
 	 * @throws \Exception
 	 */
-	public static function build(array $email): Blob
+	public static function build(array $email, ?int $accountId = null): Blob
 	{
 		$invalid = array_values(array_diff(array_keys($email), self::PROPERTIES));
 		if ($invalid) {
@@ -106,7 +116,7 @@ final class DraftBuilder
 			$message->setHeader('X-Forwarded-Message-Id', '<' . $forwarded[0] . '>');
 		}
 
-		self::setBody($message, $email);
+		self::setBody($message, $email, self::autoLinks($email, $accountId), $accountId ?? 0);
 
 		foreach (self::list($email, 'attachments') as $attachment) {
 			$message->attach(self::attachment($attachment));
@@ -128,9 +138,10 @@ final class DraftBuilder
 	 * with only HTML gets a text part made from it, for spam filters and for readers that show only text.
 	 *
 	 * @param array<string, mixed> $email
+	 * @param array|null $links The links of {@see autoLinks()}, or null to leave the tags as they are
 	 * @throws InvalidPatch
 	 */
-	private static function setBody(Message $message, array $email): void
+	private static function setBody(Message $message, array $email, ?array $links, int $accountId): void
 	{
 		$values = $email['bodyValues'] ?? [];
 		if (!is_array($values) && !is_object($values)) {
@@ -141,12 +152,48 @@ final class DraftBuilder
 		$text = self::bodyPart($email, 'textBody', 'text/plain', $values);
 		$html = self::bodyPart($email, 'htmlBody', 'text/html', $values);
 
+		if (isset($links)) {
+			$tags = array_map(fn($l) => ['toEntity' => $l['entity'], 'toId' => $l['entityId']], $links);
+			if (isset($html)) {
+				$html = AutoLinkTags::apply($html, true, $accountId, $tags);
+				$text ??= StringUtil::htmlToText($html);
+			}
+			$text = AutoLinkTags::apply($text ?? '', false, $accountId, $tags);
+		}
+
 		if (isset($html)) {
 			$message->setBody($html, 'text/html');
 			$message->setAlternateBody($text ?? StringUtil::htmlToText($html));
 		} else {
 			$message->setBody($text ?? '', 'text/plain');
 		}
+	}
+
+	/**
+	 * The links of "autoLinks" to items the user may read, or null without the property
+	 *
+	 * @param array<string, mixed> $email
+	 * @throws InvalidPatch
+	 */
+	private static function autoLinks(array $email, ?int $accountId): ?array
+	{
+		if (!array_key_exists('autoLinks', $email)) {
+			return null;
+		}
+		if (!isset($accountId)) {
+			throw new \LogicException("autoLinks need the account of the message");
+		}
+		$links = self::list($email, 'autoLinks');
+		if (count($links) > self::MAX_AUTO_LINKS) {
+			throw new InvalidPatch("A message links to at most " . self::MAX_AUTO_LINKS . " items", ['autoLinks']);
+		}
+		foreach ($links as $link) {
+			$link = is_object($link) ? (array) $link : $link;
+			if (!is_array($link) || !is_string($link['entity'] ?? null) || !(is_string($link['entityId'] ?? null) || is_int($link['entityId'] ?? null))) {
+				throw new InvalidPatch("autoLinks must be a list of objects with entity and entityId", ['autoLinks']);
+			}
+		}
+		return AutoLinkTags::readable($links);
 	}
 
 	/**

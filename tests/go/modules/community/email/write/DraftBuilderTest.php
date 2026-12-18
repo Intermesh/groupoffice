@@ -2,8 +2,12 @@
 
 namespace go\modules\community\email\write;
 
+use go\core\auth\TemporaryState;
 use go\core\fs\Blob;
 use go\core\mail\MimeDecode;
+use go\core\model\User;
+use go\modules\community\addressbook\model\AddressBook;
+use go\modules\community\addressbook\model\Contact;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -24,9 +28,11 @@ class DraftBuilderTest extends TestCase
 		}
 	}
 
+	const ACCOUNT_ID = 7;
+
 	private function build(array $email): string
 	{
-		$blob = DraftBuilder::build($email);
+		$blob = DraftBuilder::build($email, self::ACCOUNT_ID);
 		$this->blobIds[] = $blob->id;
 		return $blob->getFile()->getContents();
 	}
@@ -135,6 +141,87 @@ class DraftBuilderTest extends TestCase
 		$this->assertDoesNotMatchRegularExpression('/^Bcc:/mi', self::header($mime));
 	}
 
+	/**
+	 * The items a draft links to are tags in both parts of the body, which link the message when it's sent. The tags
+	 * of the draft follow the links: one that was removed is removed, and without autoLinks the tags stay.
+	 */
+	public function testAutoLinks(): void
+	{
+		$book = new AddressBook();
+		$book->name = uniqid('emlinks');
+		$this->assertTrue($book->save(), $book->getValidationErrorsAsString());
+		try {
+			$contact = new Contact();
+			$contact->addressBookId = $book->id;
+			$contact->firstName = 'Linked';
+			$this->assertTrue($contact->save(), $contact->getValidationErrorsAsString());
+			$tag = AutoLinkTags::create(self::ACCOUNT_ID, 'Contact', $contact->id);
+			$draft = [
+				'from' => [['email' => 'alice@example.com']],
+				'htmlBody' => [['partId' => 'h', 'type' => 'text/html']],
+				'bodyValues' => ['h' => ['value' => '<p>Hello</p>']],
+				'autoLinks' => [['entity' => 'Contact', 'entityId' => (string) $contact->id], ['entity' => 'NoSuchEntity', 'entityId' => '1']],
+			];
+
+			$parts = (new MimeDecode($this->build($draft)))->decodeToArray()->parts;
+			$this->assertSame(1, substr_count($parts[0]->body, $tag), 'the text part');
+			$this->assertSame(1, substr_count($parts[1]->body, $tag), 'the HTML part');
+			$this->assertSame([['entity' => 'Contact', 'entityId' => (int) $contact->id]], AutoLinkTags::find($parts[1]->body, true, self::ACCOUNT_ID));
+
+			// the saved draft again, with its tag
+			$draft['bodyValues']['h']['value'] = $parts[1]->body;
+			$parts = (new MimeDecode($this->build($draft)))->decodeToArray()->parts;
+			$this->assertSame(1, substr_count($parts[1]->body, $tag), 'not twice');
+
+			unset($draft['autoLinks']);
+			$parts = (new MimeDecode($this->build($draft)))->decodeToArray()->parts;
+			$this->assertSame(1, substr_count($parts[1]->body, $tag), 'without autoLinks the tags stay');
+
+			$draft['autoLinks'] = [];
+			$parts = (new MimeDecode($this->build($draft)))->decodeToArray()->parts;
+			$this->assertStringNotContainsString('[link:', $parts[0]->body);
+			$this->assertStringNotContainsString('[link:', $parts[1]->body);
+		} finally {
+			AddressBook::delete(['id' => $book->id]);
+		}
+	}
+
+	/**
+	 * The client gives the links, so an item the user may not read gets no tag: sending would link the message to it
+	 */
+	public function testNoAutoLinkToAnItemTheUserMayNotRead(): void
+	{
+		$authState = go()->getAuthState();
+		$book = new AddressBook();
+		$book->name = uniqid('emlinks');
+		$this->assertTrue($book->save(), $book->getValidationErrorsAsString());
+		$user = new User();
+		$name = uniqid('emlinker');
+		$user->setValues(['username' => $name, 'displayName' => $name, 'email' => $name . '@example.com', 'password' => 'Pa55word!!xyz']);
+		try {
+			$this->assertTrue($user->save(), $user->getValidationErrorsAsString());
+			$contact = new Contact();
+			$contact->addressBookId = $book->id;
+			$contact->firstName = 'Hidden';
+			$this->assertTrue($contact->save(), $contact->getValidationErrorsAsString());
+
+			go()->setAuthState(new TemporaryState($user->id));
+			$mime = $this->build([
+				'from' => [['email' => 'alice@example.com']],
+				'textBody' => [['partId' => 't']],
+				'bodyValues' => ['t' => ['value' => 'Hello']],
+				'autoLinks' => [['entity' => 'Contact', 'entityId' => (string) $contact->id]],
+			]);
+			$this->assertStringNotContainsString('[link:', $mime);
+		} finally {
+			go()->setAuthState($authState);
+			AddressBook::delete(['id' => $book->id]);
+			if ($user->id) {
+				User::delete(['id' => $user->id]);
+			}
+		}
+	}
+
 	public static function invalidEmails(): array
 	{
 		$from = ['from' => [['email' => 'alice@example.com']]];
@@ -155,6 +242,10 @@ class DraftBuilderTest extends TestCase
 			'two forwarded messages' => [$from + [DraftBuilder::FORWARDED_MESSAGE_ID => ['a@example.com', 'b@example.com']], DraftBuilder::FORWARDED_MESSAGE_ID],
 			'forwarded message with a header' => [$from + [DraftBuilder::FORWARDED_MESSAGE_ID => ["a@example.com>\r\nBcc: evil@example.com"]], DraftBuilder::FORWARDED_MESSAGE_ID],
 			'body structure' => [$from + ['bodyStructure' => []], 'bodyStructure'],
+			'autoLinks not a list' => [$from + ['autoLinks' => ['entity' => 'Contact', 'entityId' => '1']], 'autoLinks'],
+			'autoLink without entity' => [$from + ['autoLinks' => [['entityId' => '1']]], 'autoLinks'],
+			'autoLink with an object as ID' => [$from + ['autoLinks' => [['entity' => 'Contact', 'entityId' => ['1']]]], 'autoLinks'],
+			'too many autoLinks' => [$from + ['autoLinks' => array_fill(0, DraftBuilder::MAX_AUTO_LINKS + 1, ['entity' => 'Contact', 'entityId' => '1'])], 'autoLinks'],
 		];
 	}
 
@@ -162,7 +253,7 @@ class DraftBuilderTest extends TestCase
 	public function testInvalidEmail(array $email, string $property): void
 	{
 		try {
-			DraftBuilder::build($email);
+			DraftBuilder::build($email, self::ACCOUNT_ID);
 			$this->fail('The message was built');
 		} catch (InvalidPatch $e) {
 			$this->assertSame([$property], $e->properties);
