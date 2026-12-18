@@ -20,6 +20,8 @@ use go\core\orm\Mapping;
 use go\core\orm\Property;
 use go\core\orm\exception\SaveException;
 use go\modules\community\email\body\EmailBodyReader;
+use go\modules\community\email\body\EmailParser;
+use go\modules\community\email\body\NotParsable;
 use go\modules\community\email\model;
 use go\modules\community\email\model\EmailAccount;
 
@@ -271,6 +273,71 @@ class Module extends core\Module
 
 		$message->getSource(fopen('php://output', 'w'));
 		$reader->close();
+	}
+
+	/**
+	 * Download a part of a message in a blob, as Email/parse gives it, like an attachment of a linked e-mail
+	 *
+	 * The blob ID is "community-email-parsed-<blobId>-<section>", see {@see EmailParser::partBlobId()}. Parts are sent
+	 * as by {@see downloadPart()}.
+	 *
+	 * @param string $blobId The blob of the message
+	 * @param string $partId The IMAP section with "_" for ".", eg. "2_1". The GET parameter "inline" shows it in the browser when that is safe.
+	 * @apiPermission Read permission on the blob of the message (Blob::findReadable()), checked here
+	 */
+	public function downloadParsed(string $blobId = '', string $partId = ''): void
+	{
+		$part = self::findParsedPart($blobId, $partId);
+		if (!$part) {
+			self::notFound();
+			return;
+		}
+		self::sendHeaders(self::partHeaders($part, !empty($_GET['inline']), Request::get()->getHeader('Sec-Fetch-Dest')));
+		$part->getData(true, new Streamer(fopen('php://output', 'w'), $part->encoding));
+	}
+
+	/**
+	 * Store a part of a message in a blob as a blob of its own
+	 *
+	 * Called by {@see Blob::findById()} for the blob ID "community-email-parsed-<blobId>-<section>", so an attachment
+	 * of a linked e-mail can be forwarded or saved like any other blob.
+	 *
+	 * @param string $partId The IMAP section with "_" for ".", eg. "2_1"
+	 * @apiPermission Read permission on the blob of the message (Blob::findReadable()), checked here
+	 * @throws Exception
+	 */
+	public function blobParsed(string $blobId, string $partId): ?Blob
+	{
+		$part = self::findParsedPart($blobId, $partId);
+		if (!$part) {
+			return null;
+		}
+		return self::storeBlob(
+			fn($fp) => $part->getData(true, new Streamer($fp, $part->encoding)),
+			$part->getFilename() ?? ('part-' . $part->partNumber),
+			$part->getContentType()
+		);
+	}
+
+	/**
+	 * A part of a message in a blob that the user may read
+	 *
+	 * Only a stored blob, not a route: the parts of a parsed message have the ID of the blob that Email/parse read.
+	 */
+	private static function findParsedPart(string $blobId, string $partId): ?SinglePart
+	{
+		$section = EmailBodyReader::sectionOf($partId);
+		if (!isset($section) || !Blob::isValidId($blobId)) {
+			return null;
+		}
+		try {
+			$found = EmailParser::findMessage($blobId);
+		} catch (NotParsable) {
+			return null;
+		}
+		$structure = $found ? $found[1]->getStructure() : false;
+		$part = $structure ? $structure->getPart($section) : false;
+		return $part instanceof SinglePart ? $part : null;
 	}
 
 	/**

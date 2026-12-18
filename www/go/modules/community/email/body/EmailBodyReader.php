@@ -142,8 +142,22 @@ class EmailBodyReader
 			return $values;
 		}
 
+		return self::readParts($parts, fn(SinglePart $part) => self::partBlobId((string) $email->id, $part->partNumber), $properties, $params);
+	}
+
+	/**
+	 * The body properties of the parts of a message, like {@see read()}, also for a message that isn't on the server,
+	 * as Email/parse reads it
+	 *
+	 * @param \Closure(SinglePart): string $blobId The blob ID of a part
+	 * @param string[] $properties Of {@see BODY_PROPERTIES}
+	 * @param array $params The arguments of Email/get, see {@see read()}
+	 * @return array<string, mixed>
+	 */
+	public static function readParts(BodyParts $parts, \Closure $blobId, array $properties, array $params): array
+	{
+		$values = array_fill_keys($properties, null);
 		$bodyProperties = $params['bodyProperties'] ?? self::DEFAULT_BODY_PART_PROPERTIES;
-		$blobId = fn(SinglePart $part) => self::partBlobId((string) $email->id, $part->partNumber);
 		$format = function (array $list) use ($blobId, $bodyProperties) {
 			return array_map(fn($part) => self::only(BodyParts::toJmap($part, $blobId), $bodyProperties), $list);
 		};
@@ -161,7 +175,7 @@ class EmailBodyReader
 			$values['attachments'] = $format($parts->attachments);
 		}
 		if (in_array('bodyValues', $properties)) {
-			$values['bodyValues'] = $this->bodyValues($parts, $params);
+			$values['bodyValues'] = self::bodyValues($parts, $params);
 		}
 
 		return $values;
@@ -186,11 +200,11 @@ class EmailBodyReader
 	 *
 	 * @return array<string, array{value: string, isEncodingProblem: bool, isTruncated: bool}>|object
 	 */
-	private function bodyValues(BodyParts $parts, array $params): array|object
+	private static function bodyValues(BodyParts $parts, array $params): array|object
 	{
 		$fetch = [];
 		if (!empty($params['fetchAllBodyValues'])) {
-			$fetch = $this->allSingleParts($parts->root);
+			$fetch = self::allSingleParts($parts->root);
 		} else {
 			if (!empty($params['fetchTextBodyValues'])) {
 				$fetch = array_merge($fetch, $parts->textBody);
@@ -221,14 +235,14 @@ class EmailBodyReader
 	/**
 	 * @return SinglePart[]
 	 */
-	private function allSingleParts($part): array
+	private static function allSingleParts($part): array
 	{
 		if ($part instanceof SinglePart) {
 			return [$part];
 		}
 		$parts = [];
 		foreach ($part->parts ?? [] as $sub) {
-			$parts = array_merge($parts, $this->allSingleParts($sub));
+			$parts = array_merge($parts, self::allSingleParts($sub));
 		}
 		return $parts;
 	}

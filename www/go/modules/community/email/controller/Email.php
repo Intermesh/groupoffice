@@ -15,6 +15,7 @@ use go\core\orm\Query;
 use go\core\util\ArrayObject;
 use go\core\util\DateTime;
 use go\modules\community\email\body\EmailBodyReader;
+use go\modules\community\email\body\EmailParser;
 use go\modules\community\email\model;
 use go\modules\community\email\sync\AccountSync;
 use go\modules\community\email\sync\EmailIndex;
@@ -681,6 +682,22 @@ class Email extends EntityController
 	public function changes(array $params): ArrayObject
 	{
 		return $this->defaultChanges($params);
+	}
+
+	/**
+	 * Handles Email/parse (RFC 8621): messages in blobs as Emails, without the mail server
+	 *
+	 * For messages that are stored elsewhere, like a copy that is linked to an item. See {@see EmailParser::parse()}.
+	 *
+	 * @apiParam string[] blobIds Required. At most 10 blobs of messages
+	 * @apiPermission Checked in EmailParser::parse(): read permission on each blob (Blob::findReadable()). A blob the user may not read is in notFound.
+	 * @apiReadOnly
+	 * @throws InvalidArguments
+	 * @see https://www.rfc-editor.org/rfc/rfc8621.html#section-4.9
+	 */
+	public function parse(array $params): ArrayObject
+	{
+		return new ArrayObject(EmailParser::parse($params));
 	}
 
 	/**
