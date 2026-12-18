@@ -251,19 +251,39 @@ class FileNode extends AclOwnerEntity
 	protected static function defineFilters(): Filters
 	{
 		return parent::defineFilters()
+			// a folder whose parent the user can't read is at the top level for that user, see getParentId()
 			->add('parentId', function (Criteria $criteria, $value) {
+				if ($value === null) {
+					$criteria->where(self::topLevelSql());
+					return;
+				}
 				$criteria->where('node.parentId', '=', $value);
+				if (($hidden = self::hiddenParentSql()) !== null) {
+					$criteria->andWhere('NOT ' . $hidden);
+				}
 			})
 			->add('isTopLevel', function (Criteria $criteria, $value) {
-				$criteria->where('node.parentId', $value ? 'IS' : 'IS NOT', null);
+				$criteria->where(($value ? '' : 'NOT ') . self::topLevelSql());
 			})
 			->add('ancestorId', function (Criteria $criteria, $value, Query $query) {
 				$query->join('files_node_tree', 'anc', 'anc.nodeId = node.id AND anc.depth > 0');
 				$criteria->where('anc.ancestorId', '=', $value);
+				if (($readable = self::readableAclsSql()) !== null) {
+					// not through a folder the user can't read: the ancestor or one between it and the node
+					$criteria->andWhere("NOT EXISTS (SELECT 1 FROM files_node_tree hpath JOIN files_node_tree hfrom ON hfrom.nodeId = hpath.ancestorId "
+						. "JOIN files_node hm ON hm.id = hpath.ancestorId WHERE hpath.nodeId = node.id AND hpath.depth > 0 "
+						. "AND hfrom.ancestorId = anc.ancestorId AND hm.aclId NOT IN ($readable))");
+				}
 			})
 			->add('descendantId', function (Criteria $criteria, $value, Query $query) {
 				$query->join('files_node_tree', 'desc', 'desc.ancestorId = node.id AND desc.depth > 0');
 				$criteria->where('desc.nodeId', '=', $value);
+				if (($readable = self::readableAclsSql()) !== null) {
+					// up to the first folder the user can't read
+					$criteria->andWhere("NOT EXISTS (SELECT 1 FROM files_node_tree hpath JOIN files_node_tree hfrom ON hfrom.nodeId = hpath.ancestorId "
+						. "AND hfrom.ancestorId = node.id JOIN files_node hm ON hm.id = hpath.ancestorId "
+						. "WHERE hpath.nodeId = desc.nodeId AND hm.aclId NOT IN ($readable))");
+				}
 			})
 			->add('nodeType', function (Criteria $criteria, $value) {
 				$criteria->where('node.type', '=', $value);
@@ -310,6 +330,59 @@ class FileNode extends AclOwnerEntity
 	/**
 	 * Properties that only one type has
 	 */
+	/**
+	 * The ACLs the current user may read, as SQL, or null for an admin, who may read all
+	 */
+	private static function readableAclsSql(): ?string
+	{
+		$auth = go()->getAuthState();
+		// admins are in every ACL; this spares them the subqueries
+		if (!$auth || $auth->isAdmin()) {
+			return null;
+		}
+		return "SELECT hag.aclId FROM core_acl_group hag JOIN core_user_group hug ON hug.groupId = hag.groupId "
+			. "WHERE hug.userId = " . (int) $auth->getUserId() . " AND hag.level >= " . Acl::LEVEL_READ;
+	}
+
+	/**
+	 * SQL that is true when the current user can't read the parent of the node, or null for an admin
+	 */
+	private static function hiddenParentSql(string $alias = 'node'): ?string
+	{
+		$readable = self::readableAclsSql();
+		return $readable === null ? null : "($alias.parentId IS NOT NULL AND NOT EXISTS "
+			. "(SELECT 1 FROM files_node hp WHERE hp.id = $alias.parentId AND hp.aclId IN ($readable)))";
+	}
+
+	private static function topLevelSql(): string
+	{
+		$hidden = self::hiddenParentSql();
+		return $hidden === null ? '(node.parentId IS NULL)' : "(node.parentId IS NULL OR $hidden)";
+	}
+
+	/**
+	 * Whether the current user may read the parent of this node. A folder that is shared with a user who can't read its
+	 * parent is at the top level for that user, as the shared folders of the old module were.
+	 */
+	public function isParentReadable(): bool
+	{
+		if ($this->parentId === null || $this->isNew() || go()->getAuthState()?->isAdmin()) {
+			return true;
+		}
+		$parentId = $this->isModified(['parentId']) ? (string) $this->getOldValue('parentId') : (string) $this->parentId;
+		if (!array_key_exists($parentId, self::$parentAclIds)) {
+			$aclId = go()->getDbConnection()->selectSingleValue('aclId')->from('files_node')->where('id', '=', $parentId)->single();
+			self::$parentAclIds[$parentId] = $aclId === null || $aclId === false ? null : (int) $aclId;
+		}
+		$aclId = self::$parentAclIds[$parentId];
+		return $aclId !== null && Acl::getUserPermissionLevel($aclId, go()->getUserId()) >= Acl::LEVEL_READ;
+	}
+
+	/**
+	 * @var array<string, ?int>
+	 */
+	private static array $parentAclIds = [];
+
 	const DIRECTORY_PROPERTIES = ['role', 'myRights', 'hasOwnAcl', 'acl', 'shareWith', 'notify'];
 
 	/**
@@ -329,6 +402,9 @@ class FileNode extends AclOwnerEntity
 	public function toArray(?array $properties = null): array
 	{
 		$arr = parent::toArray($properties);
+		if (array_key_exists('parentId', $arr) && !$this->isParentReadable()) {
+			$arr['parentId'] = null;
+		}
 		if (array_key_exists('type', $arr)) {
 			$arr = ['@type' => $arr['type']] + $arr;
 			unset($arr['type']);
@@ -337,6 +413,15 @@ class FileNode extends AclOwnerEntity
 			unset($arr[$name]);
 		}
 		return $arr;
+	}
+
+	public function setValue(string $propName, mixed $value, bool $checkAPIRights = true): \go\core\data\Model
+	{
+		// the parent as the user sees it, so it's not a move to the top level
+		if ($propName === 'parentId' && $value === null && !$this->isNew() && $this->parentId !== null && !$this->isParentReadable()) {
+			return $this;
+		}
+		return parent::setValue($propName, $value, $checkAPIRights);
 	}
 
 	public function setValues(array $values, bool $checkAPIRights = true): static
@@ -1484,6 +1569,7 @@ class FileNode extends AclOwnerEntity
 			$this->keepVersion($oldContent);
 		}
 
+		$aclChanged = $this->isAclModified() || $this->isModified(['aclId']);
 		if (!parent::internalSave()) {
 			return false;
 		}
@@ -1498,6 +1584,9 @@ class FileNode extends AclOwnerEntity
 
 		if ($this->oldAclId !== null && $this->oldAclId !== $this->aclId) {
 			$this->copyAclToSubtree($this->oldAclId);
+		}
+		if ($aclChanged && $this->isDirectory()) {
+			$this->changeSharedChildren();
 		}
 
 		if (!$this->isNew() && $this->isDirectory()) {
@@ -1781,6 +1870,21 @@ class FileNode extends AclOwnerEntity
 	 * Give the descendants that inherited the old ACL the new one. Descendants with their own ACL, and the nodes below
 	 * them, have another ACL, so they keep theirs.
 	 */
+	/**
+	 * Who may read the parent of a folder with its own ACL may have changed, and with it the parentId that they see, but
+	 * changes are logged by ACL. So these folders are logged as changed: the ones in a folder with this ACL.
+	 */
+	private function changeSharedChildren(): void
+	{
+		self::$parentAclIds = [];
+		static::entityType()->changes((new Query())
+			->select('n.id AS entityId, n.aclId, "0" AS destroyed')
+			->from('files_node', 'n')
+			->join('files_node', 'p', 'p.id = n.parentId')
+			->where('n.hasOwnAcl', '=', 1)
+			->andWhere('p.aclId', '=', $this->aclId));
+	}
+
 	private function copyAclToSubtree(int $oldAclId): void
 	{
 		$subtree = (new Query())
