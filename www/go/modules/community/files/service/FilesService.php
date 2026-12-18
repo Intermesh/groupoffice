@@ -3,6 +3,7 @@
 namespace go\modules\community\files\service;
 
 use go\core\exception\Forbidden;
+use go\core\model\Acl;
 use go\core\exception\NotFound;
 use go\core\fs\Blob;
 use go\core\fs\File;
@@ -67,6 +68,38 @@ abstract class FilesService
 	public static function system(): FilesService
 	{
 		return new (self::$implementation)(false);
+	}
+
+	/**
+	 * Run a function on the models without their permission checks
+	 *
+	 * @template T
+	 * @param callable(): T $fn
+	 * @return T
+	 */
+	protected static function withoutAcl(callable $fn): mixed
+	{
+		$old = \GO::setIgnoreAclPermissions();
+		try {
+			return $fn();
+		} finally {
+			\GO::setIgnoreAclPermissions($old);
+		}
+	}
+
+	/**
+	 * Throw Forbidden when the current user has a lower level on a model of the old framework
+	 */
+	protected function checkModelLevel(ActiveRecord $model, int $level): void
+	{
+		if (!$this->checkPermissions) {
+			return;
+		}
+
+		$aclId = self::withoutAcl(fn() => $model->findAclId());
+		if (!$aclId || Acl::getUserPermissionLevel((int) $aclId, go()->getUserId()) < $level) {
+			throw new Forbidden();
+		}
 	}
 
 	/**

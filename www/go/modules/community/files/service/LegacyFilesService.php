@@ -25,23 +25,6 @@ use GO\Files\Model\Folder as LegacyFolder;
 class LegacyFilesService extends FilesService
 {
 	/**
-	 * Run a function on the models without their permission checks
-	 *
-	 * @template T
-	 * @param callable(): T $fn
-	 * @return T
-	 */
-	private static function withoutAcl(callable $fn): mixed
-	{
-		$old = \GO::setIgnoreAclPermissions();
-		try {
-			return $fn();
-		} finally {
-			\GO::setIgnoreAclPermissions($old);
-		}
-	}
-
-	/**
 	 * Throw Forbidden when the current user has a lower level on the folder
 	 */
 	private function checkLevel(LegacyFolder $folder, int $level): void
@@ -161,21 +144,6 @@ class LegacyFilesService extends FilesService
 			}
 			return $file->fsFile->path();
 		});
-	}
-
-	/**
-	 * Throw Forbidden when the current user has a lower level on a model of the old framework
-	 */
-	private function checkModelLevel(ActiveRecord $model, int $level): void
-	{
-		if (!$this->checkPermissions) {
-			return;
-		}
-
-		$aclId = self::withoutAcl(fn() => $model->findAclId());
-		if (!$aclId || Acl::getUserPermissionLevel((int) $aclId, go()->getUserId()) < $level) {
-			throw new Forbidden();
-		}
 	}
 
 	private function modelFolder(ActiveRecord $model, bool $create): ?FolderInfo
