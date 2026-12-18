@@ -1,4 +1,5 @@
 import {
+	AclLevel,
 	addbutton,
 	client,
 	DetailPanel,
@@ -73,6 +74,8 @@ export class ContactDetail extends DetailPanel<Contact> {
 
 	private starButton!: Button;
 	private removeFromGroupButton!: Button;
+	private editButton!: Button;
+	private deleteButton!: Button;
 	private sendButton!: Button;
 
 	/**
@@ -121,7 +124,7 @@ export class ContactDetail extends DetailPanel<Contact> {
 		this.addHistory();
 
 		this.toolbar.items.add(
-			btn({
+			this.editButton = btn({
 				icon: "edit",
 				title: t("Edit"),
 				handler: () => {
@@ -180,7 +183,7 @@ export class ContactDetail extends DetailPanel<Contact> {
 						}
 					}),
 					hr(),
-					btn({
+					this.deleteButton = btn({
 						icon: "delete",
 						text: t("Delete"),
 						handler: async () => {
@@ -411,6 +414,12 @@ export class ContactDetail extends DetailPanel<Contact> {
 		this.removeFromGroupButton.menu = undefined;
 		this.removeFromGroupButton.disabled = true;
 
+		// like the server: changing the contact needs write permission and deleting it delete permission
+		const mayWrite = entity.permissionLevel >= AclLevel.WRITE;
+		this.editButton.disabled = !mayWrite;
+		this.deleteButton.disabled = entity.permissionLevel < AclLevel.DELETE;
+		this.actionAtField.readOnly = !mayWrite;
+
 		this.addressBookName.text = "";
 
 		const [addressBook, groups] = await Promise.all([
@@ -425,7 +434,7 @@ export class ContactDetail extends DetailPanel<Contact> {
 
 		this.addressBookName.text = addressBook?.name ?? "";
 
-		if (groups?.list.length) {
+		if (groups?.list.length && mayWrite) {
 			this.removeFromGroupButton.menu = menu({},
 				...groups.list.map((group) => btn({
 					text: group.name,

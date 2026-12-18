@@ -1,6 +1,7 @@
-import {client, DetailPanel, Export, filterpanel, Import, MainThreeColumnPanel} from "@intermesh/groupoffice-core";
+import {AclLevel, client, DetailPanel, Export, filterpanel, Import, MainThreeColumnPanel, modules} from "@intermesh/groupoffice-core";
 import {
 	btn,
+	Button,
 	checkbox,
 	CheckboxField,
 	comp,
@@ -32,6 +33,8 @@ export class Main extends MainThreeColumnPanel {
 	private contactGrid!: ContactGrid;
 	private treeLoad?: Promise<unknown>;
 	private selectAllCheckbox!: CheckboxField;
+	private addButton!: Button;
+	private importButton!: Button;
 	private routedAddressBookId?: EntityID;
 
 	constructor() {
@@ -172,6 +175,39 @@ export class Main extends MainThreeColumnPanel {
 	}
 
 	/**
+	 * The first selected address book or group in the tree. New and imported contacts go into its address book.
+	 */
+	private selectedAddressBook(): AddressBookTreeRecord | undefined {
+		return this.addressBookTree.rowSelection?.getSelected()[0]?.record as AddressBookTreeRecord | undefined;
+	}
+
+	/**
+	 * Adding and importing contacts needs create permission on the selected address book, like the server checks. Without
+	 * a selection the contact goes into the default address book, which the user picks in the dialog.
+	 */
+	private updateCreateButtons() {
+		const selected = this.selectedAddressBook(),
+			mayCreate = !selected || selected.permissionLevel >= AclLevel.CREATE;
+
+		this.addButton.disabled = !mayCreate;
+		this.importButton.disabled = !mayCreate;
+	}
+
+	/**
+	 * A dialog for a new contact or organization in the selected address book
+	 */
+	private newContactDialog(isOrganization: boolean) {
+		const dlg = new ContactDialog(isOrganization),
+			selected = this.selectedAddressBook();
+
+		if (selected) {
+			dlg.form.findField("addressBookId")!.value = selected.addressBookId;
+		}
+
+		return dlg;
+	}
+
+	/**
 	 * Shows the contacts of an address book, for the route addressbook/{id}
 	 */
 	public async showAddressBook(addressBookId: EntityID) {
@@ -229,6 +265,7 @@ export class Main extends MainThreeColumnPanel {
 				}),
 				btn({
 					icon: "add",
+					hidden: !modules.get("community", "addressbook")?.userRights.mayChangeAddressbooks,
 					handler: () => {
 						const dlg = new AddressBookDialog();
 
@@ -250,6 +287,7 @@ export class Main extends MainThreeColumnPanel {
 						selectionchange: ({selected}) => {
 							this.selectAllCheckbox.value = selected.length > 0 && selected.length == this.addressBookTree.store.count();
 							this.applyAddressBookFilter(selected.map((row) => row.record as AddressBookTreeRecord));
+							this.updateCreateButtons();
 							void this.contactGrid.store.load();
 						}
 					}
@@ -309,6 +347,9 @@ export class Main extends MainThreeColumnPanel {
 			listeners: {
 				rowdblclick: async ({target, storeIndex}) => {
 					const contact = target.store.get(storeIndex)!;
+					if (contact.permissionLevel < AclLevel.WRITE) {
+						return;
+					}
 					const dlg = new ContactDialog(contact.isOrganization);
 					dlg.show();
 					await dlg.load(contact.id);
@@ -331,7 +372,7 @@ export class Main extends MainThreeColumnPanel {
 						}
 					}
 				}),
-				btn({
+				this.addButton = btn({
 					text: t("Add"),
 					cls: "primary filled",
 					menu: menu({
@@ -341,7 +382,7 @@ export class Main extends MainThreeColumnPanel {
 							icon: "person",
 							text: t("Contact"),
 							handler: () => {
-								const dlg = new ContactDialog();
+								const dlg = this.newContactDialog(false);
 
 								dlg.form.on("submit", () => {
 									void this.contactGrid.store.load();
@@ -354,7 +395,7 @@ export class Main extends MainThreeColumnPanel {
 							icon: "business",
 							text: t("Organization"),
 							handler: () => {
-								const dlg = new ContactDialog(true);
+								const dlg = this.newContactDialog(true);
 
 								dlg.form.on("submit", () => {
 									void this.contactGrid.store.load();
@@ -372,14 +413,14 @@ export class Main extends MainThreeColumnPanel {
 						},
 						this.contactGrid.getVisibleColumnButton(),
 						hr(),
-						btn({
+						this.importButton = btn({
 							icon: "cloud_upload",
 							text: t("Import"),
 							handler: () => {
 								void Import.fromFile(
 									'Contact',
 									".csv, .vcf, text/vcard, .json, .xlsx",
-									{addressBookId: client.user.addressBookSettings?.defaultAddressBookId},
+									{addressBookId: this.selectedAddressBook()?.addressBookId ?? client.user.addressBookSettings?.defaultAddressBookId},
 									{
 										// These fields can be selected to update contacts if ID or e-mail matches
 										lookupFields: {'id': "ID", 'email': 'E-mail'},
@@ -552,6 +593,7 @@ export class Main extends MainThreeColumnPanel {
 						btn({
 							icon: "cloud_download",
 							text: t("Export"),
+							disabled: !modules.get("community", "addressbook")?.userRights.mayExportContacts,
 							menu: menu({
 									isDropdown: true
 								},

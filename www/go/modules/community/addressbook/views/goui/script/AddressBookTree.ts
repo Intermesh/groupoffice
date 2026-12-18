@@ -14,6 +14,7 @@ import {
 	TreeColumn,
 	TreeRecord
 } from "@intermesh/goui";
+import {AclLevel, modules} from "@intermesh/groupoffice-core";
 import {addressBookDS, addressBookGroupDS} from "./Index.js";
 import {AddressBookDialog} from "./AddressBookDialog.js";
 import {AddressBookGroupDialog} from "./AddressBookGroupDialog.js";
@@ -32,7 +33,11 @@ export interface AddressBookTreeRecord extends TreeRecord {
 	 * The address book of a group, or the ID of the address book itself
 	 */
 	addressBookId: EntityID,
-	name: string
+	name: string,
+	/**
+	 * The permission level of the user on the address book. A group has the level of its address book.
+	 */
+	permissionLevel: AclLevel
 }
 
 /**
@@ -101,6 +106,7 @@ export class AddressBookTree extends Tree {
 					entityId: addressBook.id,
 					addressBookId: addressBook.id,
 					name: addressBook.name,
+					permissionLevel: addressBook.permissionLevel,
 					children: groups
 						.filter(group => group.addressBookId == addressBook.id)
 						.map((group): AddressBookTreeRecord => ({
@@ -109,6 +115,7 @@ export class AddressBookTree extends Tree {
 							entityId: group.id,
 							addressBookId: group.addressBookId,
 							name: group.name,
+							permissionLevel: addressBook.permissionLevel,
 							icon: "group",
 							children: []
 						}))
@@ -120,13 +127,28 @@ export class AddressBookTree extends Tree {
 					menu: menu({
 							listeners: {
 								show: ({target}) => {
-									const isGroup = this.menuRecord(target).type === "group";
+									const record = this.menuRecord(target),
+										isGroup = record.type === "group",
+										level = record.permissionLevel;
+
 									target.findChild("addGroupSeparator")!.hidden = isGroup;
 									target.findChild("addGroup")!.hidden = isGroup;
+
+									// like the server: a group is created with create permission on the address book
+									target.findChild("addGroup")!.disabled = level < AclLevel.CREATE;
+									if (isGroup) {
+										target.findChild("edit")!.disabled = level < AclLevel.DELETE;
+										target.findChild("delete")!.disabled = level < AclLevel.MANAGE;
+									} else {
+										target.findChild("edit")!.disabled = level < AclLevel.MANAGE;
+										target.findChild("delete")!.disabled = level < AclLevel.MANAGE ||
+											!modules.get("community", "addressbook")?.userRights.mayChangeAddressbooks;
+									}
 								}
 							}
 						},
 						btn({
+							itemId: "edit",
 							icon: "edit",
 							text: t("Edit"),
 							handler: (b) => {
@@ -142,6 +164,7 @@ export class AddressBookTree extends Tree {
 							}
 						}),
 						btn({
+							itemId: "delete",
 							icon: "delete",
 							text: t("Delete"),
 							handler: async (b) => {
@@ -182,6 +205,12 @@ export class AddressBookTree extends Tree {
 
 		this.headers = false;
 		this.dropOn = !readOnly;
+
+		// contacts can only be moved to address books and groups the user may write to
+		this.on("dropallowed", ({toIndex}) => {
+			const record = this.store.get(toIndex) as AddressBookTreeRecord | undefined;
+			return !!record && record.permissionLevel >= AclLevel.WRITE;
+		});
 	}
 
 	/**

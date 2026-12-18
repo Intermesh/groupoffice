@@ -1,8 +1,8 @@
-import {AclOwnerEntity, customFields, JmapDataSource, modules, GroupCombo, RecipientPicker} from "@intermesh/groupoffice-core";
+import {AclItemEntity, AclOwnerEntity, customFields, JmapDataSource, modules, GroupCombo, RecipientPicker} from "@intermesh/groupoffice-core";
 import {Settings} from "./Settings.js";
 import {UserAddressbookSettingsPanel} from "./UserAddressbookSettingsPanel.js";
 import {UserProfileSettingsPanel} from "./UserProfileSettingsPanel.js";
-import {BaseEntity, EntityID, t, translate} from "@intermesh/goui";
+import {EntityID, t, translate} from "@intermesh/goui";
 import {Main} from "./Main.js";
 import {ContactCustomField} from "./ContactCustomField.js";
 import {MultiContactCustomField} from "./MultiContactCustomField.js";
@@ -25,7 +25,7 @@ export interface AddressBook extends AclOwnerEntity {
 	groups: string[];
 }
 
-export interface Contact extends BaseEntity {
+export interface Contact extends AclItemEntity {
 	name?: string;
 	isOrganization?: boolean;
 	addressBookId?: string;
