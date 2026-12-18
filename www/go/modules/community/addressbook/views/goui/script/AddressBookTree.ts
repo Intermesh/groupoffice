@@ -65,7 +65,11 @@ class AddressBookTreeColumn extends TreeColumn {
 export class AddressBookTree extends Tree {
 	private filterText?: string;
 
-	constructor() {
+	/**
+	 * @param readOnly Without the menu to edit address books and groups, and without dropping contacts on them. For
+	 *   picking contacts.
+	 */
+	constructor(readOnly = false) {
 		super(
 			async (record): Promise<TreeRecord[]> => {
 				if (record) {
@@ -110,7 +114,7 @@ export class AddressBookTree extends Tree {
 						}))
 				}));
 			},
-			[
+			readOnly ? [new AddressBookTreeColumn()] : [
 				new AddressBookTreeColumn(),
 				menucolumn({
 					menu: menu({
@@ -177,7 +181,32 @@ export class AddressBookTree extends Tree {
 		);
 
 		this.headers = false;
-		this.dropOn = true;
+		this.dropOn = !readOnly;
+	}
+
+	/**
+	 * The contact filter for the selected address books and groups. A contact matches when it's in one of them.
+	 *
+	 * @return undefined when nothing is selected
+	 */
+	public static contactFilter(records: AddressBookTreeRecord[]): Record<string, any> | undefined {
+		const addressBookIds = records.filter(r => r.type === "addressbook").map(r => r.entityId),
+			groupIds = records.filter(r => r.type === "group").map(r => r.entityId),
+			conditions: Record<string, any>[] = [];
+
+		if (addressBookIds.length) {
+			conditions.push({addressBookId: addressBookIds});
+		}
+
+		if (groupIds.length) {
+			conditions.push({groupId: groupIds});
+		}
+
+		if (conditions.length < 2) {
+			return conditions[0];
+		}
+
+		return {operator: "OR", conditions};
 	}
 
 	/**
@@ -201,4 +230,10 @@ export class AddressBookTree extends Tree {
 	}
 }
 
-export const addressbooktree = (config?: Config<AddressBookTree>) => createComponent(new AddressBookTree(), config);
+/**
+ * Create an address book tree
+ *
+ * @param config
+ * @param readOnly See {@link AddressBookTree}
+ */
+export const addressbooktree = (config?: Config<AddressBookTree>, readOnly = false) => createComponent(new AddressBookTree(readOnly), config);

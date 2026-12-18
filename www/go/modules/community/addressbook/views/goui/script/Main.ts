@@ -118,25 +118,12 @@ export class Main extends MainThreeColumnPanel {
 	 * Filters the contacts on the selected address books and groups. A contact matches when it's in one of them.
 	 */
 	private applyAddressBookFilter(records: AddressBookTreeRecord[]) {
-		const addressBookIds = records.filter(r => r.type === "addressbook").map(r => r.entityId),
-			groupIds = records.filter(r => r.type === "group").map(r => r.entityId),
-			conditions: Record<string, any>[] = [];
+		const filter = AddressBookTree.contactFilter(records);
 
-		if (addressBookIds.length) {
-			conditions.push({addressBookId: addressBookIds});
-		}
-
-		if (groupIds.length) {
-			conditions.push({groupId: groupIds});
-		}
-
-		if (!conditions.length) {
-			this.contactGrid.store.clearFilter("addressbook");
+		if (filter) {
+			this.contactGrid.store.setFilter("addressbook", filter);
 		} else {
-			this.contactGrid.store.setFilter("addressbook", conditions.length == 1 ? conditions[0] : {
-				operator: "OR",
-				conditions
-			});
+			this.contactGrid.store.clearFilter("addressbook");
 		}
 	}
 

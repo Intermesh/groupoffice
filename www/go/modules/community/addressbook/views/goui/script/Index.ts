@@ -7,6 +7,8 @@ import {Main} from "./Main.js";
 import {ContactCustomField} from "./ContactCustomField.js";
 import {MultiContactCustomField} from "./MultiContactCustomField.js";
 import {AddressBookCombo} from "./AddressBookCombo.js";
+// adds the address book to the recipient picker of core
+import "./ContactPicker.js";
 
 export * from "./AddressBookCombo.js";
 export * from "./ContactCombo.js";
