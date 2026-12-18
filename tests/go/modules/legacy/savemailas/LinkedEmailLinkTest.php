@@ -35,7 +35,9 @@ require_once __DIR__ . '/../../business/fixtures/ModuleRightsTrait.php';
  */
 class LinkedEmailLinkTest extends TestCase
 {
-	use AccountFixtureTrait;
+	use AccountFixtureTrait {
+		actAs as private actAsUser;
+	}
 	use ModuleTablesTrait;
 	use ModuleRightsTrait;
 
@@ -101,6 +103,15 @@ class LinkedEmailLinkTest extends TestCase
 		}
 		self::uninstallModuleTables();
 		self::tearDownUsers();
+	}
+
+	/**
+	 * Act as a user, also in the legacy code: \GO::user() keeps the user it got first from the auth state
+	 */
+	private function actAs(string $role): void
+	{
+		$this->actAsUser($role);
+		\GO::session()->setCurrentUser(go()->getAuthState()->getUserId());
 	}
 
 	private static function book(array $acl): AddressBook
@@ -232,6 +243,23 @@ class LinkedEmailLinkTest extends TestCase
 		} catch (\go\core\http\Exception $e) {
 			$this->assertSame(403, $e->code);
 		}
+	}
+
+	/**
+	 * A message that can't be read stops the call before anything is linked
+	 */
+	public function testNothingIsLinkedWhenAMessageIsNotFound(): void
+	{
+		$this->serve();
+		$this->actAs('reader');
+		try {
+			$this->link([['entity' => 'Contact', 'entityId' => self::$contact->id]], [$this->emailId, '999999999']);
+			$this->fail('Linked with a message that does not exist');
+		} catch (NotFound) {
+		}
+		$this->assertReplayComplete();
+		$this->actAs('admin');
+		$this->assertFalse(LinkedEmail::model()->findSingleByAttribute('uid', 'linked@example.com'));
 	}
 
 	/**
