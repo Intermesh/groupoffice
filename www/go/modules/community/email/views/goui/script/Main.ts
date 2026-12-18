@@ -1,8 +1,9 @@
-import {btn, Button, comp, Component, EntityID, h4, menu, router, searchbtn, t, tbar, Tree, tree, TreeRecord, Window} from "@intermesh/goui";
+import {btn, Button, comp, Component, EntityID, menu, router, searchbtn, t, tbar, Tree, tree, TreeRecord, Window} from "@intermesh/goui";
 import {client, emptystate, MainThreeColumnPanel, tabletitle} from "@intermesh/groupoffice-core";
 import {EmailGrid} from "./EmailGrid.js";
 import {EmailDetail} from "./EmailDetail.js";
 import {emailAccountDS, Mailbox, mailboxDS} from "./Index.js";
+import {composeNew} from "./composeActions.js";
 
 const ROLE_ICONS: Record<string, string> = {
 	inbox: "inbox",
@@ -197,7 +198,12 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 				width: 280
 			},
 			tbar({cls: "table-aligned compact"},
-				h4(t("Mailboxes")),
+				btn({
+					icon: "edit",
+					cls: "filled primary",
+					text: t("New message"),
+					handler: () => composeNew({accountId: this.selectedNode().accountId})
+				}),
 				"->",
 				this.mailboxMenuButton = btn({
 					icon: "more_vert",

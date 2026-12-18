@@ -54,3 +54,39 @@
 		padding: dp(8) dp(16);
 	}
 }
+
+// the composer is a window, outside the panel
+.email-composer {
+	.email-composer-headers {
+		display: flex;
+		flex-direction: column;
+		gap: dp(4);
+		padding-bottom: 0;
+	}
+
+	.email-composer-to {
+		align-items: center;
+		gap: dp(4);
+
+		> .goui-form-field {
+			flex: 1;
+		}
+	}
+
+	.email-composer-body {
+		min-height: dp(200);
+		margin: 0 dp(16);
+	}
+
+	.email-attachments {
+		display: flex;
+		flex-wrap: wrap;
+		gap: dp(4);
+	}
+
+	blockquote[type=cite] {
+		margin: 0 0 0 dp(4);
+		padding-left: dp(8);
+		border-left: dp(2) solid $colorBorder;
+	}
+}

@@ -1,0 +1,165 @@
+import {EntityID, Format, t} from "@intermesh/goui";
+import {client} from "@intermesh/groupoffice-core";
+import {Email, formatAddress, identityDS} from "./Index.js";
+import {Composer, ComposeOptions} from "./Composer.js";
+import {DraftAttachment, forwardSubject, replyRecipients, replySubject, threadHeaders} from "./compose.js";
+import {editableHtml, escapeHtml, textToHtml} from "./MessageHtml.js";
+
+/**
+ * The largest body that is quoted, in bytes, as in the reading pane
+ */
+const MAX_BODY_BYTES = 2 * 1024 * 1024;
+
+interface EmailBodyPart {
+	partId: string,
+	blobId: string,
+	size: number,
+	name: string | null,
+	type: string,
+	cid: string | null,
+	disposition: string | null
+}
+
+/**
+ * The body of a message as HTML for the editor, with its images, and its attachments
+ *
+ * @param keepExternal For a draft of the user, see {@see editableHtml()}
+ */
+async function loadBody(emailId: EntityID, keepExternal: boolean): Promise<{html: string, attachments: DraftAttachment[]}> {
+	const response = await client.jmap("Email/get", {
+		ids: [emailId],
+		properties: ["htmlBody", "attachments", "bodyValues"],
+		fetchHTMLBodyValues: true,
+		maxBodyValueBytes: MAX_BODY_BYTES
+	});
+	const email = response.list[0];
+	if (!email) {
+		return {html: "", attachments: []};
+	}
+	const parts: EmailBodyPart[] = email.htmlBody ?? [];
+	const files: EmailBodyPart[] = email.attachments ?? [];
+	const values: Record<string, {value: string}> = email.bodyValues ?? {};
+
+	const html: string[] = [];
+	for (const part of parts) {
+		const value = values[part.partId]?.value;
+		if (part.type === "text/html" && value !== undefined) {
+			html.push(editableHtml(value, keepExternal));
+		} else if (part.type.startsWith("text/") && value !== undefined) {
+			html.push(textToHtml(value));
+		} else if (part.type.startsWith("image/")) {
+			html.push('<img src="cid:' + escapeHtml(part.cid ?? part.partId) + '">');
+		}
+	}
+
+	const {html: withImages, used} = await showImages(html.join(""), [...parts, ...files]);
+	return {
+		html: withImages,
+		attachments: files
+			.filter(f => !used.has(f.blobId))
+			.map(f => ({blobId: f.blobId, type: f.type, name: f.name, size: f.size, disposition: "attachment"}))
+	};
+}
+
+/**
+ * Show the images of a message (cid: URLs) in the editor through blob URLs, with their blobs in data attributes so
+ * that they become inline parts again, see {@see embedImages()}
+ */
+async function showImages(html: string, parts: EmailBodyPart[]): Promise<{html: string, used: Set<string>}> {
+	const template = document.createElement("template");
+	template.innerHTML = html;
+	const used = new Set<string>();
+	for (const img of Array.from(template.content.querySelectorAll("img"))) {
+		const cid = (img.getAttribute("src") ?? "").replace(/^cid:/i, "");
+		const part = parts.find(p => p.cid === cid) ?? parts.find(p => p.partId === cid);
+		if (!part || !part.type.startsWith("image/")) {
+			img.remove();
+			continue;
+		}
+		used.add(part.blobId);
+		img.setAttribute("src", await client.getBlobURL(part.blobId));
+		img.dataset.blobId = part.blobId;
+		img.dataset.type = part.type;
+		if (part.name) {
+			img.dataset.name = part.name;
+		}
+		if (part.cid) {
+			img.dataset.cid = part.cid;
+		}
+	}
+	return {html: template.innerHTML, used};
+}
+
+/**
+ * The addresses of the user in the account of a message
+ */
+async function ownAddresses(accountId: EntityID): Promise<string[]> {
+	const identities = await identityDS.get((await identityDS.query({})).ids);
+	return identities.list.filter(i => i.emailAccountId == accountId).map(i => i.email);
+}
+
+function firstMailbox(email: Email): EntityID | undefined {
+	return Object.keys(email.mailboxIds)[0];
+}
+
+export function composeNew(options: ComposeOptions = {}) {
+	void new Composer().load(options);
+}
+
+export async function composeReply(email: Email, all: boolean) {
+	const [own, body] = await Promise.all([ownAddresses(email.emailAccountId), loadBody(email.id, false)]);
+	const {to, cc} = replyRecipients(email, own, all);
+	const sender = email.from?.[0];
+	const header = t("On {date}, {name} wrote:")
+		.replace("{date}", Format.dateTime(email.sentAt ?? email.receivedAt))
+		.replace("{name}", sender ? (sender.name || sender.email) : t("Unknown"));
+	void new Composer().load({
+		accountId: email.emailAccountId,
+		to,
+		cc,
+		subject: replySubject(email.subject ?? ""),
+		quote: "<p>" + escapeHtml(header) + '</p><blockquote type="cite">' + body.html + "</blockquote>",
+		...threadHeaders(email),
+		original: {emailId: email.id, mailboxId: firstMailbox(email), keyword: "$answered"}
+	});
+}
+
+export async function composeForward(email: Email) {
+	const body = await loadBody(email.id, false);
+	const rows: [string, string][] = [
+		[t("From"), (email.from ?? []).map(formatAddress).join(", ")],
+		[t("Date"), Format.dateTime(email.sentAt ?? email.receivedAt)],
+		[t("Subject"), email.subject ?? ""],
+		[t("To"), (email.to ?? []).map(formatAddress).join(", ")],
+		[t("CC"), (email.cc ?? []).map(formatAddress).join(", ")]
+	];
+	const header = "<p>" + escapeHtml(t("Forwarded message")) + "<br>" +
+		rows.filter(([, value]) => value).map(([label, value]) => escapeHtml(label + ": " + value)).join("<br>") + "</p>";
+	void new Composer().load({
+		accountId: email.emailAccountId,
+		subject: forwardSubject(email.subject ?? ""),
+		quote: header + body.html,
+		attachments: body.attachments,
+		original: {emailId: email.id, mailboxId: firstMailbox(email), keyword: "$forwarded"}
+	});
+}
+
+/**
+ * Open a draft to change or send it. Saving or sending replaces it.
+ */
+export async function editDraft(email: Email) {
+	const body = await loadBody(email.id, true);
+	void new Composer().load({
+		accountId: email.emailAccountId,
+		fromEmail: email.from?.[0]?.email,
+		to: email.to ?? [],
+		cc: email.cc ?? [],
+		bcc: email.bcc ?? [],
+		subject: email.subject ?? "",
+		body: body.html,
+		attachments: body.attachments,
+		inReplyTo: email.inReplyTo,
+		references: email.references,
+		draftId: email.id
+	});
+}

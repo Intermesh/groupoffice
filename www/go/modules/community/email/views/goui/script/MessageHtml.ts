@@ -56,8 +56,10 @@ const URL_ATTRIBUTES = ["src", "srcset", "background", "poster"];
  * the message is answered or forwarded: images, backgrounds and styles with a URL. The styles of the head of the
  * message, and IDs and classes, are left out too: they would apply to GroupOffice.
  * Images of the message itself (cid: URLs) stay, for the composer to show.
+ *
+ * @param keepExternal Keep what loads from another server, for a draft of the user, eg. a logo in the signature
  */
-export function editableHtml(html: string): string {
+export function editableHtml(html: string, keepExternal = false): string {
 	const template = document.createElement("template");
 	template.innerHTML = sanitizeHtml(html).html;
 	for (const el of Array.from(template.content.querySelectorAll("*"))) {
@@ -67,6 +69,9 @@ export function editableHtml(html: string): string {
 		if (el.nodeName.toUpperCase() !== "A" && el.nodeName.toUpperCase() !== "AREA") {
 			el.removeAttribute("href");
 			el.removeAttribute("xlink:href");
+		}
+		if (keepExternal) {
+			continue;
 		}
 		if (/url\s*\(|@import|expression\s*\(/i.test(el.getAttribute("style") ?? "")) {
 			el.removeAttribute("style");

@@ -1,6 +1,7 @@
 import {btn, Button, comp, Component, E, EntityID, Format, h3, menu, Menu, t, tbar, Toolbar} from "@intermesh/goui";
 import {Email, EmailAddress, emailDS, formatAddress, formatNames, Mailbox, mailboxDS, threadDS} from "./Index.js";
 import {MessageBody} from "./MessageBody.js";
+import {composeForward, composeReply, editDraft} from "./composeActions.js";
 
 /**
  * A message: what the index knows of it (the headers, the mailboxes, the keywords and the thread), and its body and
@@ -17,6 +18,10 @@ export class EmailDetail extends Component {
 	private readonly moveMenu: Menu;
 	private readonly moveButton: Button;
 	private readonly deleteButton: Button;
+	private readonly replyButton: Button;
+	private readonly replyAllButton: Button;
+	private readonly forwardButton: Button;
+	private readonly editButton: Button;
 	private email?: Email;
 	/** The mailboxes of the account of the message, for moving it */
 	private accountMailboxes: Mailbox[] = [];
@@ -28,6 +33,10 @@ export class EmailDetail extends Component {
 
 		this.items.add(
 			this.toolbar = tbar({cls: "border-bottom"},
+				this.editButton = btn({icon: "edit", text: t("Edit"), hidden: true, handler: () => this.email && void editDraft(this.email)}),
+				this.replyButton = btn({icon: "reply", title: t("Reply"), disabled: true, handler: () => this.email && void composeReply(this.email, false)}),
+				this.replyAllButton = btn({icon: "reply_all", title: t("Reply all"), disabled: true, handler: () => this.email && void composeReply(this.email, true)}),
+				this.forwardButton = btn({icon: "forward", title: t("Forward"), disabled: true, handler: () => this.email && void composeForward(this.email)}),
 				this.seenButton = btn({icon: "mark_email_unread", disabled: true, handler: () => this.toggleKeyword("$seen")}),
 				this.flagButton = btn({icon: "flag", disabled: true, handler: () => this.toggleKeyword("$flagged")}),
 				this.moveButton = btn({icon: "drive_file_move", title: t("Move to"), disabled: true, menu: this.moveMenu = menu()}),
@@ -97,6 +106,10 @@ export class EmailDetail extends Component {
 		this.flagButton.disabled = !rights?.maySetKeywords;
 		this.deleteButton.disabled = !rights?.mayRemoveItems;
 		this.moveButton.disabled = !rights?.mayRemoveItems;
+		for (const button of [this.replyButton, this.replyAllButton, this.forwardButton]) {
+			button.disabled = !rights?.maySubmit;
+		}
+		this.editButton.hidden = !this.email?.keywords["$draft"] || !rights?.maySubmit;
 		this.showKeywords();
 
 		this.moveMenu.items.clear();
@@ -180,9 +193,10 @@ export class EmailDetail extends Component {
 	private clear() {
 		this.email = undefined;
 		this.content.items.clear();
-		for (const button of [this.seenButton, this.flagButton, this.moveButton, this.deleteButton]) {
+		for (const button of [this.seenButton, this.flagButton, this.moveButton, this.deleteButton, this.replyButton, this.replyAllButton, this.forwardButton]) {
 			button.disabled = true;
 		}
+		this.editButton.hidden = true;
 	}
 
 	private addresses(addresses: EmailAddress[] | null): string {

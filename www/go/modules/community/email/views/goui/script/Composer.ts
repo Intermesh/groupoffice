@@ -1,0 +1,537 @@
+import {
+	AutocompleteChips,
+	autocompletechips,
+	browser,
+	btn,
+	Button,
+	column,
+	comp,
+	Component,
+	datasourcestore,
+	EntityID,
+	Format,
+	HtmlField,
+	htmlfield,
+	Notifier,
+	select,
+	SelectField,
+	t,
+	table,
+	tbar,
+	textfield,
+	TextField,
+	Window
+} from "@intermesh/goui";
+import {client, jmapds, validateEmail} from "@intermesh/groupoffice-core";
+import {EmailAccount, EmailAddress, emailAccountDS, emailDS, formatAddress, Identity, identityDS, Mailbox, mailboxDS} from "./Index.js";
+import {Draft, DraftAttachment, draftProperties, sentCopyMailbox, submissionArguments} from "./compose.js";
+import {sanitizeHtml} from "./MessageHtml.js";
+
+/**
+ * "Use account": the permission level to send with the identities of an account
+ */
+const LEVEL_USE = 20;
+
+export interface ComposeOptions {
+	/** The account whose default identity is chosen */
+	accountId?: EntityID,
+	/** The identity with this address is chosen, eg. the from address of a draft */
+	fromEmail?: string,
+	to?: EmailAddress[],
+	cc?: EmailAddress[],
+	bcc?: EmailAddress[],
+	subject?: string,
+	/** HTML for below the signature, or above it with signatureBelowReply, like a quote. Images as in the editor. */
+	quote?: string,
+	/** The HTML of a draft, with its signature already */
+	body?: string,
+	attachments?: DraftAttachment[],
+	inReplyTo?: string[] | null,
+	references?: string[] | null,
+	/** The draft that is edited: it's deleted when the message is saved or sent */
+	draftId?: EntityID,
+	/** The message that this one answers or forwards: it gets the keyword when the message is sent */
+	original?: {emailId: EntityID, mailboxId?: EntityID, keyword: "$answered" | "$forwarded"}
+}
+
+/**
+ * A field for e-mail addresses, with the users and contacts as suggestions
+ *
+ * An address that is typed and not confirmed with Enter or a comma is added when the field loses focus.
+ */
+class AddressField extends AutocompleteChips {
+	private typed = "";
+
+	protected internalRender(): HTMLElement {
+		const el = super.internalRender();
+		this.editor.el.addEventListener("input", () => {
+			this.typed = this.editor.el.innerText.trim();
+		});
+		this.editor.el.addEventListener("blur", () => {
+			this.addTyped();
+		});
+		return el;
+	}
+
+	/**
+	 * Add the address that was typed but not confirmed yet
+	 */
+	public addTyped() {
+		const typed = this.typed;
+		this.typed = "";
+		if (!validateEmail(typed)) {
+			return;
+		}
+		const key = typed.toLowerCase();
+		if (!this.addresses().some(a => a.email.toLowerCase() === key)) {
+			this.value = this.value.concat([{name: null, email: typed}]);
+		}
+	}
+
+	public addresses(): EmailAddress[] {
+		return this.value as EmailAddress[];
+	}
+}
+
+function addressField(label: string, hidden = false): AddressField {
+	const store = datasourcestore({
+		dataSource: jmapds("Principal"),
+		queryParams: {limit: 20},
+		sort: [{property: "name", isAscending: true}]
+	});
+	const field = new AddressField(table({
+		headers: false,
+		store,
+		columns: [
+			column({
+				id: "name",
+				renderer: (name: string, record: any) => record.email ? name + " <" + record.email + ">" : name
+			})
+		]
+	}));
+	field.label = label;
+	field.hidden = hidden;
+	field.value = [];
+	field.chipRenderer = (chip: Component, value: EmailAddress) => {
+		chip.text = formatAddress(value);
+	};
+	field.pickerRecordToValue = (_field: any, record: any) => ({name: record.name, email: record.email});
+	field.valueToKey = (value: EmailAddress) => value.email.toLowerCase();
+	field.textInputToValue = async (text: string) => {
+		text = text.trim();
+		return validateEmail(text) ? {name: null, email: text} : false;
+	};
+	field.on("autocomplete", async ({input}) => {
+		store.setFilter("text", input ? {text: input} : undefined);
+		await store.load();
+	});
+	return field;
+}
+
+/**
+ * Writes a message: a new one, a reply, a forward or a draft
+ *
+ * Saving makes a draft in the drafts mailbox. Sending makes the draft and sends it in one request; the draft then
+ * becomes the copy in the sent mailbox, or it's deleted when the account keeps no copy, see {@see sentCopyMailbox()}.
+ * A draft can't be changed, so a new draft replaces the previous one: the previous one is deleted after the new one is
+ * made, so nothing is lost when that fails.
+ */
+export class Composer extends Window {
+	private readonly identityField: SelectField;
+	private readonly toField: AddressField;
+	private readonly ccField: AddressField;
+	private readonly bccField: AddressField;
+	private readonly subjectField: TextField;
+	private readonly bodyField: HtmlField;
+	private readonly attachmentList: Component;
+	private readonly ccButton: Button;
+	private readonly bccButton: Button;
+
+	private identities: Identity[] = [];
+	private accounts: Record<string, EmailAccount> = {};
+	private attachments: DraftAttachment[] = [];
+	private options: ComposeOptions = {};
+	/** The saved draft that the next save or send replaces */
+	private draftId?: EntityID;
+	/** The message as it was last saved or opened, to ask before closing with changes */
+	private savedState = "";
+	private discard = false;
+	/**
+	 * The object URLs of the images that the user added, revoked when the window closes. The images of a quoted
+	 * message come from client.getBlobURL(), which the reading pane shares, so those aren't revoked here.
+	 */
+	private imageUrls: string[] = [];
+	private uploads = 0;
+
+	constructor() {
+		super();
+		this.title = t("New message");
+		this.width = 900;
+		this.height = 720;
+		this.resizable = true;
+		this.maximizable = true;
+		this.collapsible = true;
+		this.cls = "email-composer";
+
+		this.items.add(
+			comp({cls: "vbox fit"},
+				comp({cls: "pad email-composer-headers"},
+					this.identityField = select({
+						label: t("From"),
+						name: "identityId",
+						listeners: {
+							change: () => this.updateSignature()
+						}
+					}),
+					comp({cls: "hbox email-composer-to"},
+						this.toField = addressField(t("To")),
+						this.ccButton = btn({text: t("CC"), handler: () => this.showField(this.ccField, this.ccButton)}),
+						this.bccButton = btn({text: t("BCC"), handler: () => this.showField(this.bccField, this.bccButton)})
+					),
+					this.ccField = addressField(t("CC"), true),
+					this.bccField = addressField(t("BCC"), true),
+					this.subjectField = textfield({label: t("Subject"), name: "subject"})
+				),
+				this.bodyField = htmlfield({
+					name: "body",
+					flex: 1,
+					cls: "email-composer-body",
+					listeners: {
+						insertimage: ({file, img}) => void this.uploadImage(file, img),
+						attachfile: ({file}) => void this.uploadAttachments([file])
+					}
+				}),
+				this.attachmentList = comp({cls: "pad email-attachments"}),
+				tbar({cls: "border-top"},
+					btn({icon: "attach_file", title: t("Attach files"), handler: () => void this.pickFiles()}),
+					"->",
+					btn({text: t("Save draft"), handler: () => void this.save()}),
+					btn({icon: "send", cls: "filled primary", text: t("Send"), handler: () => void this.send()})
+				)
+			)
+		);
+
+		this.on("beforeclose", ({byUser}) => {
+			if (byUser && !this.discard && this.state() !== this.savedState) {
+				void Window.confirm(t("Close the message without saving it?")).then(yes => {
+					if (yes) {
+						this.discard = true;
+						this.close();
+					}
+				});
+				return false;
+			}
+		});
+		this.on("close", () => {
+			this.imageUrls.forEach(url => URL.revokeObjectURL(url));
+		});
+	}
+
+	/**
+	 * Load the identities and fill in the message, then show the window
+	 */
+	public async load(options: ComposeOptions = {}) {
+		this.options = options;
+		this.draftId = options.draftId;
+
+		const accountIds = (await emailAccountDS.query({})).ids;
+		const accounts = (await emailAccountDS.get(accountIds)).list.filter(a => a.permissionLevel >= LEVEL_USE);
+		this.accounts = Object.fromEntries(accounts.map(a => [a.id, a]));
+		const identityIds = (await identityDS.query({})).ids;
+		this.identities = (await identityDS.get(identityIds)).list.filter(i => this.accounts[i.emailAccountId]);
+		if (!this.identities.length) {
+			void Window.error(t("You have no e-mail account to send with."));
+			return;
+		}
+
+		this.identityField.options = this.identities.map(i => ({value: i.id, name: formatAddress(i)}));
+		this.identityField.value = this.chooseIdentity(options).id;
+
+		this.toField.value = options.to ?? [];
+		this.ccField.value = options.cc ?? [];
+		this.bccField.value = options.bcc ?? [];
+		for (const [field, button] of [[this.ccField, this.ccButton], [this.bccField, this.bccButton]] as const) {
+			if (field.value.length) {
+				this.showField(field, button);
+			}
+		}
+		this.subjectField.value = options.subject ?? "";
+		this.attachments = [...(options.attachments ?? [])];
+		this.renderAttachments();
+
+		this.show();
+		this.bodyField.value = options.body ?? this.initialBody(options.quote ?? "");
+		// it counts as changed only when the user changes something
+		this.savedState = this.state();
+		if (!this.toField.value.length) {
+			this.toField.focus();
+		} else if (!options.subject) {
+			this.subjectField.focus();
+		} else {
+			this.bodyField.focus();
+		}
+	}
+
+	private chooseIdentity(options: ComposeOptions): Identity {
+		const byEmail = options.fromEmail ? this.identities.find(i => i.email.toLowerCase() === options.fromEmail!.toLowerCase()) : undefined;
+		const ofAccount = this.identities.filter(i => i.emailAccountId == options.accountId);
+		return byEmail ?? ofAccount.find(i => i.isDefault) ?? ofAccount[0] ?? this.identities.find(i => i.isDefault) ?? this.identities[0];
+	}
+
+	private identity(): Identity {
+		return this.identities.find(i => i.id == this.identityField.value) ?? this.identities[0];
+	}
+
+	private showField(field: Component, button: Button) {
+		field.hidden = false;
+		button.hidden = true;
+		field.focus();
+	}
+
+	/**
+	 * An empty line to type on, the signature and the quote
+	 */
+	private initialBody(quote: string): string {
+		const account = this.accounts[this.identity().emailAccountId];
+		const signature = '<div data-signature="1">' + this.signatureHtml() + '</div>';
+		const parts = account?.signatureBelowReply ? [quote, signature] : [signature, quote];
+		return "<p><br></p>" + parts.filter(p => p).join("");
+	}
+
+	private signatureHtml(): string {
+		const identity = this.identity();
+		if (identity.htmlSignature) {
+			// the signature is HTML that someone typed, so it's sanitized like a message
+			return "<br>" + sanitizeHtml(identity.htmlSignature).html;
+		}
+		return identity.textSignature ? "<br>" + identity.textSignature.htmlEncode().replace(/\n/g, "<br>") : "";
+	}
+
+	/**
+	 * Replace the signature when another identity is chosen
+	 */
+	private updateSignature() {
+		const editor = this.bodyField.getEditor();
+		const signature = editor.querySelector("[data-signature]");
+		if (signature) {
+			signature.innerHTML = this.signatureHtml();
+		}
+	}
+
+	private async uploadImage(file: File, img: HTMLImageElement) {
+		this.imageUrls.push(img.src);
+		this.uploads++;
+		try {
+			const blob = await client.upload(file);
+			img.dataset.blobId = blob.id;
+			img.dataset.type = blob.type || file.type;
+			img.dataset.name = blob.name;
+		} catch (e: any) {
+			img.remove();
+			void Window.error(e.message ?? e);
+		} finally {
+			this.uploads--;
+		}
+	}
+
+	private async pickFiles() {
+		await this.uploadAttachments(await browser.pickLocalFiles(true));
+	}
+
+	private async uploadAttachments(files: File[]) {
+		this.uploads++;
+		this.attachmentList.mask();
+		try {
+			for (const blob of await client.uploadMultiple(files)) {
+				this.attachments.push({blobId: blob.id, type: blob.type || "application/octet-stream", name: blob.name, size: blob.size, disposition: "attachment"});
+			}
+		} catch (e: any) {
+			void Window.error(e.message ?? e);
+		} finally {
+			this.uploads--;
+			this.attachmentList.unmask();
+			this.renderAttachments();
+		}
+	}
+
+	private renderAttachments() {
+		this.attachmentList.items.clear();
+		this.attachmentList.hidden = !this.attachments.length;
+		for (const attachment of this.attachments) {
+			this.attachmentList.items.add(btn({
+				icon: "close",
+				title: t("Remove"),
+				text: (attachment.name || t("Unnamed")) + (attachment.size ? " (" + Format.fileSize(attachment.size) + ")" : ""),
+				handler: () => {
+					this.attachments = this.attachments.filter(a => a !== attachment);
+					this.renderAttachments();
+				}
+			}));
+		}
+	}
+
+	private draft(): Draft {
+		for (const field of [this.toField, this.ccField, this.bccField]) {
+			field.addTyped();
+		}
+		const identity = this.identity();
+		return {
+			from: {name: identity.name || null, email: identity.email},
+			to: this.toField.addresses(),
+			cc: this.ccField.addresses(),
+			bcc: this.bccField.addresses(),
+			subject: this.subjectField.value as string,
+			html: this.bodyField.value,
+			attachments: this.attachments,
+			inReplyTo: this.options.inReplyTo ?? null,
+			references: this.options.references ?? null
+		};
+	}
+
+	/**
+	 * What the user can change, to see whether there is something to save
+	 */
+	private state(): string {
+		return JSON.stringify([this.identityField.value, this.toField.value, this.ccField.value, this.bccField.value,
+			this.subjectField.value, this.bodyField.value, this.attachments.map(a => a.blobId)]);
+	}
+
+	/**
+	 * The drafts and sent mailboxes of the account of the identity
+	 */
+	private async mailboxes(): Promise<{drafts?: Mailbox, sent?: Mailbox}> {
+		const ids = (await mailboxDS.query({filter: {emailAccountId: this.identity().emailAccountId}} as any)).ids;
+		const list = (await mailboxDS.get(ids)).list;
+		return {drafts: list.find(m => m.role === "drafts"), sent: list.find(m => m.role === "sent")};
+	}
+
+	private async checkUploads(): Promise<boolean> {
+		if (this.uploads > 0) {
+			void Window.alert(t("Wait until the files are uploaded."));
+			return false;
+		}
+		return true;
+	}
+
+	/**
+	 * Save the message as a draft
+	 */
+	private async save() {
+		if (!await this.checkUploads()) {
+			return;
+		}
+		const {drafts} = await this.mailboxes();
+		if (!drafts) {
+			void Window.error(t("The account has no mailbox for drafts."));
+			return;
+		}
+		const state = this.state();
+		this.mask();
+		try {
+			const response = await client.jmap("Email/set", {create: {draft: draftProperties(this.draft(), drafts.id)}});
+			const error = response.notCreated?.draft;
+			if (error) {
+				void Window.error(error.description ?? error.type);
+				return;
+			}
+			await this.replaceDraft(response.created.draft.id);
+			this.savedState = state;
+			Notifier.notify({text: t("The draft is saved."), category: "status", variant: "success"});
+		} catch (e: any) {
+			void Window.error(e.description ?? e.message ?? e);
+		} finally {
+			this.unmask();
+		}
+	}
+
+	/**
+	 * Delete the previous draft, now that a new one is made
+	 */
+	private async replaceDraft(newId?: EntityID) {
+		const previous = this.draftId;
+		this.draftId = newId;
+		if (previous && previous != newId) {
+			try {
+				await client.jmap("Email/set", {destroy: [previous]});
+			} catch (e) {
+				// the previous draft stays, which loses nothing
+				console.error(e);
+			}
+		}
+		void emailDS.updateFromServer();
+	}
+
+	/**
+	 * Make the draft and send it, in one request
+	 */
+	private async send() {
+		if (!await this.checkUploads()) {
+			return;
+		}
+		const draft = this.draft();
+		if (!draft.to.length && !draft.cc.length && !draft.bcc.length) {
+			void Window.error(t("Add a recipient."));
+			return;
+		}
+		if (!draft.subject.trim() && !await Window.confirm(t("Send the message without a subject?"))) {
+			return;
+		}
+
+		const identity = this.identity();
+		const account = this.accounts[identity.emailAccountId];
+		const {drafts, sent} = await this.mailboxes();
+		const draftMailbox = drafts ?? sent;
+		if (!draftMailbox) {
+			void Window.error(t("The account has no mailbox for drafts or sent messages."));
+			return;
+		}
+		const copy = sentCopyMailbox(account, sent?.id, this.options.original?.mailboxId);
+
+		this.mask();
+		try {
+			// no await in between: both calls go in one request, so the submission can refer to the new draft
+			const [created, submitted] = await Promise.all([
+				client.jmap("Email/set", {create: {draft: draftProperties(draft, draftMailbox.id)}}),
+				client.jmap("EmailSubmission/set", submissionArguments(identity.id, draftMailbox.id, copy))
+			]);
+			const createError = created.notCreated?.draft;
+			if (createError) {
+				void Window.error(createError.description ?? createError.type);
+				return;
+			}
+			// the new draft replaces the previous one, also when sending failed: it has the latest changes
+			await this.replaceDraft(created.created.draft.id);
+			const sendError = submitted.notCreated?.send;
+			if (sendError) {
+				this.savedState = this.state();
+				void Window.error(sendError.description ?? sendError.type);
+				return;
+			}
+			this.draftId = undefined;
+			await this.markOriginal();
+			this.discard = true;
+			this.close();
+			Notifier.notify({text: t("The message is sent."), category: "status", variant: "success"});
+		} catch (e: any) {
+			void Window.error(e.description ?? e.message ?? e);
+		} finally {
+			this.unmask();
+		}
+	}
+
+	/**
+	 * Mark the message that this one answers or forwards
+	 */
+	private async markOriginal() {
+		const original = this.options.original;
+		if (!original) {
+			return;
+		}
+		try {
+			await client.jmap("Email/set", {update: {[original.emailId]: {["keywords/" + original.keyword]: true}}});
+		} catch (e) {
+			// only a keyword, the message is sent
+			console.error(e);
+		}
+	}
+}
