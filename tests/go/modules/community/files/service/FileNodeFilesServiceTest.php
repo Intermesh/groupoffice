@@ -154,4 +154,34 @@ class FileNodeFilesServiceTest extends FilesServiceTest
 			$this->assertNull(FileNode::findById((string) $id), 'node ' . $id . ' is gone');
 		}
 	}
+
+	/**
+	 * Listing files takes the same queries for one file as for many: the lock and version are columns of the node
+	 */
+	public function testListingFilesDoesNotQueryPerFile(): void
+	{
+		$queries = [];
+		foreach ([1, 10] as $count) {
+			$folderId = $this->folder();
+			self::actAs(self::$owner->id);
+			for ($i = 0; $i < $count; $i++) {
+				$file = FilesService::get()->add($folderId, 'x' . $i, 'list' . $i . '.txt');
+			}
+			FilesService::get()->lock($file->id, 'editor-1');
+			FilesService::get()->listFiles($folderId);
+
+			$before = self::queryCount();
+			$this->assertCount($count, FilesService::get()->listFiles($folderId));
+			$queries[$count] = self::queryCount() - $before;
+		}
+		$this->assertSame($queries[1], $queries[10]);
+	}
+
+	/**
+	 * The statements of this connection so far, the count itself included
+	 */
+	private static function queryCount(): int
+	{
+		return (int) go()->getDbConnection()->query("SHOW SESSION STATUS LIKE 'Questions'")->fetch(\PDO::FETCH_NUM)[1];
+	}
 }
