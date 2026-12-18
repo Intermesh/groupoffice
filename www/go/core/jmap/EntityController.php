@@ -794,7 +794,7 @@ abstract class EntityController extends Controller {
 	 *
 	 * The message of the type error has server paths, so it's only logged.
 	 */
-	private function invalidValueError(InvalidPropertyValue $e): SetError
+	protected function invalidValueError(InvalidPropertyValue $e): SetError
 	{
 		ErrorHandler::logException($e);
 		$error = new SetError("invalidProperties", go()->t("Invalid value"), [$e->property]);
