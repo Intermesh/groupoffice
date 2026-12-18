@@ -12,6 +12,7 @@ use go\core\fs\Blob;
 use go\core\model\User;
 use go\core\orm\Entity;
 use go\core\orm\EntityType;
+use go\core\template\LegacyTemplateParser;
 use go\core\util\DateTime;
 use go\core\util\Markdown;
 use GO\Files\Model\Folder;
@@ -929,6 +930,10 @@ class TemplateParser {
 	 *
 	 */
 	public function parse(string $str) {
+		if(isset($this->legacyTags)) {
+			// the old tags get placeholders first, so that their values can't be read as this syntax
+			[$str, $legacyValues] = $this->legacyTags->prepare($str, $this->models);
+		}
 		if($this->enableBlocks) {
 			// this will break divs
 			$str = preg_replace('/<[^>]+>\[else\]<\/[^>]+>/', '[else]', $str);
@@ -936,7 +941,8 @@ class TemplateParser {
 			$str = $this->parseBlocks($str);
 		}
 //		$str = preg_replace_callback('/\n?\\[assign\s+([a-z0-9A-Z-_]+)\s*=\s*(.*)(?<!\\\\)\\]\n?/', [$this, 'replaceAssign'], $str);
-		return preg_replace_callback('/{{[^:].*?}}/', [$this, 'replaceVar'], $str);
+		$str = preg_replace_callback('/{{[^:].*?}}/', [$this, 'replaceVar'], $str);
+		return isset($legacyValues) ? strtr($str, $legacyValues) : $str;
 	}
 
 
@@ -1317,6 +1323,26 @@ class TemplateParser {
 	public function addModel(string $name, $model): TemplateParser
 	{
 		$this->models[$name] = $model;
+
+		return $this;
+	}
+
+	private ?LegacyTemplateParser $legacyTags = null;
+
+	/**
+	 * Also fill the tags of the old template syntax, like {contact:first_name} and <gotpl if="...">, for templates
+	 * that were made with it
+	 *
+	 * A prefix uses the model added with {@see addModel()} by that name, like "contact", unless the given parser has
+	 * one. {user:...} is the current user, as in the old templates.
+	 *
+	 * @param LegacyTemplateParser|null $legacyTags With other models or values, or another encoder, like for a subject
+	 *   that isn't HTML
+	 * @return $this
+	 */
+	public function enableLegacyTags(?LegacyTemplateParser $legacyTags = null): TemplateParser
+	{
+		$this->legacyTags = $legacyTags ?? new LegacyTemplateParser();
 
 		return $this;
 	}
