@@ -3,12 +3,15 @@
 namespace go\modules\community\email\controller;
 
 use go\core\ErrorHandler;
+use go\core\exception\InvalidPropertyValue;
 use go\core\jmap\EntityController;
 use go\core\jmap\exception\InvalidArguments;
 use go\core\jmap\exception\StateMismatch;
 use go\core\jmap\SetError;
 use go\core\model\Acl;
+use go\core\jmap\Entity;
 use go\core\util\ArrayObject;
+use go\core\util\JSON;
 use go\modules\community\email\model;
 use go\modules\community\email\sync\AccountSync;
 use go\modules\community\email\sync\EmailIndex;
@@ -63,45 +66,23 @@ class Mailbox extends EntityController
 	}
 
 	/**
-	 * The properties that Mailbox/set takes on create: the writable properties of the model, except the ID, and "role",
-	 * which is only accepted as null. "emailAccountId" is a GroupOffice extension: the account of a mailbox without a
-	 * parent.
-	 *
-	 * Mailbox/set doesn't save the entity with setValues(), but changes the IMAP server (see {@see MailboxWriter}).
-	 *
-	 * @return string[]
-	 */
-	private static function createProperties(): array
-	{
-		return [...array_diff(model\Mailbox::getWritableProperties(), ['id']), 'role'];
-	}
-
-	/**
-	 * The properties that Mailbox/set can change: a mailbox stays in its account
-	 *
-	 * @return string[]
-	 */
-	private static function updateProperties(): array
-	{
-		return array_diff(model\Mailbox::getWritableProperties(), ['id', 'emailAccountId']);
-	}
-
-	/**
-	 * The server-set properties of a created mailbox
-	 */
-	private const CREATED_PROPERTIES = ['id', 'role', 'sortOrder', 'totalEmails', 'unreadEmails', 'totalThreads', 'unreadThreads', 'myRights'];
-
-	/**
 	 * Handles Mailbox/set
 	 *
-	 * Creates, renames, moves, (un)subscribes and deletes mailboxes on the IMAP server, then in the index, see
-	 * {@see MailboxWriter}. A mailbox with a role (inbox, trash, ...) can't be renamed, moved or deleted, and a new
-	 * mailbox gets no role. A parent may be a mailbox created earlier in the same call ("#clientId"). The argument
-	 * onDestroyRemoveEmails is supported.
+	 * Works like {@see EntityController::defaultSet()}: the client's values are set with setValues() or a JSON patch,
+	 * so the model decides what a client may set, and canCreate(), canUpdate() and canDestroy() check the permission.
+	 * It differs in two ways:
 	 *
-	 * Like {@see Email::set()} it doesn't hold a lock during the IMAP commands; the states are taken around the change
-	 * log ({@see EmailIndex::flushWithStates()}).
+	 * - A mailbox isn't saved, but created, renamed, moved, (un)subscribed or deleted on the IMAP server, and then in the
+	 *   index, by {@see MailboxWriter}.
+	 * - Like {@see Email::set()} it doesn't hold a lock during the IMAP commands; the states are taken around the change
+	 *   log ({@see EmailIndex::flushWithStates()}).
 	 *
+	 * A mailbox with a role (inbox, trash, ...) can't be renamed, moved or deleted, and a new mailbox gets no role. A
+	 * parent may be a mailbox created earlier in the same call ("#clientId"). The argument onDestroyRemoveEmails is
+	 * supported.
+	 *
+	 * @apiPermission "Use account" on the e-mail account of the mailbox, checked in canCreate(), canUpdate() and
+	 *   canDestroy(); without read permission a mailbox or account is unknown.
 	 * @throws InvalidArguments
 	 * @throws StateMismatch
 	 * @see https://www.rfc-editor.org/rfc/rfc8621.html#section-2.5
@@ -141,103 +122,118 @@ class Mailbox extends EntityController
 
 		foreach ($p['create'] as $clientId => $properties) {
 			$properties = (array) $properties;
-			$invalid = array_values(array_diff(array_keys($properties), self::createProperties()));
-			if (isset($properties['role'])) {
-				$invalid[] = 'role';
-			}
-			if ($invalid) {
-				$result['notCreated'][$clientId] = new SetError('invalidProperties', "These properties can't be set", $invalid);
-				continue;
-			}
-			if (!is_string($properties['name'] ?? null) || (isset($properties['isSubscribed']) && !is_bool($properties['isSubscribed']))) {
-				$result['notCreated'][$clientId] = new SetError('invalidProperties', "A name is required", ['name']);
-				continue;
-			}
-
-			$parent = null;
 			if (isset($properties['parentId'])) {
-				$parent = $this->findWritableMailbox($this->resolveId((string) $properties['parentId'], $createdIds), $error);
-				if (!$parent) {
-					$result['notCreated'][$clientId] = $error->type === 'notFound' ? new SetError('invalidProperties', "Unknown parent", ['parentId']) : $error;
-					continue;
-				}
-				$accountId = (int) $parent->emailAccountId;
-			} else {
-				$account = model\EmailAccount::findById((string) ($properties['emailAccountId'] ?? ''));
-				if (!$account || !$account->hasPermissionLevel(Acl::LEVEL_READ)) {
-					$result['notCreated'][$clientId] = new SetError('invalidProperties', "An emailAccountId or parentId is required", ['emailAccountId']);
-					continue;
-				}
-				if (!$account->hasPermissionLevel(model\EmailAccount::LEVEL_USE)) {
-					$result['notCreated'][$clientId] = new SetError('forbidden', go()->t("Permission denied"));
-					continue;
-				}
-				$accountId = (int) $account->id;
+				$properties['parentId'] = $this->resolveId((string) $properties['parentId'], $createdIds);
+			}
+			try {
+				/** @var model\Mailbox $mailbox */
+				$mailbox = $this->create($properties);
+			} catch (InvalidPropertyValue $e) {
+				$result['notCreated'][$clientId] = $this->invalidValueError($e);
+				continue;
+			} catch (\InvalidArgumentException $e) {
+				$result['notCreated'][$clientId] = new SetError('invalidProperties', $e->getMessage());
+				continue;
 			}
 
-			$id = $run($accountId, fn(MailboxWriter $writer) => $writer->create(
-				$properties['name'],
-				isset($parent) ? $writer->findRow((int) $parent->id) : null,
-				$properties['isSubscribed'] ?? true
+			$parent = $this->findParent($mailbox, $error);
+			if ($error) {
+				$result['notCreated'][$clientId] = $error;
+				continue;
+			}
+			if (!$this->canCreate($mailbox)) {
+				$result['notCreated'][$clientId] = new SetError('forbidden', go()->t("Permission denied"));
+				continue;
+			}
+
+			$id = $run((int) $mailbox->emailAccountId, fn(MailboxWriter $writer) => $writer->create(
+				$mailbox->name,
+				$parent ? $writer->findRow((int) $parent->id) : null,
+				$mailbox->isSubscribed
 			));
 			if ($id instanceof SetError) {
 				$result['notCreated'][$clientId] = $id;
 				continue;
 			}
 			$createdIds[$clientId] = $id;
-			$result['created'][$clientId] = model\Mailbox::findById($id)->toArray(self::CREATED_PROPERTIES);
+
+			// the server-set properties, as in defaultSet()
+			$diff = (new ArrayObject(model\Mailbox::findById($id)->toArray()))->diff($properties);
+			$diff['id'] = (string) $id;
+			$result['created'][$clientId] = $diff;
 		}
 
-		foreach ($p['update'] as $id => $patch) {
-			$patch = (array) $patch;
-			$mailbox = $this->findWritableMailbox((string) $id, $error);
+		foreach ($p['update'] as $id => $properties) {
+			$id = (string) $id;
+			$properties = (array) $properties;
+			$mailbox = $this->getEntity($id);
 			if (!$mailbox) {
-				$result['notUpdated'][$id] = $error;
+				$result['notUpdated'][$id] = new SetError('notFound', go()->t("Item not found"));
 				continue;
 			}
-			$invalid = array_values(array_diff(array_keys($patch), self::updateProperties()));
-			if ((isset($patch['name']) && !is_string($patch['name'])) || (isset($patch['isSubscribed']) && !is_bool($patch['isSubscribed']))) {
-				$invalid[] = isset($patch['name']) && !is_string($patch['name']) ? 'name' : 'isSubscribed';
+			if (isset($properties['parentId'])) {
+				$properties['parentId'] = $this->resolveId((string) $properties['parentId'], $createdIds);
 			}
-			if ($invalid) {
-				$result['notUpdated'][$id] = new SetError('invalidProperties', "These properties can't be changed", $invalid);
+
+			$clientProps = JSON::patch($mailbox->toArray(), $properties);
+			try {
+				/** @var model\Mailbox $mailbox */
+				$mailbox = JSON::patch($mailbox, $properties);
+			} catch (InvalidPropertyValue $e) {
+				$result['notUpdated'][$id] = $this->invalidValueError($e);
+				continue;
+			} catch (\InvalidArgumentException $e) {
+				$result['notUpdated'][$id] = new SetError('invalidProperties', $e->getMessage());
 				continue;
 			}
-			$moves = array_key_exists('parentId', $patch) && (string) $patch['parentId'] !== (string) $mailbox->parentId;
-			$renames = isset($patch['name']) && $patch['name'] !== $mailbox->name;
+
+			if (!$this->canUpdate($mailbox)) {
+				$result['notUpdated'][$id] = new SetError('forbidden', go()->t("Permission denied"));
+				continue;
+			}
+			if ($mailbox->isModified('emailAccountId')) {
+				$result['notUpdated'][$id] = new SetError('invalidProperties', "A mailbox can't be moved to another account", ['emailAccountId']);
+				continue;
+			}
+			$moves = $mailbox->isModified('parentId');
+			$renames = $mailbox->isModified('name');
 			if (($moves || $renames) && $mailbox->getRole() !== null) {
 				$result['notUpdated'][$id] = new SetError('forbidden', "A mailbox with a role can't be renamed or moved");
 				continue;
 			}
-
-			$parent = false;
-			if ($moves && isset($patch['parentId'])) {
-				$parent = $this->findWritableMailbox($this->resolveId((string) $patch['parentId'], $createdIds), $error);
-				if (!$parent || $parent->emailAccountId != $mailbox->emailAccountId) {
-					$result['notUpdated'][$id] = new SetError('invalidProperties', "Unknown parent", ['parentId']);
-					continue;
-				}
-			} else if ($moves) {
-				$parent = null;
+			$error = null;
+			$parent = $moves ? $this->findParent($mailbox, $error) : false;
+			if ($moves && $error) {
+				$result['notUpdated'][$id] = $error;
+				continue;
 			}
 
 			$error = $run((int) $mailbox->emailAccountId, fn(MailboxWriter $writer) => $writer->update(
 				$writer->findRow((int) $mailbox->id),
-				$renames ? $patch['name'] : null,
+				$renames ? $mailbox->name : null,
 				$parent instanceof model\Mailbox ? $writer->findRow((int) $parent->id) : $parent,
-				$patch['isSubscribed'] ?? null
+				$mailbox->isModified('isSubscribed') ? $mailbox->isSubscribed : null
 			));
 			if ($error) {
 				$result['notUpdated'][$id] = $error;
-			} else {
-				$result['updated'][$id] = null;
+				continue;
 			}
+
+			// the properties that changed otherwise than the client asked, as in defaultSet()
+			$entityProps = new ArrayObject(model\Mailbox::findById($id)->toArray());
+			$diff = $entityProps->diff($clientProps);
+			$result['updated'][$id] = empty($diff) ? null : $diff;
 		}
 
 		foreach ($p['destroy'] as $id) {
-			$mailbox = $this->findWritableMailbox((string) $id, $error);
+			$id = (string) $id;
+			$mailbox = $this->getEntity($id);
 			if (!$mailbox) {
-				$result['notDestroyed'][$id] = $error;
+				$result['notDestroyed'][$id] = new SetError('notFound', go()->t("Item not found"));
+				continue;
+			}
+			if (!$this->canDestroy($mailbox)) {
+				$result['notDestroyed'][$id] = new SetError('forbidden', go()->t("Permission denied"));
 				continue;
 			}
 			if ($mailbox->getRole() !== null) {
@@ -251,7 +247,7 @@ class Mailbox extends EntityController
 			if ($error) {
 				$result['notDestroyed'][$id] = $error;
 			} else {
-				$result['destroyed'][] = (string) $id;
+				$result['destroyed'][] = $id;
 			}
 		}
 
@@ -267,6 +263,72 @@ class Mailbox extends EntityController
 	}
 
 	/**
+	 * A new mailbox is subscribed unless the client says otherwise
+	 */
+	protected function create(array $properties): Entity
+	{
+		$mailbox = new model\Mailbox();
+		$mailbox->isSubscribed = true;
+		$mailbox->setValues($properties);
+		return $mailbox;
+	}
+
+	/**
+	 * Changing mailboxes needs "Use account" on the e-mail account
+	 *
+	 * For a new mailbox the account is set from its parent first, by {@see findParent()}.
+	 */
+	protected function canCreate(Entity $entity): bool
+	{
+		return $entity->hasPermissionLevel(model\EmailAccount::LEVEL_USE);
+	}
+
+	protected function canUpdate(Entity $entity): bool
+	{
+		return $entity->hasPermissionLevel(model\EmailAccount::LEVEL_USE);
+	}
+
+	protected function canDestroy(Entity $entity): bool
+	{
+		return $entity->hasPermissionLevel(model\EmailAccount::LEVEL_USE);
+	}
+
+	/**
+	 * The parent of a new or moved mailbox, and for a new one its account
+	 *
+	 * The parent must be readable and in the same account; a new mailbox gets the account of its parent, so the
+	 * permission is checked on the account the mailbox is created in. A mailbox without a parent needs an account that
+	 * the user can read.
+	 *
+	 * @param SetError|null $error invalidProperties when the parent or account is unknown or in another account
+	 * @return model\Mailbox|null Null for the root
+	 */
+	private function findParent(model\Mailbox $mailbox, ?SetError &$error): ?model\Mailbox
+	{
+		$error = null;
+		if (!isset($mailbox->parentId)) {
+			$account = isset($mailbox->emailAccountId) ? model\EmailAccount::findById($mailbox->emailAccountId) : null;
+			if (!$account || !$account->hasPermissionLevel(Acl::LEVEL_READ)) {
+				$error = new SetError('invalidProperties', "An emailAccountId or parentId is required", ['emailAccountId']);
+			}
+			return null;
+		}
+
+		$parent = ctype_digit((string) $mailbox->parentId) ? $this->getEntity($mailbox->parentId) : null;
+		if (!$parent || ($mailbox->isNew() && isset($mailbox->emailAccountId) && $mailbox->emailAccountId != $parent->emailAccountId)
+			|| (!$mailbox->isNew() && $parent->emailAccountId != $mailbox->emailAccountId)) {
+			$error = new SetError('invalidProperties', "Unknown parent", ['parentId']);
+			return null;
+		}
+		if (!$parent->hasPermissionLevel(model\EmailAccount::LEVEL_USE)) {
+			$error = new SetError('forbidden', go()->t("Permission denied"));
+			return null;
+		}
+		$mailbox->emailAccountId = $parent->emailAccountId;
+		return $parent;
+	}
+
+	/**
 	 * A mailbox ID, or the ID of a mailbox created earlier in the same call for "#clientId"
 	 *
 	 * @param array<string, int> $createdIds
@@ -274,26 +336,6 @@ class Mailbox extends EntityController
 	private function resolveId(string $id, array $createdIds): string
 	{
 		return str_starts_with($id, '#') ? (string) ($createdIds[substr($id, 1)] ?? '') : $id;
-	}
-
-	/**
-	 * Find a mailbox that the user may change
-	 *
-	 * @param SetError|null $error "notFound" without read permission, so it doesn't tell that the mailbox exists,
-	 *   "forbidden" below "Use account"
-	 */
-	private function findWritableMailbox(string $id, ?SetError &$error): ?model\Mailbox
-	{
-		$mailbox = ctype_digit($id) ? model\Mailbox::findById($id) : null;
-		if (!$mailbox || !$mailbox->hasPermissionLevel(Acl::LEVEL_READ)) {
-			$error = new SetError('notFound');
-			return null;
-		}
-		if (!$mailbox->hasPermissionLevel(model\EmailAccount::LEVEL_USE)) {
-			$error = new SetError('forbidden', go()->t("Permission denied"));
-			return null;
-		}
-		return $mailbox;
 	}
 
 	/**

@@ -152,7 +152,8 @@ class MailboxWriterTest extends TestCase
 		$state = Mailbox::getState();
 		$result = $this->set(['create' => [
 			'clients' => ['name' => 'Clients', 'parentId' => (string) $this->mailboxes['Projects']],
-			'top' => ['name' => "Caf\u{e9}", 'emailAccountId' => (string) $this->account->id],
+			// the server sets the role and the counts, so they're ignored, as read-only properties of other entities
+			'top' => ['name' => "Caf\u{e9}", 'emailAccountId' => (string) $this->account->id, 'role' => 'trash', 'totalEmails' => 5],
 			'sub' => ['name' => 'Sub', 'parentId' => '#clients'],
 		]]);
 		$this->assertReplayComplete();
@@ -170,6 +171,9 @@ class MailboxWriterTest extends TestCase
 
 		$this->assertSame("Caf\u{e9}", $this->row((int) $result['created']['top']['id'])['imapName']);
 		$this->assertNull($this->row((int) $result['created']['top']['id'])['parentId']);
+		$this->assertNull($this->row((int) $result['created']['top']['id'])['role']);
+		$this->assertNull($result['created']['top']['role']);
+		$this->assertSame(0, $result['created']['top']['totalEmails']);
 
 		$sub = $this->row((int) $result['created']['sub']['id']);
 		$this->assertSame('Projects/Clients/Sub', $sub['imapName']);
@@ -275,13 +279,16 @@ class MailboxWriterTest extends TestCase
 			'empty name' => [['create' => ['c' => ['name' => ' ', 'parentId' => 'Projects']]], 'notCreated', 'c', 'invalidProperties'],
 			'no name' => [['create' => ['c' => ['parentId' => 'Projects']]], 'notCreated', 'c', 'invalidProperties'],
 			'existing name' => [['create' => ['c' => ['name' => 'Projects', 'emailAccountId' => 'account']]], 'notCreated', 'c', 'invalidProperties'],
-			'role' => [['create' => ['c' => ['name' => 'Bin', 'role' => 'trash', 'emailAccountId' => 'account']]], 'notCreated', 'c', 'invalidProperties'],
-			'server-set property' => [['create' => ['c' => ['name' => 'X', 'totalEmails' => 5, 'emailAccountId' => 'account']]], 'notCreated', 'c', 'invalidProperties'],
+			'unknown property' => [['create' => ['c' => ['name' => 'X', 'color' => 'red', 'emailAccountId' => 'account']]], 'notCreated', 'c', 'invalidProperties'],
+			'invalid name' => [['create' => ['c' => ['name' => ['X'], 'emailAccountId' => 'account']]], 'notCreated', 'c', 'invalidProperties'],
+			'unknown account' => [['create' => ['c' => ['name' => 'X', 'emailAccountId' => '999999']]], 'notCreated', 'c', 'invalidProperties'],
 			'no account' => [['create' => ['c' => ['name' => 'X']]], 'notCreated', 'c', 'invalidProperties'],
 			'unknown parent' => [['create' => ['c' => ['name' => 'X', 'parentId' => '#missing']]], 'notCreated', 'c', 'invalidProperties'],
 			'rename a role' => [['update' => ['INBOX' => ['name' => 'In']]], 'notUpdated', 'INBOX', 'forbidden'],
 			'move into itself' => [['update' => ['Projects' => ['parentId' => 'Projects/2026']]], 'notUpdated', 'Projects', 'invalidProperties'],
-			'change sortOrder' => [['update' => ['Projects' => ['sortOrder' => 1]]], 'notUpdated', 'Projects', 'invalidProperties'],
+			// the permission is checked on the new account, as in defaultSet()
+			'other account' => [['update' => ['Projects' => ['emailAccountId' => '999999']]], 'notUpdated', 'Projects', 'forbidden'],
+			'unknown property' => [['update' => ['Projects' => ['color' => 'red']]], 'notUpdated', 'Projects', 'invalidProperties'],
 			'rename to existing' => [['update' => ['Projects/2026' => ['name' => '2026', 'parentId' => null]]], 'notUpdated', 'Projects/2026', 'invalidProperties'],
 		];
 	}
@@ -336,6 +343,37 @@ class MailboxWriterTest extends TestCase
 		$this->actAs('admin');
 		$this->assertSame('Projects', $this->row($this->mailboxes['Projects'])['imapName']);
 		$this->assertNotSame([], $this->row($this->mailboxes['Projects/2026']));
+	}
+
+	/**
+	 * A new mailbox is created in the account of its parent, so the permission is checked there: an emailAccountId of
+	 * another account, where the user may change mailboxes, doesn't help. Nothing connects.
+	 */
+	public function testParentInAnotherAccount(): void
+	{
+		$this->actAs('admin');
+		$other = new \go\modules\community\email\model\EmailAccount();
+		$other->setValues([
+			'userId' => self::$users['reader']->id, 'host' => '127.0.0.1', 'port' => 1, 'username' => 'reader', 'password' => 'imap-secret',
+			'acl' => [self::$users['reader']->getPersonalGroup()->id => \go\modules\community\email\model\EmailAccount::LEVEL_USE],
+		]);
+		$this->assertTrue($other->save(), $other->getValidationErrorsAsString());
+
+		try {
+			// "reader" may only read the account of "Projects"
+			$this->actAs('reader');
+			$projects = (string) $this->mailboxes['Projects'];
+			$result = $this->set(['create' => [
+				'other' => ['name' => 'X', 'parentId' => $projects, 'emailAccountId' => (string) $other->id],
+				'parent' => ['name' => 'Y', 'parentId' => $projects],
+			]]);
+			$this->assertSetError($result, 'notCreated', 'other', 'invalidProperties');
+			$this->assertSetError($result, 'notCreated', 'parent', 'forbidden');
+			$this->assertNull((new Query())->selectSingleValue('id')->from('email_mailbox')->where('name', 'IN', ['X', 'Y'])->single());
+		} finally {
+			$this->actAs('admin');
+			\go\modules\community\email\model\EmailAccount::delete(['id' => $other->id]);
+		}
 	}
 
 	/**
