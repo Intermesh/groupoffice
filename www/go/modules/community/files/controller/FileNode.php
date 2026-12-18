@@ -62,10 +62,21 @@ class FileNode extends EntityController
 		$this->removeChildren = !empty($params['onDestroyRemoveChildren']);
 		unset($params['onDestroyRemoveChildren']);
 		try {
-			return $this->defaultSet($params);
+			$result = $this->defaultSet($params);
 		} finally {
 			$this->removeChildren = false;
 		}
+
+		// content that doesn't fit gets the error of RFC 8620
+		foreach (['notCreated', 'notUpdated'] as $key) {
+			foreach ($result[$key] ?? [] as $error) {
+				if (isset($error->validationErrors[model\FileNode::QUOTA_ERROR])) {
+					$error->type = 'overQuota';
+					$error->description = $error->validationErrors[model\FileNode::QUOTA_ERROR]['description'] ?? null;
+				}
+			}
+		}
+		return $result;
 	}
 
 	/**

@@ -14,6 +14,7 @@ use go\core\orm\Query;
 use go\core\util\DateTime;
 use go\modules\community\files\service\FileLock;
 use go\modules\community\files\service\FileLocked;
+use go\modules\community\files\service\QuotaExceeded;
 use Normalizer;
 
 /**
@@ -144,6 +145,11 @@ class FileNode extends AclOwnerEntity
 	 * The ACL before the save, to copy the new one to the subtree
 	 */
 	private ?int $oldAclId = null;
+
+	/**
+	 * The validation error of content that doesn't fit in the quota. The controller reports it as "overQuota".
+	 */
+	const QUOTA_ERROR = 'quota';
 
 	protected static function defineMapping(): Mapping
 	{
@@ -656,6 +662,81 @@ class FileNode extends AclOwnerEntity
 		}
 	}
 
+	/**
+	 * The disk space that a user uses, in bytes: the files and their versions in the folders that count for the user's
+	 * quota. Content that's stored once counts for every user who has it, so the quota stays predictable.
+	 */
+	public static function usage(int $userId): int
+	{
+		$files = go()->getDbConnection()->selectSingleValue('COALESCE(SUM(size), 0)')->from('files_node')
+			->where('quotaUserId', '=', $userId)->andWhere('type', '=', self::TYPE_FILE)->single();
+		$versions = go()->getDbConnection()->selectSingleValue('COALESCE(SUM(v.size), 0)')->from('files_version', 'v')
+			->join('files_node', 'n', 'n.id = v.nodeId')
+			->where('n.quotaUserId', '=', $userId)->single();
+		return (int) $files + (int) $versions;
+	}
+
+	/**
+	 * Whether there's room for more bytes: in the quota of the user, and in the storage of the installation when the
+	 * config sets a quota for it
+	 *
+	 * @param int|null $userId The user whose quota counts, null for none
+	 */
+	public static function hasRoomFor(?int $userId, int $bytes): bool
+	{
+		if ($bytes <= 0) {
+			return true;
+		}
+		if ((int) (go()->getConfig()['quota'] ?? 0) > 0 && go()->getStorageFreeSpace() < $bytes) {
+			return false;
+		}
+		if ($userId === null) {
+			return true;
+		}
+		$diskQuota = go()->getDbConnection()->selectSingleValue('disk_quota')->from('core_user')
+			->where('id', '=', $userId)->single();
+		// disk_quota is in MB, as in the old module
+		return empty($diskQuota) || static::usage($userId) + $bytes <= $diskQuota * 1024 * 1024;
+	}
+
+	/**
+	 * The bytes that this save adds to the usage of the quota user
+	 */
+	private function addedBytes(): int
+	{
+		if (!$this->isNew() && $this->isModified(['quotaUserId'])) {
+			// the node and everything in it now counts for another user
+			$files = (new Query())->selectSingleValue('COALESCE(SUM(n.size), 0)')->from('files_node', 'n')
+				->join('files_node_tree', 't', 't.nodeId = n.id')
+				->where('t.ancestorId', '=', $this->id)->andWhere('n.type', '=', self::TYPE_FILE)->single();
+			$versions = (new Query())->selectSingleValue('COALESCE(SUM(v.size), 0)')->from('files_version', 'v')
+				->join('files_node_tree', 't', 't.nodeId = v.nodeId')
+				->where('t.ancestorId', '=', $this->id)->single();
+			return (int) $files + (int) $versions;
+		}
+
+		if ($this->isDirectory() || (!$this->isNew() && !$this->isModified(['blobId']))) {
+			return 0;
+		}
+		if ($this->isNew()) {
+			return $this->size;
+		}
+		// the old content stays as a version, unless no versions are kept
+		return static::maxVersions() === 0 ? $this->size - (int) $this->getOldValue('size') : $this->size;
+	}
+
+	/**
+	 * Checked in the save before the old content becomes a version, which usage() would count already
+	 */
+	private function checkQuota(): bool
+	{
+		if (!static::hasRoomFor($this->quotaUserId, $this->addedBytes())) {
+			$this->setValidationError(self::QUOTA_ERROR, \go\core\validate\ErrorCode::FORBIDDEN, (new QuotaExceeded())->getMessage());
+			return false;
+		}
+		return true;
+	}
+
 	protected function internalValidate()
 	{
 		$this->validateName();
@@ -749,6 +830,14 @@ class FileNode extends AclOwnerEntity
 
 		$this->oldAclId = $this->isNew() ? null : $this->getOldValue('aclId');
 
+		$oldQuotaUserId = $this->isNew() ? null : $this->getOldValue('quotaUserId');
+		if ($this->parentId !== null && ($this->isNew() || $this->isModified(['parentId'])) && !$this->isModified(['quotaUserId'])) {
+			// the files in a home folder count for the quota of its owner, also in its subfolders
+			$parentQuotaUserId = go()->getDbConnection()->selectSingleValue('quotaUserId')->from('files_node')
+				->where('id', '=', $this->parentId)->single();
+			$this->quotaUserId = $parentQuotaUserId === null ? null : (int) $parentQuotaUserId;
+		}
+
 		if (!$this->hasOwnAcl) {
 			// files and inheriting folders have the ACL of their parent
 			if ($this->isNew() || $this->isModified(['parentId', 'hasOwnAcl'])) {
@@ -779,6 +868,10 @@ class FileNode extends AclOwnerEntity
 			$this->takeContentFromBlob();
 		}
 
+		if (!$this->checkQuota()) {
+			return false;
+		}
+
 		// before the node gets the new content, while the old one is still the node's to reference
 		if (isset($oldContent)) {
 			$this->keepVersion($oldContent);
@@ -800,6 +893,12 @@ class FileNode extends AclOwnerEntity
 			$this->copyAclToSubtree($this->oldAclId);
 		}
 
+		if (!$this->isNew() && $oldQuotaUserId !== $this->quotaUserId) {
+			go()->getDbConnection()->update('files_node', ['quotaUserId' => $this->quotaUserId],
+				(new Query())->where('id', 'IN', (new Query())->selectSingleValue('nodeId')->from('files_node_tree')
+					->where('ancestorId', '=', $this->id)->andWhere('depth', '>', 0)))->execute();
+		}
+
 		return true;
 	}
 
@@ -815,6 +914,7 @@ class FileNode extends AclOwnerEntity
 	 * @param string|null $lockId The ID of the lock that another user holds, for an editor that shares it
 	 * @return bool False when the content isn't $ifMatch anymore
 	 * @throws FileLocked When another user holds the lock and $lockId isn't its ID
+	 * @throws QuotaExceeded
 	 * @throws SaveException
 	 */
 	public function replaceContent(string $blobId, ?string $mediaType = null, ?string $ifMatch = null, ?string $lockId = null): bool
@@ -842,6 +942,9 @@ class FileNode extends AclOwnerEntity
 				$this->mediaType = $mediaType;
 			}
 			if (!$this->save()) {
+				if ($this->getValidationError(self::QUOTA_ERROR)) {
+					throw new QuotaExceeded();
+				}
 				throw new SaveException($this);
 			}
 			$db->commit();

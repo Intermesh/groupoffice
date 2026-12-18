@@ -9,6 +9,7 @@ use go\core\http\Response;
 use go\core\util\DateTime;
 use go\modules\community\files\model\FileNode;
 use go\modules\community\files\service\FileLocked;
+use go\modules\community\files\service\QuotaExceeded;
 
 /**
  * Reads and writes the content of a file through HTTP, at api/download.php?blob=community/files/node/{id}
@@ -19,7 +20,8 @@ use go\modules\community\files\service\FileLocked;
  * PATCH isn't supported, as the capability lists no patch types.
  *
  * A file the user can't read is "not found", so the response doesn't tell whether it exists. Writing needs
- * mayModifyContent, and gets 423 Locked while another user holds a lock on the file.
+ * mayModifyContent, and gets 423 Locked while another user holds a lock on the file, or 507 when the content doesn't fit
+ * in the quota.
  *
  * @link https://datatracker.ietf.org/doc/draft-ietf-jmap-filenode/
  */
@@ -185,6 +187,9 @@ class NodeContent
 		} catch (FileLocked) {
 			// WebDAV's status; JMAP FileNode doesn't lock
 			self::status(423);
+			return;
+		} catch (QuotaExceeded) {
+			self::status(507);
 			return;
 		}
 		if (!$replaced) {
