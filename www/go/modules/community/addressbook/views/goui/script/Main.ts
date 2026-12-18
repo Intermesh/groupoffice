@@ -6,7 +6,7 @@ import {
 	comp,
 	Component,
 	EntityID,
-	h3,
+	h4,
 	hr,
 	menu,
 	mstbar,
@@ -231,7 +231,7 @@ export class Main extends MainThreeColumnPanel {
 						}
 					}
 				}),
-				h3(t("Address books")),
+				h4(t("Address books")),
 				'->',
 				searchbtn({
 					listeners: {
