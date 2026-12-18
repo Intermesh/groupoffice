@@ -46,7 +46,9 @@ GO.email.UnknownRecipientsDialog = Ext.extend(go.Window, {
 					if(tld == "UK") {
 						tld = "GB";
 					}
-					if(t("countries")[tld])
+					// country codes that are used as generic domains, like .io and .co. Google treats these as generic too.
+					const generic = ["AD", "AI", "AS", "BZ", "CC", "CD", "CO", "DJ", "FM", "IO", "LA", "ME", "MS", "NU", "SC", "SR", "SU", "TK", "TV", "WS"];
+					if(t("countries")[tld] && !generic.includes(tld))
 					{
 						record.data.country=tld;
 					}
