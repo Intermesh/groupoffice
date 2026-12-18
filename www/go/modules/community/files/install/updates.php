@@ -68,3 +68,16 @@ $updates['202612181100'][] = "CREATE TABLE `files_version` (
 
 // Locks of files: a user's own lock, or the lock that editors share by its ID
 $updates['202612181200'][] = "ALTER TABLE `files_node` ADD `lockId` varchar(192) DEFAULT NULL AFTER `modifiedBy`, ADD `lockedBy` int(11) DEFAULT NULL AFTER `lockId`, ADD `lockExpiresAt` datetime DEFAULT NULL AFTER `lockedBy`, ADD CONSTRAINT `files_node_locked_by` FOREIGN KEY (`lockedBy`) REFERENCES `core_user` (`id`) ON DELETE SET NULL";
+
+// Where nodes in the trash came from. originalParentId has no foreign key: the folder may be gone when it's restored.
+$updates['202612181300'][] = "CREATE TABLE `files_trash` (
+  `nodeId` int(11) NOT NULL,
+  `originalParentId` int(11) DEFAULT NULL,
+  `originalName` varchar(255) COLLATE utf8mb4_bin NOT NULL,
+  `originalPath` text DEFAULT NULL,
+  `deletedBy` int(11) DEFAULT NULL,
+  `deletedAt` datetime NOT NULL,
+  PRIMARY KEY (`nodeId`),
+  CONSTRAINT `files_trash_node` FOREIGN KEY (`nodeId`) REFERENCES `files_node` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `files_trash_deleted_by` FOREIGN KEY (`deletedBy`) REFERENCES `core_user` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci";

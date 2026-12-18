@@ -5,9 +5,10 @@ namespace go\modules\community\files\controller;
 use go\core\jmap\Entity;
 use go\core\jmap\EntityController;
 use go\core\jmap\SetError;
-use go\core\orm\Query;
 use go\core\util\ArrayObject;
+use go\modules\community\files\jmap\AlreadyExists;
 use go\modules\community\files\model;
+use go\modules\community\files\service\FileExists;
 use go\modules\community\files\service\FileLocked;
 
 
@@ -80,6 +81,41 @@ class FileNode extends EntityController
 	}
 
 	/**
+	 * Move nodes from the trash back to where they came from, as GroupOffice extension of JMAP FileNode
+	 *
+	 * Takes "ids", the nodes in the trash, and returns "restored" with their IDs and "notRestored" with a SetError by ID:
+	 * "notFound", "forbidden", or "alreadyExists" with "existingId" when the folder has a node with the name already.
+	 *
+	 * @apiParam string[] ids Required. IDs of nodes in the trash
+	 * @apiResponse {restored: string[], notRestored: object|null} The IDs that were restored, and a SetError by ID for the others
+	 * @apiPermission Checked in FileNode::restore(): read permission on the node, and permission to add to the folder it goes back to
+	 */
+	public function restore(array $params): ArrayObject
+	{
+		$result = new ArrayObject(['restored' => [], 'notRestored' => null]);
+		foreach ($params['ids'] ?? [] as $id) {
+			$id = (string) $id;
+			/** @var model\FileNode|null $node */
+			$node = $this->getEntity($id);
+			if (!$node || !$node->findTrashRecord()) {
+				$result['notRestored'][$id] = new SetError('notFound', go()->t("Item not found"));
+				continue;
+			}
+			try {
+				$node->restore();
+				$result['restored'][] = $id;
+			} catch (FileExists $e) {
+				$result['notRestored'][$id] = new AlreadyExists($e->getMessage(), $node->findSibling($node->name));
+			} catch (\go\core\exception\Forbidden) {
+				$result['notRestored'][$id] = new SetError('forbidden', go()->t("Permission denied"));
+			} catch (FileLocked $e) {
+				$result['notRestored'][$id] = new SetError('forbidden', $e->getMessage());
+			}
+		}
+		return $result;
+	}
+
+	/**
 	 * Handles FileNode/changes
 	 */
 	public function changes(array $params): ArrayObject
@@ -105,6 +141,11 @@ class FileNode extends EntityController
 
 		if (!parent::canUpdate($entity)) {
 			return false;
+		}
+
+		if ($entity->isModified(['parentId']) && $entity->parentId !== null && (string) $entity->parentId === model\FileNode::findTrashId()) {
+			// moving to the trash is deleting: nobody adds to the trash folder itself
+			return $entity->mayMoveToTrash();
 		}
 
 		if ($entity->isModified(['parentId'])) {
@@ -140,7 +181,7 @@ class FileNode extends EntityController
 				continue;
 			}
 
-			if ($node->hasChildren() && !$this->subtreeMayBeDestroyed($node)) {
+			if ($node->hasChildren() && !$node->subtreeMayBeDeleted()) {
 				$result['notDestroyed'][$id] = new SetError('forbidden', go()->t("Permission denied"));
 				continue;
 			}
@@ -165,35 +206,5 @@ class FileNode extends EntityController
 			->where('parentId', '=', $node->id)
 			->andWhere('id', 'NOT IN', array_map('intval', $destroy))
 			->single();
-	}
-
-	/**
-	 * No protected folder in the subtree, and delete permission on every ACL in it
-	 */
-	private function subtreeMayBeDestroyed(model\FileNode $node): bool
-	{
-		$subtree = (new Query())->from('files_node', 'n')
-			->join('files_node_tree', 't', 't.nodeId = n.id AND t.depth > 0')
-			->where('t.ancestorId', '=', $node->id);
-
-		$protected = (clone $subtree)->selectSingleValue('n.id')
-			->andWhere('(n.role IS NOT NULL OR n.entityTypeId IS NOT NULL)')
-			->single();
-		if ($protected) {
-			return false;
-		}
-
-		$aclIds = (clone $subtree)->selectSingleValue('DISTINCT n.aclId')->all();
-		foreach ($aclIds as $aclId) {
-			if ((int) $aclId === (int) $node->findAclId()) {
-				continue;
-			}
-			$other = model\FileNode::find(['id', 'aclId', 'type'])
-				->where('aclId', '=', $aclId)->single();
-			if (!$other || !$other->getMyRights()['mayDelete']) {
-				return false;
-			}
-		}
-		return true;
 	}
 }

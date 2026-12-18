@@ -13,6 +13,7 @@ use go\core\orm\Mapping;
 use go\core\orm\Query;
 use go\core\util\DateTime;
 use go\modules\community\files\service\FileLock;
+use go\modules\community\files\service\FileExists;
 use go\modules\community\files\service\FileLocked;
 use go\modules\community\files\service\QuotaExceeded;
 use Normalizer;
@@ -34,6 +35,11 @@ class FileNode extends AclOwnerEntity
 {
 	const TYPE_DIRECTORY = 'Directory';
 	const TYPE_FILE = 'File';
+
+	/**
+	 * The role of the folder that deleted nodes go to, at the top level
+	 */
+	const ROLE_TRASH = 'trash';
 
 	/**
 	 * The longest name in bytes, as in the old files module
@@ -150,6 +156,13 @@ class FileNode extends AclOwnerEntity
 	 * The validation error of content that doesn't fit in the quota. The controller reports it as "overQuota".
 	 */
 	const QUOTA_ERROR = 'quota';
+
+	/**
+	 * Where the node came from, when this save moves it to the trash
+	 */
+	private ?array $trashRecord = null;
+
+	private static ?string $trashId = null;
 
 	protected static function defineMapping(): Mapping
 	{
@@ -739,6 +752,252 @@ class FileNode extends AclOwnerEntity
 		return true;
 	}
 
+	/**
+	 * No protected folder in the subtree, and delete permission on every ACL in it
+	 */
+	public function subtreeMayBeDeleted(): bool
+	{
+		$subtree = (new Query())->from('files_node', 'n')
+			->join('files_node_tree', 't', 't.nodeId = n.id AND t.depth > 0')
+			->where('t.ancestorId', '=', $this->id);
+
+		$protected = (clone $subtree)->selectSingleValue('n.id')
+			->andWhere('(n.role IS NOT NULL OR n.entityTypeId IS NOT NULL)')
+			->single();
+		if ($protected) {
+			return false;
+		}
+
+		$aclIds = (clone $subtree)->selectSingleValue('DISTINCT n.aclId')->all();
+		foreach ($aclIds as $aclId) {
+			if ((int) $aclId === (int) $this->findAclId()) {
+				continue;
+			}
+			$other = static::find(['id', 'aclId', 'type'])->where('aclId', '=', $aclId)->single();
+			if (!$other || !$other->getMyRights()['mayDelete']) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/**
+	 * The ID of the trash folder, null when it doesn't exist yet
+	 */
+	public static function findTrashId(): ?string
+	{
+		if (self::$trashId === null) {
+			$id = go()->getDbConnection()->selectSingleValue('id')->from('files_node')
+				->where('role', '=', self::ROLE_TRASH)->andWhere('parentId', 'IS', null)->single();
+			self::$trashId = $id ? (string) $id : null;
+		}
+		return self::$trashId;
+	}
+
+	/**
+	 * The trash folder, created when it doesn't exist. Everyone may read it, but a node in it keeps the ACL of the folder it
+	 * was deleted from, so only those who had access there find it.
+	 *
+	 * @throws SaveException
+	 */
+	public static function trash(): self
+	{
+		$id = static::findTrashId();
+		if ($id !== null) {
+			return static::findById($id);
+		}
+		$trash = new self();
+		$trash->setValues(['@type' => self::TYPE_DIRECTORY, 'name' => self::ROLE_TRASH]);
+		$trash->setRoleInternal(self::ROLE_TRASH);
+		$trash->setAcl([\go\core\model\Group::ID_EVERYONE => Acl::LEVEL_READ]);
+		if (!$trash->save()) {
+			throw new SaveException($trash);
+		}
+		self::$trashId = $trash->id;
+		return $trash;
+	}
+
+	/**
+	 * Whether the node is in the trash, also when it's in a folder there
+	 */
+	public function isInTrash(): bool
+	{
+		$trashId = static::findTrashId();
+		return $trashId !== null && !$this->isNew() && $this->id !== $trashId && $this->isDescendantOf($trashId);
+	}
+
+	private function isDescendantOf(string $ancestorId): bool
+	{
+		return (bool) go()->getDbConnection()->selectSingleValue('nodeId')->from('files_node_tree')
+			->where('ancestorId', '=', $ancestorId)->andWhere('nodeId', '=', $this->id)->andWhere('depth', '>', 0)->single();
+	}
+
+	/**
+	 * Whether the current user may move the node to the trash: as deleting it, with everything in it
+	 */
+	public function mayMoveToTrash(): bool
+	{
+		if ($this->isProtected() || $this->isInTrash() || !$this->getMyRights()['mayDelete']) {
+			return false;
+		}
+		if ($this->isDirectory() && !$this->subtreeMayBeDeleted()) {
+			return false;
+		}
+		return go()->getAuthState()?->isAdmin() || static::findLockedIn([(int) $this->id]) === null;
+	}
+
+	/**
+	 * Move the node to the trash. It keeps its ACL, so only those who had access where it was find it, and it still counts
+	 * for the same quota. A node with the same name in the trash gets a number.
+	 *
+	 * @throws Forbidden
+	 * @throws SaveException
+	 */
+	public function moveToTrash(): void
+	{
+		if (!$this->mayMoveToTrash()) {
+			throw new Forbidden();
+		}
+		$this->parentId = static::trash()->id;
+		if (!$this->save()) {
+			throw new SaveException($this);
+		}
+	}
+
+	/**
+	 * Where a node in the trash came from, null when it isn't in the trash itself
+	 *
+	 * @return array{originalParentId: ?string, originalName: string, originalPath: array<array{id: string, name: string}>, deletedBy: ?string, deletedAt: string}|null
+	 */
+	public function findTrashRecord(): ?array
+	{
+		$row = go()->getDbConnection()->select('originalParentId, originalName, originalPath, deletedBy, deletedAt')
+			->from('files_trash')->where('nodeId', '=', $this->id)->single();
+		if (!$row) {
+			return null;
+		}
+		$row['originalPath'] = json_decode((string) $row['originalPath'], true) ?: [];
+		return $row;
+	}
+
+	/**
+	 * Move a node from the trash back to the folder it came from, with its old name. Missing folders on the way are
+	 * created again; they inherit the ACL of their parent, so a folder that had its own ACL doesn't get it back.
+	 *
+	 * The user needs permission to add to the folder it goes back to, or to the nearest folder that's still there.
+	 *
+	 * @throws Forbidden
+	 * @throws FileExists When that folder has a node with the name already
+	 * @throws SaveException
+	 */
+	public function restore(): void
+	{
+		$record = $this->findTrashRecord();
+		if ($record === null) {
+			throw new Forbidden("Only a node in the trash itself can be restored");
+		}
+
+		// the deepest folder of the old path that's still there, outside the trash
+		$missing = [];
+		$targetId = null;
+		foreach (array_reverse($record['originalPath']) as $folder) {
+			$existing = static::findById($folder['id'], ['id', 'type']);
+			if ($existing && $existing->isDirectory() && !$existing->isInTrash() && $existing->id !== static::findTrashId()) {
+				$targetId = $existing->id;
+				break;
+			}
+			array_unshift($missing, $folder['name']);
+		}
+
+		if (!static::mayAddChildrenTo($targetId)) {
+			throw new Forbidden();
+		}
+
+		$db = go()->getDbConnection();
+		$db->beginTransaction();
+		try {
+			foreach ($missing as $name) {
+				$targetId = $this->ensureFolderIn($targetId, $name);
+			}
+			$this->parentId = $targetId;
+			$this->name = $record['originalName'];
+			if ($this->findSibling($this->name) !== null) {
+				throw new FileExists($this->name);
+			}
+			if (!$this->save()) {
+				throw new SaveException($this);
+			}
+			$db->commit();
+		} catch (\Throwable $e) {
+			if ($db->inTransaction()) {
+				$db->rollBack();
+			}
+			throw $e;
+		}
+	}
+
+	private function ensureFolderIn(?string $parentId, string $name): string
+	{
+		$id = go()->getDbConnection()->selectSingleValue('id')->from('files_node')
+			->where('parentId', $parentId === null ? 'IS' : '=', $parentId)
+			->andWhere('name', '=', $name)->andWhere('type', '=', self::TYPE_DIRECTORY)->single();
+		if ($id) {
+			return (string) $id;
+		}
+		$folder = new self();
+		$folder->setValues(['@type' => self::TYPE_DIRECTORY, 'name' => $name, 'parentId' => $parentId]);
+		if (!$folder->save()) {
+			throw new SaveException($folder);
+		}
+		return $folder->id;
+	}
+
+	/**
+	 * The name, or the name with a number like "report (1).pdf" when the folder has a node with that name, as
+	 * {@see \go\core\fs\File::appendNumberToNameIfExists()} does on disk
+	 */
+	public function uniqueName(string $name): string
+	{
+		$dot = $this->isDirectory() ? false : strrpos($name, '.');
+		$base = $dot === false || $dot === 0 ? $name : substr($name, 0, $dot);
+		$extension = $dot === false || $dot === 0 ? '' : substr($name, $dot);
+		$unique = $name;
+		for ($x = 1; $this->findSibling($unique) !== null; $x++) {
+			$unique = $base . ' (' . $x . ')' . $extension;
+		}
+		return $unique;
+	}
+
+	private function isMovedIntoTrash(): bool
+	{
+		return !$this->isNew() && $this->isModified(['parentId']) && $this->parentId !== null && (string) $this->parentId === static::findTrashId();
+	}
+
+	private function isMovedOutOfTrash(): bool
+	{
+		return !$this->isNew() && $this->isModified(['parentId']) && (string) $this->getOldValue('parentId') === static::findTrashId();
+	}
+
+	/**
+	 * Remember where the node came from and give it a name that's free in the trash
+	 */
+	private function prepareTrashRecord(): void
+	{
+		$oldParentId = $this->getOldValue('parentId');
+		$path = $oldParentId === null ? [] : go()->getDbConnection()->select('n.id, n.name')->from('files_node_tree', 't')
+			->join('files_node', 'n', 'n.id = t.ancestorId')
+			->where('t.nodeId', '=', $oldParentId)->orderBy(['t.depth' => 'DESC'])->all();
+		$this->trashRecord = [
+			'nodeId' => $this->id,
+			'originalParentId' => $oldParentId,
+			'originalName' => $this->isModified(['name']) ? $this->getOldValue('name') : $this->name,
+			'originalPath' => json_encode(array_map(fn($f) => ['id' => (string) $f['id'], 'name' => $f['name']], $path)),
+			'deletedBy' => go()->getUserId() ?: null,
+			'deletedAt' => new DateTime(),
+		];
+		$this->name = $this->uniqueName($this->trashRecord['originalName']);
+	}
+
 	protected function internalValidate()
 	{
 		$this->validateName();
@@ -762,6 +1021,13 @@ class FileNode extends AclOwnerEntity
 				$this->setValidationError('parentId', \go\core\validate\ErrorCode::INVALID_INPUT, 'The parent must be a directory');
 			} else if (!$this->isNew() && $this->isAncestorOf($this->parentId)) {
 				$this->setValidationError('parentId', \go\core\validate\ErrorCode::INVALID_INPUT, 'A folder can\'t move into itself');
+			}
+		}
+
+		if ($this->isModified(['parentId']) && $this->parentId !== null && ($this->isNew() || (string) $this->parentId !== static::findTrashId())) {
+			$parent = static::findById($this->parentId, ['id']);
+			if ($parent && ($parent->id === static::findTrashId() || $parent->isInTrash())) {
+				$this->setValidationError('parentId', \go\core\validate\ErrorCode::INVALID_INPUT, 'Nodes only go to the trash by moving them there');
 			}
 		}
 
@@ -832,8 +1098,15 @@ class FileNode extends AclOwnerEntity
 
 		$this->oldAclId = $this->isNew() ? null : $this->getOldValue('aclId');
 
+		$intoTrash = $this->isMovedIntoTrash();
+		$outOfTrash = $this->isMovedOutOfTrash();
+		if ($intoTrash) {
+			$this->prepareTrashRecord();
+		}
+
 		$oldQuotaUserId = $this->isNew() ? null : $this->getOldValue('quotaUserId');
-		if ($this->parentId !== null && ($this->isNew() || $this->isModified(['parentId'])) && !$this->isModified(['quotaUserId'])) {
+		// in the trash, a node keeps its ACL and still counts for the same quota
+		if (!$intoTrash && $this->parentId !== null && ($this->isNew() || $this->isModified(['parentId'])) && !$this->isModified(['quotaUserId'])) {
 			// the files in a home folder count for the quota of its owner, also in its subfolders
 			$parentQuotaUserId = go()->getDbConnection()->selectSingleValue('quotaUserId')->from('files_node')
 				->where('id', '=', $this->parentId)->single();
@@ -842,7 +1115,7 @@ class FileNode extends AclOwnerEntity
 
 		if (!$this->hasOwnAcl) {
 			// files and inheriting folders have the ACL of their parent
-			if ($this->isNew() || $this->isModified(['parentId', 'hasOwnAcl'])) {
+			if (!$intoTrash && ($this->isNew() || $this->isModified(['parentId', 'hasOwnAcl']))) {
 				$this->inheritAcl();
 			}
 		} else if (!$this->isNew() && $this->isModified(['hasOwnAcl'])) {
@@ -893,6 +1166,13 @@ class FileNode extends AclOwnerEntity
 
 		if ($this->oldAclId !== null && $this->oldAclId !== $this->aclId) {
 			$this->copyAclToSubtree($this->oldAclId);
+		}
+
+		if ($intoTrash) {
+			go()->getDbConnection()->insert('files_trash', $this->trashRecord)->execute();
+			$this->trashRecord = null;
+		} else if ($outOfTrash) {
+			go()->getDbConnection()->delete('files_trash', ['nodeId' => $this->id])->execute();
 		}
 
 		if (!$this->isNew() && $oldQuotaUserId !== $this->quotaUserId) {

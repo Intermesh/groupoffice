@@ -69,3 +69,15 @@ CREATE TABLE `files_version` (
   CONSTRAINT `files_version_blob` FOREIGN KEY (`blobId`) REFERENCES `core_blob` (`id`),
   CONSTRAINT `files_version_created_by` FOREIGN KEY (`createdBy`) REFERENCES `core_user` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `files_trash` (
+  `nodeId` int(11) NOT NULL,
+  `originalParentId` int(11) DEFAULT NULL,
+  `originalName` varchar(255) COLLATE utf8mb4_bin NOT NULL,
+  `originalPath` text DEFAULT NULL,
+  `deletedBy` int(11) DEFAULT NULL,
+  `deletedAt` datetime NOT NULL,
+  PRIMARY KEY (`nodeId`),
+  CONSTRAINT `files_trash_node` FOREIGN KEY (`nodeId`) REFERENCES `files_node` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `files_trash_deleted_by` FOREIGN KEY (`deletedBy`) REFERENCES `core_user` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
