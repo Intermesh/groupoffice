@@ -103,21 +103,8 @@ GO.email.AddressContextMenu = function(config)
 			iconCls: 'ic-add',
 			text: t("Create contact", "email"),
 			handler: function() {
-				
-				var nameParts = this.personal.split(" "), v = {
-					name: this.personal,
-					firstName: nameParts.shift(),
-					emailAddresses: [{
-							type: "work",
-							email: this.address
-					}]
-				};
-				
-				v.lastName = nameParts.join(" ");				
-				
-				var dlg = new go.modules.community.addressbook.ContactDialog();
-				dlg.show();
-				dlg.setValues(v);
+				// the GOUI contact dialog
+				go.modules.community.addressbook.createContact(this.personal, this.address);
 			},
 			scope: this
 		});
@@ -134,16 +121,8 @@ GO.email.AddressContextMenu = function(config)
 					return;
 				}
 
-				const dlg = new go.modules.community.addressbook.ContactDialog();
-				dlg.on("load", function() {
-					dlg.setValues({
-						emailAddresses: [...dlg.formPanel.entity.emailAddresses, {
-							type: "work",
-							email: address
-						}]
-					}, false);
-				});
-				dlg.load(id).show();
+				// the GOUI contact dialog
+				await go.modules.community.addressbook.addEmailToContact(id, address);
 			},
 			scope: this
 		});
