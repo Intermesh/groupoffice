@@ -205,6 +205,25 @@ class FileNodeTest extends FileNodeTestCase
 		$this->assertSame($rootAcl, $this->aclIdOf($file));
 	}
 
+	public function testChangingTheAclOfAnInheritingFolderLeavesTheInheritedOne(): void
+	{
+		$a = $this->folder('a');
+		$file = $this->file('f.txt', $a);
+		$rootAcl = $this->aclIdOf($this->root->id);
+		$rootLevels = $this->groupLevels($rootAcl);
+
+		// read first, as a client does, so the inherited ACL is loaded
+		$this->call(self::$manager->id, 'FileNode/get', ['ids' => [$a], 'properties' => ['acl']]);
+		$set = $this->call(self::$manager->id, 'FileNode/set', ['update' => [$a => ['acl' => [self::$reader->getPersonalGroup()->id => null]]]]);
+		$this->assertArrayHasKey($a, $set['updated'] ?? [], json_encode($set));
+
+		$this->assertEquals($rootLevels, $this->groupLevels($rootAcl));
+		$this->assertNotSame($rootAcl, $this->aclIdOf($a));
+		$this->assertArrayNotHasKey(self::$reader->getPersonalGroup()->id, $this->groupLevels($this->aclIdOf($a)));
+		$get = $this->call(self::$reader->id, 'FileNode/get', ['ids' => [$file], 'properties' => ['id']]);
+		$this->assertSame([$file], $get['notFound']);
+	}
+
 	public function testChangingTheAclNeedsManage(): void
 	{
 		$a = $this->folder('a');

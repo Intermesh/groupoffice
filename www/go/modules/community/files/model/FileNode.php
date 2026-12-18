@@ -1366,6 +1366,29 @@ class FileNode extends AclOwnerEntity
 			throw new SaveException($acl);
 		}
 		$this->aclId = $acl->id;
+		$this->currentAcl = $acl;
+	}
+
+	/**
+	 * The ACL that {@see $aclId} is now, see {@see findAcl()}
+	 */
+	private ?Acl $currentAcl = null;
+
+	/**
+	 * The ACL that aclId is now. The core keeps the first one it loaded, but aclId changes when a folder gets its own
+	 * ACL or moves: changes for the new ACL must not go to the one the node inherited.
+	 */
+	public function findAcl(): ?Acl
+	{
+		if (empty($this->aclId)) {
+			return null;
+		}
+		if ((int) $this->currentAcl?->id !== (int) $this->aclId) {
+			$acl = parent::findAcl();
+			$this->currentAcl = $acl && (int) $acl->id === (int) $this->aclId ? $acl
+				: Acl::internalFind()->where(['id' => $this->aclId])->single();
+		}
+		return $this->currentAcl;
 	}
 
 	/**
