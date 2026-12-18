@@ -104,7 +104,7 @@ export class SplitView extends MonthView {
 		const f = this.adapter.byType('event').store.getFilter('inCalendars');
 		const activeFilter = f.inCalendars;
 		jmapds('Calendar').get(activeFilter).then((resp) => {
-			this.calendars = resp.list;
+			this.calendars = resp.list.sort((a, b) => String(a.name ?? '').localeCompare(String(b.name ?? '')));
 			for (let calendar of this.calendars) {
 
 				if (activeFilter.indexOf(calendar.id) === -1) continue;
