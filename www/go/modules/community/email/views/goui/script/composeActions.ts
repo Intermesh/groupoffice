@@ -1,6 +1,6 @@
 import {EntityID, Format, t} from "@intermesh/goui";
 import {client} from "@intermesh/groupoffice-core";
-import {Email, formatAddress, identityDS} from "./Index.js";
+import {Email, emailDS, formatAddress, identityDS, mailboxDS} from "./Index.js";
 import {Composer, ComposeOptions} from "./Composer.js";
 import {DraftAttachment, forwardSubject, replyRecipients, replySubject, threadHeaders} from "./compose.js";
 import {editableHtml, escapeHtml, textToHtml} from "./MessageHtml.js";
@@ -150,10 +150,29 @@ export async function composeForward(email: Email) {
 }
 
 /**
+ * The message that a draft answers, found by its Message-ID, to mark it as answered when the draft is sent
+ *
+ * A forward has no header that names the forwarded message, so a draft of a forward doesn't mark it.
+ */
+async function answeredMessage(draft: Email): Promise<ComposeOptions["original"]> {
+	const messageId = draft.inReplyTo?.[0];
+	if (!messageId) {
+		return undefined;
+	}
+	const ids = (await emailDS.query({filter: {emailAccountId: draft.emailAccountId, messageId}} as any)).ids;
+	const found = (await emailDS.get(ids)).list.filter(e => !e.keywords["$draft"]);
+	// a message to yourself is there twice: prefer the one that was received over the sent copy
+	const mailboxIds = (await mailboxDS.query({filter: {emailAccountId: draft.emailAccountId}} as any)).ids;
+	const sentId = (await mailboxDS.get(mailboxIds)).list.find(m => m.role === "sent")?.id;
+	const original = found.find(e => !sentId || !e.mailboxIds[sentId]) ?? found[0];
+	return original ? {emailId: original.id, mailboxId: firstMailbox(original), keyword: "$answered"} : undefined;
+}
+
+/**
  * Open a draft to change or send it. Saving or sending replaces it.
  */
 export async function editDraft(email: Email) {
-	const body = await loadBody(email.id, true);
+	const [body, original] = await Promise.all([loadBody(email.id, true), answeredMessage(email)]);
 	void new Composer().load({
 		accountId: email.emailAccountId,
 		fromEmail: email.from?.[0]?.email,
@@ -165,6 +184,7 @@ export async function editDraft(email: Email) {
 		attachments: body.attachments,
 		inReplyTo: email.inReplyTo,
 		references: email.references,
-		draftId: email.id
+		draftId: email.id,
+		original
 	});
 }
