@@ -198,9 +198,9 @@ export class ContactDetail extends DetailPanel<Contact> {
 
 	private createGeneralCard() {
 		return comp({cls: "normalized card pad"},
-			comp({cls: "hbox"},
+			comp({cls: "hbox addressbook-detail-header"},
 				this.photo = comp({cls: "meta"}),
-				comp({cls: "vbox gap addressbook-detail-name", flex: 1},
+				comp({cls: "vbox gap", flex: 1},
 					displayfield({
 						tagName: "div",
 						name: "name",
@@ -236,7 +236,7 @@ export class ContactDetail extends DetailPanel<Contact> {
 				})
 			),
 
-			this.emailSection = comp({cls: "hbox", flex: 1, hidden: true},
+			this.emailSection = comp({cls: "hbox addressbook-detail-row", flex: 1, hidden: true},
 				comp({tagName: "i", cls: "icon ic-email addressbook-detail-icon"}),
 				arrayfield({
 					flex: 1,
@@ -263,7 +263,7 @@ export class ContactDetail extends DetailPanel<Contact> {
 				})
 			),
 
-			this.phoneSection = comp({cls: "hbox", flex: 1, hidden: true},
+			this.phoneSection = comp({cls: "hbox addressbook-detail-row", flex: 1, hidden: true},
 				comp({tagName: "i", cls: "icon ic-phone addressbook-detail-icon"}),
 				arrayfield({
 					flex: 1,
@@ -286,7 +286,7 @@ export class ContactDetail extends DetailPanel<Contact> {
 			),
 
 			this.addressSeparator = hr({hidden: true}),
-			this.addressSection = comp({cls: "hbox", flex: 1, hidden: true},
+			this.addressSection = comp({cls: "hbox addressbook-detail-row", flex: 1, hidden: true},
 				comp({tagName: "i", cls: "icon ic-location-on addressbook-detail-icon"}),
 				arrayfield({
 					flex: 1,
@@ -309,7 +309,7 @@ export class ContactDetail extends DetailPanel<Contact> {
 			),
 
 			this.dateSeparator = hr({hidden: true}),
-			this.dateSection = comp({cls: "hbox", flex: 1, hidden: true},
+			this.dateSection = comp({cls: "hbox addressbook-detail-row", flex: 1, hidden: true},
 				comp({tagName: "i", cls: "icon ic-cake addressbook-detail-icon"}),
 				arrayfield({
 					flex: 1,
@@ -327,7 +327,7 @@ export class ContactDetail extends DetailPanel<Contact> {
 			),
 
 			hr(),
-			comp({cls: "hbox", flex: 1},
+			comp({cls: "hbox addressbook-detail-row", flex: 1},
 				comp({tagName: "i", cls: "icon ic-import-contacts addressbook-detail-icon"}),
 				comp({cls: "vbox"},
 					comp({tagName: "h5", text: t("Address book")}),

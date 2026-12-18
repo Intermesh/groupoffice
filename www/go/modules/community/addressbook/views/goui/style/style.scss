@@ -43,12 +43,25 @@
   }
 }
 
-.addressbook-detail-name {
-  padding: 2.4rem 0;
+// .goui.hbox sets the gap and alignment, so these need the higher specificity
+.goui.addressbook-detail-header {
+  align-items: center;
+  gap: 1.6rem;
+  padding-bottom: 1.6rem;
 }
 
-.addressbook-detail-icon {
-  margin-right: 1.8rem;
+// The icon is centered on the first entry of a row: a label and a value of 2rem each
+.goui.addressbook-detail-row {
+  align-items: flex-start;
+  padding: .8rem 0;
+
+  h5 {
+    margin: 0;
+  }
+
+  .addressbook-detail-icon {
+    margin: .8rem 1.8rem 0 0;
+  }
 }
 
 .addressbook-detail-link {
