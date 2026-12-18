@@ -1,0 +1,689 @@
+<?php
+
+namespace go\modules\community\files\model;
+
+use go\core\acl\model\AclOwnerEntity;
+use go\core\db\Criteria;
+use go\core\exception\Forbidden;
+use go\core\fs\FileSystemObject;
+use go\core\model\Acl;
+use go\core\orm\exception\SaveException;
+use go\core\orm\Filters;
+use go\core\orm\Mapping;
+use go\core\orm\Query;
+use go\core\util\DateTime;
+use Normalizer;
+
+/**
+ * A folder or file, as JMAP FileNode
+ *
+ * Folders are nodes of type "Directory", files of type "File". Every node has an ACL: a folder either has its own
+ * ({@see getHasOwnAcl()}) or inherits the one of its parent, and a file always has the one of its folder. GroupOffice
+ * extension: an own ACL replaces the inherited one, where the draft adds the rights of all ancestors together. aclId is
+ * the ACL that applies, so queries and change tracking work as for other entities.
+ *
+ * The closure table files_node_tree holds every ancestor of a node, for queries on a subtree and the cycle check of a
+ * move.
+ *
+ * @link https://datatracker.ietf.org/doc/draft-ietf-jmap-filenode/
+ */
+class FileNode extends AclOwnerEntity
+{
+	const TYPE_DIRECTORY = 'Directory';
+	const TYPE_FILE = 'File';
+
+	/**
+	 * The longest name in bytes, as in the old files module
+	 */
+	const MAX_NAME_BYTES = 255;
+
+	/**
+	 * The characters that a name can't have: "/" separates folders in a path
+	 */
+	const FORBIDDEN_NAME_CHARS = "/";
+
+	public ?string $id;
+
+	public ?string $parentId = null;
+
+	/**
+	 * "Directory" or "File". In the API it is "@type".
+	 */
+	protected string $type = self::TYPE_FILE;
+
+	public string $name = '';
+
+	/**
+	 * The content of a file
+	 */
+	public ?string $blobId = null;
+
+	protected int $size = 0;
+
+	public ?string $mediaType = null;
+
+	/**
+	 * A folder with its own ACL. Others inherit the ACL of their parent.
+	 */
+	protected bool $hasOwnAcl = false;
+
+	/**
+	 * eg. "home" or "trash". Set by the server only.
+	 */
+	protected ?string $role = null;
+
+	/**
+	 * The user whose quota the content counts for: the owner of the home folder it is in
+	 */
+	protected ?int $quotaUserId = null;
+
+	/**
+	 * The entity that this folder is the folder of, like a contact or a project
+	 */
+	protected ?int $entityTypeId = null;
+
+	protected ?int $entityId = null;
+
+	public ?string $comment = null;
+
+	/**
+	 * GroupOffice extension: when the content needs attention, like a contract that ends
+	 */
+	public ?DateTime $expiresAt = null;
+
+	public ?DateTime $created = null;
+
+	public ?DateTime $modified = null;
+
+	public ?DateTime $accessed = null;
+
+	/**
+	 * When a property that is the same for every user changed
+	 */
+	protected ?DateTime $changed = null;
+
+	public ?string $createdBy = null;
+
+	public ?string $modifiedBy = null;
+
+	/**
+	 * Whether ACLs are of this entity type, by ACL ID, for {@see isEntityAcl()}
+	 *
+	 * @var array<int, bool>
+	 */
+	private static array $entityAcls = [];
+
+	/**
+	 * The ACL before the save, to copy the new one to the subtree
+	 */
+	private ?int $oldAclId = null;
+
+	protected static function defineMapping(): Mapping
+	{
+		return parent::defineMapping()->addTable('files_node', 'node');
+	}
+
+	protected static function defineFilters(): Filters
+	{
+		return parent::defineFilters()
+			->add('parentId', function (Criteria $criteria, $value) {
+				$criteria->where('node.parentId', '=', $value);
+			})
+			->add('isTopLevel', function (Criteria $criteria, $value) {
+				$criteria->where('node.parentId', $value ? 'IS' : 'IS NOT', null);
+			})
+			->add('ancestorId', function (Criteria $criteria, $value, Query $query) {
+				$query->join('files_node_tree', 'anc', 'anc.nodeId = node.id AND anc.depth > 0');
+				$criteria->where('anc.ancestorId', '=', $value);
+			})
+			->add('descendantId', function (Criteria $criteria, $value, Query $query) {
+				$query->join('files_node_tree', 'desc', 'desc.ancestorId = node.id AND desc.depth > 0');
+				$criteria->where('desc.nodeId', '=', $value);
+			})
+			->add('nodeType', function (Criteria $criteria, $value) {
+				$criteria->where('node.type', '=', $value);
+			})
+			->add('role', function (Criteria $criteria, $value) {
+				$criteria->where('node.role', '=', $value);
+			})
+			->add('hasAnyRole', function (Criteria $criteria, $value) {
+				$criteria->where('node.role', $value ? 'IS NOT' : 'IS', null);
+			})
+			->add('name', function (Criteria $criteria, $value) {
+				$criteria->where('node.name', '=', $value);
+			})
+			->add('blobId', function (Criteria $criteria, $value) {
+				$criteria->where('node.blobId', '=', $value);
+			})
+			->add('minSize', function (Criteria $criteria, $value) {
+				$criteria->where('node.type', '=', self::TYPE_FILE)->andWhere('node.size', '>=', (int) $value);
+			})
+			->add('maxSize', function (Criteria $criteria, $value) {
+				$criteria->where('node.type', '=', self::TYPE_FILE)->andWhere('node.size', '<', (int) $value);
+			})
+			->add('mediaType', function (Criteria $criteria, $value) {
+				$criteria->where('node.type', '=', self::TYPE_FILE)->andWhere('node.mediaType', '=', $value);
+			})
+			->addDateTime('created', function (Criteria $criteria, $comparator, $value) {
+				$criteria->where('node.created', $comparator, $value);
+			})
+			->addDateTime('modified', function (Criteria $criteria, $comparator, $value) {
+				$criteria->where('node.modified', $comparator, $value);
+			});
+	}
+
+	protected static function defaultSort(): array
+	{
+		return ['type' => 'ASC', 'name' => 'ASC'];
+	}
+
+	protected static function textFilterColumns(): array
+	{
+		return ['name'];
+	}
+
+	public function title(): string
+	{
+		return $this->name;
+	}
+
+	/**
+	 * Properties that only one type has
+	 */
+	const DIRECTORY_PROPERTIES = ['role', 'myRights', 'hasOwnAcl', 'acl'];
+	const FILE_PROPERTIES = ['blobId', 'size', 'mediaType'];
+
+	/**
+	 * "type" is "@type" in the API, and a node only has the properties of its type
+	 */
+	public function toArray(?array $properties = null): array
+	{
+		$arr = parent::toArray($properties);
+		if (array_key_exists('type', $arr)) {
+			$arr = ['@type' => $arr['type']] + $arr;
+			unset($arr['type']);
+		}
+		foreach ($this->isDirectory() ? self::FILE_PROPERTIES : self::DIRECTORY_PROPERTIES as $name) {
+			unset($arr[$name]);
+		}
+		return $arr;
+	}
+
+	public function setValues(array $values, bool $checkAPIRights = true): static
+	{
+		if (array_key_exists('@type', $values)) {
+			$values = ['type' => $values['@type']] + $values;
+			unset($values['@type']);
+		}
+		// set the type first, so the other properties can depend on it
+		if (array_key_exists('type', $values)) {
+			$this->setType($values['type']);
+			unset($values['type']);
+		}
+		return parent::setValues($values, $checkAPIRights);
+	}
+
+	/**
+	 * "Directory" or "File"
+	 */
+	public function getType(): string
+	{
+		return $this->type;
+	}
+
+	/**
+	 * The type of a new node. It can't change.
+	 */
+	public function setType(string $type): void
+	{
+		if (!$this->isNew()) {
+			if ($type !== $this->type) {
+				$this->setValidationError('@type', \go\core\validate\ErrorCode::FORBIDDEN, 'The type of a node can\'t change');
+			}
+			return;
+		}
+		$this->type = $type;
+	}
+
+	public function isDirectory(): bool
+	{
+		return $this->type === self::TYPE_DIRECTORY;
+	}
+
+	/**
+	 * The size of the content in bytes, set from the blob
+	 */
+	public function getSize(): int
+	{
+		return $this->size;
+	}
+
+	public function getRole(): ?string
+	{
+		return $this->role;
+	}
+
+	/**
+	 * Server side only: set the role of a folder, like "home" or "trash"
+	 */
+	public function setRoleInternal(?string $role): void
+	{
+		$this->role = $role;
+	}
+
+	public function getHasOwnAcl(): bool
+	{
+		return $this->hasOwnAcl;
+	}
+
+	/**
+	 * Give a folder its own ACL, a copy of the one it has now, or let it inherit the one of its parent again
+	 *
+	 * Changing it needs manage permission, like changing the ACL.
+	 */
+	public function setHasOwnAcl(bool $value): void
+	{
+		$this->hasOwnAcl = $value;
+	}
+
+	public function getChanged(): ?DateTime
+	{
+		return $this->changed;
+	}
+
+	public function getQuotaUserId(): ?int
+	{
+		return $this->quotaUserId;
+	}
+
+	public function setQuotaUserIdInternal(?int $userId): void
+	{
+		$this->quotaUserId = $userId;
+	}
+
+	/**
+	 * Link this folder to an entity, like the folder of a contact. Server side only.
+	 */
+	public function setEntityInternal(?int $entityTypeId, ?int $entityId): void
+	{
+		$this->entityTypeId = $entityTypeId;
+		$this->entityId = $entityId;
+	}
+
+	public function getEntityTypeId(): ?int
+	{
+		return $this->entityTypeId;
+	}
+
+	public function getEntityId(): ?int
+	{
+		return $this->entityId;
+	}
+
+	/**
+	 * Folders that users can't rename, move or destroy: folders with a role, like home folders, and folders of entities
+	 */
+	public function isProtected(): bool
+	{
+		return $this->role !== null || $this->entityTypeId !== null;
+	}
+
+	public function isAclModified(): bool
+	{
+		return parent::isAclModified() || $this->isModified(['hasOwnAcl']);
+	}
+
+	/**
+	 * Setting the ACL of a folder that inherits one gives it its own ACL, so the parent's ACL doesn't change
+	 */
+	public function setAcl(array|\go\core\util\ArrayObject|null $acl): void
+	{
+		parent::setAcl($acl);
+		if ($acl !== null) {
+			$this->hasOwnAcl = true;
+		}
+	}
+
+	/**
+	 * What the current user may do with the node, as FileNodeRights
+	 *
+	 * GO levels map to rights: read to mayRead; write to mayAddChildren, mayRename and mayModifyContent; delete to
+	 * mayDelete; manage to mayShare. In the folder of an entity, write counts as delete, as for the entity.
+	 *
+	 * @return array<string, bool>
+	 */
+	public function getMyRights(): array
+	{
+		return static::rightsForLevel($this->getPermissionLevel(), $this->isEntityAcl());
+	}
+
+	/**
+	 * @return array<string, bool>
+	 */
+	public static function rightsForLevel(int $level, bool $isEntityAcl = false): array
+	{
+		$write = $level >= Acl::LEVEL_WRITE;
+		return [
+			'mayRead' => $level >= Acl::LEVEL_READ,
+			'mayAddChildren' => $write,
+			'mayRename' => $write,
+			'mayDelete' => $level >= Acl::LEVEL_DELETE || ($isEntityAcl && $write),
+			'mayModifyContent' => $write,
+			'mayShare' => $level >= Acl::LEVEL_MANAGE,
+		];
+	}
+
+	/**
+	 * Whether the ACL is the one of another entity, like the address book of a contact folder
+	 */
+	public function isEntityAcl(): bool
+	{
+		if (!isset($this->aclId)) {
+			return false;
+		}
+		if (!isset(self::$entityAcls[$this->aclId])) {
+			$typeId = go()->getDbConnection()->selectSingleValue('entityTypeId')
+				->from('core_acl')->where('id', '=', $this->aclId)->single();
+			self::$entityAcls[$this->aclId] = $typeId && (int) $typeId !== static::entityType()->getId();
+		}
+		return self::$entityAcls[$this->aclId];
+	}
+
+	/**
+	 * Whether the current user may add nodes to this folder, or at the top level when $parentId is null
+	 */
+	public static function mayAddChildrenTo(?string $parentId): bool
+	{
+		if ($parentId === null) {
+			return go()->getAuthState() && go()->getAuthState()->isAdmin();
+		}
+		$parent = static::findById($parentId, ['id', 'type', 'aclId']);
+		return $parent && $parent->isDirectory() && $parent->getMyRights()['mayAddChildren'];
+	}
+
+	/**
+	 * A new node has the rights of the folder it is created in
+	 */
+	protected function internalGetPermissionLevel(): int
+	{
+		if ($this->isNew() && !isset($this->aclId)) {
+			if (go()->getAuthState() && go()->getAuthState()->isAdmin()) {
+				return Acl::LEVEL_MANAGE;
+			}
+			if ($this->parentId === null) {
+				return 0;
+			}
+			$parent = static::findById($this->parentId, ['id', 'aclId']);
+			return $parent ? $parent->getPermissionLevel() : 0;
+		}
+
+		return parent::internalGetPermissionLevel();
+	}
+
+	/**
+	 * Whether the node or one of its descendants has the given ID
+	 */
+	public function isAncestorOf(string $nodeId): bool
+	{
+		return (bool) go()->getDbConnection()->selectSingleValue('nodeId')
+			->from('files_node_tree')
+			->where(['ancestorId' => $this->id, 'nodeId' => $nodeId])
+			->single();
+	}
+
+	/**
+	 * Whether the folder has nodes in it
+	 */
+	public function hasChildren(): bool
+	{
+		return $this->isDirectory() && (bool) go()->getDbConnection()->selectSingleValue('id')
+			->from('files_node')->where('parentId', '=', $this->id)->single();
+	}
+
+	protected function internalValidate()
+	{
+		$this->validateName();
+
+		if (!in_array($this->type, [self::TYPE_DIRECTORY, self::TYPE_FILE], true)) {
+			$this->setValidationError('@type', \go\core\validate\ErrorCode::INVALID_INPUT, 'Unsupported type');
+		}
+
+		if ($this->isDirectory()) {
+			if ($this->blobId !== null) {
+				$this->setValidationError('blobId', \go\core\validate\ErrorCode::INVALID_INPUT, 'A directory has no content');
+			}
+		} else if ($this->blobId === null) {
+			$this->setValidationError('blobId', \go\core\validate\ErrorCode::REQUIRED, 'A file needs content');
+		}
+
+		if ($this->isModified(['parentId']) && $this->parentId !== null) {
+			$parent = static::findById($this->parentId, ['id', 'type']);
+			if (!$parent || !$parent->isDirectory()) {
+				$this->setValidationError('parentId', \go\core\validate\ErrorCode::INVALID_INPUT, 'The parent must be a directory');
+			} else if (!$this->isNew() && $this->isAncestorOf($this->parentId)) {
+				$this->setValidationError('parentId', \go\core\validate\ErrorCode::INVALID_INPUT, 'A folder can\'t move into itself');
+			}
+		}
+
+		if ($this->isModified(['name', 'parentId']) && $this->findSibling($this->name) !== null) {
+			$this->setValidationError('name', \go\core\validate\ErrorCode::UNIQUE, 'A node with this name already exists');
+		}
+
+		if ($this->hasOwnAcl && !$this->isDirectory()) {
+			$this->setValidationError('hasOwnAcl', \go\core\validate\ErrorCode::INVALID_INPUT, 'Only a folder can have its own ACL');
+		}
+
+		parent::internalValidate();
+	}
+
+	/**
+	 * The ID of the node in the same folder with this name, other than this one. Names are compared byte for byte.
+	 */
+	public function findSibling(string $name): ?string
+	{
+		$query = go()->getDbConnection()->selectSingleValue('id')->from('files_node')
+			->where('name', '=', $name)
+			->andWhere('parentId', $this->parentId === null ? 'IS' : '=', $this->parentId);
+		if (!$this->isNew()) {
+			$query->andWhere('id', '!=', $this->id);
+		}
+		$id = $query->single();
+		return $id ? (string) $id : null;
+	}
+
+	/**
+	 * Whether a name is valid: not empty, not "." or "..", NFC normalised, no forbidden characters or control characters,
+	 * and at most {@see MAX_NAME_BYTES} bytes
+	 */
+	public static function isValidName(string $name): bool
+	{
+		return FileSystemObject::isValidName($name)
+			&& strlen($name) <= self::MAX_NAME_BYTES
+			&& strpbrk($name, self::FORBIDDEN_NAME_CHARS) === false
+			&& !preg_match('/[\x00-\x1f\x7f]/', $name)
+			&& Normalizer::isNormalized($name, Normalizer::FORM_C);
+	}
+
+	private function validateName(): void
+	{
+		if ($this->isModified(['name']) && !static::isValidName($this->name)) {
+			$this->setValidationError('name', \go\core\validate\ErrorCode::INVALID_INPUT, 'Invalid name');
+		}
+	}
+
+	protected function internalSave(): bool
+	{
+		$now = new DateTime();
+		$this->created ??= $now;
+		$this->modified ??= $now;
+		$this->accessed ??= $now;
+		if ($this->isNew() || $this->isModified(['name', 'parentId', 'blobId', 'mediaType', 'aclId', 'hasOwnAcl', 'comment', 'expiresAt'])) {
+			$this->changed = $now;
+		}
+
+		$this->oldAclId = $this->isNew() ? null : $this->getOldValue('aclId');
+
+		if (!$this->hasOwnAcl) {
+			// files and inheriting folders have the ACL of their parent
+			if ($this->isNew() || $this->isModified(['parentId', 'hasOwnAcl'])) {
+				$this->inheritAcl();
+			}
+		} else if (!$this->isNew() && $this->isModified(['hasOwnAcl'])) {
+			// a copy of the ACL it had, so nobody loses or gains access
+			$this->aclId = null;
+		}
+
+		$isNewOrMoved = $this->isNew() || $this->isModified(['parentId']);
+		$oldParentId = $this->isNew() ? null : $this->getOldValue('parentId');
+
+		if (!parent::internalSave()) {
+			return false;
+		}
+
+		if ($this->isNew()) {
+			$this->insertIntoTree();
+		} else if ($isNewOrMoved && $oldParentId !== $this->parentId) {
+			$this->moveInTree();
+		}
+
+		if ($this->oldAclId !== null && $this->oldAclId !== $this->aclId) {
+			$this->copyAclToSubtree($this->oldAclId);
+		}
+
+		return true;
+	}
+
+	/**
+	 * Set the ACL of the parent. A node at the top level without its own ACL gets one.
+	 *
+	 * @throws \Exception
+	 */
+	private function inheritAcl(): void
+	{
+		if ($this->parentId === null) {
+			if ($this->isDirectory()) {
+				$this->hasOwnAcl = true;
+				if (!$this->isNew()) {
+					$this->aclId = null;
+				}
+				return;
+			}
+			throw new Forbidden("A file can't be at the top level");
+		}
+
+		$this->aclId = (int) go()->getDbConnection()->selectSingleValue('aclId')
+			->from('files_node')->where('id', '=', $this->parentId)->single();
+	}
+
+	/**
+	 * A new own ACL is a copy of the ACL that applied, so nobody loses access. A new folder at the top level gets the
+	 * default ACL.
+	 *
+	 * @throws \Exception
+	 */
+	protected function createAcl(): void
+	{
+		$fromId = $this->oldAclId;
+		if ($fromId === null && $this->parentId !== null) {
+			$fromId = (int) go()->getDbConnection()->selectSingleValue('aclId')
+				->from('files_node')->where('id', '=', $this->parentId)->single();
+		}
+
+		if (!$fromId) {
+			parent::createAcl();
+			return;
+		}
+
+		$from = Acl::findById($fromId);
+		$acl = $from->copy();
+		$acl->usedIn = 'files_node.aclId';
+		$acl->entityTypeId = static::entityType()->getId();
+		$acl->ownedBy = $this->createdBy ?? go()->getUserId() ?? 1;
+		if (!$acl->save()) {
+			throw new SaveException($acl);
+		}
+		$this->aclId = $acl->id;
+	}
+
+	/**
+	 * Only an own ACL is the node's to change
+	 */
+	protected function saveAcl(): void
+	{
+		if ($this->hasOwnAcl) {
+			parent::saveAcl();
+		}
+	}
+
+	private function insertIntoTree(): void
+	{
+		go()->getDbConnection()->exec(
+			"INSERT INTO files_node_tree (ancestorId, nodeId, depth) "
+			. "SELECT ancestorId, " . (int) $this->id . ", depth + 1 FROM files_node_tree WHERE nodeId = " . (int) $this->parentId
+			. " UNION ALL SELECT " . (int) $this->id . ", " . (int) $this->id . ", 0"
+		);
+	}
+
+	/**
+	 * Detach the subtree from its old ancestors and attach it to the ancestors of the new parent
+	 */
+	private function moveInTree(): void
+	{
+		$id = (int) $this->id;
+		$db = go()->getDbConnection();
+		$db->exec(
+			"DELETE t FROM files_node_tree t "
+			. "JOIN files_node_tree sub ON sub.nodeId = t.nodeId AND sub.ancestorId = $id "
+			. "LEFT JOIN files_node_tree inside ON inside.ancestorId = $id AND inside.nodeId = t.ancestorId "
+			. "WHERE inside.nodeId IS NULL"
+		);
+
+		if ($this->parentId !== null) {
+			$db->exec(
+				"INSERT INTO files_node_tree (ancestorId, nodeId, depth) "
+				. "SELECT p.ancestorId, sub.nodeId, p.depth + sub.depth + 1 FROM files_node_tree p "
+				. "JOIN files_node_tree sub ON sub.ancestorId = $id "
+				. "WHERE p.nodeId = " . (int) $this->parentId
+			);
+		}
+	}
+
+	/**
+	 * Give the descendants that inherited the old ACL the new one. Descendants with their own ACL, and the nodes below
+	 * them, have another ACL, so they keep theirs.
+	 */
+	private function copyAclToSubtree(int $oldAclId): void
+	{
+		$subtree = (new Query())
+			->select('n.id AS entityId, ' . (int) $this->aclId . ' AS aclId, "0" AS destroyed')
+			->from('files_node', 'n')
+			->join('files_node_tree', 't', 't.nodeId = n.id AND t.depth > 0')
+			->where('t.ancestorId', '=', $this->id)
+			->andWhere('n.aclId', '=', $oldAclId);
+
+		static::entityType()->changes(clone $subtree);
+
+		go()->getDbConnection()->exec(
+			"UPDATE files_node n JOIN files_node_tree t ON t.nodeId = n.id AND t.depth > 0 "
+			. "SET n.aclId = " . (int) $this->aclId . " "
+			. "WHERE t.ancestorId = " . (int) $this->id . " AND n.aclId = " . $oldAclId
+		);
+	}
+
+	/**
+	 * Deleting a folder deletes its subtree through the foreign key, so the subtree is logged too
+	 */
+	protected static function logDeleteChanges(Query $query): bool
+	{
+		$ids = clone $query;
+		$ids->selectSingleValue($query->getTableAlias() . '.id');
+
+		$records = (new Query())
+			->select('n.id AS entityId, n.aclId, "1" AS destroyed')
+			->from('files_node', 'n')
+			->join('files_node_tree', 't', 't.nodeId = n.id')
+			->where('t.ancestorId', 'IN', $ids);
+
+		return static::entityType()->changes($records);
+	}
+}

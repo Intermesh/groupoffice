@@ -1,1 +1,49 @@
 <?php
+
+// The tables of JMAP FileNode, for installations where the module was installed before they existed
+$updates['202612181000'][] = "CREATE TABLE `files_node` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `parentId` int(11) DEFAULT NULL,
+  `type` enum('Directory','File') NOT NULL,
+  `name` varchar(255) COLLATE utf8mb4_bin NOT NULL,
+  `blobId` binary(40) DEFAULT NULL,
+  `size` bigint(20) UNSIGNED NOT NULL DEFAULT 0,
+  `mediaType` varchar(129) DEFAULT NULL,
+  `aclId` int(11) NOT NULL,
+  `hasOwnAcl` tinyint(1) NOT NULL DEFAULT 0,
+  `role` varchar(30) DEFAULT NULL,
+  `quotaUserId` int(11) DEFAULT NULL,
+  `entityTypeId` int(11) DEFAULT NULL,
+  `entityId` int(11) DEFAULT NULL,
+  `comment` text DEFAULT NULL,
+  `expiresAt` datetime DEFAULT NULL,
+  `created` datetime NOT NULL,
+  `modified` datetime NOT NULL,
+  `accessed` datetime NOT NULL,
+  `changed` datetime NOT NULL,
+  `createdBy` int(11) DEFAULT NULL,
+  `modifiedBy` int(11) DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `files_node_parent_name` (`parentId`, `name`),
+  KEY `files_node_acl` (`aclId`),
+  KEY `files_node_role` (`role`, `quotaUserId`),
+  KEY `files_node_entity` (`entityTypeId`, `entityId`),
+  KEY `files_node_blob` (`blobId`),
+  CONSTRAINT `files_node_parent` FOREIGN KEY (`parentId`) REFERENCES `files_node` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `files_node_blob` FOREIGN KEY (`blobId`) REFERENCES `core_blob` (`id`),
+  CONSTRAINT `files_node_acl` FOREIGN KEY (`aclId`) REFERENCES `core_acl` (`id`),
+  CONSTRAINT `files_node_quota_user` FOREIGN KEY (`quotaUserId`) REFERENCES `core_user` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `files_node_entity_type` FOREIGN KEY (`entityTypeId`) REFERENCES `core_entity` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `files_node_created_by` FOREIGN KEY (`createdBy`) REFERENCES `core_user` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `files_node_modified_by` FOREIGN KEY (`modifiedBy`) REFERENCES `core_user` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci";
+
+$updates['202612181000'][] = "CREATE TABLE `files_node_tree` (
+  `ancestorId` int(11) NOT NULL,
+  `nodeId` int(11) NOT NULL,
+  `depth` smallint(5) UNSIGNED NOT NULL,
+  PRIMARY KEY (`ancestorId`, `nodeId`),
+  KEY `files_node_tree_node` (`nodeId`, `depth`),
+  CONSTRAINT `files_node_tree_ancestor` FOREIGN KEY (`ancestorId`) REFERENCES `files_node` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `files_node_tree_node` FOREIGN KEY (`nodeId`) REFERENCES `files_node` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB";

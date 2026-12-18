@@ -23,6 +23,28 @@ class Module extends core\Module
 		return "Intermesh BV";
 	}
 
+	/**
+	 * The user rights and the JMAP FileNode capability. GroupOffice has one account, so the account capability is in
+	 * the session capabilities.
+	 */
+	public function getCapabilities(ModuleModel $module): array
+	{
+		return parent::getCapabilities($module) + [
+			'urn:ietf:params:jmap:filenode' => [
+				'maxFileNodeDepth' => null,
+				'maxSizeFileNodeName' => model\FileNode::MAX_NAME_BYTES,
+				'forbiddenNameChars' => model\FileNode::FORBIDDEN_NAME_CHARS,
+				'supportedNodeTypes' => [model\FileNode::TYPE_DIRECTORY, model\FileNode::TYPE_FILE],
+				'fileNodeQuerySortOptions' => ['id', 'name', 'type', 'size', 'created', 'modified'],
+				'mayCreateTopLevelFileNode' => go()->getAuthState() && go()->getAuthState()->isAdmin(),
+				'webTrashUrl' => null,
+				'caseInsensitiveNames' => false,
+				'webUrlTemplate' => null,
+				'webWriteUrlTemplate' => null,
+			],
+		];
+	}
+
 	public function autoInstall(): bool
 	{
 		return true;
