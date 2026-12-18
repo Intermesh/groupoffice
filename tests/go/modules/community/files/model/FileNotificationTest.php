@@ -95,6 +95,23 @@ class FileNotificationTest extends FileNodeTestCase
 		$this->assertSame([], $this->queued(self::$stranger->id), 'Not who may not read it');
 	}
 
+	public function testChangesInSubfoldersToo(): void
+	{
+		$top = $this->folder('top');
+		$sub = $this->folder('sub', $top);
+		$this->notify(self::$reader->id, $top);
+		$this->notify(self::$reader->id, $sub);
+		$this->notify(self::$writer->id, $top);
+		go()->getDbConnection()->delete('files_notification', ['userId' => [self::$reader->id, self::$writer->id]])->execute();
+
+		$this->file('deep.txt', $this->folder('deeper', $sub));
+		$this->assertSame(['added deeper', 'added deep.txt'], $this->queued(self::$reader->id), 'Once, also when notified of both');
+		$this->assertSame(['added deeper', 'added deep.txt'], $this->queued(self::$writer->id));
+		$this->assertSame($this->root->name . '/top/sub/deeper',
+			go()->getDbConnection()->selectSingleValue('path')->from('files_notification')->where('userId', '=', self::$writer->id)
+				->andWhere('name', '=', 'deep.txt')->single());
+	}
+
 	public function testAMoveOnlyTellsWhereToWhoMayReadIt(): void
 	{
 		$from = $this->folder('from');

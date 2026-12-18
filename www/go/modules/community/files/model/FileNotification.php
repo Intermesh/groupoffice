@@ -8,14 +8,15 @@ use go\core\model\User;
 use go\core\util\DateTime;
 
 /**
- * E-mails to users about what changed in the folders they get notified of ({@see FileNode::getNotify()})
+ * E-mails to users about what changed in the folders they get notified of ({@see FileNode::getNotify()}), and in
+ * their subfolders
  *
  * A change is queued in files_notification for each user who is notified of the folder it happened in, except the
  * user who made it, and a cron job sends each user one e-mail with what was queued. The queue holds the names and
  * paths as they were, as the nodes may be gone by then. Only users who may read the folder get a change, checked when
  * it's queued and again when it's sent; a move only tells where to when they may read the destination too.
  *
- * Only the folder that the node is in: not its parent folders, as in the old module.
+ * Also what changes in its subfolders, where the old module only told what changed in the folder itself.
  */
 class FileNotification
 {
@@ -38,9 +39,11 @@ class FileNotification
 	public static function queue(string $type, string $folderId, string $name, int $nodeAclId, ?string $oldName = null, ?string $toFolderId = null): void
 	{
 		$db = go()->getDbConnection();
-		$userIds = $db->selectSingleValue('userId')->from('files_node_user')
-			->where('nodeId', '=', $folderId)->andWhere('notify', '=', true)
-			->andWhere('userId', '!=', (int) go()->getUserId())->all();
+		// of the folder and of the folders above it
+		$userIds = $db->selectSingleValue('DISTINCT u.userId')->from('files_node_user', 'u')
+			->join('files_node_tree', 't', 't.ancestorId = u.nodeId')
+			->where('t.nodeId', '=', $folderId)->andWhere('u.notify', '=', true)
+			->andWhere('u.userId', '!=', (int) go()->getUserId())->all();
 		if (!$userIds) {
 			return;
 		}
