@@ -135,10 +135,11 @@ export const statusIcons = {
 } as {[status:string]: string[]}
 
 /**
- * The text of an event reminder, telling the user when the occurrence already started or ended.
+ * The text of an event reminder, telling the user when the occurrence already started.
  *
  * Reminders that triggered while the user was logged out are shown at the next login. Without this they look like a
- * reminder for an upcoming event. A reminder that was set to trigger after the start or end, isn't labelled.
+ * reminder for an upcoming event. Reminders of events that ended are expired and not shown. A reminder that was set to
+ * trigger after the start, isn't labelled.
  *
  * @param event The event of the reminder
  * @param recurrenceId The occurrence of a recurring event
@@ -151,14 +152,9 @@ function remindedEventState(event: CalendarEvent, recurrenceId: string | null | 
 		recurrenceId: recurrenceId ?? undefined,
 		override: recurrenceId ? event.recurrenceOverrides?.[recurrenceId] : undefined,
 		data: event
-	}),
-		trigger = new Date(triggerAt);
+	});
 
-	if(trigger < item.end.date && !item.end.isInTheFuture()) {
-		return t("Missed reminder: {date}").replace("{date}", date);
-	}
-
-	if(trigger < item.start.date && !item.start.isInTheFuture()) {
+	if(new Date(triggerAt) < item.start.date && !item.start.isInTheFuture()) {
 		return t("Started: {date}").replace("{date}", date);
 	}
 
@@ -485,7 +481,7 @@ modules.register(  {
 							time = go.util.Format.shortDateTime(alert.triggerAt);
 
 						if(!msgs[alert.tag]) {
-							// A reminder shown after the event started or ended, for example after the user was logged out
+							// A reminder shown after the event started, for example after the user was logged out
 							msg = remindedEventState(alertConfig.entity, alert.recurrenceId, alert.triggerAt, msg);
 						}
 

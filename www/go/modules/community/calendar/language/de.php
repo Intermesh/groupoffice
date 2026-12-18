@@ -283,6 +283,5 @@ return array (
   'Only events from the first day of last month onward are published' => 'Es werden nur Termine ab dem ersten Tag des letzten Monats veröffentlicht',
   'Public URL' => 'Öffentliche URL',
   'Excluded' => 'Entfernt',
-  'Missed reminder: {date}' => 'Verpasste Erinnerung: {date}',
   'Started: {date}' => 'Begonnen: {date}',
 );
