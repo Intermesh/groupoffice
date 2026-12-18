@@ -134,6 +134,37 @@ export const statusIcons = {
 	'needs-action':['schedule', t('Awaiting reply'), 'orange']
 } as {[status:string]: string[]}
 
+/**
+ * The text of an event reminder, telling the user when the occurrence already started or ended.
+ *
+ * Reminders that triggered while the user was logged out are shown at the next login. Without this they look like a
+ * reminder for an upcoming event. A reminder that was set to trigger after the start or end, isn't labelled.
+ *
+ * @param event The event of the reminder
+ * @param recurrenceId The occurrence of a recurring event
+ * @param triggerAt When the reminder was set to trigger
+ * @param date The formatted start date of the occurrence
+ */
+function remindedEventState(event: CalendarEvent, recurrenceId: string | null | undefined, triggerAt: string, date: string): string {
+	const item = new CalendarItem({
+		key: event.id + (recurrenceId ? "/" + recurrenceId : ""),
+		recurrenceId: recurrenceId ?? undefined,
+		override: recurrenceId ? event.recurrenceOverrides?.[recurrenceId] : undefined,
+		data: event
+	}),
+		trigger = new Date(triggerAt);
+
+	if(trigger < item.end.date && !item.end.isInTheFuture()) {
+		return t("Missed reminder: {date}").replace("{date}", date);
+	}
+
+	if(trigger < item.start.date && !item.start.isInTheFuture()) {
+		return t("Started: {date}").replace("{date}", date);
+	}
+
+	return date;
+}
+
 export function getParticipantStatusIcon(p:any): string[] {
 	// error sending mail
 	if(p.scheduleStatus) {
@@ -452,6 +483,11 @@ modules.register(  {
 
 						let msg: string = msgs[alert.tag] || go.util.Format.shortDateTime(alertConfig.alert.recurrenceId || alertConfig.entity.start, true),
 							time = go.util.Format.shortDateTime(alert.triggerAt);
+
+						if(!msgs[alert.tag]) {
+							// A reminder shown after the event started or ended, for example after the user was logged out
+							msg = remindedEventState(alertConfig.entity, alert.recurrenceId, alert.triggerAt, msg);
+						}
 
 						if(alert.tag === 'created'){
 							msg = msg.replace('{creator}', alert.data.creator);
