@@ -6,12 +6,22 @@ import {
 	createComponent,
 	datasourcestore,
 	DataSourceStore,
-	datecolumn, h3,
+	datecolumn,
+	Format,
+	h3,
 	t,
 	Table
 } from "@intermesh/goui";
-import {AclLevel, img, JmapDataSource, principalDS} from "@intermesh/groupoffice-core";
+import {AclLevel, client, img, JmapDataSource, principalDS} from "@intermesh/groupoffice-core";
 import {addressBookDS, Contact, contactDS} from "./Index";
+import {genderText} from "./ContactDetail.js";
+
+/**
+ * Renders a part of the addresses of a contact, like the legacy grid did
+ */
+const addressPartRenderer = (part: string) => (columnValue: any, record: any) =>
+	(record.addresses ?? []).map((a: Record<string, any>) => a[part]).filter((v: any) => !!v)
+		.filter((v: any, i: number, all: any[]) => all.indexOf(v) === i).join(", ");
 
 export class ContactGrid extends Table<DataSourceStore<JmapDataSource<Contact>, Contact>> {
 	constructor() {
@@ -23,7 +33,8 @@ export class ContactGrid extends Table<DataSourceStore<JmapDataSource<Contact>, 
 			filters: {
 				permissionLevel: {permissionLevel: AclLevel.READ}
 			},
-			sort: [{property: "name", isAscending: true}],
+			// the user chooses to sort persons on the first ("name") or last name
+			sort: [{property: client.user.addressBookSettings?.sortBy ?? "name", isAscending: true}],
 			relations: {
 				creator: {
 					dataSource: principalDS,
@@ -48,26 +59,25 @@ export class ContactGrid extends Table<DataSourceStore<JmapDataSource<Contact>, 
 			column({
 				id: "index",
 				width: 48,
-				renderer: (columnValue, record, td, table, storeIndex, column) => {
-					if (table.store.sort[0] == undefined || table.store.sort[0].property !== "name" && table.store.sort[0].property !== "firstName" && table.store.sort[0].property !== "lastName")
+				renderer: (columnValue, record, td, table, storeIndex) => {
+					const sortProperty = table.store.sort[0]?.property;
+					if (sortProperty !== "name" && sortProperty !== "firstName" && sortProperty !== "lastName") {
 						return "";
-
-					const sortBy = record.isOrganization ? "name" : "firstName";
-
-					if (!record[sortBy])
-						return "";
-
-					const lastRecord = storeIndex > 0 ? table.store.get(storeIndex - 1) : false;
-					const lastSortBy = !lastRecord || !lastRecord.isOrganization ? "firstName" : "name";
-
-					const deaccentChar = (c: string) => c[0].toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-
-					const char = deaccentChar(record[sortBy]);
-					if (!lastRecord || !lastRecord[lastSortBy] || deaccentChar(lastRecord[lastSortBy]) !== char) {
-						return h3({text: char});
 					}
 
-					return "";
+					const indexChar = (r: any) => {
+						const v = r[r.isOrganization ? "name" : sortProperty];
+						return typeof v === "string" && v ? v[0].toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '') : "";
+					};
+
+					const char = indexChar(record);
+					if (!char) {
+						return "";
+					}
+
+					const lastRecord = storeIndex > 0 ? table.store.get(storeIndex - 1) : undefined;
+
+					return !lastRecord || indexChar(lastRecord) !== char ? h3({text: char}) : "";
 				}
 			}),
 			column({
@@ -118,20 +128,7 @@ export class ContactGrid extends Table<DataSourceStore<JmapDataSource<Contact>, 
 				width: 160,
 				hidden: true,
 				sortable: true,
-				renderer: (columnValue) => {
-					switch (columnValue) {
-						case 'M':
-							return t("Male");
-						case 'F':
-							return t("Female");
-						case 'N':
-							return t("Non-binary");
-						case 'P':
-							return t("Won't say");
-						default:
-							return "";
-					}
-				}
+				renderer: (columnValue) => genderText(columnValue)
 			}),
 			column({
 				id: "organizations",
@@ -279,13 +276,8 @@ export class ContactGrid extends Table<DataSourceStore<JmapDataSource<Contact>, 
 					if (!record.dates) {
 						return "";
 					}
-					let bday = "";
-					record.dates.forEach((date: { type: string, date: string }) => {
-						if (date.type === "birthday") {
-							bday = date.date;
-						}
-					});
-					return bday;
+					const birthday = record.dates.find((date: { type: string, date: string }) => date.type === "birthday");
+					return birthday ? Format.date(birthday.date) : "";
 				}
 			}),
 			column({
@@ -293,7 +285,9 @@ export class ContactGrid extends Table<DataSourceStore<JmapDataSource<Contact>, 
 				header: t("Age"),
 				sortable: true,
 				width: 160,
-				hidden: true
+				hidden: true,
+				// the server returns 0 without a birthday
+				renderer: (columnValue) => columnValue ? columnValue : ""
 			}),
 			datecolumn({
 				id: "actionAt",
@@ -307,35 +301,40 @@ export class ContactGrid extends Table<DataSourceStore<JmapDataSource<Contact>, 
 				header: t("Address"),
 				sortable: true,
 				width: 300,
-				hidden: true
+				hidden: true,
+				renderer: addressPartRenderer("address")
 			}),
 			column({
 				id: "zipCode",
 				header: t("ZIP code"),
 				sortable: true,
 				width: 300,
-				hidden: true
+				hidden: true,
+				renderer: addressPartRenderer("zipCode")
 			}),
 			column({
 				id: "city",
 				header: t("City"),
 				sortable: true,
 				width: 300,
-				hidden: true
+				hidden: true,
+				renderer: addressPartRenderer("city")
 			}),
 			column({
 				id: "state",
 				header: t("State"),
 				sortable: true,
 				width: 300,
-				hidden: true
+				hidden: true,
+				renderer: addressPartRenderer("state")
 			}),
 			column({
 				id: "country",
 				header: t("Country"),
 				sortable: true,
 				width: 300,
-				hidden: true
+				hidden: true,
+				renderer: addressPartRenderer("country")
 			})
 		];
 
