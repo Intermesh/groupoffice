@@ -53,6 +53,8 @@ go.showComposer = function(cfg) {
 		cfg.values = cfg.values || {
 			name: cfg.name || '',
 			to:cfg.to || '',
+			cc: cfg.cc || '',
+			bcc: cfg.bcc || '',
 			body: cfg.body || '',
 			subject: cfg.subject|| ''
 		}
@@ -70,14 +72,18 @@ go.showComposer = function(cfg) {
 		go.loadComposerMessage(cfg, 'plain', function(data) {
 			go.util.mailto({
 				to: data.to,
+				cc: data.cc,
+				bcc: data.bcc,
 				body: data.plainbody,
 				subject: data.subject
 			});
 		});
-	} else if(cfg.to || cfg.subject || cfg.body || cfg.values) {
+	} else if(cfg.to || cfg.cc || cfg.bcc || cfg.subject || cfg.body || cfg.values) {
 		// without recipients, mailto:?subject=... lets the user fill them in
 		go.util.mailto({
 			to: cfg.to || (cfg.values && cfg.values.to) || '',
+			cc: cfg.cc || (cfg.values && cfg.values.cc) || '',
+			bcc: cfg.bcc || (cfg.values && cfg.values.bcc) || '',
 			name:cfg.name,
 			body: cfg.body || '',
 			subject: cfg.subject || (cfg.values && cfg.values.subject) || ''

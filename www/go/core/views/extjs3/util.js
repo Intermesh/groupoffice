@@ -233,6 +233,12 @@ go.util =  (function () {
 				link = '"' + go.util.addSlashes(config.name) + '" <' + config.to + '>';
 			}
 			const qp = [];
+			// RFC 6068 header fields, so a desktop mail program gets the copies too
+			['cc', 'bcc'].forEach(function(field) {
+				if(config[field]) {
+					qp.push(field + '=' + encodeURIComponent(config[field]));
+				}
+			});
 			if(config.body) {
 				qp.push('body='+encodeURIComponent(config.body));
 			}
