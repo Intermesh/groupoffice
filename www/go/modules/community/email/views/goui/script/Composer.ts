@@ -22,7 +22,7 @@ import {
 	TextField,
 	Window
 } from "@intermesh/goui";
-import {client, CreateLinkButton, createlinkbutton, jmapds, validateEmail} from "@intermesh/groupoffice-core";
+import {client, CreateLinkButton, createlinkbutton, jmapds, modules, validateEmail} from "@intermesh/groupoffice-core";
 import {EmailAccount, EmailAddress, emailAccountDS, emailDS, formatAddress, Identity, identityDS, Mailbox, mailboxDS} from "./Index.js";
 import {AutoLink, Draft, DraftAttachment, draftProperties, sentCopyMailbox, sentCopyPatch, submissionArguments} from "./compose.js";
 import {editableHtml} from "./MessageHtml.js";
@@ -149,6 +149,15 @@ function addressField(label: string, hidden = false): AddressField {
  * A draft can't be changed, so a new draft replaces the previous one: the previous one is deleted after the new one is
  * made, so nothing is lost when that fails.
  */
+/**
+ * Whether a sent message is linked to items, which the savemailas module does. It's an old module without a GOUI
+ * part, so modules.isAvailable() doesn't know it.
+ */
+function mayLinkMessages(): boolean {
+	const savemailas = modules.get("legacy", "savemailas");
+	return !!savemailas?.enabled && !!savemailas.userRights?.mayRead;
+}
+
 export class Composer extends Window {
 	private readonly identityField: SelectField;
 	private readonly toField: AddressField;
@@ -218,8 +227,9 @@ export class Composer extends Window {
 				this.attachmentList = comp({cls: "pad email-attachments"}),
 				tbar({cls: "border-top"},
 					btn({icon: "attach_file", title: t("Attach files"), handler: () => void this.pickFiles()}),
-					// not in a form, so it doesn't make links itself: the server links the message when it's sent
-					this.linkButton = createlinkbutton(),
+					// not in a form, so it doesn't make links itself: the savemailas module links the message when it's sent,
+					// so only with that module
+					this.linkButton = createlinkbutton({hidden: !mayLinkMessages()}),
 					"->",
 					btn({text: t("Save draft"), handler: () => void this.save()}),
 					btn({icon: "send", cls: "filled primary", text: t("Send"), handler: () => void this.send()})
