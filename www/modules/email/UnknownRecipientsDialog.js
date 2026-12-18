@@ -65,31 +65,13 @@ GO.email.UnknownRecipientsDialog = Ext.extend(go.Window, {
 					});
 				}else
 				{
-					this.email = record.data.email;
-
-					var me = this;
-					var select = new go.util.SelectDialog({
-							entities: ['Contact'],
-							query: me.personal,
-							mode: 'id',
-							singleSelect: true,
-							selectMultiple: function (ids) {
-									var dlg = new go.modules.community.addressbook.ContactDialog();
-									dlg.on("load", function() {
-
-											var a = dlg.formPanel.entity.emailAddresses;
-											a.push({
-													type: "work",
-													email: me.email
-											});
-											dlg.setValues({
-													emailAddresses: a
-											});
-									});
-									dlg.load(ids[0]).show();
-							}
+					// the GOUI recipient picker, with the recipient's name as search, and the GOUI contact dialog
+					const email = record.data.email;
+					go.modules.community.addressbook.selectContact(record.data.name).then(id => {
+						if(id) {
+							return go.modules.community.addressbook.addEmailToContact(id, email);
+						}
 					});
-					select.show();
 
 					// if(!GO.email.findContactDialog)
 					// {
