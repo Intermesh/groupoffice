@@ -115,6 +115,13 @@ export function textToHtml(text: string): string {
 }
 
 /**
+ * Text as HTML for the editor of the composer, with its line breaks. The text is never parsed as HTML.
+ */
+export function textToEditableHtml(text: string): string {
+	return escapeHtml(text).replace(/\r?\n/g, "<br>");
+}
+
+/**
  * Whether the message loads something from another server, like images and styles. Links aren't loaded, so they
  * don't count.
  */

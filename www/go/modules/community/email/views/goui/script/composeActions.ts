@@ -3,7 +3,7 @@ import {client} from "@intermesh/groupoffice-core";
 import {Email, emailDS, formatAddress, identityDS, mailboxDS} from "./Index.js";
 import {Composer, ComposeOptions} from "./Composer.js";
 import {DraftAttachment, FORWARDED_MESSAGE_ID, forwardSubject, replyRecipients, replySubject, threadHeaders} from "./compose.js";
-import {editableHtml, escapeHtml, textToHtml} from "./MessageHtml.js";
+import {editableHtml, escapeHtml, textToEditableHtml} from "./MessageHtml.js";
 
 /**
  * The largest body that is quoted, in bytes, as in the reading pane
@@ -46,7 +46,7 @@ async function loadBody(emailId: EntityID, keepExternal: boolean): Promise<{html
 		if (part.type === "text/html" && value !== undefined) {
 			html.push(editableHtml(value, keepExternal));
 		} else if (part.type.startsWith("text/") && value !== undefined) {
-			html.push(textToHtml(value));
+			html.push("<div>" + textToEditableHtml(value) + "</div>");
 		} else if (part.type.startsWith("image/")) {
 			html.push('<img src="cid:' + escapeHtml(part.cid ?? part.partId) + '">');
 		}
