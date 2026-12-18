@@ -3,6 +3,7 @@
 namespace go\modules\community\files\controller;
 
 use go\core\jmap\Entity;
+use go\core\jmap\exception\InvalidArguments;
 use go\core\jmap\EntityController;
 use go\core\jmap\SetError;
 use go\core\util\ArrayObject;
@@ -56,16 +57,56 @@ class FileNode extends EntityController
 	}
 
 	/**
-	 * Handles FileNode/set, with the argument onDestroyRemoveChildren
+	 * Handles FileNode/set, with the arguments onDestroyRemoveChildren and onExists (null, "replace" or "rename"). Names
+	 * are compared octet by octet, so compareCaseInsensitively can't be true.
 	 */
 	public function set(array $params): ArrayObject
 	{
+		$onExists = $params['onExists'] ?? null;
+		if (!in_array($onExists, [null, model\FileNode::ON_EXISTS_REPLACE, model\FileNode::ON_EXISTS_RENAME], true)) {
+			throw new InvalidArguments("onExists must be null, \"replace\" or \"rename\"");
+		}
+		if (!empty($params['compareCaseInsensitively'])) {
+			throw new InvalidArguments("Names are case sensitive on this server");
+		}
 		$this->removeChildren = !empty($params['onDestroyRemoveChildren']);
-		unset($params['onDestroyRemoveChildren']);
+		// an update that renames or moves a node keeps it from being replaced, also when the update fails
+		$moved = [];
+		foreach ($params['update'] ?? [] as $id => $patch) {
+			if (is_array($patch) && (array_key_exists('name', $patch) || array_key_exists('parentId', $patch))) {
+				$moved[] = (string) $id;
+			}
+		}
+		unset($params['onDestroyRemoveChildren'], $params['onExists'], $params['compareCaseInsensitively']);
+
+		model\FileNode::$requestOnExists = $onExists;
+		model\FileNode::$requestRemoveChildren = $this->removeChildren;
+		model\FileNode::$movedInRequest = $moved;
+		model\FileNode::$destroyedByReplace = [];
 		try {
 			$result = $this->defaultSet($params);
+			$destroyed = model\FileNode::$destroyedByReplace;
 		} finally {
 			$this->removeChildren = false;
+			model\FileNode::$requestOnExists = null;
+			model\FileNode::$requestRemoveChildren = false;
+			model\FileNode::$movedInRequest = [];
+			model\FileNode::$destroyedByReplace = [];
+		}
+		if ($destroyed) {
+			$result['destroyed'] = array_values(array_unique(array_merge($result['destroyed'] ?? [], $destroyed)));
+		}
+
+		// a name that a sibling has gets the errors of JMAP FileNode
+		foreach (['notCreated', 'notUpdated'] as $key) {
+			foreach ($result[$key] ?? [] as $setId => $error) {
+				$exists = $error->validationErrors[model\FileNode::EXISTS_ERROR] ?? null;
+				if ($exists !== null) {
+					$result[$key][$setId] = $exists['setError'] === 'alreadyExists'
+						? new AlreadyExists($exists['description'], $exists['existingId'])
+						: new SetError($exists['setError'], $exists['description']);
+				}
+			}
 		}
 
 		// content that doesn't fit gets the error of RFC 8620
@@ -105,7 +146,11 @@ class FileNode extends EntityController
 				$node->restore();
 				$result['restored'][] = $id;
 			} catch (FileExists $e) {
-				$result['notRestored'][$id] = new AlreadyExists($e->getMessage(), $node->findSibling($node->name));
+				// only who may see it learns that it's there
+				$sibling = $node->findSibling($node->name);
+				$result['notRestored'][$id] = $sibling !== null && model\FileNode::findById($sibling)?->getMyRights()['mayRead']
+					? new AlreadyExists($e->getMessage(), $sibling)
+					: new SetError('forbidden', go()->t("Permission denied"));
 			} catch (\go\core\exception\Forbidden) {
 				$result['notRestored'][$id] = new SetError('forbidden', go()->t("Permission denied"));
 			} catch (FileLocked $e) {

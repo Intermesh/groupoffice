@@ -7,6 +7,8 @@ return [
 	'A file named {name} already exists' => 'A file named {name} already exists',
 	'The file {name} is locked by another user' => 'The file {name} is locked by another user',
 	"The folder isn't empty" => "The folder isn't empty",
+	"A node with this name already exists" => "A node with this name already exists",
+	"A node can't replace a folder that it is in" => "A node can't replace a folder that it is in",
 	"Files" => "Files",
 	"%s was added to %s by %s" => "%s was added to %s by %s",
 	"%s was renamed to %s in %s by %s" => "%s was renamed to %s in %s by %s",

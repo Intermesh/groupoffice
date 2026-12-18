@@ -58,6 +58,18 @@ class FileNode extends AclOwnerEntity
 	const MAX_NAME_BYTES = 255;
 
 	/**
+	 * Values of onExists, see {@see setOnExists()}
+	 */
+	const ON_EXISTS_REPLACE = 'replace';
+	const ON_EXISTS_RENAME = 'rename';
+
+	/**
+	 * The key of the validation error of a name that a sibling has, with "setError" for the SetError type of JMAP
+	 * FileNode and "existingId" when the user may see the sibling
+	 */
+	const EXISTS_ERROR = 'nameExists';
+
+	/**
 	 * The characters that a name can't have: "/" separates folders in a path
 	 */
 	const FORBIDDEN_NAME_CHARS = "/";
@@ -179,6 +191,56 @@ class FileNode extends AclOwnerEntity
 	private ?array $trashRecord = null;
 
 	private static ?string $trashId = null;
+
+	/**
+	 * What to do with a sibling that has the name, see {@see setOnExists()}
+	 */
+	private ?string $onExists = null;
+
+	private ?bool $replaceRemovesChildren = null;
+
+	/**
+	 * The sibling that this node replaces when it's saved
+	 */
+	private ?string $replaceId = null;
+
+	/**
+	 * @var string[]
+	 */
+	private array $replacedIds = [];
+
+	/**
+	 * The nodes that an update of the running FileNode/set renames or moves: they can't be replaced
+	 *
+	 * @var string[]
+	 */
+	public static array $movedInRequest = [];
+
+	/**
+	 * The onExists and onDestroyRemoveChildren of the running FileNode/set, for the nodes it creates and updates
+	 */
+	public static ?string $requestOnExists = null;
+	public static bool $requestRemoveChildren = false;
+
+	/**
+	 * The nodes that were destroyed because a node replaced them, with what was in them, for "destroyed" of FileNode/set
+	 *
+	 * @var string[]
+	 */
+	public static array $destroyedByReplace = [];
+
+	/**
+	 * What to do when the parent has a node with the name already, as the argument onExists of JMAP FileNode/set
+	 *
+	 * Null fails, "rename" gives the node a name with a number, and "replace" destroys the sibling with what's in it,
+	 * when the user may delete it. A folder with nodes in it is only replaced with $removeChildren.
+	 */
+	public function setOnExists(?string $onExists, bool $removeChildren = false): static
+	{
+		$this->onExists = $onExists;
+		$this->replaceRemovesChildren = $removeChildren;
+		return $this;
+	}
 
 	protected static function defineMapping(): Mapping
 	{
@@ -985,7 +1047,9 @@ class FileNode extends AclOwnerEntity
 		$extension = $dot === false || $dot === 0 ? '' : substr($name, $dot);
 		$unique = $name;
 		for ($x = 1; $this->findSibling($unique) !== null; $x++) {
-			$unique = $base . ' (' . $x . ')' . $extension;
+			$suffix = ' (' . $x . ')' . $extension;
+			// shorter, so it still fits, without cutting a character in half
+			$unique = mb_strcut($base, 0, max(0, self::MAX_NAME_BYTES - strlen($suffix)), 'UTF-8') . $suffix;
 		}
 		return $unique;
 	}
@@ -1057,9 +1121,6 @@ class FileNode extends AclOwnerEntity
 			}
 		}
 
-		if ($this->isModified(['name', 'parentId']) && $this->findSibling($this->name) !== null) {
-			$this->setValidationError('name', \go\core\validate\ErrorCode::UNIQUE, 'A node with this name already exists');
-		}
 
 		if (!$this->isDirectory() && $this->isModified(['mediaType']) && $this->mediaType !== null) {
 			$type = static::normalizeMediaType($this->mediaType);
@@ -1080,6 +1141,81 @@ class FileNode extends AclOwnerEntity
 	/**
 	 * The ID of the node in the same folder with this name, other than this one. Names are compared byte for byte.
 	 */
+	/**
+	 * The parent has a node with the name: rename this one, replace that one or fail, see {@see setOnExists()}. The
+	 * checks of a replace are in the order of JMAP FileNode.
+	 */
+	private function validateExisting(string $existingId): void
+	{
+		$onExists = $this->onExists ?? self::$requestOnExists;
+		if ($onExists === self::ON_EXISTS_RENAME) {
+			$this->name = $this->uniqueName($this->name);
+			return;
+		}
+
+		$existing = static::findById($existingId);
+		if (!$existing || !$existing->getMyRights()['mayRead']) {
+			// doesn't tell that the name is taken, nor by what
+			$this->existsError('forbidden', go()->t("Permission denied"));
+			return;
+		}
+		if ($onExists !== self::ON_EXISTS_REPLACE || in_array($existingId, self::$movedInRequest, true)) {
+			$this->existsError('alreadyExists', go()->t("A node with this name already exists", "community", "files"), $existingId);
+			return;
+		}
+		if (!$this->isNew() && $existing->isAncestorOf($this->id)) {
+			$this->setValidationError('parentId', \go\core\validate\ErrorCode::INVALID_INPUT, go()->t("A node can't replace a folder that it is in", "community", "files"));
+			return;
+		}
+		$protected = go()->getDbConnection()->selectSingleValue('n.id')->from('files_node', 'n')
+			->join('files_node_tree', 't', 't.nodeId = n.id')->where('t.ancestorId', '=', $existingId)
+			->andWhere((new Criteria())->where('n.role', 'IS NOT', null)->orWhere('n.entityTypeId', 'IS NOT', null))->single();
+		if ($protected || !$existing->getMyRights()['mayDelete']) {
+			$this->existsError('forbidden', go()->t("Permission denied"));
+			return;
+		}
+		if ($existing->hasChildren()) {
+			if (!($this->replaceRemovesChildren ?? self::$requestRemoveChildren)) {
+				$this->existsError('nodeHasChildren', go()->t("The folder isn't empty", "community", "files"));
+				return;
+			}
+			if (!$existing->subtreeMayBeDeleted()) {
+				$this->existsError('forbidden', go()->t("Permission denied"));
+				return;
+			}
+		}
+		$locked = go()->getAuthState()?->isAdmin() ? null : static::findLockedIn([(int) $existingId]);
+		if ($locked !== null) {
+			$this->existsError('forbidden', (new FileLocked($locked))->getMessage());
+			return;
+		}
+		$this->replaceId = $existingId;
+	}
+
+	private function existsError(string $setError, string $description, ?string $existingId = null): void
+	{
+		$data = ['setError' => $setError];
+		if ($existingId !== null) {
+			$data['existingId'] = $existingId;
+		}
+		$this->setValidationError(self::EXISTS_ERROR, \go\core\validate\ErrorCode::UNIQUE, $description, $data);
+	}
+
+	/**
+	 * Destroy the sibling that this node replaces, with what's in it, before the node takes its name
+	 */
+	private function destroyReplaced(): void
+	{
+		$ids = go()->getDbConnection()->selectSingleValue('nodeId')->from('files_node_tree')
+			->where('ancestorId', '=', $this->replaceId)->all();
+		if (!static::delete(['id' => $this->replaceId])) {
+			throw new SaveException($this);
+		}
+		// reported once the node is saved
+		$this->replacedIds = array_map('strval', $ids);
+		$this->replaceId = null;
+	}
+
 	public function findSibling(string $name): ?string
 	{
 		$query = go()->getDbConnection()->selectSingleValue('id')->from('files_node')
@@ -1174,6 +1310,20 @@ class FileNode extends AclOwnerEntity
 			$this->takeContentFromBlob();
 		}
 
+		// the core validates in the save below, but the sibling has to go first, and the content of the node it
+		// replaces doesn't count for the quota then
+		$this->replaceId = null;
+		if (($this->isNew() || $this->isModified(['name', 'parentId'])) && isset($this->name) && static::isValidName($this->name)
+			&& ($existingId = $this->findSibling($this->name)) !== null) {
+			$this->validateExisting($existingId);
+			if ($this->hasValidationErrors()) {
+				return false;
+			}
+		}
+		if ($this->replaceId !== null) {
+			$this->destroyReplaced();
+		}
+
 		if (!$this->checkQuota()) {
 			return false;
 		}
@@ -1208,6 +1358,11 @@ class FileNode extends AclOwnerEntity
 			$this->trashRecord = null;
 		} else if ($outOfTrash) {
 			go()->getDbConnection()->delete('files_trash', ['nodeId' => $this->id])->execute();
+		}
+
+		if ($this->replacedIds) {
+			array_push(self::$destroyedByReplace, ...$this->replacedIds);
+			$this->replacedIds = [];
 		}
 
 		$this->queueNotifications($intoTrash, $outOfTrash, $isNewOrMoved && $oldParentId !== $this->parentId, $oldParentId, $oldName, $renamed, $contentChanged);
