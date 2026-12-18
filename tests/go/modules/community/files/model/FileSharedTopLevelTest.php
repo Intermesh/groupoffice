@@ -57,6 +57,23 @@ class FileSharedTopLevelTest extends FileNodeTestCase
 		$this->assertContains($b, $this->query(self::$manager->id, ['parentId' => $this->root->id]));
 	}
 
+	/**
+	 * Users reach the folder of an entity, like a contact, through the entity or the navigation of its module
+	 */
+	public function testAnEntityFolderIsNotAtTheTopLevel(): void
+	{
+		[$b] = $this->sharedWithStranger();
+		$folder = FileNode::findById($b);
+		$folder->setEntityInternal(User::entityType()->getId(), self::$stranger->id);
+		self::actAs(User::ID_SUPER_ADMIN);
+		$this->assertTrue($folder->save(), $folder->getValidationErrorsAsString());
+
+		foreach ([['isTopLevel' => true], ['parentId' => null]] as $filter) {
+			$this->assertNotContains($b, $this->query(self::$stranger->id, $filter), json_encode($filter));
+		}
+		$this->assertContains($b, $this->query(self::$stranger->id, ['isTopLevel' => false]));
+	}
+
 	public function testTheHiddenParentIsNotRevealed(): void
 	{
 		[$b, $c, $file] = $this->sharedWithStranger();

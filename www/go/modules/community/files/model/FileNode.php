@@ -354,10 +354,14 @@ class FileNode extends AclOwnerEntity
 			. "(SELECT 1 FROM files_node hp WHERE hp.id = $alias.parentId AND hp.aclId IN ($readable)))";
 	}
 
+	/**
+	 * A folder of an entity, like a contact, is never at the top level: users reach it through its entity, as in the old
+	 * module, or through the navigation of its module
+	 */
 	private static function topLevelSql(): string
 	{
 		$hidden = self::hiddenParentSql();
-		return $hidden === null ? '(node.parentId IS NULL)' : "(node.parentId IS NULL OR $hidden)";
+		return $hidden === null ? '(node.parentId IS NULL)' : "(node.parentId IS NULL OR (node.entityTypeId IS NULL AND $hidden))";
 	}
 
 	/**
