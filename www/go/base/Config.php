@@ -1495,10 +1495,12 @@ var $billing_clear_payment_method_on_duplicate = true;
 	/**
 	 * Get the temporary files folder.
 	 *
+	 * @param bool $autoCreate
+	 * @param int|null $userId The user whose folder it is, instead of the user of the session
 	 * @return Fs\Folder
 	 */
-	public function getTempFolder($autoCreate=true){
-		$user_id = \GO::user() ? \GO::user()->id : 0;
+	public function getTempFolder($autoCreate=true, ?int $userId = null){
+		$user_id = $userId ?? (\GO::user() ? \GO::user()->id : 0);
 
 		$path = $this->orig_tmpdir;
 

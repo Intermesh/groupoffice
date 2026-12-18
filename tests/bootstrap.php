@@ -43,6 +43,8 @@ try {
 	// The legacy config always ends these with a slash, and legacy code appends paths to them
 	\GO::config()->file_storage_path = rtrim($config['file_storage_path'], '/') . '/';
 	\GO::config()->tmpdir = rtrim($config['tmpdir'], '/') . '/';
+	// the temporary folders of the users, see getTempFolder(), are in it, as with the config of an installation
+	\GO::config()->orig_tmpdir = \GO::config()->tmpdir;
 
 	// Install new if db doesn't exist otherwise use existing
 	if(!isset($installDb)) {
