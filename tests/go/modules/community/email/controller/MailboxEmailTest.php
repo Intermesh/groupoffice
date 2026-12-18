@@ -168,8 +168,10 @@ class MailboxEmailTest extends TestCase
 			'after' => [['after' => '2026-12-02T00:00:00Z'], ['other', 'reply']],
 			'other mailbox' => [['inMailboxOtherThan' => [0]], ['other', 'reply', 'first']],
 			// not the reply, whose In-Reply-To is first@x
-			'message id' => [['messageId' => 'first@x'], ['first']],
-			'message id in brackets' => [['messageId' => ['<reply@x>']], ['reply']],
+			'message id' => [['header' => ['Message-ID', 'first@x']], ['first']],
+			'message id in brackets' => [['header' => ['message-id', '<reply@x>']], ['reply']],
+			'in reply to' => [['header' => ['In-Reply-To', 'first@x']], ['reply']],
+			'has header' => [['header' => ['In-Reply-To']], ['reply']],
 		];
 	}
 
@@ -180,6 +182,16 @@ class MailboxEmailTest extends TestCase
 		$filter['emailAccountId'] = $this->account->id;
 		$query = (new Email())->query(['filter' => $filter])->getArray();
 		$this->assertSame(array_map(fn($name) => $this->emails[$name], $expected), array_map('strval', $query['ids']));
+	}
+
+	/**
+	 * The index has only the message ID headers, so another header can't be filtered on
+	 */
+	public function testUnsupportedHeader(): void
+	{
+		$this->actAs('reader');
+		$this->expectException(\go\core\jmap\exception\UnsupportedFilter::class);
+		(new Email())->query(['filter' => ['emailAccountId' => $this->account->id, 'header' => ['Subject', 'Kickoff']]]);
 	}
 
 	/**

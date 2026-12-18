@@ -160,7 +160,7 @@ async function answeredMessage(draft: Email): Promise<ComposeOptions["original"]
 		return undefined;
 	}
 	const [emails, mailboxes] = await Promise.all([
-		emailDS.query({filter: {emailAccountId: draft.emailAccountId, messageId}} as any).then(r => emailDS.get(r.ids)),
+		emailDS.query({filter: {emailAccountId: draft.emailAccountId, header: ["Message-ID", messageId]}} as any).then(r => emailDS.get(r.ids)),
 		mailboxDS.query({filter: {emailAccountId: draft.emailAccountId}} as any).then(r => mailboxDS.get(r.ids))
 	]);
 	const found = emails.list.filter(e => !e.keywords["$draft"]);

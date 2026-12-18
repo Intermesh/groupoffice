@@ -4,6 +4,7 @@ namespace go\modules\community\email\model;
 
 use go\core\acl\model\AclItemEntity;
 use go\core\db\Criteria;
+use go\core\jmap\exception\UnsupportedFilter;
 use go\core\orm\Filters;
 use go\core\orm\Mapping;
 use go\core\orm\Query;
@@ -104,12 +105,8 @@ class Email extends AclItemEntity
 			->add('hasAttachment', function (Criteria $criteria, $value) {
 				$criteria->where('email_email.hasAttachment', '=', (bool) $value);
 			})
-			// the message with this Message-ID, like the one that a draft answers (In-Reply-To); with or without <>
-			->add('messageId', function (Criteria $criteria, $value) {
-				$ids = array_map(fn($id) => trim((string) $id, " <>"), (array) $value);
-				$criteria->where('email_email.id', 'IN', (new Query())->select('emailId')->from('email_message_id')
-					->where('type', '=', EmailIndex::MESSAGE_ID)
-					->andWhere('messageId', 'IN', $ids));
+			->add('header', function (Criteria $criteria, $value) {
+				$criteria->where('email_email.id', 'IN', self::withHeader((array) $value));
 			})
 			->add('hasKeyword', function (Criteria $criteria, $value) {
 				$criteria->where('email_email.id', 'IN', self::withKeyword($value));
@@ -139,6 +136,32 @@ class Email extends AclItemEntity
 					->orWhere('email_email.id', 'IN', self::withAddress(
 						[EmailIndex::ADDRESS_FROM, EmailIndex::ADDRESS_TO, EmailIndex::ADDRESS_CC, EmailIndex::ADDRESS_BCC], $comparator, $value)));
 			});
+	}
+
+	/**
+	 * The header filter of RFC 8621: [name] for messages with the header, [name, value] for those whose header has the
+	 * value. Only the headers in the index are supported: Message-ID, In-Reply-To and References. A value is one
+	 * message ID, with or without <>, which must match whole: the index has no header text to search in.
+	 *
+	 * @param array $value [name] or [name, value]
+	 * @throws UnsupportedFilter for another header
+	 */
+	private static function withHeader(array $value): Query
+	{
+		$name = strtolower(trim((string) ($value[0] ?? '')));
+		$types = [
+			'message-id' => EmailIndex::MESSAGE_ID,
+			'in-reply-to' => EmailIndex::IN_REPLY_TO,
+			'references' => EmailIndex::REFERENCES
+		];
+		if (!isset($types[$name])) {
+			throw new UnsupportedFilter(self::entityType()->getName(), 'header ' . $name);
+		}
+		$query = (new Query())->select('emailId')->from('email_message_id')->where('type', '=', $types[$name]);
+		if (isset($value[1])) {
+			$query->andWhere('messageId', '=', trim((string) $value[1], " <>"));
+		}
+		return $query;
 	}
 
 	private static function withKeyword(string $keyword): Query
