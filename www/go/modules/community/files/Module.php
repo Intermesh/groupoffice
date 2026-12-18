@@ -85,6 +85,7 @@ class Module extends core\Module
 	protected function afterInstall(ModuleModel $model): bool
 	{
 		cron\DeleteExpiredShareLinks::install("0 * * * *");
+		cron\SendNotifications::install("*/15 * * * *");
 		return parent::afterInstall($model);
 	}
 

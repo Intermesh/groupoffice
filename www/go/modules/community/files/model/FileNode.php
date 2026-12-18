@@ -101,6 +101,11 @@ class FileNode extends AclOwnerEntity
 	public ?string $comment = null;
 
 	/**
+	 * Per user: whether the user gets an e-mail when something changes in this folder, see {@see FileNotification}
+	 */
+	protected ?bool $notify = null;
+
+	/**
 	 * GroupOffice extension: when the content needs attention, like a contract that ends
 	 */
 	public ?DateTime $expiresAt = null;
@@ -171,7 +176,8 @@ class FileNode extends AclOwnerEntity
 
 	protected static function defineMapping(): Mapping
 	{
-		return parent::defineMapping()->addTable('files_node', 'node');
+		return parent::defineMapping()->addTable('files_node', 'node')
+			->addUserTable('files_node_user', 'nodeUser', ['id' => 'nodeId'], ['notify']);
 	}
 
 	protected static function defineFilters(): Filters
@@ -236,7 +242,7 @@ class FileNode extends AclOwnerEntity
 	/**
 	 * Properties that only one type has
 	 */
-	const DIRECTORY_PROPERTIES = ['role', 'myRights', 'hasOwnAcl', 'acl'];
+	const DIRECTORY_PROPERTIES = ['role', 'myRights', 'hasOwnAcl', 'acl', 'notify'];
 	const FILE_PROPERTIES = ['blobId', 'size', 'mediaType', 'lockedBy', 'lockExpiresAt'];
 
 	/**
@@ -307,6 +313,16 @@ class FileNode extends AclOwnerEntity
 	public function getSize(): int
 	{
 		return $this->size;
+	}
+
+	public function getNotify(): bool
+	{
+		return (bool) $this->notify;
+	}
+
+	public function setNotify(bool $notify): void
+	{
+		$this->notify = $notify;
 	}
 
 	public function getRole(): ?string
@@ -1002,6 +1018,10 @@ class FileNode extends AclOwnerEntity
 	{
 		$this->validateName();
 		$this->validateLock();
+		if ($this->notify && $this->isModified(['notify']) && (!$this->isDirectory() || $this->role === self::ROLE_TRASH || $this->isInTrash())) {
+			// the trash can be read by everyone, and has what everyone deleted
+			$this->setValidationError('notify', \go\core\validate\ErrorCode::FORBIDDEN, 'Only folders outside the trash notify');
+		}
 
 		if (!in_array($this->type, [self::TYPE_DIRECTORY, self::TYPE_FILE], true)) {
 			$this->setValidationError('@type', \go\core\validate\ErrorCode::INVALID_INPUT, 'Unsupported type');
@@ -1126,6 +1146,9 @@ class FileNode extends AclOwnerEntity
 		$isNewOrMoved = $this->isNew() || $this->isModified(['parentId']);
 		$oldParentId = $this->isNew() ? null : $this->getOldValue('parentId');
 		$wasSearchable = $this->isNew() ? null : $this->isSearchableIn($oldParentId);
+		$oldName = $this->isNew() ? null : $this->getOldValue('name');
+		$renamed = !$this->isNew() && $this->isModified(['name']);
+		$contentChanged = !$this->isNew() && !$this->isDirectory() && $this->isModified(['blobId']);
 		$this->subtreeSearchWas = $wasSearchable;
 
 		$oldContent = null;
@@ -1180,6 +1203,8 @@ class FileNode extends AclOwnerEntity
 		} else if ($outOfTrash) {
 			go()->getDbConnection()->delete('files_trash', ['nodeId' => $this->id])->execute();
 		}
+
+		$this->queueNotifications($intoTrash, $outOfTrash, $isNewOrMoved && $oldParentId !== $this->parentId, $oldParentId, $oldName, $renamed, $contentChanged);
 
 		if (!$this->isNew() && $oldQuotaUserId !== $this->quotaUserId) {
 			go()->getDbConnection()->update('files_node', ['quotaUserId' => $this->quotaUserId],
@@ -1482,10 +1507,13 @@ class FileNode extends AclOwnerEntity
 	/**
 	 * The path of the folder with this ID, by name from the top, as SQL
 	 */
-	private static function pathSql(string $folderIdSql): string
+	public static function pathSql(string $folderIdSql, ?int $maxLength = 190): string
 	{
-		return "(SELECT LEFT(GROUP_CONCAT(pa.name ORDER BY pt.depth DESC SEPARATOR '/'), 190) FROM files_node_tree pt "
-			. "JOIN files_node pa ON pa.id = pt.ancestorId WHERE pt.nodeId = $folderIdSql)";
+		$path = "GROUP_CONCAT(pa.name ORDER BY pt.depth DESC SEPARATOR '/')";
+		if ($maxLength !== null) {
+			$path = "LEFT($path, $maxLength)";
+		}
+		return "(SELECT $path FROM files_node_tree pt JOIN files_node pa ON pa.id = pt.ancestorId WHERE pt.nodeId = $folderIdSql)";
 	}
 
 	/**
@@ -1610,6 +1638,43 @@ class FileNode extends AclOwnerEntity
 	}
 
 	/**
+	 * Tell the users who are notified of the folders the node left and came in, see {@see FileNotification}
+	 */
+	private function queueNotifications(bool $intoTrash, bool $outOfTrash, bool $moved, ?string $oldParentId, ?string $oldName, bool $renamed, bool $contentChanged): void
+	{
+		if ($this->isNew() || $outOfTrash) {
+			if ($this->parentId !== null) {
+				FileNotification::queue(FileNotification::TYPE_ADDED, $this->parentId, $this->name, $this->aclId);
+			}
+			return;
+		}
+		if ($intoTrash) {
+			if ($oldParentId !== null) {
+				FileNotification::queue(FileNotification::TYPE_DELETED, $oldParentId, $oldName ?? $this->name, $this->aclId);
+			}
+			return;
+		}
+		if ($moved) {
+			if ($oldParentId !== null) {
+				FileNotification::queue(FileNotification::TYPE_MOVED, $oldParentId, $this->name, (int) ($this->oldAclId ?? $this->aclId), null, $this->parentId);
+			}
+			if ($this->parentId !== null) {
+				FileNotification::queue(FileNotification::TYPE_ADDED, $this->parentId, $this->name, $this->aclId);
+			}
+			return;
+		}
+		if ($this->parentId === null) {
+			return;
+		}
+		if ($renamed) {
+			FileNotification::queue(FileNotification::TYPE_RENAMED, $this->parentId, $this->name, $this->aclId, $oldName);
+		}
+		if ($contentChanged) {
+			FileNotification::queue(FileNotification::TYPE_UPDATED, $this->parentId, $this->name, $this->aclId);
+		}
+	}
+
+	/**
 	 * A file that another user locked can't be deleted, also not with its folder, except by an admin
 	 *
 	 * @throws FileLocked
@@ -1624,6 +1689,17 @@ class FileNode extends AclOwnerEntity
 				throw new FileLocked($locked);
 			}
 		}
+
+		// one change for each node that is deleted with what's in it, in the folder it was in
+		$ids = clone $query;
+		$ids->selectSingleValue($query->getTableAlias() . '.id');
+		$deleted = go()->getDbConnection()->select('n.parentId, n.name, n.aclId')->from('files_node', 'n')
+			->where('n.id', 'IN', $ids)->andWhere('n.parentId', 'IS NOT', null)
+			->andWhere('n.parentId', 'NOT IN', (clone $ids))->all();
+		foreach ($deleted as $node) {
+			FileNotification::queue(FileNotification::TYPE_DELETED, (string) $node['parentId'], $node['name'], (int) $node['aclId']);
+		}
+
 		return parent::internalDelete($query);
 	}
 

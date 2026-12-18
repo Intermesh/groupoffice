@@ -96,3 +96,34 @@ CREATE TABLE `files_share_link` (
   CONSTRAINT `files_share_link_node` FOREIGN KEY (`nodeId`) REFERENCES `files_node` (`id`) ON DELETE CASCADE,
   CONSTRAINT `files_share_link_created_by` FOREIGN KEY (`createdBy`) REFERENCES `core_user` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `files_node_user` (
+  `nodeId` int(11) NOT NULL,
+  `userId` int(11) NOT NULL,
+  `modSeq` int(11) NOT NULL DEFAULT 0,
+  `notify` tinyint(1) NOT NULL DEFAULT 0,
+  PRIMARY KEY (`nodeId`,`userId`),
+  KEY `files_node_user_user` (`userId`),
+  CONSTRAINT `files_node_user_node` FOREIGN KEY (`nodeId`) REFERENCES `files_node` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `files_node_user_user` FOREIGN KEY (`userId`) REFERENCES `core_user` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `files_notification` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `userId` int(11) NOT NULL,
+  `type` varchar(20) NOT NULL,
+  `folderId` int(11) DEFAULT NULL,
+  `path` text NOT NULL,
+  `name` varchar(255) COLLATE utf8mb4_bin NOT NULL,
+  `oldName` varchar(255) COLLATE utf8mb4_bin DEFAULT NULL,
+  `toFolderId` int(11) DEFAULT NULL,
+  `toPath` text DEFAULT NULL,
+  `changedBy` int(11) DEFAULT NULL,
+  `createdAt` datetime NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `files_notification_user` (`userId`),
+  CONSTRAINT `files_notification_user` FOREIGN KEY (`userId`) REFERENCES `core_user` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `files_notification_folder` FOREIGN KEY (`folderId`) REFERENCES `files_node` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `files_notification_to_folder` FOREIGN KEY (`toFolderId`) REFERENCES `files_node` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `files_notification_changed_by` FOREIGN KEY (`changedBy`) REFERENCES `core_user` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
