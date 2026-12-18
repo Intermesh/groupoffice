@@ -521,8 +521,12 @@ class EmailWriterTest extends TestCase
 
 	const IMPORT_SOURCE = "Subject: Imported\r\nFrom: bob@example.com\r\nMessage-ID: <imported@example.com>\r\n\r\nHello\r\n";
 
+	/**
+	 * The blob of {@see IMPORT_SOURCE}, uploaded by the writer, who may read it then, like a client that uploads it
+	 */
 	private function importBlob(): Blob
 	{
+		$this->actAs('writer');
 		$blob = Blob::fromString(self::IMPORT_SOURCE);
 		$blob->name = 'imported.eml';
 		$blob->type = 'message/rfc822';
@@ -702,6 +706,28 @@ class EmailWriterTest extends TestCase
 		$this->assertSetError($result, 'notCreated', 'new', 'invalidProperties');
 		$this->assertSame([$property], $result['notCreated']['new']->properties);
 		Blob::delete(['id' => $blob->id]);
+	}
+
+	/**
+	 * A blob that another user uploaded isn't imported: knowing its ID isn't enough to read it. Nothing connects.
+	 */
+	public function testImportOnlyAReadableBlob(): void
+	{
+		// another message than the other tests, so the writer has no grant from uploading it
+		$this->actAs('stranger');
+		$blob = Blob::fromString(str_replace('Subject: Imported', 'Subject: ' . uniqid('Not yours'), self::IMPORT_SOURCE));
+		$blob->name = 'other.eml';
+		$blob->type = 'message/rfc822';
+		$this->assertTrue($blob->save());
+
+		$this->actAs('writer');
+		try {
+			$result = (new EmailController())->import(['emails' => ['new' => ['blobId' => $blob->id, 'mailboxIds' => [$this->inboxId => true]]]])->getArrayCopy();
+			$this->assertSetError($result, 'notCreated', 'new', 'invalidProperties');
+			$this->assertSame(['blobId'], $result['notCreated']['new']->properties);
+		} finally {
+			Blob::delete(['id' => $blob->id]);
+		}
 	}
 
 	/**

@@ -91,6 +91,53 @@ class DraftBuilderTest extends TestCase
 	}
 
 	/**
+	 * An attachment must be a blob the user may read, like one they uploaded: knowing the ID of another user's upload
+	 * isn't enough
+	 */
+	public function testOnlyReadableAttachments(): void
+	{
+		$authState = go()->getAuthState();
+		$users = [];
+		try {
+			foreach (['owner', 'other'] as $name) {
+				$user = new User();
+				$user->username = uniqid('draft' . $name);
+				$user->displayName = $user->username;
+				$user->email = $user->username . '@example.com';
+				$user->setPassword('Pa55word!!xyz');
+				$this->assertTrue($user->save(), $user->getValidationErrorsAsString());
+				$users[$name] = $user;
+			}
+
+			go()->setAuthState(new TemporaryState($users['owner']->id));
+			$attachment = Blob::fromString("%PDF-1.4 " . uniqid());
+			$attachment->name = 'owner.pdf';
+			$attachment->type = 'application/pdf';
+			$this->assertTrue($attachment->save());
+			$this->blobIds[] = $attachment->id;
+
+			$email = [
+				'from' => [['email' => 'alice@example.com']],
+				'textBody' => [['partId' => 't', 'type' => 'text/plain']],
+				'bodyValues' => ['t' => ['value' => 'Hello']],
+				'attachments' => [['blobId' => $attachment->id]],
+			];
+			// the owner uploaded it
+			$this->assertStringContainsString('owner.pdf', $this->build($email));
+
+			go()->setAuthState(new TemporaryState($users['other']->id));
+			$this->expectException(InvalidPatch::class);
+			$this->build($email);
+		} finally {
+			go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
+			if ($users) {
+				User::delete(['id' => array_map(fn(User $u) => $u->id, $users)]);
+			}
+			go()->setAuthState($authState);
+		}
+	}
+
+	/**
 	 * A message with only HTML gets a text part made from it, for spam filters and readers that show only text
 	 */
 	public function testTextPartFromHtml(): void

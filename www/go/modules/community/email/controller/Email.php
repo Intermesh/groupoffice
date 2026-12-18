@@ -365,7 +365,8 @@ class Email extends EntityController
 	 *
 	 * Adds messages from blobs to mailboxes on the IMAP server, then to the index. A blob can be an upload or a
 	 * message or attached message of another e-mail ("community-email-message-1", "community-email-part-1-2"), which
-	 * {@see Blob::findById()} checks the permission of. The mailboxes must be of one account that the user may write.
+	 * {@see Blob::findReadable()} checks the permission of, like that of an upload. The mailboxes must be of one account
+	 * that the user may write.
 	 *
 	 * @throws InvalidArguments
 	 * @throws StateMismatch
@@ -390,7 +391,7 @@ class Email extends EntityController
 
 		$writers = [];
 		[$result['created'], $result['notCreated']] = $this->addMessages($emails, ['blobId'], function (array $import): Blob {
-			$blob = is_string($import['blobId'] ?? null) ? Blob::findById($import['blobId']) : null;
+			$blob = is_string($import['blobId'] ?? null) ? Blob::findReadable($import['blobId']) : null;
 			if (!$blob instanceof Blob) {
 				throw new InvalidPatch("Unknown blob", ['blobId']);
 			}

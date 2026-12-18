@@ -232,7 +232,7 @@ final class DraftBuilder
 	{
 		$attachment = is_array($attachment) || is_object($attachment) ? (array) $attachment : [];
 		$blobId = $attachment['blobId'] ?? null;
-		$blob = is_string($blobId) ? Blob::findById($blobId) : null;
+		$blob = is_string($blobId) ? Blob::findReadable($blobId) : null;
 		if (!$blob instanceof Blob || array_diff(array_keys($attachment), ['blobId', 'type', 'name', 'disposition', 'cid', 'size'])) {
 			throw new InvalidPatch("Unknown blob, or an attachment property that can't be set", ['attachments']);
 		}

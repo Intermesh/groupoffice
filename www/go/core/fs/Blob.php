@@ -404,11 +404,19 @@ class Blob extends orm\Entity {
 	 *
 	 * Use this instead of {@see findById()} in controllers, tools and other code that loads a blob ID given by the client.
 	 *
+	 * A routed ID, like "community-email-part-8421-2_1", is found through {@see findById()}: the method of the module
+	 * checks the permission, and the blob it stores may be one that already existed, without a grant for the user.
+	 *
 	 * @param mixed $id The blob ID
 	 * @return self|null Null when the blob doesn't exist or the user may not read it
 	 */
 	public static function findReadable(mixed $id): ?self
 	{
+		if (is_string($id) && !self::isValidId($id) && self::routeSegments($id) !== null) {
+			$blob = self::findById($id);
+			return $blob instanceof self ? $blob : null;
+		}
+
 		if (!self::isValidId($id)) {
 			return null;
 		}
