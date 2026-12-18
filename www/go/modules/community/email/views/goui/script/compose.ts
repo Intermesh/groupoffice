@@ -1,5 +1,6 @@
 import type {EntityID} from "@intermesh/goui";
 import type {Email, EmailAddress} from "./Index.js";
+import {editableHtml, textToEditableHtml} from "./MessageHtml.js";
 
 /**
  * What the composer sends to the server, without the user interface, so it can be tested on its own
@@ -253,3 +254,113 @@ export function sentCopyPatch(draftMailboxId: EntityID, copyMailboxId: EntityID)
 	}
 	return patch;
 }
+
+/**
+ * The configuration of go.showComposer() that other modules pass, from before this module
+ */
+export interface ComposerConfig {
+	/** Addresses as a string, like 'Name <a@example.com>, b@example.com', or a list */
+	to?: string | string[],
+	/** The name of a single address in to */
+	name?: string,
+	cc?: string | string[],
+	bcc?: string | string[],
+	subject?: string,
+	/** Plain text */
+	body?: string,
+	/** The form of the old composer, with the body in HTML */
+	values?: {to?: string, cc?: string, bcc?: string, subject?: string, body?: string},
+	/** The account of the old e-mail module, which is the same */
+	account_id?: number | string
+}
+
+/**
+ * What the composer starts with, from a {@see ComposerConfig}
+ */
+export interface ComposerStart {
+	accountId?: EntityID,
+	to: EmailAddress[],
+	cc: EmailAddress[],
+	bcc: EmailAddress[],
+	subject: string,
+	/** HTML for above the signature */
+	html?: string
+}
+
+/**
+ * The addresses in a header like value: 'Name <a@example.com>, "Last, First" <b@example.com>; c@example.com'. What
+ * isn't an address is left out.
+ */
+export function parseAddressList(input: string | string[] | null | undefined): EmailAddress[] {
+	const parts = Array.isArray(input) ? input : splitAddresses(input ?? "");
+	const addresses: EmailAddress[] = [];
+	for (const part of parts) {
+		const text = String(part).trim();
+		const angle = /^(.*)<([^<>\s]+)>\s*$/.exec(text);
+		const email = (angle ? angle[2] : text).trim();
+		if (!/^[^\s@<>",;]+@[^\s@<>",;]+\.[^\s@<>",;]+$/.test(email)) {
+			continue;
+		}
+		const name = angle ? angle[1].trim().replace(/^"(.*)"$/, "$1").replace(/\\(.)/g, "$1").trim() : "";
+		addresses.push({name: name || null, email});
+	}
+	return addresses;
+}
+
+/**
+ * Split a list of addresses on commas and semicolons outside quotes and angle brackets
+ */
+function splitAddresses(input: string): string[] {
+	const parts: string[] = [];
+	let current = "", quoted = false, angle = false;
+	for (let i = 0; i < input.length; i++) {
+		const c = input[i];
+		if (c === "\\" && quoted && i + 1 < input.length) {
+			current += c + input[++i];
+			continue;
+		}
+		if (c === '"' && !angle) {
+			quoted = !quoted;
+		} else if (c === "<" && !quoted) {
+			angle = true;
+		} else if (c === ">" && !quoted) {
+			angle = false;
+		} else if ((c === "," || c === ";") && !quoted && !angle) {
+			parts.push(current);
+			current = "";
+			continue;
+		}
+		current += c;
+	}
+	parts.push(current);
+	return parts.filter(p => p.trim() !== "");
+}
+
+/**
+ * What the composer starts with when another module starts an e-mail through go.showComposer()
+ *
+ * The body comes from anywhere, like a mailto link that someone sent, and the editor is part of the page: text is
+ * escaped and HTML sanitised like a quoted message, see {@see editableHtml()}.
+ */
+export function composerStart(cfg: ComposerConfig): ComposerStart {
+	const values = cfg.values;
+	const to = parseAddressList(values?.to ?? cfg.to);
+	if (!values && cfg.name && to.length === 1 && !to[0].name) {
+		to[0].name = cfg.name;
+	}
+	const start: ComposerStart = {
+		to,
+		cc: parseAddressList(values?.cc ?? cfg.cc),
+		bcc: parseAddressList(values?.bcc ?? cfg.bcc),
+		subject: String(values?.subject ?? cfg.subject ?? "")
+	};
+	const body = values ? (values.body ? editableHtml(String(values.body)) : "") : (cfg.body ? textToEditableHtml(String(cfg.body)) : "");
+	if (body) {
+		start.html = "<div>" + body + "</div>";
+	}
+	if (cfg.account_id) {
+		start.accountId = String(cfg.account_id);
+	}
+	return start;
+}
+

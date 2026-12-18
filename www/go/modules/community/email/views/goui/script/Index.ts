@@ -2,6 +2,7 @@ import {AclItemEntity, JmapDataSource, modules} from "@intermesh/groupoffice-cor
 import {UserSettingsPanel} from "./UserSettingsPanel.js";
 import {EntityID, t} from "@intermesh/goui";
 import {Main} from "./Main.js";
+import {composeFromConfig} from "./composeActions.js";
 
 modules.register({
 	package: "community",
@@ -28,6 +29,11 @@ modules.register({
 		{name: "EmailSubmission", title: t("Sent message")}
 	]
 });
+
+// go.showComposer() of the ExtJS code writes with this module when the user chose it, see the user setting mailClient
+if (window.go) {
+	go.composeMail = composeFromConfig;
+}
 
 export interface EmailAddress {
 	name: string | null,

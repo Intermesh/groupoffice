@@ -43,6 +43,8 @@ export interface ComposeOptions {
 	subject?: string,
 	/** HTML for below the signature, or above it with signatureBelowReply, like a quote. Images as in the editor. */
 	quote?: string,
+	/** HTML for above the signature, like the text that another module starts a message with. Sanitised already. */
+	html?: string,
 	/** The HTML of a draft, with its signature already */
 	body?: string,
 	attachments?: DraftAttachment[],
@@ -304,7 +306,7 @@ export class Composer extends Window {
 		const account = this.accounts[this.identity().emailAccountId];
 		const signature = '<div data-signature="1">' + this.signatureHtml() + '</div>';
 		const parts = account?.signatureBelowReply ? [quote, signature] : [signature, quote];
-		return "<p><br></p>" + parts.filter(p => p).join("");
+		return (this.options.html ?? "<p><br></p>") + parts.filter(p => p).join("");
 	}
 
 	private signatureHtml(): string {

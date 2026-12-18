@@ -58,11 +58,6 @@ GO.email.SettingsPanel = Ext.extend(Ext.Panel, {
 					xtype: "container",
 					columnWidth: .5,
 					items: [
-						new Ext.form.Checkbox({
-							boxLabel:t("Use desktop email client to compose", "email"),
-							hideLabel:true,
-							name:'emailSettings.use_desktop_composer'
-						}),
 						this.skipUnknownRecipients = new Ext.form.Checkbox({
 							boxLabel:t("Don't show unknown recipients dialog", "email"),
 							hideLabel:true,

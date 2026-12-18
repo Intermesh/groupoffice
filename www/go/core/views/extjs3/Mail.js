@@ -1,4 +1,29 @@
 /**
+ * The program that writes an e-mail that a module starts: "legacy" for the old e-mail module, "email" for the new one
+ * or "desktop" for the mail program of the computer, as the user chose in the setting mailSettings.mailClient of the
+ * e-mail module. When the chosen module isn't available to the user, another one writes it.
+ *
+ * @param {Object} [cfg] The configuration of go.showComposer(): the new module can't write one with loadUrl or blobs
+ *   yet, so the old one does, or else the desktop program
+ * @return {string}
+ */
+go.mailClient = function(cfg) {
+	var legacy = !!(GO.email && GO.email.showComposer),
+		email = typeof go.composeMail === "function",
+		client = go.User.mailSettings
+			? go.User.mailSettings.mailClient
+			: (go.User.emailSettings && go.User.emailSettings.use_desktop_composer ? "desktop" : "legacy");
+
+	if(client === "email" && (!email || (cfg && (cfg.loadUrl || cfg.blobs)))) {
+		client = "legacy";
+	}
+	if(client === "legacy" && !legacy) {
+		client = email && !(cfg && (cfg.loadUrl || cfg.blobs)) ? "email" : "desktop";
+	}
+	return client;
+};
+
+/**
  * Send email using internal or dssktop email client
  * @param cfg
  * - loadUrl
@@ -10,7 +35,14 @@
  */
 go.showComposer = function(cfg) {
 
-	if(GO.email && GO.email.showComposer && !go.User.emailSettings.use_desktop_composer) {
+	var client = go.mailClient(cfg);
+
+	if(client === "email") {
+		go.composeMail(cfg);
+		return;
+	}
+
+	if(client === "legacy") {
 		cfg.values = cfg.values || {
 			name: cfg.name || '',
 			to:cfg.to || '',
@@ -43,12 +75,12 @@ go.showComposer = function(cfg) {
 				});
 			}
 		})
-	} else if(cfg.to) {
+	} else if(cfg.to || (cfg.values && cfg.values.to)) {
 		go.util.mailto({
-			to: cfg.to || '',
+			to: cfg.to || cfg.values.to,
 			name:cfg.name,
 			body: cfg.body || '',
-			subject: cfg.subject|| ''
+			subject: cfg.subject || (cfg.values && cfg.values.subject) || ''
 		});
 	} else {
 		alert('incorrect showComposer config');

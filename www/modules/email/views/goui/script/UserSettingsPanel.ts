@@ -46,10 +46,6 @@ export class UserSettingsPanel extends AppSettingsPanel {
 					),
 					comp({flex: 1},
 						checkbox({
-							name: "use_desktop_composer",
-							label: t("Use desktop email client to compose")
-						}),
-						checkbox({
 							name: "skip_unknown_recipients",
 							label: t("Don't show unknown recipients dialog")
 						}),

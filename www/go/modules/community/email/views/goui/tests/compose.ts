@@ -1,9 +1,11 @@
 import {expect} from "chai";
 import {
+	composerStart,
 	draftProperties,
 	FORWARDED_MESSAGE_ID,
 	embedImages,
 	forwardSubject,
+	parseAddressList,
 	replyRecipients,
 	replySubject,
 	sentCopyMailbox,
@@ -178,6 +180,45 @@ describe("compose", () => {
 				create: {send: {identityId: "2", emailId: "#draft"}},
 				onSuccessDestroyEmail: ["#send"]
 			});
+		});
+	});
+
+	describe("parseAddressList", () => {
+		it("Reads names, quoted names with commas, and plain addresses", () => {
+			expect(parseAddressList('Alice <alice@example.com>, "Last, First" <first@example.com>; bob@example.com')).to.deep.equal([
+				{name: "Alice", email: "alice@example.com"},
+				{name: "Last, First", email: "first@example.com"},
+				{name: null, email: "bob@example.com"}
+			]);
+		});
+
+		it("Takes a list and leaves out what isn't an address", () => {
+			expect(parseAddressList(["alice@example.com", "not an address", ""])).to.deep.equal([{name: null, email: "alice@example.com"}]);
+			expect(parseAddressList(undefined)).to.deep.equal([]);
+		});
+	});
+
+	describe("composerStart", () => {
+		it("Escapes a text body and keeps its lines", () => {
+			const start = composerStart({to: "alice@example.com", name: "Alice", subject: "Hi", body: "<b>Hello</b>\nBye"});
+			expect(start.to).to.deep.equal([{name: "Alice", email: "alice@example.com"}]);
+			expect(start.subject).to.equal("Hi");
+			expect(start.html).to.equal("<div>&lt;b&gt;Hello&lt;/b&gt;<br>Bye</div>");
+		});
+
+		it("Sanitises the HTML body of values, like from a mailto link", () => {
+			const start = composerStart({values: {to: "a@example.com", cc: "b@example.com", body: 'Hi<img src=x onerror="alert(1)"><script>alert(2)</script>'}});
+			expect(start.cc).to.deep.equal([{name: null, email: "b@example.com"}]);
+			expect(start.html).to.not.match(/onerror|script|<img/i);
+			expect(start.html).to.contain("Hi");
+		});
+
+		it("Takes a list of addresses, like the calendar passes", () => {
+			expect(composerStart({to: ["a@example.com", "b@example.com"]}).to.map(a => a.email)).to.deep.equal(["a@example.com", "b@example.com"]);
+		});
+
+		it("Starts empty without a body", () => {
+			expect(composerStart({to: "a@example.com"})).to.deep.equal({to: [{name: null, email: "a@example.com"}], cc: [], bcc: [], subject: ""});
 		});
 	});
 });

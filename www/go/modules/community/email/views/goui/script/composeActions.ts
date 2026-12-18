@@ -2,7 +2,7 @@ import {EntityID, Format, t} from "@intermesh/goui";
 import {client} from "@intermesh/groupoffice-core";
 import {Email, emailDS, formatAddress, identityDS, mailboxDS} from "./Index.js";
 import {Composer, ComposeOptions} from "./Composer.js";
-import {DraftAttachment, FORWARDED_MESSAGE_ID, forwardSubject, replyRecipients, replySubject, threadHeaders} from "./compose.js";
+import {ComposerConfig, composerStart, DraftAttachment, FORWARDED_MESSAGE_ID, forwardSubject, replyRecipients, replySubject, threadHeaders} from "./compose.js";
 import {editableHtml, escapeHtml, textToEditableHtml} from "./MessageHtml.js";
 
 /**
@@ -110,6 +110,13 @@ function firstMailbox(email: Email): EntityID | undefined {
 
 export function composeNew(options: ComposeOptions = {}) {
 	void new Composer().load(options);
+}
+
+/**
+ * Write an e-mail that another module starts with go.showComposer(), when the user chose this module for it
+ */
+export function composeFromConfig(cfg: ComposerConfig) {
+	composeNew(composerStart(cfg));
 }
 
 export async function composeReply(email: Email, all: boolean) {

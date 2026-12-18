@@ -39,7 +39,8 @@ GO.email.AddressContextMenu = function(config)
 				}
 			}
 
-			if(go.User.emailSettings.use_desktop_composer) {
+			// in this module's own panel the user writes with this module, unless the desktop program was chosen
+			if(go.mailClient() === "desktop") {
 				return go.util.mailto(values);
 			}
 
