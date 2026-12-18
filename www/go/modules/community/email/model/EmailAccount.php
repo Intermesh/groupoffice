@@ -78,6 +78,12 @@ class EmailAccount extends AclOwnerEntity implements SendingAccount
 
 	public ?string $id;
 
+	/**
+	 * The e-mail template of new messages from this account. Null for the default template of the user; a null
+	 * templateId for no template.
+	 */
+	public ?AccountTemplate $template = null;
+
 	protected ?int $user_id = null;
 
 	protected ?int $acl_id = null;
@@ -154,7 +160,8 @@ class EmailAccount extends AclOwnerEntity implements SendingAccount
 		return parent::defineMapping()
 			->addTable('em_accounts')
 			// AclOwnerEntity has the property aclId, which the ACL column of this table isn't called
-			->addQuery((new \go\core\db\Query)->select('acl_id AS aclId'));
+			->addQuery((new \go\core\db\Query)->select('acl_id AS aclId'))
+			->addHasOne('template', AccountTemplate::class, ['id' => 'accountId']);
 	}
 
 	protected static function defineFilters(): Filters
@@ -217,6 +224,11 @@ class EmailAccount extends AclOwnerEntity implements SendingAccount
 
 		if ($this->isModified('user_id') && !User::exists($this->user_id)) {
 			$this->setValidationError('userId', ErrorCode::NOT_FOUND);
+		}
+
+		if ($this->isModified('template') && isset($this->template->templateId)
+			&& !\go\modules\community\email\template\Templates::findReadable($this->template->templateId)) {
+			$this->setValidationError('template', ErrorCode::NOT_FOUND, "The template was not found");
 		}
 
 		parent::internalValidate();

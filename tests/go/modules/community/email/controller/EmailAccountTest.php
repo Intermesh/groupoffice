@@ -111,6 +111,57 @@ class EmailAccountTest extends TestCase
 		$this->assertEquals(self::$users['owner']->id, $stored['user_id']);
 	}
 
+	/**
+	 * A writer chooses the template of the account: one they may read, none, or the default of the user
+	 */
+	public function testTheTemplateOfTheAccount(): void
+	{
+		$own = $this->template('writer');
+		$private = $this->template('owner');
+		$id = $this->account->id;
+		try {
+			$this->actAs('writer');
+			$result = (new EmailAccount())->set(['update' => [$id => ['template' => ['templateId' => $private->id]]]])->getArray();
+			$this->assertSame(ErrorCode::NOT_FOUND, $result['notUpdated'][$id]->validationErrors['template']['code'] ?? null, var_export($result, true));
+
+			$result = (new EmailAccount())->set(['update' => [$id => ['template' => ['templateId' => $own->id]]]])->getArray();
+			$this->assertArrayHasKey($id, $result['updated'] ?? [], var_export($result['notUpdated'] ?? null, true));
+			$this->assertEquals(['templateId' => $own->id], (new EmailAccount())->get(['ids' => [$id], 'properties' => ['template']])->getArray()['list'][0]['template']);
+			$this->assertEquals($own->id, \go\modules\community\email\template\Templates::default((int) $id)?->id);
+
+			(new EmailAccount())->set(['update' => [$id => ['template' => ['templateId' => null]]]]);
+			$this->assertSame([null], $this->accountTemplateRows(), "no template");
+
+			$this->actAs('reader');
+			$result = (new EmailAccount())->set(['update' => [$id => ['template' => null]]])->getArray();
+			$this->assertSetError($result, 'notUpdated', $id, 'forbidden');
+			$this->assertSame([null], $this->accountTemplateRows());
+
+			$this->actAs('writer');
+			(new EmailAccount())->set(['update' => [$id => ['template' => null]]]);
+			$this->assertSame([], $this->accountTemplateRows(), "the default of the user");
+		} finally {
+			$this->actAs('admin');
+			\go\core\model\EmailTemplate::delete(['id' => [$own->id, $private->id]]);
+		}
+	}
+
+	private function template(string $role): \go\core\model\EmailTemplate
+	{
+		$this->actAs($role);
+		$template = new \go\core\model\EmailTemplate();
+		$template->setModule(['package' => 'community', 'name' => 'email']);
+		$template->name = "EmailAccountTest " . $role;
+		$this->assertTrue($template->save(), $template->getValidationErrorsAsString());
+		return $template;
+	}
+
+	private function accountTemplateRows(): array
+	{
+		return (new \go\core\db\Query())->selectSingleValue('templateId')->from('email_account_template')
+			->where('accountId', '=', $this->account->id)->all();
+	}
+
 	public function testOwnerWithoutChangeAccountsMayNotChangeServerSettings(): void
 	{
 		$this->actAs('owner');
