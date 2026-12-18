@@ -83,9 +83,26 @@ class EmailSubmissionTest extends TestCase
 		$index->flush();
 	}
 
+	/**
+	 * @var array[] The arguments of the sent events
+	 */
+	private static array $sentEvents = [];
+
+	/**
+	 * Records the event and fails, like a listener with a bug
+	 */
+	public static function onSent(EmailAccount $account, Email $email, string $source): void
+	{
+		self::$sentEvents[] = [$account->id, $email->id, $source];
+		throw new \Exception("A listener that fails");
+	}
+
 	protected function tearDown(): void
 	{
 		Mailer::$sendingDisabled = null;
+		self::$sentEvents = [];
+		// the listener of the test, from the cache again
+		\go\core\event\Listeners::get()->clear();
 		// a requested sync would run when the tests end, for an account that is gone
 		(new \ReflectionProperty(PostResponseProcessor::class, 'tasks'))->setValue(PostResponseProcessor::get(), []);
 		$this->imap?->stop();
@@ -212,13 +229,18 @@ class EmailSubmissionTest extends TestCase
 		$this->serveSmtp('owner@example.com', ['bob@example.com', 'hidden@example.com'],
 			"From: Owner <owner@example.com>\r\nTo: Bob <bob@example.com>\r\nSubject: Sent\r\nMessage-ID: <sent@example.com>\r\n\r\nHello Bob\r\n");
 
+		EmailSubmissionModel::on(EmailSubmissionModel::EVENT_SENT, self::class, 'onSent');
+
 		$this->actAs('user');
 		$state = EmailSubmissionModel::getState();
 		$result = $this->set(['create' => ['s1' => $this->submission()]]);
 		$this->assertReplayComplete($this->imap);
 		$this->assertReplayComplete($this->smtp);
 
+		// a listener that fails doesn't fail the submission: the message was sent
 		$this->assertNull($result['notCreated'], var_export($result['notCreated'], true));
+		// for savemailas, like savedsentitem of the old module
+		$this->assertSame([[$this->account->id, $this->draftId, self::SOURCE]], self::$sentEvents);
 		$this->assertSame($state, $result['oldState']);
 		$this->assertNotSame($state, $result['newState']);
 		$created = $result['created']['s1'];

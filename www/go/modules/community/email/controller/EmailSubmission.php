@@ -244,6 +244,13 @@ class EmailSubmission extends EntityController
 		}
 
 		try {
+			model\EmailSubmission::fireEvent(model\EmailSubmission::EVENT_SENT, $account, $email, $source);
+		} catch (\Throwable $e) {
+			// it was sent: the client mustn't send it again
+			ErrorHandler::logException($e, "E-mail " . $email->id . " was sent, but a listener of the sent event failed");
+		}
+
+		try {
 			return model\EmailSubmission::record($account, $identity, $email, $envelope);
 		} catch (\Throwable $e) {
 			// it was sent: the client mustn't send it again

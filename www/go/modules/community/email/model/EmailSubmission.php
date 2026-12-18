@@ -18,6 +18,16 @@ use go\core\util\DateTime;
  */
 class EmailSubmission extends AclItemEntity
 {
+	/**
+	 * Fired when a message is sent, like savedsentitem of the old e-mail module, eg. to link it to the contacts it was
+	 * sent to. A failing listener doesn't fail the submission: the message was sent.
+	 *
+	 * @param EmailAccount $account
+	 * @param Email $email The message that was sent, which may become the sent copy or be deleted after this
+	 * @param string $source The MIME source as it was sent, with its Bcc header
+	 */
+	const EVENT_SENT = 'sent';
+
 	public ?string $id;
 
 	/**
