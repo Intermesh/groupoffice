@@ -22,6 +22,9 @@ CREATE TABLE `files_node` (
   `changed` datetime NOT NULL,
   `createdBy` int(11) DEFAULT NULL,
   `modifiedBy` int(11) DEFAULT NULL,
+  `lockId` varchar(192) DEFAULT NULL,
+  `lockedBy` int(11) DEFAULT NULL,
+  `lockExpiresAt` datetime DEFAULT NULL,
   PRIMARY KEY (`id`),
   UNIQUE KEY `files_node_parent_name` (`parentId`, `name`),
   KEY `files_node_acl` (`aclId`),
@@ -34,6 +37,7 @@ CREATE TABLE `files_node` (
   CONSTRAINT `files_node_quota_user` FOREIGN KEY (`quotaUserId`) REFERENCES `core_user` (`id`) ON DELETE SET NULL,
   CONSTRAINT `files_node_entity_type` FOREIGN KEY (`entityTypeId`) REFERENCES `core_entity` (`id`) ON DELETE CASCADE,
   CONSTRAINT `files_node_created_by` FOREIGN KEY (`createdBy`) REFERENCES `core_user` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `files_node_locked_by` FOREIGN KEY (`lockedBy`) REFERENCES `core_user` (`id`) ON DELETE SET NULL,
   CONSTRAINT `files_node_modified_by` FOREIGN KEY (`modifiedBy`) REFERENCES `core_user` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 

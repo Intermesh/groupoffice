@@ -4,26 +4,12 @@ namespace go\modules\community\files\model;
 
 use go\core\fs\Blob;
 use go\core\fs\File;
-use go\modules\community\files\http\NodeContent;
 
 /**
  * The content of files: size and media type, versions, reading the blobs, and reading and writing through HTTP
  */
 class FileContentTest extends FileNodeTestCase
 {
-	/** @var string[] */
-	private array $tmpFiles = [];
-
-	protected function tearDown(): void
-	{
-		foreach ($this->tmpFiles as $path) {
-			if (is_file($path)) {
-				unlink($path);
-			}
-		}
-		parent::tearDown();
-	}
-
 	/**
 	 * Create a file as the manager through JMAP and return its ID
 	 */
@@ -48,28 +34,6 @@ class FileContentTest extends FileNodeTestCase
 	{
 		return go()->getDbConnection()->select('version, blobId')->from('files_version')
 			->where('nodeId', '=', $id)->orderBy(['version' => 'ASC'])->all();
-	}
-
-	/**
-	 * Send a request for the content of a node as a user
-	 *
-	 * @return array{0: ?int, 1: string} The status and the body
-	 */
-	private function request(int $userId, string $id, string $method, array $headers = [], string $body = ''): array
-	{
-		$input = tempnam(sys_get_temp_dir(), 'filecontent');
-		$this->tmpFiles[] = $input;
-		file_put_contents($input, $body);
-
-		self::actAs($userId);
-		ob_start();
-		try {
-			NodeContent::handle($id, $method, $headers, $input);
-		} finally {
-			$output = ob_get_clean();
-			self::actAs(\go\core\model\User::ID_SUPER_ADMIN);
-		}
-		return [NodeContent::$lastStatus, $output];
 	}
 
 	private function node(string $id): FileNode

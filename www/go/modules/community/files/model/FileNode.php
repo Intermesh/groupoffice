@@ -12,6 +12,8 @@ use go\core\orm\Filters;
 use go\core\orm\Mapping;
 use go\core\orm\Query;
 use go\core\util\DateTime;
+use go\modules\community\files\service\FileLock;
+use go\modules\community\files\service\FileLocked;
 use Normalizer;
 
 /**
@@ -107,6 +109,31 @@ class FileNode extends AclOwnerEntity
 	public ?string $modifiedBy = null;
 
 	/**
+	 * Whoever presents this ID holds the lock, so it's never sent to the client
+	 */
+	protected ?string $lockId = null;
+
+	/**
+	 * The user who locked the file, or who used the lock of an editor last
+	 */
+	protected ?int $lockedBy = null;
+
+	/**
+	 * Null for a lock that a user set, which stays until it's unlocked
+	 */
+	protected ?DateTime $lockExpiresAt = null;
+
+	/**
+	 * The lock ID that the current request presents, see {@see useLock()}
+	 */
+	private ?string $presentedLockId = null;
+
+	/**
+	 * Whether the client set lockedBy, which needs other permissions than an editor taking its lock
+	 */
+	private bool $lockedByClient = false;
+
+	/**
 	 * Whether ACLs are of this entity type, by ACL ID, for {@see isEntityAcl()}
 	 *
 	 * @var array<int, bool>
@@ -191,7 +218,12 @@ class FileNode extends AclOwnerEntity
 	 * Properties that only one type has
 	 */
 	const DIRECTORY_PROPERTIES = ['role', 'myRights', 'hasOwnAcl', 'acl'];
-	const FILE_PROPERTIES = ['blobId', 'size', 'mediaType'];
+	const FILE_PROPERTIES = ['blobId', 'size', 'mediaType', 'lockedBy', 'lockExpiresAt'];
+
+	/**
+	 * Changes that a lock of another user blocks
+	 */
+	const LOCKED_PROPERTIES = ['name', 'parentId', 'blobId', 'mediaType', 'comment', 'expiresAt'];
 
 	/**
 	 * "type" is "@type" in the API, and a node only has the properties of its type
@@ -440,9 +472,194 @@ class FileNode extends AclOwnerEntity
 			->from('files_node')->where('parentId', '=', $this->id)->single();
 	}
 
+	/**
+	 * The lock of the file, or null when it isn't locked or the lock expired
+	 */
+	public function activeLock(): ?FileLock
+	{
+		return self::lockOf($this->lockId, $this->lockedBy, $this->lockExpiresAt);
+	}
+
+	private static function lockOf(?string $lockId, null|int|string $lockedBy, ?\DateTimeInterface $expiresAt): ?FileLock
+	{
+		if ($lockedBy === null || ($expiresAt !== null && $expiresAt <= new DateTime())) {
+			return null;
+		}
+		return new FileLock((string) $lockId, (int) $lockedBy, $expiresAt === null ? null : new DateTime($expiresAt->format(DATE_ATOM)));
+	}
+
+	/**
+	 * The lock as it was before the changes of this save
+	 */
+	private function oldLock(): ?FileLock
+	{
+		return self::lockOf($this->getOldValue('lockId'), $this->getOldValue('lockedBy'), $this->getOldValue('lockExpiresAt'));
+	}
+
+	/**
+	 * Whether another user holds the lock, so the current user may not change the file without the lock ID
+	 *
+	 * @param string|null $lockId The lock ID the current user presents
+	 */
+	public function isLockedFor(?string $lockId = null): bool
+	{
+		return self::blocks($this->activeLock(), $lockId);
+	}
+
+	private static function blocks(?FileLock $lock, ?string $lockId): bool
+	{
+		return $lock !== null && $lock->userId !== (int) go()->getUserId() && ($lockId === null || $lockId === '' || !hash_equals($lock->id, $lockId));
+	}
+
+	/**
+	 * Present a lock ID for the next save, like an editor that shares the lock of another user
+	 */
+	public function useLock(?string $lockId): static
+	{
+		$this->presentedLockId = $lockId;
+		return $this;
+	}
+
+	/**
+	 * The user who holds the lock, null when the file isn't locked
+	 */
+	public function getLockedBy(): ?string
+	{
+		$userId = $this->activeLock()?->userId;
+		return $userId === null ? null : (string) $userId;
+	}
+
+	/**
+	 * Lock or unlock the file as the current user: the user's own lock, which stays until it's unlocked. Only the user who
+	 * locked it, or an admin, may unlock it. Both need permission to modify the content.
+	 */
+	public function setLockedBy(null|int|string $userId): void
+	{
+		$userId = $userId === null ? null : (int) $userId;
+		$this->lockedByClient = true;
+		$this->lockedBy = $userId;
+		if ($userId === null) {
+			$this->lockId = null;
+			$this->lockExpiresAt = null;
+		} else if ($userId === (int) go()->getUserId()) {
+			$this->lockId = uniqid($userId . '-');
+			$this->lockExpiresAt = null;
+		}
+	}
+
+	/**
+	 * When the lock of an editor expires, null for a lock that a user set or when the file isn't locked
+	 */
+	public function getLockExpiresAt(): ?DateTime
+	{
+		return $this->activeLock()?->expiresAt;
+	}
+
+	/**
+	 * Lock the file for an editor, or refresh the lock of the editor, for {@see FileLock::LENGTH} seconds
+	 *
+	 * Everyone who edits the document together shares the lock: whoever presents its ID holds it. A lock that the current
+	 * user set stays without expiry time and gets the lock ID. The user must be able to read the file; the editor checks
+	 * whether the user may edit.
+	 *
+	 * @param string $lockId The ID of the lock of the editor
+	 * @param string|null $oldLockId A lock with this ID is replaced, like the WOPI "UnlockAndRelock"
+	 * @param int|null $userId The user who uses the lock, the current user by default
+	 * @throws FileLocked When the file has a lock with another ID
+	 * @throws SaveException
+	 */
+	public function lock(string $lockId, ?string $oldLockId = null, ?int $userId = null): void
+	{
+		if ($this->isDirectory() || $lockId === '' || strlen($lockId) > 192) {
+			throw new \InvalidArgumentException("Invalid lock ID");
+		}
+		$userId ??= (int) go()->getUserId();
+		if (!$userId) {
+			throw new \LogicException("A lock needs a user");
+		}
+
+		$lock = $this->activeLock();
+		$isOwnUserLock = $lock && $lock->isUserLock() && $lock->userId === (int) go()->getUserId();
+		if ($lock && $lock->id !== $lockId && $lock->id !== $oldLockId && !$isOwnUserLock) {
+			throw new FileLocked($this->name);
+		}
+
+		$this->lockId = $lockId;
+		if (!$lock || !$lock->isUserLock()) {
+			// the lock that a user set stays theirs and without expiry time
+			$this->lockedBy = $userId;
+			$this->lockExpiresAt = new DateTime('+' . FileLock::LENGTH . ' seconds');
+		}
+		$this->useLock($lockId);
+		if (!$this->save()) {
+			throw new SaveException($this);
+		}
+	}
+
+	/**
+	 * Remove the lock of an editor. A lock that a user set stays, without the lock ID of the editor. Nothing happens when
+	 * the file isn't locked.
+	 *
+	 * @throws FileLocked When the file has a lock with another ID
+	 * @throws SaveException
+	 */
+	public function unlock(string $lockId): void
+	{
+		$lock = $this->activeLock();
+		if (!$lock) {
+			return;
+		}
+		if ($lock->id !== $lockId) {
+			throw new FileLocked($this->name);
+		}
+
+		if ($lock->isUserLock()) {
+			$this->lockId = uniqid($lock->userId . '-');
+		} else {
+			$this->lockId = null;
+			$this->lockedBy = null;
+			$this->lockExpiresAt = null;
+		}
+		$this->useLock($lockId);
+		if (!$this->save()) {
+			throw new SaveException($this);
+		}
+	}
+
+	private function validateLock(): void
+	{
+		if ($this->isNew()) {
+			return;
+		}
+
+		$oldLock = $this->oldLock();
+		if ($this->isModified(self::LOCKED_PROPERTIES) && self::blocks($oldLock, $this->presentedLockId)) {
+			$this->setValidationError('lockedBy', \go\core\validate\ErrorCode::FORBIDDEN, go()->t("The file {name} is locked by another user", "community", "files"));
+			return;
+		}
+
+		if (!$this->lockedByClient || !$this->isModified(['lockedBy'])) {
+			return;
+		}
+
+		if ($this->isDirectory() || !$this->getMyRights()['mayModifyContent']) {
+			$this->setValidationError('lockedBy', \go\core\validate\ErrorCode::FORBIDDEN, go()->t("Permission denied"));
+			return;
+		}
+
+		$me = (int) go()->getUserId();
+		if ($this->lockedBy !== null && $this->lockedBy !== $me) {
+			$this->setValidationError('lockedBy', \go\core\validate\ErrorCode::INVALID_INPUT, 'A user can only lock a file for themselves');
+		} else if ($oldLock && $oldLock->userId !== $me && !go()->getAuthState()->isAdmin()) {
+			// locking over or unlocking the lock of another user
+			$this->setValidationError('lockedBy', \go\core\validate\ErrorCode::FORBIDDEN, go()->t("The file {name} is locked by another user", "community", "files"));
+		}
+	}
+
 	protected function internalValidate()
 	{
 		$this->validateName();
+		$this->validateLock();
 
 		if (!in_array($this->type, [self::TYPE_DIRECTORY, self::TYPE_FILE], true)) {
 			$this->setValidationError('@type', \go\core\validate\ErrorCode::INVALID_INPUT, 'Unsupported type');
@@ -570,6 +787,8 @@ class FileNode extends AclOwnerEntity
 		if (!parent::internalSave()) {
 			return false;
 		}
+		$this->presentedLockId = null;
+		$this->lockedByClient = false;
 
 		if ($this->isNew()) {
 			$this->insertIntoTree();
@@ -593,20 +812,31 @@ class FileNode extends AclOwnerEntity
 	 * @param string $blobId The new content
 	 * @param string|null $mediaType The new media type, or null to keep the one it has
 	 * @param string|null $ifMatch The blob ID that the content must still have, or null to replace it anyway
+	 * @param string|null $lockId The ID of the lock that another user holds, for an editor that shares it
 	 * @return bool False when the content isn't $ifMatch anymore
+	 * @throws FileLocked When another user holds the lock and $lockId isn't its ID
 	 * @throws SaveException
 	 */
-	public function replaceContent(string $blobId, ?string $mediaType = null, ?string $ifMatch = null): bool
+	public function replaceContent(string $blobId, ?string $mediaType = null, ?string $ifMatch = null, ?string $lockId = null): bool
 	{
 		$db = go()->getDbConnection();
 		$db->beginTransaction();
 		try {
-			$current = $db->selectSingleValue('blobId')->from('files_node')
+			$current = $db->select('blobId, lockId, lockedBy, lockExpiresAt')->from('files_node')
 				->where('id', '=', $this->id)->forUpdate()->single();
-			if ($ifMatch !== null && $current !== $ifMatch) {
+			if ($ifMatch !== null && $current['blobId'] !== $ifMatch) {
 				$db->rollBack();
 				return false;
 			}
+			// the lock as it is now, not as it was when the node was loaded
+			$this->lockId = $current['lockId'];
+			$this->lockedBy = $current['lockedBy'] === null ? null : (int) $current['lockedBy'];
+			$this->lockExpiresAt = $current['lockExpiresAt'] === null ? null : new DateTime($current['lockExpiresAt']);
+			if ($this->isLockedFor($lockId)) {
+				$db->rollBack();
+				throw new FileLocked($this->name);
+			}
+			$this->useLock($lockId);
 			$this->blobId = $blobId;
 			if ($mediaType !== null) {
 				$this->mediaType = $mediaType;
@@ -816,6 +1046,42 @@ class FileNode extends AclOwnerEntity
 			. "SET n.aclId = " . (int) $this->aclId . " "
 			. "WHERE t.ancestorId = " . (int) $this->id . " AND n.aclId = " . $oldAclId
 		);
+	}
+
+	/**
+	 * A file that another user locked can't be deleted, also not with its folder, except by an admin
+	 *
+	 * @throws FileLocked
+	 */
+	protected static function internalDelete(Query $query): bool
+	{
+		if (!go()->getAuthState()?->isAdmin()) {
+			$ids = clone $query;
+			$ids->selectSingleValue($query->getTableAlias() . '.id');
+			$locked = static::findLockedIn($ids);
+			if ($locked !== null) {
+				throw new FileLocked($locked);
+			}
+		}
+		return parent::internalDelete($query);
+	}
+
+	/**
+	 * The name of a file that another user holds a lock on, in these nodes or below them
+	 *
+	 * @param Query|array $ids The IDs of the nodes
+	 */
+	public static function findLockedIn(Query|array $ids): ?string
+	{
+		$name = (new Query())->selectSingleValue('n.name')
+			->from('files_node', 'n')
+			->join('files_node_tree', 't', 't.nodeId = n.id')
+			->where('t.ancestorId', 'IN', $ids)
+			->andWhere('n.lockedBy', 'IS NOT', null)
+			->andWhere('n.lockedBy', '!=', (int) go()->getUserId())
+			->andWhere((new Criteria())->where('n.lockExpiresAt', 'IS', null)->orWhere('n.lockExpiresAt', '>', new DateTime()))
+			->single();
+		return $name === null || $name === false ? null : (string) $name;
 	}
 
 	/**

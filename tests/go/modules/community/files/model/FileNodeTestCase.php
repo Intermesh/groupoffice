@@ -8,6 +8,7 @@ use go\core\jmap\Response;
 use go\core\jmap\Router;
 use go\core\model\Acl;
 use go\core\model\User;
+use go\modules\community\files\http\NodeContent;
 use PHPUnit\Framework\TestCase;
 use Throwable;
 
@@ -75,6 +76,12 @@ abstract class FileNodeTestCase extends TestCase
 
 	protected function tearDown(): void
 	{
+		foreach ($this->tmpFiles as $path) {
+			if (is_file($path)) {
+				unlink($path);
+			}
+		}
+		$this->tmpFiles = [];
 		self::actAs(User::ID_SUPER_ADMIN);
 		try {
 			if (isset($this->root)) {
@@ -97,6 +104,31 @@ abstract class FileNodeTestCase extends TestCase
 		]);
 		self::assertTrue($user->save(), $user->getValidationErrorsAsString());
 		return $user;
+	}
+
+	/** @var string[] */
+	private array $tmpFiles = [];
+
+	/**
+	 * Send a request for the content of a node as a user
+	 *
+	 * @return array{0: ?int, 1: string} The status and the body
+	 */
+	protected function request(int $userId, string $id, string $method, array $headers = [], string $body = ''): array
+	{
+		$input = tempnam(sys_get_temp_dir(), 'filecontent');
+		$this->tmpFiles[] = $input;
+		file_put_contents($input, $body);
+
+		self::actAs($userId);
+		ob_start();
+		try {
+			NodeContent::handle($id, $method, $headers, $input);
+		} finally {
+			$output = ob_get_clean();
+			self::actAs(\go\core\model\User::ID_SUPER_ADMIN);
+		}
+		return [NodeContent::$lastStatus, $output];
 	}
 
 	protected static function actAs(int $userId): void

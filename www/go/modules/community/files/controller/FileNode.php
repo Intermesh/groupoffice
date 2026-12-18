@@ -8,6 +8,8 @@ use go\core\jmap\SetError;
 use go\core\orm\Query;
 use go\core\util\ArrayObject;
 use go\modules\community\files\model;
+use go\modules\community\files\service\FileLocked;
+
 
 /**
  * The JMAP methods of folders and files (JMAP FileNode)
@@ -129,6 +131,13 @@ class FileNode extends EntityController
 
 			if ($node->hasChildren() && !$this->subtreeMayBeDestroyed($node)) {
 				$result['notDestroyed'][$id] = new SetError('forbidden', go()->t("Permission denied"));
+				continue;
+			}
+
+			// an admin may delete what another user locked, as in the old module
+			$locked = go()->getAuthState()->isAdmin() ? null : model\FileNode::findLockedIn([(int) $id]);
+			if ($locked !== null) {
+				$result['notDestroyed'][$id] = new SetError('forbidden', (new FileLocked($locked))->getMessage());
 				continue;
 			}
 
