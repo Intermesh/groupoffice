@@ -37,7 +37,9 @@ class McpKey extends Entity
 		AppPassword::class,
 		OauthClient::class,
 		'go\\modules\\community\\apikeys\\model\\Key',
-		'GO\\Email\\Model\\Account'
+		'GO\\Email\\Model\\Account',
+		// the entity type of the accounts of both e-mail modules
+		'go\\modules\\community\\email\\model\\EmailAccount'
 	];
 
 	/**
