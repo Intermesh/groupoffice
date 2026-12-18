@@ -93,6 +93,7 @@ class EmailAccountTest extends TestCase
 
 		$result = (new EmailAccount())->set(['update' => [$id => ['saveSent' => false, 'sentMailbox' => 'Sent items']]])->getArray();
 		$this->assertArrayHasKey($id, $result['updated'] ?? [], var_export($result['notUpdated'] ?? null, true));
+		$this->assertStringNotContainsString('secret', json_encode($result), "the response of an update has no passwords");
 		$stored = $this->storedAccount();
 		$this->assertEquals(0, $stored['save_sent']);
 		$this->assertSame('Sent items', $stored['sent']);
@@ -195,11 +196,13 @@ class EmailAccountTest extends TestCase
 			$this->assertStringNotContainsString('GOCRYPT', $json);
 
 			// also not when they're asked for
-			try {
-				(new EmailAccount())->get(['ids' => [$this->account->id], 'properties' => ['password', 'smtpPassword']]);
-				$this->fail('The passwords could be asked for');
-			} catch (\go\core\jmap\exception\InvalidArguments $e) {
-				$this->assertStringContainsString('password', $e->getMessage());
+			foreach (['password', 'smtpPassword', 'imapConnectionSettings'] as $property) {
+				try {
+					(new EmailAccount())->get(['ids' => [$this->account->id], 'properties' => [$property]]);
+					$this->fail('The property could be asked for: ' . $property);
+				} catch (\go\core\jmap\exception\InvalidArguments $e) {
+					$this->assertStringContainsString($property, $e->getMessage());
+				}
 			}
 		}
 

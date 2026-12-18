@@ -680,6 +680,9 @@ class EmailAccount extends AclOwnerEntity implements SendingAccount
 		return $encryption;
 	}
 
+	/**
+	 * @noapi For sending, see {@see SendingAccount}
+	 */
 	public function getSendingAccountId(): int
 	{
 		return (int) $this->id;
@@ -755,6 +758,7 @@ class EmailAccount extends AclOwnerEntity implements SendingAccount
 	 * like in the old module.
 	 *
 	 * @throws LoginRefusedException When the account uses OAuth but has no access token: it must be authorized again
+	 * @noapi It has the password
 	 */
 	public function getImapConnectionSettings(): ConnectionSettings
 	{
