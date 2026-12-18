@@ -102,8 +102,9 @@ modules.register({
 			cmp: Main,
 			title: t("Address book"),
 			routes: {
-				"^addressbook/(\\d+)$"() {
+				"^addressbook/(\\d+)$"(addressBookId) {
 					this.show();
+					void this.showAddressBook(addressBookId);
 				},
 				"^contact/(\\d+)$"(contactId) {
 					this.show();

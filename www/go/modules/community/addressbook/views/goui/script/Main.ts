@@ -1,4 +1,4 @@
-import {client, DetailPanel, Export, filterpanel, MainThreeColumnPanel} from "@intermesh/groupoffice-core";
+import {client, DetailPanel, Export, filterpanel, Import, MainThreeColumnPanel} from "@intermesh/groupoffice-core";
 import {
 	btn,
 	checkbox,
@@ -12,33 +12,185 @@ import {
 	radio,
 	router,
 	searchbtn,
+	SelectedRow,
 	t,
 	tbar,
 	Window
 } from "@intermesh/goui";
-import {AddressBookTree, addressbooktree} from "./AddressBookTree.js";
+import {AddressBookTree, addressbooktree, AddressBookTreeRecord} from "./AddressBookTree.js";
 import {contactgrid, ContactGrid} from "./ContactGrid.js";
 import {ContactDetail} from "./ContactDetail.js";
 import {ContactDialog} from "./ContactDialog.js";
 import {AddressBookDialog} from "./AddressBookDialog.js";
-import {contactDS} from "./Index.js";
+import {Contact, contactDS} from "./Index.js";
 import {LabelsDialog} from "./LabelsDialog.js";
 import {DuplicateDialog} from "./DuplicateDialog.js";
 
 export class Main extends MainThreeColumnPanel {
 	private addressBookTree!: AddressBookTree;
 	private contactGrid!: ContactGrid;
+	private treeLoad?: Promise<unknown>;
+	private routedAddressBookId?: EntityID;
 
 	constructor() {
 		super("addressbook");
 
 		this.setup(this.createCenter(), this.createWest(), this.createEast());
 
-		this.on("render", async () => {
-			void this.addressBookTree.store.load();
-
-			void this.contactGrid.store.load();
+		this.on("render", () => {
+			void this.init();
 		});
+	}
+
+	/**
+	 * Applies the "Start in" setting of the user and loads the contacts once
+	 */
+	private async init() {
+		const settings = client.user.addressBookSettings;
+
+		this.applyTypeFilter(this.startInType());
+
+		await this.loadTree();
+
+		if (this.routedAddressBookId && this.selectAddressBook(this.routedAddressBookId)) {
+			// selecting it loads the contacts
+			return;
+		}
+
+		if (settings?.startIn == "default" && settings.defaultAddressBookId && this.selectAddressBook(settings.defaultAddressBookId)) {
+			return;
+		}
+
+		await this.contactGrid.store.load();
+	}
+
+	private loadTree() {
+		return this.treeLoad ??= this.addressBookTree.store.load();
+	}
+
+	/**
+	 * The type filter to start with: all contacts or starred
+	 */
+	private startInType(): string {
+		const startIn = client.user.addressBookSettings?.startIn;
+		return startIn == "starred" ? "starred" : "allcontacts";
+	}
+
+	private applyTypeFilter(type: string) {
+		const store = this.contactGrid.store;
+
+		store.clearFilter("org");
+		store.clearFilter("starred");
+
+		switch (type) {
+			case "orgs":
+				store.setFilter("org", {isOrganization: true});
+				break;
+			case "contacts":
+				store.setFilter("org", {isOrganization: false});
+				break;
+			case "starred":
+				store.setFilter("starred", {starred: true});
+				break;
+		}
+	}
+
+	/**
+	 * Selects an address book in the tree, which filters the contacts on it
+	 *
+	 * @return false when the address book isn't in the tree
+	 */
+	private selectAddressBook(addressBookId: EntityID): boolean {
+		const store = this.addressBookTree.store;
+		const node = store.findById(AddressBookTree.addressBookNodeId(addressBookId));
+
+		if (!node) {
+			return false;
+		}
+
+		this.addressBookTree.rowSelection!.selectIndex(store.indexOf(node));
+		return true;
+	}
+
+	/**
+	 * Filters the contacts on the selected address books and groups. A contact matches when it's in one of them.
+	 */
+	private applyAddressBookFilter(records: AddressBookTreeRecord[]) {
+		const addressBookIds = records.filter(r => r.type === "addressbook").map(r => r.entityId),
+			groupIds = records.filter(r => r.type === "group").map(r => r.entityId),
+			conditions: Record<string, any>[] = [];
+
+		if (addressBookIds.length) {
+			conditions.push({addressBookId: addressBookIds});
+		}
+
+		if (groupIds.length) {
+			conditions.push({groupId: groupIds});
+		}
+
+		if (!conditions.length) {
+			this.contactGrid.store.clearFilter("addressbook");
+		} else {
+			this.contactGrid.store.setFilter("addressbook", conditions.length == 1 ? conditions[0] : {
+				operator: "OR",
+				conditions
+			});
+		}
+	}
+
+	/**
+	 * Query parameters for exports and labels: all contacts that match the filters in the order of the grid, not just
+	 * the page that is loaded
+	 */
+	private exportParams() {
+		return {
+			filter: structuredClone(this.contactGrid.store.queryParams.filter),
+			sort: this.contactGrid.store.sort
+		};
+	}
+
+	/**
+	 * Moves the dropped contacts to an address book, or adds them to a group. A contact that moves to a group in
+	 * another address book leaves the groups of its old address book.
+	 */
+	private async dropContacts(contacts: Contact[], dropTarget: AddressBookTreeRecord) {
+		await Promise.all(contacts.map(contact => {
+			if (dropTarget.type === "addressbook") {
+				if (contact.addressBookId == dropTarget.entityId) {
+					return;
+				}
+
+				return contactDS.update(contact.id, {
+					addressBookId: dropTarget.entityId,
+					groups: []
+				});
+			}
+
+			const sameAddressBook = contact.addressBookId == dropTarget.addressBookId,
+				groups = sameAddressBook ? [...(contact.groups ?? [])] : [];
+
+			if (sameAddressBook && groups.includes(dropTarget.entityId)) {
+				return;
+			}
+
+			groups.push(dropTarget.entityId);
+
+			return contactDS.update(contact.id, {
+				addressBookId: dropTarget.addressBookId,
+				groups
+			});
+		}));
+	}
+
+	/**
+	 * Shows the contacts of an address book, for the route addressbook/{id}
+	 */
+	public async showAddressBook(addressBookId: EntityID) {
+		this.routedAddressBookId = addressBookId;
+
+		await this.loadTree();
+
+		this.selectAddressBook(addressBookId);
 	}
 
 	protected createWest(): Component {
@@ -60,29 +212,11 @@ export class Main extends MainThreeColumnPanel {
 					{value: "orgs", text: t("Organization"), icon: "business"},
 					{value: "contacts", text: t("Contacts"), icon: "person"}
 				],
+				value: this.startInType(),
 				listeners: {
 					change: ({newValue}) => {
-						this.contactGrid.store.clearFilter("org");
-						this.contactGrid.store.clearFilter("starred");
-
-						switch (newValue) {
-							case "orgs":
-								this.contactGrid.store.setFilter("org", {isOrganization: true});
-								break;
-							case "contacts":
-								this.contactGrid.store.setFilter("org", {isOrganization: false});
-								break;
-							case 'starred':
-								this.contactGrid.store.setFilter("starred", {starred: true});
-								break;
-						}
-
-						this.contactGrid.store.load();
-					},
-					render: ({target}) => {
-						if (client.user.addressBookSettings.startIn == "allcontacts" || client.user.addressBookSettings.startIn == "starred") {
-							target.value = client.user.addressBookSettings.startIn;
-						}
+						this.applyTypeFilter(newValue);
+						void this.contactGrid.store.load();
 					}
 				}
 			}),
@@ -109,11 +243,14 @@ export class Main extends MainThreeColumnPanel {
 					handler: () => {
 						const dlg = new AddressBookDialog();
 
+						dlg.form.on("save", () => {
+							void this.addressBookTree.store.load();
+						});
+
 						dlg.show();
 					}
 				})
 			),
-			//todo fix checkbox select
 			this.addressBookTree = addressbooktree({
 				cls: "no-row-lines",
 				dropOn: true,
@@ -122,33 +259,20 @@ export class Main extends MainThreeColumnPanel {
 					multiSelect: true,
 					listeners: {
 						selectionchange: ({selected}) => {
-							const records = selected.map((row) => row.record);
-
-							const addressBookIds = records.filter(r => r.addressBookId === undefined).map((record) => record.id);
-							const groupIds = records.filter(r => r.addressBookId !== undefined).map((record) => record.id);
-
-							if (addressBookIds.length) {
-								this.contactGrid.store.setFilter("addressbook", {
-									addressBookId: addressBookIds
-								});
-							} else {
-								this.contactGrid.store.clearFilter("addressbook");
-							}
-
-							if (groupIds.length) {
-								this.contactGrid.store.setFilter("group", {
-									groupId: groupIds
-								});
-							} else {
-								this.contactGrid.store.clearFilter("group");
-							}
-
+							this.applyAddressBookFilter(selected.map((row) => row.record as AddressBookTreeRecord));
 							void this.contactGrid.store.load();
 						}
 					}
 				},
 				listeners: {
-					drop: async ({target, dragDataSet, droppedOn, fromIndex, source, toIndex}) => {
+					drop: async ({target, dragDataSet, toIndex}) => {
+						const contacts = ((dragDataSet.selectedRowIndexes ?? []) as SelectedRow<any>[]).map(row => row.record as Contact),
+							dropTarget = target.store.get(toIndex) as AddressBookTreeRecord | undefined;
+
+						if (!dropTarget || !contacts.length) {
+							return;
+						}
+
 						if (client.user.confirmOnMove) {
 							const confirm = await Window.confirm(t('Are you sure you want to move the item(s)?'), t("Confirm"));
 
@@ -157,39 +281,13 @@ export class Main extends MainThreeColumnPanel {
 							}
 						}
 
-						const contact = this.contactGrid.store.get(fromIndex)!;
-						const dropTarget = target.store.get(toIndex)!;
-
-						if (dropTarget.addressBookId === undefined) {
-							contactDS.update(contact.id, {
-								addressBookId: dropTarget.id,
-								groups: []
-							});
-						} else {
-							const groups = contact.groups ?? [];
-
-							if (groups.includes(dropTarget.id!)) {
-								return;
-							}
-
-							groups.push(dropTarget.id!);
-
-							contactDS.update(contact.id, {
-								addressBookId: dropTarget.addressBookId,
-								groups: groups
-							});
+						try {
+							await this.dropContacts(contacts, dropTarget);
+						} catch (e) {
+							void Window.error(e);
 						}
 
-						this.contactGrid.store.load();
-					},
-					render: ({target}) => {
-						if (client.user.addressBookSettings.startIn == "default" && client.user.addressBookSettings.defaultAddressBookId) {
-							const defaultAddressBook = target.store.findById(client.user.addressBookSettings.defaultAddressBookId);
-
-							if (defaultAddressBook) {
-								target.rowSelection!.selectIndex(target.store.indexOf(defaultAddressBook));
-							}
-						}
+						void this.contactGrid.store.load();
 					}
 				}
 			}),
@@ -277,10 +375,10 @@ export class Main extends MainThreeColumnPanel {
 							icon: "cloud_upload",
 							text: t("Import"),
 							handler: () => {
-								go.util.importFile(
+								void Import.fromFile(
 									'Contact',
 									".csv, .vcf, text/vcard, .json, .xlsx",
-									{addressBookId: client.user.addressBookSettings.defaultAddressBookId},
+									{addressBookId: client.user.addressBookSettings?.defaultAddressBookId},
 									{
 										// These fields can be selected to update contacts if ID or e-mail matches
 										lookupFields: {'id': "ID", 'email': 'E-mail'},
@@ -402,7 +500,7 @@ export class Main extends MainThreeColumnPanel {
 											"emailAddresses": {
 												label: t("E-mail addresses"),
 												properties: {
-													"email": {label: "E-mail"},
+													"email": {label: t("E-mail")},
 													"type": {label: t("Type")}
 												}
 											},
@@ -410,7 +508,7 @@ export class Main extends MainThreeColumnPanel {
 											"dates": {
 												label: t("Dates"),
 												properties: {
-													"date": {label: "Date"},
+													"date": {label: t("Date")},
 													"type": {label: t("Type")}
 												}
 											},
@@ -418,7 +516,7 @@ export class Main extends MainThreeColumnPanel {
 											"phonenumbers": {
 												label: t("Phone numbers"),
 												properties: {
-													"number": {label: "Number"},
+													"number": {label: t("Number")},
 													"type": {label: t("Type")}
 												}
 											},
@@ -426,7 +524,7 @@ export class Main extends MainThreeColumnPanel {
 											"urls": {
 												label: t("URL's"),
 												properties: {
-													"url": {label: "URL"},
+													"url": {label: t("URL")},
 													"type": {label: t("Type")}
 												}
 											},
@@ -439,7 +537,7 @@ export class Main extends MainThreeColumnPanel {
 													"street 2": {label: t("Street 2")},
 													"zipCode": {label: t("ZIP code")},
 													"city": {label: t("City")},
-													"state": {label: t("state")},
+													"state": {label: t("State")},
 													"country": {label: t("Country")},
 													"countryCode": {label: t("Country code")},
 													"latitude": {label: t("Latitude")},
@@ -462,7 +560,7 @@ export class Main extends MainThreeColumnPanel {
 									handler: () => {
 										Export.toFile(
 											"Contact",
-											this.contactGrid.store.queryParams,
+											this.exportParams(),
 											"vcf"
 										);
 									}
@@ -473,18 +571,18 @@ export class Main extends MainThreeColumnPanel {
 									handler: () => {
 										Export.toFile(
 											"Contact",
-											this.contactGrid.store.queryParams,
+											this.exportParams(),
 											"xlsx"
 										);
 									}
 								}),
 								btn({
 									icon: "csv",
-									text: "Comma Seperated Values",
+									text: "Comma Separated Values",
 									handler: () => {
 										Export.toFile(
 											"Contact",
-											this.contactGrid.store.queryParams,
+											this.exportParams(),
 											"csv"
 										);
 									}
@@ -495,7 +593,7 @@ export class Main extends MainThreeColumnPanel {
 									handler: () => {
 										Export.toFile(
 											"Contact",
-											this.contactGrid.store.queryParams,
+											this.exportParams(),
 											"html"
 										);
 									}
@@ -506,7 +604,7 @@ export class Main extends MainThreeColumnPanel {
 									handler: () => {
 										Export.toFile(
 											"Contact",
-											this.contactGrid.store.queryParams,
+											this.exportParams(),
 											"json"
 										);
 									}
@@ -516,7 +614,7 @@ export class Main extends MainThreeColumnPanel {
 									icon: "print",
 									text: t("Labels"),
 									handler: () => {
-										const dlg = new LabelsDialog(this.contactGrid.store.queryParams);
+										const dlg = new LabelsDialog(this.exportParams());
 
 										dlg.show();
 									}
@@ -551,8 +649,12 @@ export class Main extends MainThreeColumnPanel {
 
 							const ids = this.contactGrid!.rowSelection!.getSelected().map((row) => row.record.id);
 
-							contactDS.merge(ids);
-							btn.parent!.hide();
+							try {
+								await contactDS.merge(ids);
+								btn.parent!.hide();
+							} catch (e) {
+								void Window.error(e);
+							}
 						}
 					}),
 					btn({
@@ -561,9 +663,9 @@ export class Main extends MainThreeColumnPanel {
 						handler: async (btn) => {
 							const ids = this.contactGrid!.rowSelection!.getSelected().map((row) => row.record.id);
 
-							await contactDS.confirmDestroy(ids);
-
-							btn.parent!.hide();
+							if (await contactDS.confirmDestroy(ids) !== false) {
+								btn.parent!.hide();
+							}
 						}
 					})
 				)

@@ -1,8 +1,24 @@
-import {btn, column, Config, createComponent, hr, menu, t, Tree, treecolumn, TreeRecord} from "@intermesh/goui";
+import {btn, column, Config, createComponent, EntityID, hr, menu, t, Tree, treecolumn, TreeRecord} from "@intermesh/goui";
 import {addressBookDS, addressBookGroupDS} from "./Index.js";
 import {AddressBookDialog} from "./AddressBookDialog.js";
 import {AddressBookGroupDialog} from "./AddressBookGroupDialog.js";
 
+/**
+ * A node of the address book tree: an address book or a group in it.
+ *
+ * Address book and group ID's can be the same number, so the node id is prefixed with the type and the ID of the
+ * entity is in entityId.
+ */
+export interface AddressBookTreeRecord extends TreeRecord {
+	id: string,
+	type: "addressbook" | "group",
+	entityId: EntityID,
+	/**
+	 * The address book of a group, or the ID of the address book itself
+	 */
+	addressBookId: EntityID,
+	name: string
+}
 
 export class AddressBookTree extends Tree {
 	private filterText?: string;
@@ -16,31 +32,40 @@ export class AddressBookTree extends Tree {
 
 				const q = await addressBookDS.query({
 					sort: [{property: "name", isAscending: true}],
-					filter: {
-						text: {
-							text: this.filterText ?? ""
-						}
-					}
+					filter: this.filterText ? {text: this.filterText} : {}
 				});
 
-				const getResponse = await addressBookDS.get(q.ids);
+				if (!q.ids.length) {
+					return [];
+				}
 
-				return Promise.all(getResponse.list.map(async (r) => {
-					const childGroups = await addressBookGroupDS.get(r.groups);
+				const [addressBooks, groupQuery] = await Promise.all([
+					addressBookDS.get(q.ids),
+					addressBookGroupDS.query({
+						sort: [{property: "name", isAscending: true}],
+						filter: {addressBookId: q.ids}
+					})
+				]);
 
-					childGroups.list.forEach((group) => {
-						group.icon = "group";
-						group.childIds = null;
-					});
+				const groups = groupQuery.ids.length ? (await addressBookGroupDS.get(groupQuery.ids)).list : [];
 
-					return {
-						parentId: r.id,
-						name: r.name,
-						children: childGroups.list.map(l => {
-							return {...l, children: []};
-						}),
-						check: true
-					};
+				return addressBooks.list.map((addressBook): AddressBookTreeRecord => ({
+					id: AddressBookTree.addressBookNodeId(addressBook.id),
+					type: "addressbook",
+					entityId: addressBook.id,
+					addressBookId: addressBook.id,
+					name: addressBook.name,
+					children: groups
+						.filter(group => group.addressBookId == addressBook.id)
+						.map((group): AddressBookTreeRecord => ({
+							id: "AddressBookGroup:" + group.id,
+							type: "group",
+							entityId: group.id,
+							addressBookId: group.addressBookId,
+							name: group.name,
+							icon: "group",
+							children: []
+						}))
 				}));
 			},
 			[
@@ -51,7 +76,9 @@ export class AddressBookTree extends Tree {
 					id: "btn",
 					width: 48,
 					sticky: true,
-					renderer: (columnValue, record, td, tree, storeIndex) => {
+					renderer: (columnValue, record: AddressBookTreeRecord) => {
+						const isGroup = record.type === "group";
+
 						return btn({
 							icon: "more_vert",
 							menu: menu({isDropdown: true},
@@ -59,66 +86,50 @@ export class AddressBookTree extends Tree {
 									icon: "edit",
 									text: t("Edit"),
 									handler: () => {
-										const record = this.store.get(storeIndex)!;
-										const id = record.id!;
+										const dlg = isGroup ? new AddressBookGroupDialog() : new AddressBookDialog();
 
-										let dlg;
-
-										if (record.addressBookId !== undefined) {
-											dlg = new AddressBookGroupDialog();
-										} else {
-											dlg = new AddressBookDialog();
-										}
-
-										dlg.form.on("submit", () => {
-											this.store.load();
+										dlg.form.on("save", () => {
+											void this.store.load();
 										});
 
-										dlg.load(id);
+										void dlg.load(record.entityId);
 										dlg.show();
 									}
 								}),
 								btn({
 									icon: "delete",
 									text: t("Delete"),
-									handler: () => {
-										const record = this.store.get(storeIndex)!;
-										const id = record.id!;
+									handler: async () => {
+										const ds = isGroup ? addressBookGroupDS : addressBookDS;
 
-										if (record.addressBookId !== undefined) {
-											addressBookGroupDS.confirmDestroy([id]);
-										} else {
-											addressBookDS.confirmDestroy([id]);
+										if (await ds.confirmDestroy([record.entityId]) !== false) {
+											void this.store.load();
 										}
-
-										this.store.load();
 									}
 								}),
 								hr({
-									hidden: record.addressBookId !== undefined
+									hidden: isGroup
 								}),
 								btn({
 									icon: "group",
 									text: t("Add group"),
-									hidden: record.addressBookId !== undefined,
-									handler: async () => {
-										const id = this.store.get(storeIndex)!.id!;
-
+									hidden: isGroup,
+									handler: () => {
 										const dlg = new AddressBookGroupDialog();
 
 										dlg.form.value = {
-											addressBookId: id
-										}
+											addressBookId: record.entityId
+										};
 
-										dlg.form.on("save", ({data}) => {
-											this.store.load();
+										dlg.form.on("save", () => {
+											void this.store.load();
 										});
 
 										dlg.show();
 									}
 								})
 							)
-						})
+						});
 					}
 				})
 			]
@@ -129,10 +140,17 @@ export class AddressBookTree extends Tree {
 		this.dropOn = true;
 	}
 
+	/**
+	 * The node id of an address book
+	 */
+	public static addressBookNodeId(addressBookId: EntityID): string {
+		return "AddressBook:" + addressBookId;
+	}
+
 	public filter(text: string) {
 		this.filterText = text;
 
-		this.store.load();
+		return this.store.load();
 	}
 }
 
