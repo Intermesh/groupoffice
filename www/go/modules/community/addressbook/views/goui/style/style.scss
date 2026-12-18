@@ -1,4 +1,3 @@
-@use '@intermesh/goui/style/icons' as *;
 
 .addressbook-url {
   height: 20px;
@@ -34,10 +33,16 @@
     border-radius: 2px;
 
     &:after {
-      @extend %icon;
+      // the core stylesheet loads this font. Using GOUI's icons module here would add its @font-face with a URL that
+      // doesn't resolve from this module.
+      font-family: 'Material Symbols Rounded';
+      font-size: 16px;
+      line-height: 20px;
+      display: block;
+      text-align: center;
+      font-feature-settings: 'liga';
+      -webkit-font-smoothing: antialiased;
       content: "home";
-      vertical-align: baseline;
-      line-height: inherit;
       color: white;
     }
   }
