@@ -167,6 +167,9 @@ class MailboxEmailTest extends TestCase
 			'text in address' => [['text' => 'bob@example.com'], ['reply']],
 			'after' => [['after' => '2026-12-02T00:00:00Z'], ['other', 'reply']],
 			'other mailbox' => [['inMailboxOtherThan' => [0]], ['other', 'reply', 'first']],
+			// not the reply, whose In-Reply-To is first@x
+			'message id' => [['messageId' => 'first@x'], ['first']],
+			'message id in brackets' => [['messageId' => ['<reply@x>']], ['reply']],
 		];
 	}
 

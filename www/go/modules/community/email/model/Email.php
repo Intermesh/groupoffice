@@ -104,6 +104,13 @@ class Email extends AclItemEntity
 			->add('hasAttachment', function (Criteria $criteria, $value) {
 				$criteria->where('email_email.hasAttachment', '=', (bool) $value);
 			})
+			// the message with this Message-ID, like the one that a draft answers (In-Reply-To); with or without <>
+			->add('messageId', function (Criteria $criteria, $value) {
+				$ids = array_map(fn($id) => trim((string) $id, " <>"), (array) $value);
+				$criteria->where('email_email.id', 'IN', (new Query())->select('emailId')->from('email_message_id')
+					->where('type', '=', EmailIndex::MESSAGE_ID)
+					->andWhere('messageId', 'IN', $ids));
+			})
 			->add('hasKeyword', function (Criteria $criteria, $value) {
 				$criteria->where('email_email.id', 'IN', self::withKeyword($value));
 			})
