@@ -145,19 +145,36 @@ function selectContact(query = ""): Promise<EntityID | undefined> {
 }
 
 /**
+ * The parts of the name of a person
+ */
+interface ContactName {
+	firstName?: string;
+	middleName?: string;
+	lastName?: string;
+}
+
+/**
  * Opens the dialog for a new contact with the given name and e-mail address. Used by the ExtJS e-mail module, see
  * go.modules.community.addressbook.createContact.
  *
- * @param name The full name. The first word becomes the first name and the rest the last name.
+ * @param name The parts of the name, or the full name. Of a full name the first word becomes the first name and the rest
+ *   the last name.
  * @param email
  */
-function createContact(name: string, email: string) {
+function createContact(name: string | ContactName, email: string) {
 	const dlg = new ContactDialog();
-	const [firstName = "", ...lastName] = name.trim().split(/\s+/);
+
+	if (typeof name === "string") {
+		const [firstName = "", ...lastName] = name.trim().split(/\s+/);
+		name = {firstName, lastName: lastName.join(" ")};
+	}
 
 	// not with form.value, which would clear the default address book
-	dlg.form.findField("firstName")!.value = firstName;
-	dlg.form.findField("lastName")!.value = lastName.join(" ");
+	for (const part of ["firstName", "middleName", "lastName"] as const) {
+		if (name[part]) {
+			dlg.form.findField(part)!.value = name[part];
+		}
+	}
 	dlg.form.findField("emailAddresses")!.value = [{type: "work", email}];
 	dlg.show();
 }
