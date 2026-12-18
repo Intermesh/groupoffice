@@ -178,6 +178,12 @@ class LegacyTemplateParserTest extends TestCase
 		$this->assertSame('At Acme &amp; Sons.', $this->contactParser()->parse($html));
 	}
 
+	public function testAConditionThatIsAnElement(): void
+	{
+		$html = 'Hi<gotpl if="contact:firstName"> {contact:firstName},</gotpl><GOTPL if="contact:middleName">never</GOTPL>!';
+		$this->assertSame('Hi John,!', $this->contactParser()->parse($html));
+	}
+
 	public function testTheInvoiceAddressOfACompany(): void
 	{
 		// The old templates gave the object, which was left out
