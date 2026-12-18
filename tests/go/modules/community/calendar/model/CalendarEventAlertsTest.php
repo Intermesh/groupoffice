@@ -465,4 +465,61 @@ class CalendarEventAlertsTest extends TestCase
 			Calendar::delete(['id' => $calendar->id]);
 		}
 	}
+
+	/**
+	 * The expiry times of a user's alerts for an event in UTC. The client hides an alert after it, and the garbage
+	 * collection deletes it.
+	 *
+	 * @return array<string|null>
+	 */
+	private function staleAts(CalendarEvent $event, string $userKey): array
+	{
+		return go()->getDbConnection()
+			->select('staleAt')
+			->from('core_alert')
+			->where([
+				'entityTypeId' => CalendarEvent::entityType()->getId(),
+				'entityId' => $event->id,
+				'userId' => self::$users[$userKey]->id
+			])
+			->orderBy(['triggerAt' => 'ASC'])
+			->fetchMode(\PDO::FETCH_COLUMN, 0)
+			->all();
+	}
+
+	private function createEventWithFixedAlert(\DateTimeInterface $start, string $whenModify): CalendarEvent
+	{
+		$event = $this->createEvent('creator', $start, null);
+		// A string, like the API sends it
+		$when = (new \DateTime($start->format('c')))->modify($whenModify)->format('c');
+		$event->setValues(['alerts' => ['1' => ['trigger' => ['when' => $when]]]]);
+		$this->assertTrue($event->save(), json_encode($event->getValidationErrors()));
+		return $event;
+	}
+
+	public function testAlertBeforeStartExpiresAtEnd(): void
+	{
+		$start = self::start('+2 days');
+		$event = $this->createEvent('creator', $start, '-PT1H');
+
+		$this->assertEquals([self::utc($start, '+1 hour')], $this->staleAts($event, 'creator'));
+	}
+
+	public function testFixedTimeAlertExpiresAtEnd(): void
+	{
+		$start = self::start('+2 days');
+		$event = $this->createEventWithFixedAlert($start, '-1 hour');
+
+		$this->assertEquals([self::utc($start, '-1 hour')], $this->triggers($event, 'creator'));
+		$this->assertEquals([self::utc($start, '+1 hour')], $this->staleAts($event, 'creator'));
+	}
+
+	public function testFixedTimeAlertAfterEventDoesNotExpire(): void
+	{
+		$start = self::start('+2 days');
+		$event = $this->createEventWithFixedAlert($start, '+2 hours');
+
+		$this->assertEquals([self::utc($start, '+2 hours')], $this->triggers($event, 'creator'));
+		$this->assertEquals([null], $this->staleAts($event, 'creator'));
+	}
 }

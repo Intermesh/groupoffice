@@ -151,6 +151,14 @@ class Alert extends UserProperty {
 			$coreAlert->triggerAt =  $date;
 		} else if (isset($this->when)) {
 			$coreAlert->triggerAt = $this->when;
+			// Like an alert before the start, it expires when the event ends. Not for a recurring event, as the time
+			// belongs to one occurrence, and not when it's set to trigger after the event.
+			if(!$event->isRecurring()) {
+				$end = (clone $event->end())->setTimezone($utcTz);
+				if($this->when < $end) {
+					$coreAlert->staleAt = $end;
+				}
+			}
 		}
 
 		// don't create alerts that are already stale
