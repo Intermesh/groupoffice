@@ -1,3 +1,11 @@
+- Core: Time texts like "in 1 minute" no longer use the plural for one
+- Core: The icon of a notification stays in front of the title when the title is long, and the text is below it
+- Core: The text of a shown reminder, like "Starts 15 minutes", is updated every 30 seconds
+- Calendar: A reminder relative to the end of an event was saved as relative to the start. CalDAV clients now also get and send RELATED=END
+- Core: Expired reminders, like a reminder of a calendar event that has ended, are no longer shown at login, and disappear when they expire #1666
+- Calendar: A reminder that is shown after the event started, for example at the next login, says "Started ... ago" instead of "Starts ..." #1666
+- Calendar: A reminder at a fixed time, for example from a CalDAV client, expires when the event ends like other reminders #1666
+- Calendar: Setting a reminder at a fixed time through the API failed
 20-12-2026: 26.1.5 
 - Core: New web client built with GOUI, with modules as tabs you can pin and a launcher for all modules (Ctrl/Cmd+Shift+M).
 - Core: New login screen, with the sign-in buttons of OpenID Connect and OAuth2 connections.
