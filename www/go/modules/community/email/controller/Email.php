@@ -3,6 +3,7 @@
 namespace go\modules\community\email\controller;
 
 use go\core\ErrorHandler;
+use go\core\exception\NotFound;
 use go\core\fs\Blob;
 use go\core\jmap\Capabilities;
 use go\core\jmap\EntityController;
@@ -17,6 +18,8 @@ use go\modules\community\email\body\EmailBodyReader;
 use go\modules\community\email\model;
 use go\modules\community\email\sync\AccountSync;
 use go\modules\community\email\sync\EmailIndex;
+use go\modules\community\email\template\Templates;
+use go\modules\community\email\template\TemplateFiller;
 use go\modules\community\email\write\AutoLinkTags;
 use go\modules\community\email\write\DraftBuilder;
 use go\modules\community\email\write\EmailWriter;
@@ -677,5 +680,54 @@ class Email extends EntityController
 	public function changes(array $params): ArrayObject
 	{
 		return $this->defaultChanges($params);
+	}
+
+	/**
+	 * Fill an e-mail template for a message that the user writes
+	 *
+	 * The tags of the template are filled with the contact the message is written to, the identity it's sent from and
+	 * the current user, see {@see TemplateFiller}. Without "templateId" the default template of the account of the
+	 * identity is filled, or else the default of the user; "templateId" is null in the response when there's none.
+	 * The images of "html" are "cid:<blobId>" URLs of the blobs in "inline". "{body}" is left for the text that the
+	 * message starts with.
+	 *
+	 * @apiParam string identityId Required. The identity the message is sent from
+	 * @apiParam string templateId The template. Without it the default template.
+	 * @apiParam string contactId The contact the message is written to
+	 * @apiParam string to The address the message is written to: its contact fills the template when there's no contactId
+	 * @apiPermission Checked in Email::fillTemplate(): read permission on the template (Templates::findReadable()), "Use account" on the account of the identity, and read permission on the contact, which is left out otherwise.
+	 * @apiReadOnly
+	 * @throws InvalidArguments|NotFound
+	 */
+	public function fillTemplate(array $params): ArrayObject
+	{
+		if (array_diff(array_keys($params), ['accountId', 'identityId', 'templateId', 'contactId', 'to'])) {
+			throw new InvalidArguments("Email/fillTemplate takes identityId, templateId, contactId and to");
+		}
+		$identity = isset($params['identityId']) && is_scalar($params['identityId']) ? model\Identity::findById($params['identityId']) : null;
+		$account = $identity ? model\EmailAccount::findById($identity->getEmailAccountId()) : null;
+		if (!$account || !$account->hasPermissionLevel(model\EmailAccount::LEVEL_USE)) {
+			throw new NotFound("Identity not found");
+		}
+
+		if (isset($params['templateId'])) {
+			$template = is_scalar($params['templateId']) ? Templates::findReadable((string) $params['templateId']) : null;
+			if (!$template) {
+				throw new NotFound("Template not found");
+			}
+		} else {
+			$template = Templates::default((int) $account->id);
+			if (!$template) {
+				return new ArrayObject(['templateId' => null]);
+			}
+		}
+
+		$contact = TemplateFiller::findContact(
+			isset($params['contactId']) && is_scalar($params['contactId']) ? (string) $params['contactId'] : null,
+			isset($params['to']) && is_string($params['to']) ? $params['to'] : null
+		);
+
+		return new ArrayObject(['templateId' => $template->id, 'name' => $template->name] +
+			TemplateFiller::fill($template, $identity, $contact));
 	}
 }
