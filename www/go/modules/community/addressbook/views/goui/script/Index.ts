@@ -144,12 +144,54 @@ function selectContact(query = ""): Promise<EntityID | undefined> {
 	});
 }
 
+/**
+ * Opens the dialog for a new contact with the given name and e-mail address. Used by the ExtJS e-mail module, see
+ * go.modules.community.addressbook.createContact.
+ *
+ * @param name The full name. The first word becomes the first name and the rest the last name.
+ * @param email
+ */
+function createContact(name: string, email: string) {
+	const dlg = new ContactDialog();
+	const [firstName = "", ...lastName] = name.trim().split(/\s+/);
+
+	// not with form.value, which would clear the default address book
+	dlg.form.findField("firstName")!.value = firstName;
+	dlg.form.findField("lastName")!.value = lastName.join(" ");
+	dlg.form.findField("emailAddresses")!.value = [{type: "work", email}];
+	dlg.show();
+}
+
+/**
+ * Opens the dialog of the contact with the e-mail address added. Used by the ExtJS e-mail module, see
+ * go.modules.community.addressbook.addEmailToContact.
+ *
+ * @param id The contact or organization
+ * @param email
+ */
+async function addEmailToContact(id: EntityID, email: string) {
+	const contact = await contactDS.single(id);
+	if (!contact) {
+		return;
+	}
+
+	const dlg = new ContactDialog(contact.isOrganization);
+	dlg.show();
+	await dlg.load(id);
+
+	// set the field after the load, so it counts as a change and is saved
+	const field = dlg.form.findField("emailAddresses")!;
+	field.value = [...(field.value as Contact["emailAddresses"] ?? []), {type: "work", email}];
+}
+
 modules.register({
 	name:  "addressbook",
 	package: "community",
 
 	init() {
 		go.modules.community.addressbook.selectContact = selectContact;
+		go.modules.community.addressbook.createContact = createContact;
+		go.modules.community.addressbook.addEmailToContact = addEmailToContact;
 	},
 
 	panels: {
