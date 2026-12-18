@@ -305,6 +305,14 @@ export class Main extends MainThreeColumnPanel {
 						}
 					}
 				}
+			},
+			listeners: {
+				rowdblclick: async ({target, storeIndex}) => {
+					const contact = target.store.get(storeIndex)!;
+					const dlg = new ContactDialog(contact.isOrganization);
+					dlg.show();
+					await dlg.load(contact.id);
+				}
 			}
 		});
 
