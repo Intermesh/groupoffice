@@ -44,6 +44,8 @@ class LegacyTemplateParserTest extends TestCase
 			self::$field->databaseName = "legacyTpl" . uniqid();
 			self::$field->type = "Text";
 			self::save(self::$field);
+			// an earlier test may have read the columns of the custom fields table without it
+			\go\core\db\Table::destroyInstances(true);
 
 			$org = new Contact();
 			$org->addressBookId = self::$addressBook->id;
