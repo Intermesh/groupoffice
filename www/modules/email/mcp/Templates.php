@@ -9,7 +9,7 @@ use GO\Base\Model\Template;
 use GO\Email\Model\Account;
 use GO\Email\Model\SavedMessage;
 use go\core\util\StringUtil;
-use go\modules\business\mcp\tool\ToolError;
+use go\modules\community\mcp\tool\ToolError;
 
 /**
  * The e-mail templates the user may use for drafts

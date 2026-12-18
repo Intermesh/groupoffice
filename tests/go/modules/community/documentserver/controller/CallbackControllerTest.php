@@ -1,7 +1,6 @@
 <?php
 namespace go\modules\community\documentserver\controller;
 
-use GO\Base\Exception\AccessDenied;
 use GO\Base\Model\Acl;
 use GO\Files\Model\Folder;
 use go\core\auth\TemporaryState;
@@ -95,7 +94,7 @@ class CallbackControllerTest extends TestCase
 				'url' => 'https://docs.example.com/cache/files/test.docx'
 			]);
 			$this->fail('A file was saved in a folder the user may only read');
-		} catch (AccessDenied $e) {
+		} catch (\go\core\exception\Forbidden $e) {
 			$this->assertFileDoesNotExist($this->ownerFolder->fsFolder->path() . '/test.docx');
 		}
 	}
@@ -150,9 +149,8 @@ class CallbackControllerTest extends TestCase
 	private function callbackAs(int $userId, int $fileId, string $method): void
 	{
 		$this->actAs($userId);
-		$file = $this->findFile($fileId);
+		$file = \go\modules\community\files\service\FilesService::get()->getFile($fileId);
 		(new \ReflectionMethod(CallbackController::class, $method))->invoke($this->controller(), $file);
-		$this->assertTrue($file->save(true));
 	}
 
 	/**
@@ -210,6 +208,79 @@ class CallbackControllerTest extends TestCase
 		$this->assertTrue($file->hasUserLock(), 'The lock of the user must stay after editing');
 		$this->assertEquals($this->owner->id, $file->locked_user_id);
 		$this->assertEquals($lockId, $file->lock_id);
+	}
+
+	/**
+	 * Anyone with the callback URL, which the browser has, can call it. Before the JWT of the document server is checked,
+	 * the callback changes nothing.
+	 */
+	public function testChecksBeforeTheJwtDoNotLock(): void
+	{
+		$file = $this->createFile('jwt.docx');
+		$callbackFile = new \ReflectionMethod(CallbackController::class, 'callbackFile');
+
+		$this->actAs($this->reader->id);
+		$this->assertSame((int) $file->id, $callbackFile->invoke(null, $file->id)->id);
+		$this->assertFalse($this->findFile($file->id)->isLocked(true), 'locked before the JWT was checked');
+
+		// Another editor of the owner
+		\go\modules\community\files\service\FilesService::system()->lock($file->id, 'wopi-session', null, $this->owner->id);
+		try {
+			$callbackFile->invoke(null, $file->id);
+			$this->fail('The callback was accepted for a file that another user locked');
+		} catch (\go\core\http\Exception $e) {
+			$this->assertSame(403, $e->code);
+		}
+		$this->assertSame('wopi-session', $this->findFile($file->id)->lock_id);
+	}
+
+	/**
+	 * The editor doesn't take over the lock of another editor, unless an administrator opens it
+	 */
+	public function testEditorDoesNotTakeOverAnotherLock(): void
+	{
+		$file = $this->createFile('otherlock.docx');
+		\go\modules\community\files\service\FilesService::system()->lock($file->id, 'wopi-session', null, $this->owner->id);
+
+		try {
+			$this->callbackAs($this->reader->id, $file->id, 'lockForEditor');
+			$this->fail('The editor took over the lock of another editor');
+		} catch (\go\core\http\Exception $e) {
+			$this->assertSame(403, $e->code);
+		}
+		$file = $this->findFile($file->id);
+		$this->assertSame('wopi-session', $file->lock_id);
+		$this->assertEquals($this->owner->id, $file->locked_user_id);
+	}
+
+	/**
+	 * Only an administrator with write permission may open the editor of a file that another user locked, like "Unlock"
+	 * in the files module. The lock of that user stays, without the lock ID of the editor after editing.
+	 */
+	public function testAdministratorTakesOverTheMenuLock(): void
+	{
+		$file = $this->createFile('takeover.docx');
+		$file->locked_user_id = $this->owner->id;
+		$this->assertTrue($file->save(true));
+		$lockId = $this->findFile($file->id)->lock_id;
+
+		$mayTakeOver = new \ReflectionMethod(CallbackController::class, 'mayTakeOverLock');
+		$this->actAs($this->reader->id);
+		$this->assertFalse($mayTakeOver->invoke(null, \go\modules\community\files\service\FilesService::get()->getFile($file->id)));
+		$this->actAs(User::ID_SUPER_ADMIN);
+		$this->assertTrue($mayTakeOver->invoke(null, \go\modules\community\files\service\FilesService::get()->getFile($file->id)));
+
+		$this->callbackAs(User::ID_SUPER_ADMIN, $file->id, 'lockForEditor');
+		$file = $this->findFile($file->id);
+		$this->assertTrue($file->hasUserLock(), 'The lock of the user stays');
+		$this->assertEquals($this->owner->id, $file->locked_user_id);
+		$this->assertEquals(\go\modules\community\documentserver\Module::LOCK_ID, $file->lock_id);
+
+		$this->callbackAs(User::ID_SUPER_ADMIN, $file->id, 'unlockForEditor');
+		$file = $this->findFile($file->id);
+		$this->assertTrue($file->hasUserLock(), 'The lock of the user stays after editing');
+		$this->assertNotEquals(\go\modules\community\documentserver\Module::LOCK_ID, $file->lock_id);
+		$this->assertNotEquals($lockId, $file->lock_id);
 	}
 
 	/**

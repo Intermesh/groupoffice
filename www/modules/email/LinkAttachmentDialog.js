@@ -106,19 +106,14 @@ GO.email.LinkAttachmentDialog = Ext.extend(go.links.CreateLinkWindow,{
 	},
 
 	saveToItem : function(record,files_folder_id){
-		if(!GO.files.saveAsDialog){
-			GO.files.saveAsDialog = new GO.files.SaveAsDialog({
-				stateId: 'email-link-attach',
-				stateful: true
-			});
-		}
-		
 		this.getEl().unmask();
 
-		GO.files.saveAsDialog.show({
-			folder_id : files_folder_id,
-			filename: this.attachmentItem.name,
-			handler:function(dialog, folder_id, filename){
+		window.groupofficeCore.files.saveAs({
+			stateId: 'email-link-attach',
+			folderId : files_folder_id,
+			name: this.attachmentItem.name
+		}, (result) => {
+				var dialog = result.dialog, folder_id = result.folderId, filename = result.name;
 
 				GO.request({
 					maskEl:dialog.el,
@@ -147,8 +142,6 @@ GO.email.LinkAttachmentDialog = Ext.extend(go.links.CreateLinkWindow,{
 					},
 					scope:this
 				});
-			},
-			scope:this
 		});
 	},
 	

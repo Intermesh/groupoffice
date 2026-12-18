@@ -3,7 +3,7 @@
 namespace GO\Files\Mcp;
 
 use go\core\util\StringUtil;
-use go\modules\business\mcp\tool\ToolError;
+use go\modules\community\mcp\tool\ToolError;
 
 /**
  * Read the text of a file from the content index of the filesearch module, the "Content preview" in the web client

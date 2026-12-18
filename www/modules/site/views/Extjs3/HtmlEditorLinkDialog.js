@@ -128,12 +128,11 @@ GO.site.HtmlEditorLinkDialog = Ext.extend(GO.Window , {
 					id:this.siteId
 				},
 				success:function(response, options, result){														
-					GO.files.createSelectFileBrowser();
-					GO.selectFileBrowser.setFileClickHandler(this.setUrlFromImage, this);
-					//GO.selectFileBrowser.setFilesFilter(this.filesFilter);
-					GO.selectFileBrowser.setRootID(result.files_folder_id, result.files_folder_id);
-					GO.selectFileBrowserWindow.show();
-					GO.selectFileBrowserWindow.show.defer(200, GO.selectFileBrowserWindow);
+					window.groupofficeCore.files.pickFiles({rootFolderId: result.files_folder_id}).then((files) => {
+						if (files.length) {
+							this.setUrlFromImage(files[0]);
+						}
+					});
 				},
 				scope:this
 			});			
@@ -245,8 +244,7 @@ GO.site.HtmlEditorLinkDialog = Ext.extend(GO.Window , {
 	},
 
 	setUrlFromImage : function(file){
-		this.fillUrlField('file:'+file.data.path,t("File", "site")+': '+file.data.name);
-		GO.selectFileBrowserWindow.hide();
+		this.fillUrlField('file:'+file.path,t("File", "site")+': '+file.name);
 	},
 
 	fillUrlField: function(id, label){

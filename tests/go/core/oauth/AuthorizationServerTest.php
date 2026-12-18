@@ -235,6 +235,8 @@ class AuthorizationServerTest extends TestCase
 	 */
 	public function testMetadataOnlyAdvertisesModuleScopes(): void
 	{
+		// Without the listeners of installed modules, like the "mcp" scope of the MCP module
+		(new \ReflectionProperty(\go\core\event\Listeners::class, 'listeners'))->setValue(\go\core\event\Listeners::get(), []);
 		$this->assertSame(['openid'], OAuthServer::metadata()['scopes_supported']);
 
 		OAuthServer::on(OAuthServer::EVENT_SCOPES, self::class, 'addModuleScope');

@@ -5,7 +5,7 @@ namespace GO\Files\Mcp;
 use GO\Base\Model\Acl;
 use GO\Files\Model\File;
 use go\core\fs\Blob;
-use go\modules\business\mcp\tool\ToolError;
+use go\modules\community\mcp\tool\ToolError;
 
 /**
  * Save a blob, like one of create_blob or get_blob, as a file in a folder
@@ -64,7 +64,7 @@ class Upload extends FilesTool
 		$folder = self::folder($arguments['folderId'] ?? null, Acl::CREATE_PERMISSION);
 
 		$blobId = $arguments['blobId'] ?? null;
-		$blob = Blob::isValidId($blobId) ? Blob::findById($blobId) : null;
+		$blob = Blob::findReadable($blobId);
 		if (!$blob || !is_file($blob->path())) {
 			throw new ToolError('Blob "' . (is_string($blobId) ? $blobId : '') . '" wasn\'t found. Upload the content with create_blob.');
 		}

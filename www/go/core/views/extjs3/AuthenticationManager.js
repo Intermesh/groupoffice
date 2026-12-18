@@ -125,10 +125,11 @@ go.AuthenticationManager = (function () {
 		/**
 		 * Waits for running requests, deletes the browser database, ends the session and reloads
 		 *
+		 * @param {boolean} [removeDrafts=true] Remove the unsaved form changes kept in the browser
 		 * @see authManager.logout() of groupoffice-core
 		 */
-		logout: function () {
-			return window.groupofficeCore.authManager.logout();
+		logout: function (removeDrafts) {
+			return window.groupofficeCore.authManager.logout(removeDrafts !== false);
 		},
 
 		doAuthentication: function (authenticators, cb, scope) {

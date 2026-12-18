@@ -32,6 +32,7 @@ export interface Contact extends BaseEntity {
 	addresses?: Address[];
 	dates?: ContactDate[];
 	urls?: ContactUrl[];
+	photoBlobId?: string;
 }
 
 interface PhoneNumber {

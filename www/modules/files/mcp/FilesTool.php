@@ -5,8 +5,8 @@ namespace GO\Files\Mcp;
 use GO\Base\Model\Acl;
 use GO\Files\Model\File;
 use GO\Files\Model\Folder;
-use go\modules\business\mcp\tool\Tool;
-use go\modules\business\mcp\tool\ToolError;
+use go\modules\community\mcp\tool\Tool;
+use go\modules\community\mcp\tool\ToolError;
 
 /**
  * Base of the files tools: every call checks that files are picked for the key and the permission of the user on the

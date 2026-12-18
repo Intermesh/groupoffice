@@ -22,6 +22,8 @@ use go\modules\community\documentserver\model\FileToken;
 use go\modules\community\documentserver\model\GuestSession;
 use go\modules\community\documentserver\model\Settings;
 use go\modules\community\documentserver\Module;
+use go\modules\community\files\service\FileInfo;
+use go\modules\community\files\service\FilesService;
 
 /**
  * The page where a guest without a GroupOffice account opens the file of an invite
@@ -186,8 +188,13 @@ final class GuestPage
 		}
 
 		$permission = $this->invite->getEffectivePermission();
-		$file = \GO\Files\Model\File::model()->findByPk((int) $this->invite->fileId, false, true);
-		if ($permission === null || !$file || !$file->fsFile->exists() || empty(Settings::get()->documentServerSecret)) {
+		try {
+			// The invite gives the permission
+			$file = FilesService::system()->getFile((int) $this->invite->fileId);
+		} catch (\go\core\exception\NotFound) {
+			$file = null;
+		}
+		if ($permission === null || !$file || empty(Settings::get()->documentServerSecret)) {
 			$this->renderMessage(go()->t("This link doesn't work. It may have expired or been revoked.", "community", "documentserver"), 403);
 			return;
 		}
@@ -241,10 +248,10 @@ final class GuestPage
 	 *
 	 * @param string $permission The effective permission, see {@see DocumentInvite::getEffectivePermission()}
 	 */
-	public static function editorConfig(DocumentInvite $invite, \GO\Files\Model\File $file, string $permission, EditSession $session): array
+	public static function editorConfig(DocumentInvite $invite, FileInfo $file, string $permission, EditSession $session): array
 	{
 		// Someone else locked the file outside the editor
-		if ($file->isLocked() && $file->lock_id != Module::LOCK_ID) {
+		if ($file->lock && $file->lock->id !== Module::LOCK_ID) {
 			$permission = DocumentInvite::PERMISSION_VIEW;
 		}
 
@@ -268,7 +275,7 @@ final class GuestPage
 				"title" => $file->name,
 				// Bound to the invite, because the guest's browser gets this URL too
 				"url" => Module::documentServerUrl(FileToken::PURPOSE_DOWNLOAD, (int) $file->id, $creatorId, $session->id, $invite),
-				"fileType" => $file->extension,
+				"fileType" => $file->extension(),
 				"key" => $session->docKey,
 				"permissions" => [
 					"edit" => $edit,

@@ -21,7 +21,12 @@ use go\modules\community\documentserver\model\Settings;
 use go\modules\community\documentserver\model\DocumentAgentJob;
 use go\modules\community\documentserver\model\VersionAuthor;
 use go\modules\community\documentserver\service\DocumentService;
-use go\modules\community\history\Module;
+use go\modules\community\files\service\FileInfo;
+use go\modules\community\files\service\FileLocked;
+use go\modules\community\files\service\FilesService;
+use go\modules\community\files\service\OnExists;
+use go\core\model\Acl;
+use go\core\model\User;
 
 class CallbackController extends Controller
 {
@@ -42,30 +47,13 @@ class CallbackController extends Controller
 	/**
 	 * Callback of the document server for a file (upload, convert, track and delete)
 	 *
-	 * @apiPermission Read permission on the file, and the file must not be locked by someone else. Saving the edited document ("track") requires write permission on the file and, when a secret is configured, a valid JWT of the document server.
+	 * @apiPermission Checked in FilesService::getFile(): read permission on the file, and the file must not be locked by someone else. Saving the edited document ("track") requires write permission on the file and, when a secret is configured, a valid JWT of the document server.
 	 */
 	public function saveFile($fileId)
 	{
 		go()->debug('Save file callback ' . serialize(Request::get()->getQueryParams()));
 
-		$fileRecord = \GO\Files\Model\File::model()->findByPk($fileId);
-		if (!$fileRecord) {
-			Response::get()->setStatus(404, 'Not Found');
-			throw new \go\core\http\Exception(404);
-		}
-
-		$filePermissionLevel = $fileRecord->getPermissionLevel();
-		if ($filePermissionLevel < \GO\Base\Model\Acl::READ_PERMISSION) {
-			Response::get()->setStatus(403, 'Forbidden');
-			throw new \go\core\http\Exception(403);
-		}
-
-		if ($fileRecord->isLocked() && $fileRecord->lock_id != DocumentServerModule::LOCK_ID && !$fileRecord->unlockAllowed()) {
-			Response::get()->setStatus(403, 'Forbidden');
-			throw new \go\core\http\Exception(403);
-		}
-
-		$this->lockForEditor($fileRecord);
+		$fileRecord = self::callbackFile((int) $fileId);
 
 		$type = Request::get()->getQueryParam('type');
 
@@ -105,6 +93,61 @@ class CallbackController extends Controller
 	}
 
 	/**
+	 * The file, which the user must be able to read
+	 *
+	 * @throws Exception 404 or 403
+	 */
+	private static function findFile(int $fileId): FileInfo
+	{
+		try {
+			return FilesService::get()->getFile($fileId);
+		} catch (\go\core\exception\NotFound) {
+			throw self::httpError(404);
+		} catch (Forbidden) {
+			throw self::httpError(403);
+		}
+	}
+
+	/**
+	 * An error with its status: the page of the module doesn't set the status of an exception
+	 */
+	private static function httpError(int $code): Exception
+	{
+		if (!headers_sent()) {
+			Response::get()->setStatus($code);
+		}
+		return new Exception($code);
+	}
+
+	/**
+	 * The file of a callback, after the checks that come before the JWT of the document server
+	 *
+	 * Nothing is changed here: anyone with the callback URL, which the browser has, can call it. The lock of the
+	 * editor is set in trackFile(), after the JWT is checked.
+	 *
+	 * @throws Exception 404 or 403
+	 */
+	private static function callbackFile(int $fileId): FileInfo
+	{
+		$fileRecord = self::findFile($fileId);
+
+		if ($fileRecord->isLockedForCurrentUser() && $fileRecord->lock->id !== DocumentServerModule::LOCK_ID && !self::mayTakeOverLock($fileRecord)) {
+			throw self::httpError(403);
+		}
+
+		return $fileRecord;
+	}
+
+	/**
+	 * Whether the user may take over the lock that another user set: an administrator with write permission, as with
+	 * "Unlock" in the files module
+	 */
+	private static function mayTakeOverLock(FileInfo $file): bool
+	{
+		return User::isAdminById((int) go()->getUserId()) && FilesService::get()->permissionLevel($file->id) >= Acl::LEVEL_WRITE;
+	}
+
+	/**
 	 * Save a document of the document server as a new file in a folder (the "Save as" of the editor)
 	 *
 	 * @apiPermission Create permission on the folder. The URL must be on the configured document server.
@@ -113,27 +156,33 @@ class CallbackController extends Controller
 	 */
 	public function saveFileAs($params)
 	{
-		$folder = \GO\Files\Model\Folder::model()->findByPk($params['folder_id']);
-		if (!$folder) {
+		try {
+			$folder = FilesService::get()->getFolder((int) $params['folder_id']);
+		} catch (\go\core\exception\NotFound $e) {
 			ErrorHandler::log(__CLASS__ . "::saveFileAs(" . $params['folder_id'] . ") folder not found", E_USER_WARNING);
-			throw new \GO\Base\Exception\NotFound("Specified folder not found");
+			throw $e;
 		}
 
-		// The file is added to this folder
-		if (!$folder->checkPermissionLevel(\GO\Base\Model\Acl::CREATE_PERMISSION)) {
-			throw new \GO\Base\Exception\AccessDenied();
+		// The file is added to this folder. Checked before anything is downloaded.
+		if (FilesService::get()->folderPermissionLevel($folder->id) < Acl::LEVEL_CREATE) {
+			throw new Forbidden();
 		}
 
 		$this->validateDownloadUrl($params['url']);
 
 		// The name comes from the browser: no path separators or "..". An existing file is not overwritten.
-		$fsFile = new \GO\Base\Fs\File($folder->fsFolder->path() . '/' . \GO\Base\Fs\File::stripInvalidChars((string) $params['filename']));
-		$fsFile->checkFileStoragePath();
-		$fsFile->appendNumberToNameIfExists();
+		$name = File::stripInvalidChars((string) $params['filename']);
 
-		$this->download($params['url'], new File($fsFile->path()));
-
-		$folder->addFile($fsFile->name());
+		$tmp = File::tempFile('tmp');
+		try {
+			$this->download($params['url'], $tmp);
+			// Needs create permission on the folder
+			FilesService::get()->add($folder->id, $tmp, $name, OnExists::Rename);
+		} finally {
+			if ($tmp->exists()) {
+				$tmp->delete();
+			}
+		}
 
 		return ['success' => true];
 	}
@@ -159,51 +208,35 @@ class CallbackController extends Controller
 	/**
 	 * Download a file for the document server
 	 *
-	 * @apiPermission Read permission on the file. The file must be inside the file storage path.
+	 * @apiPermission Checked in FilesService::output(): read permission on the file. The file must be inside the file storage path.
 	 */
 	public function downloadFile($fileId)
 	{
-		$fileRecord = \GO\Files\Model\File::model()->findByPk($fileId);
-		if (!$fileRecord) {
-			Response::get()->setStatus(404, 'Not Found');
-			throw new \go\core\http\Exception(404);
-		}
-
-		// also refuses a link in one of the parent folders
-		try {
-			$fileRecord->fsFile->checkFileStoragePath();
-		} catch (\GO\Base\Exception\AccessDenied $e) {
-			throw new \go\core\http\Exception(403);
-		}
-
-		$filePermissionLevel = $fileRecord->getPermissionLevel();
-		if ($filePermissionLevel < \GO\Base\Model\Acl::READ_PERMISSION) {
-			Response::get()->setStatus(403, 'Forbidden');
-			throw new \go\core\http\Exception(403);
-		}
+		$fileRecord = self::findFile((int) $fileId);
 
 		Response::get()->setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
 		Response::get()->setHeader('Pragma', 'no-cache');
-		Response::get()->setHeader('Content-Disposition', 'attachment; filename="' . $fileRecord->fsFile->name() . '"');
-		Response::get()->setHeader('Content-Type', $fileRecord->fsFile->mimeType());
+		Response::get()->setHeader('Content-Disposition', 'attachment; filename="' . $fileRecord->name . '"');
+		Response::get()->setHeader('Content-Type', $fileRecord->mediaType);
 		Response::get()->removeHeader('Last-Modified');
 
 		//Response::get()->setStatus(200);
 		Response::get()->sendHeaders();
 
-		if (\go\core\model\Module::isInstalled('community', 'history')) {
-			Module::logActiveRecord($fileRecord, 'download');
+		// Refuses a link in one of the parent folders before it sends any content, and logs the download
+		try {
+			FilesService::get()->output($fileRecord->id);
+		} catch (Forbidden) {
+			throw self::httpError(403);
 		}
-
-		$fileRecord->fsFile->output();
 	}
 
-	private function uploadFile(\GO\Files\Model\File $fileRecord)
+	private function uploadFile(FileInfo $fileRecord)
 	{
 		return [];
 	}
 
-	private function convertFile(\GO\Files\Model\File $fileRecord)
+	private function convertFile(FileInfo $fileRecord)
 	{
 		return [];
 	}
@@ -240,7 +273,7 @@ class CallbackController extends Controller
 		return $header === '' ? null : $header;
 	}
 
-	private function trackFile(\GO\Files\Model\File $fileRecord)
+	private function trackFile(FileInfo $fileRecord)
 	{
 		go()->debug("ONLYOFFICE: trackFile()" . $fileRecord->id);
 		$authState = App::get()->getAuthState();
@@ -304,10 +337,13 @@ class CallbackController extends Controller
 			case self::TRACKER_STATUS_CORRUPTED_FORCE_SAVE:
 
 				// The editor is only opened for editing with write permission
-				if ($fileRecord->getPermissionLevel() < \GO\Base\Model\Acl::WRITE_PERMISSION) {
+				if (FilesService::get()->permissionLevel($fileRecord->id) < Acl::LEVEL_WRITE) {
 					Response::get()->setStatus(403, 'Forbidden');
 					throw new \go\core\http\Exception(403);
 				}
+
+				// People still edit after a forcesave, so it stays locked
+				$fileRecord = $this->lockForEditor($fileRecord);
 
 				$fileName = $fileRecord->name;
 				$downloadUri = $data["url"];
@@ -339,14 +375,17 @@ class CallbackController extends Controller
 
 				go()->debug("ONLYOFFICE: Download from: " . $downloadUri);
 
-				$newFile = \GO\Base\Fs\File::tempFile();
+				$newFile = File::tempFile('tmp');
 
 				try {
 					$this->validateDownloadUrl($downloadUri);
 
-					$this->download($downloadUri, new File($newFile->path()));
+					$this->download($downloadUri, $newFile);
 				} catch (Exception $e) {
 					ErrorHandler::logException($e);
+					if ($newFile->exists()) {
+						$newFile->delete();
+					}
 
 					Response::get()->setStatus(500, $e->getMessage());
 					$result["status"] = 0;
@@ -356,18 +395,24 @@ class CallbackController extends Controller
 
 
 				$isForceSave = self::isForceSave($status);
-				if ($isForceSave && $fileRecord->isLocked() && $fileRecord->lock_id !== DocumentServerModule::LOCK_ID) {
+				if ($isForceSave && $fileRecord->isLockedForCurrentUser() && $fileRecord->lock->id !== DocumentServerModule::LOCK_ID) {
+					$newFile->delete();
 					break;
 				}
 
-				go()->debug("Track put content " . $fileRecord->fsFile->path());
+				go()->debug("Track put content " . $fileRecord->id);
 
-				if (!$fileRecord->replace($newFile, false)) {
+				try {
+					// The old content is kept as a version. Everyone in the editing session holds its lock.
+					$fileRecord = FilesService::get()->replace($fileRecord->id, $newFile, DocumentServerModule::LOCK_ID);
+				} catch (FileLocked $e) {
+					ErrorHandler::logException($e);
 					$result["status"] = 0;
 					$result["error"] = 1;
 
-
 					return $result;
+				} finally {
+					$newFile->delete();
 				}
 
 				$result["error"] = 0;
@@ -389,7 +434,6 @@ class CallbackController extends Controller
 				}
 
 				$this->lockForEditor($fileRecord);
-				$fileRecord->save();
 				break;
 
 			case self::TRACKER_STATUS_CLOSED:
@@ -422,30 +466,44 @@ class CallbackController extends Controller
 	 * and stays after editing. The lock of the editor is shared by everyone in the session, so it may pass from one
 	 * user to another.
 	 */
-	private function lockForEditor(\GO\Files\Model\File $fileRecord): void
+	private function lockForEditor(FileInfo $fileRecord): FileInfo
 	{
-		if ($fileRecord->hasUserLock() && $fileRecord->locked_user_id == go()->getUserId()) {
-			return;
+		$lock = $fileRecord->lock;
+		if ($lock && $lock->isUserLock() && !$fileRecord->isLockedForCurrentUser()) {
+			return $fileRecord;
 		}
 
 		go()->debug("ONLYOFFICE: lock file");
-		$fileRecord->ignoreLockChange = $fileRecord->lock_id == DocumentServerModule::LOCK_ID;
-		$fileRecord->lock(DocumentServerModule::LOCK_ID);
+		// The lock of the editor passes from one user to another. Another lock is replaced when it's of the user, or when
+		// an administrator takes it over.
+		$mayReplace = $lock && $lock->id !== DocumentServerModule::LOCK_ID
+			&& (!$fileRecord->isLockedForCurrentUser() || self::mayTakeOverLock($fileRecord));
+		try {
+			return FilesService::get()->lock($fileRecord->id, DocumentServerModule::LOCK_ID, $mayReplace ? $lock->id : null);
+		} catch (FileLocked) {
+			throw self::httpError(403);
+		}
 	}
 
 	/**
 	 * Remove the lock of the editor when the document is closed, but not a lock that a user set with "Lock" in the menu
 	 */
-	private function unlockForEditor(\GO\Files\Model\File $fileRecord): void
+	private function unlockForEditor(FileInfo $fileRecord): void
 	{
-		if ($fileRecord->hasUserLock()) {
+		$lock = FilesService::get()->getFile($fileRecord->id)->lock;
+		// A lock that a user set stays. When an administrator took it over, it only loses the lock ID of the editor.
+		if (!$lock || ($lock->isUserLock() && $lock->id !== DocumentServerModule::LOCK_ID)) {
 			return;
 		}
 
 		go()->debug("ONLYOFFICE: unlock file");
-		$fileRecord->locked_user_id = 0;
-		$fileRecord->lock_id = "";
-		$fileRecord->save();
+		try {
+			// The lock of the editor, or the lock of another editor that took over
+			FilesService::get()->unlock($fileRecord->id, $lock->id);
+		} catch (FileLocked $e) {
+			// Locked again in the meantime
+			ErrorHandler::logException($e);
+		}
 	}
 
 	public static function auditGuestActions(int $fileId, array $data): int
@@ -501,7 +559,7 @@ class CallbackController extends Controller
 	 * @return EditSession|null Null for a callback without a session
 	 * @throws Exception 403 when the key isn't the key of the session of the URL
 	 */
-	private function findSession(\GO\Files\Model\File $fileRecord, array $data): ?EditSession
+	private function findSession(FileInfo $fileRecord, array $data): ?EditSession
 	{
 		$fileToken = DocumentServerModule::fileToken();
 		if (!$fileToken || $fileToken->sessionId === null) {
@@ -535,10 +593,10 @@ class CallbackController extends Controller
 	 * After a forcesave the session stays open. Its new modification time is stored, so people who open the file
 	 * still join it.
 	 */
-	private function afterSave(\GO\Files\Model\File $fileRecord, array $data, ?EditSession $session, bool $isForceSave): void
+	private function afterSave(FileInfo $fileRecord, array $data, ?EditSession $session, bool $isForceSave): void
 	{
-		clearstatcache(true, $fileRecord->fsFile->path());
-		$mtime = (int) $fileRecord->fsFile->mtime();
+		// The modification time of the new content, which its version gets when it's replaced
+		$mtime = $fileRecord->modifiedAt->getTimestamp();
 
 		$authors = VersionAuthor::fromCallback($data, $session?->getSavedAt());
 		if ($session) {
@@ -558,7 +616,7 @@ class CallbackController extends Controller
 		}
 	}
 
-	private function deleteFile(\GO\Files\Model\File $fileRecord)
+	private function deleteFile(FileInfo $fileRecord)
 	{
 		return [];
 	}

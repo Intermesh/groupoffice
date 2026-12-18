@@ -248,22 +248,12 @@ JSON;
 		echo "Cleaning up....\n";
 		Utils::runSQLFile(new File(__DIR__ . '/cleanup.sql'), true);
 
-//		if(Module::isInstalled("legacy", "files")) {
-//			$this->cleanupEmptyFolders();
-//		}
-
 		$this->cleanupAcls();
 
 		$this->fireEvent(self::EVENT_CLEANUP);
 
 		$this->reportUnknownTables();
 
-	}
-
-	private function cleanupEmptyFolders() {
-		echo "Removing empty folders\n";
-		$fc = new \GO\Files\Controller\FolderController();
-		$fc->actionRemoveEmpty();
 	}
 
 	private function cleanupAcls() {

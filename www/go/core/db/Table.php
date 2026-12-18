@@ -450,6 +450,19 @@ class Table {
 
 
 	/**
+	 * Forget the cached result of {@see getReferences()}
+	 *
+	 * Call it after creating or dropping a table with a foreign key to this table at runtime, like a custom field does.
+	 * Otherwise garbage collection of blobs misses the new table until the cache is flushed.
+	 *
+	 * @return void
+	 */
+	public function clearReferencesCache(): void
+	{
+		go()->getCache()->delete("table-refs-" . $this->getName());
+	}
+
+	/**
 	 * Get all table columns referencing the core_blob.id column.
 	 *
 	 * It uses the 'information_schema' to read all foreign key relations.

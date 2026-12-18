@@ -2357,4 +2357,10 @@ Sollten Sie kein neues Kennwort angefordert haben, können Sie diese Nachricht e
   'What\'s new' => 'Was ist neu',
   'Full changelog' => 'Vollständiges Änderungsprotokoll',
   'You must change your password before you can continue.' => 'Sie müssen Ihr Kennwort ändern, bevor Sie fortfahren können.',
+  '1 second' => '1 Sekunde',
+  '1 minute' => '1 Minute',
+  '1 hour' => '1 Stunde',
+  '1 day' => '1 Tag',
+  '1 month' => '1 Monat',
+  '1 year' => '1 Jahr',
 );

@@ -42,7 +42,8 @@ try {
 
 	$parts = Blob::routeSegments((string) $_GET['blob']);
 	if ($parts === null) {
-		$blob = Blob::findById($_GET['blob']);
+		// Not found also when the user may not read it, so the response doesn't tell whether the blob exists
+		$blob = Blob::findReadable($_GET['blob']);
 		if (!$blob) {
 
 			Response::get()->setStatus(404);

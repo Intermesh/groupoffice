@@ -138,7 +138,8 @@ go.User = new (Ext.extend(Ext.util.Observable, {
 					continue;
 				}
 
-				// The legacy module wins when a module has the same name, like community/email and the e-mail module
+				// The legacy module wins when a module has the same name, like community/email and the e-mail module or
+				// community/files and the files module
 				if(m.package && GO.settings.modules[m.name] && !GO.settings.modules[m.name].package) {
 					continue;
 				}

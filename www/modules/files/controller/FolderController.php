@@ -1652,30 +1652,6 @@ class FolderController extends \GO\Base\Controller\AbstractModelController {
 
 	}
 
-	/**
-	 * Check if user uploaded the same blob more than once so the blob must be copied
-	 *
-	 * @param $id
-	 * @param $blobs
-	 */
-	private function blobIsNeededAgain($id, $blobs) {
-		foreach($blobs as $blob) {
-			if($blob->id == $id) {
-				return true;
-			}
-		}
-		return false;
-	}
-
-	private function removeBlob($blobId) {
-		$blob = Blob::findById($blobId);
-		if(!$blobId) {
-			throw new \Exception("Blob not found");
-		}
-		return isset($blob->staleAt) ? $blob : false;
-
-	}
-
 	protected function actionCompress($params) {
 
 		ini_set('max_execution_time', 600);

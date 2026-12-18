@@ -38,6 +38,11 @@ export class NoteDialog extends FormWindow<Note> {
 
 	private encryptTb: Toolbar
 	private pw?: string // if set, will be used to decrypt content
+
+	/**
+	 * Resolves when the images of the loaded content are replaced, which resets the modified state of the content
+	 */
+	private imagesReplaced: Promise<void> = Promise.resolve();
 	constructor() {
 		super("Note");
 
@@ -47,6 +52,7 @@ export class NoteDialog extends FormWindow<Note> {
 		this.maximizable = true;
 		this.resizable = true;
 		this.hasLinks = true;
+		this.draftRecovery = true;
 
 		this.width = 800;
 		this.height = 800;
@@ -128,8 +134,9 @@ export class NoteDialog extends FormWindow<Note> {
 			}
 
 			if(this.contentFld instanceof HtmlField) {
-				void Image.replaceImages(this.contentFld.el).then(() => {
-					this.contentFld.trackReset();
+				const contentFld = this.contentFld;
+				this.imagesReplaced = Image.replaceImages(contentFld.el).then(() => {
+					contentFld.trackReset();
 				});
 			}
 		})
@@ -149,6 +156,45 @@ export class NoteDialog extends FormWindow<Note> {
 		});
 
 		this.addCustomFields();
+	}
+
+	/**
+	 * Encrypted notes are never stored as a draft, because the draft would hold the decrypted text
+	 */
+	protected getDraftValues() {
+		if(!this.encryptTb.hidden) {
+			return undefined;
+		}
+		const values = super.getDraftValues();
+		if(values && typeof values.content === "string" && this.contentFld instanceof HtmlField) {
+			values.content = this.stripImageData(values.content);
+		}
+		return values;
+	}
+
+	/**
+	 * Remove the data URLs of uploaded images, which can be large. Image.replaceImages() loads them again by blob ID.
+	 */
+	private stripImageData(html: string) {
+		const tpl = document.createElement("template");
+		tpl.innerHTML = html;
+		tpl.content.querySelectorAll("img[data-blob-id]").forEach(img => img.removeAttribute("src"));
+		return tpl.innerHTML;
+	}
+
+	protected async restoreDraft(values: Record<string, any>) {
+		// replacing the images resets the modified state, so it must not happen after the restore
+		await this.imagesReplaced.catch(() => {});
+
+		// a new note can be switched to the other editor
+		if(values.type) {
+			this.setType(values.type);
+		}
+		await super.restoreDraft(values);
+
+		if(values.content && this.contentFld instanceof HtmlField) {
+			void Image.replaceImages(this.contentFld.el);
+		}
 	}
 
 	private defaultType(): TextType {

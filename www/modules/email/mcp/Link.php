@@ -4,8 +4,8 @@ namespace GO\Email\Mcp;
 
 use GO\Email\Model\ImapMessage;
 use GO\Savemailas\Model\LinkedEmail;
-use go\modules\business\mcp\model\McpKey;
-use go\modules\business\mcp\tool\ToolError;
+use go\modules\community\mcp\model\McpKey;
+use go\modules\community\mcp\tool\ToolError;
 
 /**
  * Link messages to an item, like a contact or project, as in the web client

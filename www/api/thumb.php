@@ -28,7 +28,8 @@ if (!isset($_GET['blob'])) {
 	exit("Bad request. Param 'blob' must be given.");
 }
 
-$blob = Blob::findById($_GET['blob']);
+// Not found also when the user may not read it, so the response doesn't tell whether the blob exists
+$blob = Blob::findReadable($_GET['blob']);
 if (!$blob) {
 	http_response_code(404);
 	exit("Not found");

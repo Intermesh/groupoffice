@@ -53,19 +53,18 @@ class Module extends core\Module
 	{
 		core\cron\GarbageCollection::on(core\cron\GarbageCollection::EVENT_RUN, static::class, 'onGarbageCollection');
 
-		// Document tools for AI assistants, only when the MCP server module is available. Only Module.php of a business
-		// module is not encoded, so check that one before loading Server.
-		if (class_exists(\go\modules\business\mcp\Module::class) && \go\modules\business\mcp\Module::get()->isAvailable()) {
-			\go\modules\business\mcp\Server::on(\go\modules\business\mcp\Server::EVENT_TOOL_PROVIDERS, static::class, 'onMcpToolProviders');
+		// Document tools for AI assistants, only when the MCP server module is available
+		if (\go\modules\community\mcp\Module::get()->isAvailable()) {
+			\go\modules\community\mcp\Server::on(\go\modules\community\mcp\Server::EVENT_TOOL_PROVIDERS, static::class, 'onMcpToolProviders');
 		}
 	}
 
 	/**
-	 * The document tools extend classes of the MCP server module, which is a business module
+	 * The document tools extend classes of the MCP server module, which may not be installed
 	 */
 	public static function optionalNamespaces(): array
 	{
-		return ['mcp' => \go\modules\business\mcp\Module::class];
+		return ['mcp' => \go\modules\community\mcp\Module::class];
 	}
 
 	/**

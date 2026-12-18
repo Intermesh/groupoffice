@@ -21,6 +21,7 @@ use go\core\mail\Address;
 use go\core\mail\AddressList;
 use go\core\mail\Attachment;
 use go\core\webclient\Extjs3;
+use go\modules\community\files\service\FilesService;
 
 
 //make sure temp dir exists
@@ -402,21 +403,30 @@ class Message extends \go\core\mail\Message {
 	}
 	
 	/**
-	 * Get the full path of a file in the file storage that the client wants to attach.
+	 * A file in the files module that the client wants to attach, with its name and type
 	 *
-	 * The path comes from the client, so it must be a file in the files module that the current user may read.
+	 * The path comes from the client, so it must be a file that the current user may read.
 	 *
-	 * @param string $relativePath Relative to the file storage path
-	 * @return string
+	 * @param string $relativePath Path of the file in the files module, like "users/john/report.pdf"
+	 * @return Attachment
 	 * @throws \GO\Base\Exception\AccessDenied
 	 */
-	private function readableFileStoragePath(string $relativePath): string
+	private function readableFileStorageAttachment(string $relativePath): Attachment
 	{
-		if (!GO::modules()->isInstalled('files')) {
+		if (!FilesService::isAvailable()) {
 			throw new \GO\Base\Exception\AccessDenied();
 		}
 
-		return \GO\Files\Model\File::model()->findReadableByPath($relativePath)->fsFile->path();
+		$files = FilesService::get();
+		try {
+			$file = $files->findFileByPath($relativePath);
+			$attachment = Attachment::fromPath($files->blob($file->id)->path(), $file->mediaType);
+		} catch (\go\core\exception\NotFound|\go\core\exception\Forbidden) {
+			throw new \GO\Base\Exception\AccessDenied();
+		}
+		$attachment->setFilename($file->name);
+
+		return $attachment;
 	}
 
 	private function _embedPastedImages($body){
@@ -435,7 +445,7 @@ class Message extends \go\core\mail\Message {
 		
 		$blobIds = Blob::parse($body);
 		foreach($blobIds as $blobId) {
-			$blob = Blob::findById($blobId);
+			$blob = Blob::findReadable($blobId);
 			
 			if($blob) {
 				$img = Attachment::fromBlob($blob);
@@ -536,25 +546,33 @@ class Message extends \go\core\mail\Message {
 							continue; // Continue to the next inline attachment for processing.
 							//throw new Exception("No temp file for inline attachment ".$ia->name);
 						}
+						$img = null;
 						if(in_array(substr($ia->tmp_file,0,14), ['saved_messages', 'imap_messages/'])) {
 							$path = \GO::config()->tmpdir.$ia->tmp_file;
 						} elseif($ia->blobId) {
 							$path = Blob::buildPath($ia->blobId);
+						} elseif(empty($ia->from_file_storage)) {
+							$path = Blob::buildPath($ia->tmp_file);
 						} else {
-							$path = empty($ia->from_file_storage) ? Blob::buildPath($ia->tmp_file) : $this->readableFileStoragePath($ia->tmp_file);
+							$img = $this->readableFileStorageAttachment($ia->tmp_file);
 						}
-						$tmpFile = new \GO\Base\Fs\File($path);
 
-						if (!$tmpFile->exists()) {
-							throw new \Exception("Error: inline attachment missing on server: ".$tmpFile->stripTempPath().
-								".<br /><br />The temporary files folder is cleared on each login. Did you relogin?");
+						if (!isset($img)) {
+							$tmpFile = new \GO\Base\Fs\File($path);
+
+							if (!$tmpFile->exists()) {
+								throw new \Exception("Error: inline attachment missing on server: ".$tmpFile->stripTempPath().
+									".<br /><br />The temporary files folder is cleared on each login. Did you relogin?");
+							}
 						}
 						//Different browsers reformat URL's to absolute or relative. So a pattern match on the filename.
 						//$filename = rawurlencode($tmpFile->name());
 						$result = preg_match('/="([^"]*'.preg_quote($ia->token).'[^"]*)"/',$params['htmlbody'],$matches);
 						if($result){
-							$img = Attachment::fromPath($tmpFile->path());
-							$img->setContentType($tmpFile->mimeType());
+							if (!isset($img)) {
+								$img = Attachment::fromPath($tmpFile->path());
+								$img->setContentType($tmpFile->mimeType());
+							}
 							$contentId = $this->embed($img);
 
 							//$tmpFile->delete();
@@ -591,7 +609,10 @@ class Message extends \go\core\mail\Message {
 			foreach ($attachments as $att) {
 				if (!empty($att->blobId)) {
 					// fetch blob to get correct mime type
-					$blob = Blob::findById($att->blobId);
+					$blob = Blob::findReadable($att->blobId);
+					if (!$blob) {
+						throw new \go\core\exception\NotFound("Attachment not found");
+					}
 					$file = Attachment::fromblob($blob);
 					$file->setFilename($att->fileName);
 					$this->attach($file);
@@ -600,7 +621,10 @@ class Message extends \go\core\mail\Message {
 				} else if (!empty($att->tmp_file) && empty($att->from_file_storage)) {
 					$path = html_entity_decode(\GO::config()->tmpdir . $att->tmp_file);
 				} else {
-					$path = $this->readableFileStoragePath(html_entity_decode($att->tmp_file));
+					$file = $this->readableFileStorageAttachment(html_entity_decode($att->tmp_file));
+					$file->setFilename($att->fileName);
+					$this->attach($file);
+					continue;
 				}
 				$tmpFile = new \GO\Base\Fs\File($path);
 				if ($tmpFile->exists()) {

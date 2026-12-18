@@ -475,6 +475,8 @@ class Installer {
 		['business', 'onlyoffice', 'community', 'documentserver'],
 		// Development versions had it in business before it moved to community
 		['business', 'documentserver', 'community', 'documentserver'],
+		// The MCP server module, a business module in 26.0. Its keys and OAuth clients are kept.
+		['business', 'mcp', 'community', 'mcp'],
 	];
 
 	/**

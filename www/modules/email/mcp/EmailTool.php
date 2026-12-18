@@ -7,8 +7,8 @@ use GO\Email\Model\Account;
 use GO\Email\Model\Label;
 use GO\Email\Model\Message;
 use GO\Savemailas\SavemailasModule;
-use go\modules\business\mcp\tool\Tool;
-use go\modules\business\mcp\tool\ToolError;
+use go\modules\community\mcp\tool\Tool;
+use go\modules\community\mcp\tool\ToolError;
 
 /**
  * Base of the e-mail tools: every call checks that the account is picked for the key and that the user may use it now
@@ -221,7 +221,7 @@ abstract class EmailTool extends Tool
 	/**
 	 * Whether "Link" is picked for the key with write access
 	 */
-	public static function keyMayLink(\go\modules\business\mcp\model\McpKey $key): bool
+	public static function keyMayLink(\go\modules\community\mcp\model\McpKey $key): bool
 	{
 		$link = $key->findEntity('Link');
 		return $link && $link->mayWrite;

@@ -2,9 +2,9 @@
 
 namespace go\modules\community\documentserver\agent;
 
-use GO\Files\Model\File;
 use go\core\model\Acl;
 use go\modules\community\documentserver\model\DocumentInvite;
+use go\modules\community\files\service\FilesService;
 
 /**
  * The images that an AI assistant inserts in a document
@@ -68,15 +68,19 @@ final class Images
 			}
 			$at = 'Operation ' . $i . ': ';
 
-			$file = File::model()->findByPk($op['fileId'], false, true);
-			if (!$file || !$file->folder || self::isTrash($file->folder->path)
-				|| DocumentInvite::filePermissionLevel((int) $file->id, $userId) < Acl::LEVEL_READ) {
+			try {
+				// The permission of the user is checked below
+				$file = FilesService::system()->getFile((int) $op['fileId']);
+				$inTrash = self::isTrash(FilesService::system()->folderPath($file->folderId));
+			} catch (\go\core\exception\NotFound) {
+				$file = null;
+				$inTrash = false;
+			}
+			if (!$file || $inTrash || DocumentInvite::filePermissionLevel($file->id, $userId) < Acl::LEVEL_READ) {
 				throw new AgentError($at . 'Image file ' . $op['fileId'] . ' wasn\'t found');
 			}
 
-			$path = $file->fsFile->path();
-			clearstatcache(true, $path);
-			$bytes = is_file($path) ? (int) filesize($path) : 0;
+			$bytes = $file->size;
 			if ($bytes === 0) {
 				throw new AgentError($at . '"' . $file->name . '" is empty');
 			}
@@ -88,8 +92,13 @@ final class Images
 				throw new AgentError($at . 'The images of one call can be ' . (self::MAX_TOTAL_BYTES / 1024 / 1024) . ' MB at most. Insert the others in another call.');
 			}
 
-			// Reads the header only, not the image
-			$info = @getimagesize($path);
+			try {
+				$data = FilesService::system()->contents($file->id);
+			} catch (\go\core\exception\Forbidden) {
+				throw new AgentError($at . '"' . $file->name . '" couldn\'t be read');
+			}
+
+			$info = @getimagesizefromstring($data);
 			if (!$info || !isset(self::TYPES[$info[2]]) || $info[0] < 1 || $info[1] < 1) {
 				throw new AgentError($at . '"' . $file->name . '" isn\'t a PNG, JPEG, GIF or BMP image');
 			}
@@ -100,11 +109,6 @@ final class Images
 			// The size it has on a screen of 96 dots per inch, when no width is given
 			$width = $op['width'] ?? min(self::MAX_NATURAL_WIDTH, $info[0] * 25.4 / 96);
 			$height = $width * $info[1] / $info[0];
-
-			$data = file_get_contents($path);
-			if ($data === false) {
-				throw new AgentError($at . '"' . $file->name . '" couldn\'t be read');
-			}
 
 			$operations[$i]['src'] = 'data:' . self::TYPES[$info[2]] . ';base64,' . base64_encode($data);
 			$operations[$i]['widthEmu'] = max(1, (int) round($width * self::EMU_PER_MM));

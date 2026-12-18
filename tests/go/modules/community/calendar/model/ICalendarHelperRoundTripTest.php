@@ -206,5 +206,22 @@ class ICalendarHelperRoundTripTest extends TestCase
 		$alert = $imported->alerts[0];
 		$this->assertSame('display', $alert->action);
 		$this->assertSame('-PT15M', $alert->getTrigger()['offset']);
+		$this->assertSame('start', $alert->getTrigger()['relativeTo']);
+	}
+
+	public function testAlertRelativeToEnd(): void
+	{
+		$event = $this->timedEvent();
+		$event->alerts = [(new Alert($event))->setValues([
+			'action' => 'display',
+			'trigger' => ['offset' => '-PT5M', 'relativeTo' => 'end']
+		])];
+
+		$ics = ICalendarHelper::toVObject($event)->serialize();
+		$this->assertStringContainsString('TRIGGER;RELATED=END:-PT5M', $ics);
+
+		$imported = ICalendarHelper::parseVObject($ics, new CalendarEvent());
+		$this->assertCount(1, $imported->alerts);
+		$this->assertSame('end', $imported->alerts[0]->getTrigger()['relativeTo']);
 	}
 }

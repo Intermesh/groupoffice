@@ -41,6 +41,14 @@ class FilesModule extends \GO\Base\Module{
 		return ['mayManage' => 1, 'mayAccessMainPanel' => 2];
 	}
 
+	/**
+	 * community/files offers the files service that other modules use instead of the models of this module
+	 */
+	public function depends()
+	{
+		return ['community/files'];
+	}
+
 	public function getCategory(): string
 	{
 		return go()->t("Files", $this->getPackage(), $this->getName());
@@ -55,11 +63,9 @@ class FilesModule extends \GO\Base\Module{
 	}
 
 	public function defineListeners() {
-		// Files tools for AI assistants, only when the MCP server module is available. Only Module.php of a business
-		// module is not encoded, so check its license before loading Server. Loading an encoded file without the
-		// SourceGuardian loader ends the script.
-		if (class_exists(\go\modules\business\mcp\Module::class) && \go\modules\business\mcp\Module::get()->isAvailable()) {
-			\go\modules\business\mcp\Server::on(\go\modules\business\mcp\Server::EVENT_TOOL_PROVIDERS, static::class, 'onMcpToolProviders');
+		// Files tools for AI assistants, only when the MCP server module is available
+		if (\go\modules\community\mcp\Module::get()->isAvailable()) {
+			\go\modules\community\mcp\Server::on(\go\modules\community\mcp\Server::EVENT_TOOL_PROVIDERS, static::class, 'onMcpToolProviders');
 		}
 	}
 

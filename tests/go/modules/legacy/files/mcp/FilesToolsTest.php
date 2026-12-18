@@ -12,15 +12,15 @@ use GO\Files\Mcp\FileContent;
 use GO\Files\Mcp\FilesToolProvider;
 use GO\Files\Model\File;
 use GO\Files\Model\Folder;
-use go\modules\business\mcp\model\McpKey;
-use go\modules\business\mcp\model\McpKeyEntity;
-use go\modules\business\mcp\Server;
-use go\modules\business\mcp\tool\ToolError;
+use go\modules\community\mcp\model\McpKey;
+use go\modules\community\mcp\model\McpKeyEntity;
+use go\modules\community\mcp\Server;
+use go\modules\community\mcp\tool\ToolError;
 use go\modules\community\addressbook\model\AddressBook;
 use go\modules\community\addressbook\model\Contact;
 use PHPUnit\Framework\TestCase;
 
-require_once __DIR__ . '/../../../business/mcp/McpFixtureTrait.php';
+require_once __DIR__ . '/../../../community/mcp/McpFixtureTrait.php';
 
 /**
  * The files tools of the MCP server only work when files are picked for the key, and only with the permissions of the
@@ -28,7 +28,7 @@ require_once __DIR__ . '/../../../business/mcp/McpFixtureTrait.php';
  */
 class FilesToolsTest extends TestCase
 {
-	use \go\modules\business\mcp\McpFixtureTrait;
+	use \go\modules\community\mcp\McpFixtureTrait;
 
 	private static User $owner;
 
@@ -217,6 +217,9 @@ class FilesToolsTest extends TestCase
 			$blob->name = $name;
 			$blob->type = 'text/plain';
 			self::assertTrue($blob->save());
+		} else {
+			// Like create_blob, an upload of existing content may read it
+			$blob->grantCurrentUser();
 		}
 		return $blob;
 	}
@@ -435,6 +438,23 @@ class FilesToolsTest extends TestCase
 		$key->entities = [$entity];
 		$this->error($key, 'files_list', [], 'aren\'t allowed for this key');
 		$this->error($key, 'files_create_folder', ['folderId' => (string) $this->home()->id, 'name' => 'x'], 'aren\'t allowed for this key');
+	}
+
+	public function testUploadOfBlobOfOtherUser(): void
+	{
+		$key = $this->key(true);
+		$folder = $this->createFolder('mcp');
+
+		// Created by the administrator, without a reference the user of the key may read
+		self::actAs(User::ID_SUPER_ADMIN);
+		$blob = self::blob(uniqid('secret', true), 'secret.txt');
+		self::actAs(self::$mcpUser->id);
+
+		try {
+			$this->error($key, 'files_upload', ['folderId' => (string) $folder->id, 'blobId' => $blob->id], 'wasn\'t found');
+		} finally {
+			Blob::delete(['id' => $blob->id]);
+		}
 	}
 
 	public function testPermissionsOfFoldersAreChecked(): void

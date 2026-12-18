@@ -2,14 +2,13 @@
 
 namespace go\modules\community\documentserver\mcp;
 
-use GO\Base\Model\Acl;
+use go\modules\community\files\service\FilesService;
 use GO\Files\Mcp\FilesToolProvider;
-use GO\Files\Model\File;
 use GO\Files\Model\Folder;
 use go\core\orm\EntityType;
-use go\modules\business\mcp\ActiveItemProvider;
-use go\modules\business\mcp\model\McpKey;
-use go\modules\business\mcp\ToolProvider;
+use go\modules\community\mcp\ActiveItemProvider;
+use go\modules\community\mcp\model\McpKey;
+use go\modules\community\mcp\ToolProvider;
 use go\modules\community\documentserver\agent\AgentService;
 
 /**
@@ -76,9 +75,13 @@ class DocumentToolProvider implements ToolProvider, ActiveItemProvider
 		if (!$key->findItem(Folder::entityType()->getId(), FilesToolProvider::ALL)) {
 			return null;
 		}
-		$file = File::model()->findByPk($fileId, false, true);
-		if (!$file || !$file->folder || $file->folder->path === 'trash' || str_starts_with($file->folder->path, 'trash/')
-			|| !$file->checkPermissionLevel(Acl::READ_PERMISSION)) {
+		try {
+			$file = FilesService::get()->getFile((int) $fileId);
+			$path = FilesService::get()->folderPath($file->folderId);
+		} catch (\go\core\exception\NotFound|\go\core\exception\Forbidden) {
+			return null;
+		}
+		if ($path === 'trash' || str_starts_with($path, 'trash/')) {
 			return null;
 		}
 

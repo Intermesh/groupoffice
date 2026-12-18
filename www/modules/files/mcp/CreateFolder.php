@@ -3,7 +3,7 @@
 namespace GO\Files\Mcp;
 
 use GO\Base\Model\Acl;
-use go\modules\business\mcp\tool\ToolError;
+use go\modules\community\mcp\tool\ToolError;
 
 /**
  * Create a folder in a folder the user may add items to

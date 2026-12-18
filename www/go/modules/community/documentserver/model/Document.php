@@ -2,6 +2,8 @@
 
 namespace go\modules\community\documentserver\model;
 
+use go\modules\community\files\service\FileInfo;
+
 class Document
 {
     const SPREADSHEET_EXTENSIONS = [
@@ -39,12 +41,12 @@ class Document
     ];
 
     /**
-     * @param \GO\Files\Model\File $fileRecord
+     * @param FileInfo $file
      * @return string
      */
-    public static function getDocumentType(\GO\Files\Model\File $fileRecord)
+    public static function getDocumentType(FileInfo $file)
     {
-        $ext = strtolower('.' . $fileRecord->extension);
+        $ext = '.' . $file->extension();
         if (in_array($ext, static::DOCUMENT_EXTENSION)) {
             return "word";
         }
@@ -61,11 +63,11 @@ class Document
     }
 
     /**
-     * @param \GO\Files\Model\File $fileRecord
+     * @param FileInfo $file
      * @return bool
      */
-    public static function canEditDocument(\GO\Files\Model\File $fileRecord)
+    public static function canEditDocument(FileInfo $file)
     {
-        return in_array(strtolower('.' . $fileRecord->extension), static::EDIT_EXTENSIONS);
+        return in_array('.' . $file->extension(), static::EDIT_EXTENSIONS);
     }
 }

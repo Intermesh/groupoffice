@@ -43,10 +43,16 @@ abstract class Module extends Singleton implements ArrayableInterface {
 	const STATUS_DEPRECATED = "deprecated";
 
 	/**
+	 * Modules that moved to another package: old "package/name" => new "package/name". Requests to the old URLs of
+	 * their pages, like the MCP endpoint that AI assistants have stored, still reach them.
+	 */
+	const MOVED = ['business/mcp' => 'community/mcp'];
+
+	/**
 	 * Find the module class for a request to its download or page methods (api/download.php and api/page.php)
 	 *
 	 * Only installed and enabled modules are returned. The files of other modules may be present, but their methods may
-	 * not be used.
+	 * not be used. A module in {@see MOVED} is also found by its old package.
 	 *
 	 * @param string $package
 	 * @param string $name
@@ -58,6 +64,10 @@ abstract class Module extends Singleton implements ArrayableInterface {
 		// they end up in a class name: allow identifiers only (no namespace separators)
 		if (!preg_match('/^\w+$/', $package) || !preg_match('/^\w+$/', $name)) {
 			return null;
+		}
+
+		if (isset(self::MOVED[$package . '/' . $name])) {
+			[$package, $name] = explode('/', self::MOVED[$package . '/' . $name]);
 		}
 
 		$cls = "go\\modules\\" . $package . "\\" . $name . "\\Module";
@@ -980,9 +990,12 @@ abstract class Module extends Singleton implements ArrayableInterface {
 
 		$allowedModules[] = 'core/core';
 
-		// The e-mail module depends on community/email, which owns its accounts
-		if (in_array('email', $allowedModules) || in_array('legacy/email', $allowedModules)) {
-			$allowedModules[] = 'community/email';
+		// Old modules that depend on the new module with the same name. The e-mail module depends on community/email,
+		// which owns its accounts.
+		foreach (['files' => 'community/files', 'email' => 'community/email'] as $legacy => $new) {
+			if (in_array($legacy, $allowedModules) || in_array('legacy/' . $legacy, $allowedModules)) {
+				$allowedModules[] = $new;
+			}
 		}
 
 		return $allowedModules;

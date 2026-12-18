@@ -1549,15 +1549,9 @@ parameters:
 			path: ../www/go/base/db/ActiveRecord.php
 
 		-
-			message: '#^Access to an undefined property GO\\Base\\Db\\ActiveRecord\:\:\$filesFolder\.$#'
-			identifier: property.notFound
-			count: 2
-			path: ../www/go/base/db/ActiveRecord.php
-
-		-
 			message: '#^Access to an undefined property GO\\Base\\Db\\ActiveRecord\:\:\$files_folder_id\.$#'
 			identifier: property.notFound
-			count: 7
+			count: 2
 			path: ../www/go/base/db/ActiveRecord.php
 
 		-
@@ -3959,18 +3953,6 @@ parameters:
 			path: ../www/go/base/model/User.php
 
 		-
-			message: '#^Access to an undefined property GO\\Files\\Model\\File\:\:\$total_size\.$#'
-			identifier: property.notFound
-			count: 1
-			path: ../www/go/base/model/User.php
-
-		-
-			message: '#^Access to an undefined property GO\\files\\Model\\Template\:\:\$total_size\.$#'
-			identifier: property.notFound
-			count: 1
-			path: ../www/go/base/model/User.php
-
-		-
 			message: '#^Access to protected property go\\core\\model\\User\:\:\$password\.$#'
 			identifier: property.protected
 			count: 1
@@ -5297,26 +5279,8 @@ parameters:
 			path: ../www/go/core/Singleton.php
 
 		-
-			message: '#^Access to an undefined property go\\core\\orm\\Entity\:\:\$filesFolderId\.$#'
-			identifier: property.notFound
-			count: 1
-			path: ../www/go/core/TemplateParser.php
-
-		-
 			message: '#^Method go\\core\\TemplateParser\:\:filterAdd\(\) should return string but returns \(array\|float\|int\)\.$#'
 			identifier: return.type
-			count: 1
-			path: ../www/go/core/TemplateParser.php
-
-		-
-			message: '#^Method go\\core\\TemplateParser\:\:filterEntityFiles\(\) with return type void returns array but should not return anything\.$#'
-			identifier: return.void
-			count: 1
-			path: ../www/go/core/TemplateParser.php
-
-		-
-			message: '#^Method go\\core\\TemplateParser\:\:filterEntityFiles\(\) with return type void returns array\<array\<string, mixed\>\> but should not return anything\.$#'
-			identifier: return.void
 			count: 1
 			path: ../www/go/core/TemplateParser.php
 
@@ -6617,12 +6581,6 @@ parameters:
 			path: ../www/go/core/model/User.php
 
 		-
-			message: '#^Property GO\\Files\\Model\\Folder\:\:\$name \(GO\\Files\\Model\\StringHelper\) does not accept string\.$#'
-			identifier: assign.propertyType
-			count: 1
-			path: ../www/go/core/model/User.php
-
-		-
 			message: '#^Property go\\core\\model\\Client\:\:\$userId \(int\|null\) does not accept string\|null\.$#'
 			identifier: assign.propertyType
 			count: 1
@@ -6717,12 +6675,6 @@ parameters:
 			identifier: varTag.nativeType
 			count: 2
 			path: ../www/go/core/orm/CustomFieldsModel.php
-
-		-
-			message: '#^Access to an undefined property go\\core\\orm\\Entity\:\:\$filesFolderId\.$#'
-			identifier: property.notFound
-			count: 1
-			path: ../www/go/core/orm/Entity.php
 
 		-
 			message: '#^Access to an undefined property go\\core\\orm\\Entity\:\:\$id\.$#'
@@ -8501,12 +8453,6 @@ parameters:
 			path: ../www/go/modules/community/documentserver/controller/EditorController.php
 
 		-
-			message: '#^Access to an undefined property GO\\Files\\Model\\File\:\:\$version\.$#'
-			identifier: property.notFound
-			count: 1
-			path: ../www/go/modules/community/documentserver/controller/EditorController.php
-
-		-
 			message: '#^Call to an undefined method go\\core\\auth\\State\:\:getToken\(\)\.$#'
 			identifier: method.notFound
 			count: 2
@@ -9231,24 +9177,6 @@ parameters:
 			identifier: empty.variable
 			count: 2
 			path: ../www/go/modules/community/tasks/model/UserSettings.php
-
-		-
-			message: '#^Access to an undefined property GO\\Files\\Model\\File\:\:\$isNew\.$#'
-			identifier: property.notFound
-			count: 1
-			path: ../www/go/modules/community/wopi/controller/Wopi.php
-
-		-
-			message: '#^Access to an undefined property GO\\Files\\Model\\File\:\:\$version\.$#'
-			identifier: property.notFound
-			count: 4
-			path: ../www/go/modules/community/wopi/controller/Wopi.php
-
-		-
-			message: '#^Property GO\\Files\\Model\\File\:\:\$locked_user_id \(int\) does not accept string\|null\.$#'
-			identifier: assign.propertyType
-			count: 1
-			path: ../www/go/modules/community/wopi/controller/Wopi.php
 
 		-
 			message: '#^Method go\\modules\\community\\wopi\\filehandler\\Collabora\:\:getName\(\) should return string but returns go\\modules\\community\\wopi\\model\\Service\.$#'

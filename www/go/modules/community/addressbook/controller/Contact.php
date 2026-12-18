@@ -219,11 +219,7 @@ EOT;
 		$this->checkPermissionsForAddressBook(['values' => ['addressBookId' => $addressBookId]]);
 
 		if(!empty($params['fileId'])) {
-			$file = \GO\Files\Model\File::model()->findByPk($params['fileId']);
-			if(!$file) {
-				throw new \go\core\exception\NotFound();
-			}
-			$data = $file->fsFile->getContents();
+			$data = \go\modules\community\files\service\FilesService::get()->contents((int) $params['fileId']);
 		} else {
 			$account = Account::model()->findByPk($params['account_id'] ?? 0);
 			if(!$account) {

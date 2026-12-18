@@ -34,6 +34,16 @@ See `www/views/goui/CLAUDE.md` for running and writing mocha tests.
 
 The app runs in Docker (the docker-groupoffice-development checkout, service `groupoffice`, with a `db` service for MariaDB). This repo is mounted as the source. Run PHP, phpunit and CLI commands inside the container, not on the host.
 
+### Feature branches get their own worktree and container
+
+Work on a new feature branch in its own setup, not in a shared checkout, so that sessions don't share the checkout, the test database or `/var/lib/groupoffice`:
+
+- A git worktree `src/<branch>` of the docker-groupoffice-development checkout. The nested repositories (`www/go/modules/business`, `www/go/modules/intermesh`, `www/promodules`) need their own worktree on the same branch name. Recreate the `www/modules` symlinks into `../promodules` and run `git submodule update --init` for the GOUI submodules.
+- A service `groupoffice-<branch>` with its own port and volumes in the local `compose.override.yaml`. It reuses the image of `groupoffice-develop` (`pull_policy: never`).
+- Its own database `groupoffice_<branch>`: a fresh install or a copy of `groupoffice_develop`. For a copy, copy develop's `/var/lib/groupoffice/defuse-crypto.txt` into the new data volume too, otherwise the stored passwords can't be decrypted.
+- `www/vendor` (composer), `www/node_modules` and the compiled ExtJS stylesheets (`scripts/install-npm.sh`) must exist before the container starts.
+- Run the branch's tests in its own container: `tools/phpunit -c groupoffice-<branch> <path>`.
+
 ## Commits and changelog
 
 - Commit each feature or fix in separate commits.

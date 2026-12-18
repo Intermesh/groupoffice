@@ -31,6 +31,8 @@ use GO\Email\Model\Label;
 use go\modules\community\email\write\AutoLinkTags;
 use go\modules\community\addressbook\model\Contact;
 use go\modules\community\calendar\model\Scheduler;
+use go\modules\community\files\service\FilesService;
+use go\modules\community\files\service\OnExists;
 
 
 class MessageController extends \GO\Base\Controller\AbstractController
@@ -1796,43 +1798,32 @@ Settings -> Accounts -> Double click account -> Folders.", "email");
 
 	protected function actionSaveAttachment(array $params)
 	{
-		$folder = \GO\Files\Model\Folder::model()->findByPk($params['folder_id']);
+		$files = FilesService::get();
+		// Checks the permission before the message is read
+		$files->getFolder((int) $params['folder_id']);
 
-		if(!$folder){
-			ErrorHandler::log("GO\Email\Controller\Message::actionSaveAttachment(".$params['folder_id'].") folder not found", E_USER_WARNING);
-			throw new NotFound("Specified folder not found");
-		}
-
-		if(!$folder->hasPermissionLevel(Acl::WRITE_PERMISSION)) {
-			throw new Forbidden("You do not have permission to write this folder");
-		}
-
-		$params['filename'] = \GO\Base\Fs\File::stripInvalidChars($params['filename']);		
-		// The name is cleaned with stripInvalidChars() and checked with checkFileStoragePath() below.
-		// nosemgrep: go-path-from-request
-		$file = new \GO\Base\Fs\File(GO::config()->file_storage_path.$folder->path.'/'.$params['filename']);
-		$file->checkFileStoragePath();
+		$params['filename'] = \GO\Base\Fs\File::stripInvalidChars($params['filename']);
 
 		if(empty($params['tmp_file'])){
 			$account = Account::model()->findByPk($params['account_id']);
 			$imap = $account->openImapConnection($params['mailbox']);
-			$response['success'] = $imap->save_to_file($params['uid'], $file->path(), $params['number'], $params['encoding']);
+			$content = File::tempFile();
+			try {
+				if (!$imap->save_to_file($params['uid'], $content->getPath(), $params['number'], $params['encoding'])) {
+					return ['success' => false, 'feedback' => 'Could not save ' . $params['filename']];
+				}
+				$files->add((int) $params['folder_id'], $content, $params['filename'], OnExists::Replace);
+			} finally {
+				$content->delete();
+			}
 		} else {
 			// The temporary folder is per user and GO\Base\Fs\File rejects ".." in paths.
 			// nosemgrep: go-path-from-request
 			$tmpfile = new \GO\Base\Fs\File(GO::config()->tmpdir.$params['tmp_file']);
-			$file = $tmpfile->copy($file->parent(), $params['filename']);
-			$response['success'] = $file != false;
-		}
-		
-		if(!$folder->hasFile($file->name())) {
-			$folder->addFile($file->name());
+			$files->add((int) $params['folder_id'], new File($tmpfile->path()), $params['filename'], OnExists::Replace);
 		}
 
-		if(!$response['success']) {
-			$response['feedback'] = 'Could not save to ' . $file->stripFileStoragePath();
-		}
-		return $response;
+		return ['success' => true];
 	}
 
 	/**
@@ -1901,16 +1892,9 @@ Settings -> Accounts -> Double click account -> Folders.", "email");
 	{
 		$response = array('success'=>true);
 		
-		$folder = \GO\Files\Model\Folder::model()->findByPk($folder_id);
-
-		if(!$folder){
-			trigger_error("GO\Email\Controller\Message::actionSaveAllAttachments(".$folder_id.") folder not found", E_USER_WARNING);
-			throw new NotFound("Specified folder not found");
-		}
-		
-		if(!$folder->checkPermissionLevel(\GO\Base\Model\Acl::WRITE_PERMISSION)) {
-			throw new \GO\Base\Exception\AccessDenied();
-		}
+		$files = FilesService::get();
+		// Checks the permission before the message is read
+		$files->getFolder((int) $folder_id);
 		
 		
 		if(!empty($filepath)) {
@@ -1932,35 +1916,20 @@ Settings -> Accounts -> Double click account -> Folders.", "email");
 		}
 		
 		$atts = $message->getAttachments();
-		$fsFolder = $folder->fsFolder;
-		//\GO::debug($atts);
-		while($att=array_shift($atts)){
-			if(empty($att->content_id) || $att->disposition=='attachment'){
-		
-				// Check if the file already exists on disk, if so then add a number after it.
-				$fileName = null;
-				$file = $fsFolder->child($att->name);
-				if($file){
-					$file->appendNumberToNameIfExists();
-					$fileName = $file->name();
-				}
-				
-				// don't write through a link to a file elsewhere on the server
-				$fsFolder->createChild($fileName ?? $att->name)->checkFileStoragePath();
-
-				if(!$att->saveToFile($fsFolder,$fileName)){
-					$response['success'] = false;
+		$tmpFolder = \GO\Base\Fs\Folder::tempFolder(uniqid());
+		try {
+			while($att=array_shift($atts)){
+				if(empty($att->content_id) || $att->disposition=='attachment'){
+					// An existing file with the same name gets a number
+					$saved = $att->saveToFile($tmpFolder);
+					$files->add((int) $folder_id, new File($saved->path()), \GO\Base\Fs\File::stripInvalidChars($att->name));
+					$saved->delete();
 				}
 			}
+		} finally {
+			$tmpFolder->delete();
 		}
 
-		if(!$response['success']){
-			$response['feedback']='Could not save all files to the selected folder';
-		}
-		
-		// Call syncFilesystem on the folder because otherwise the files are not yet visible in the database.
-		$folder->syncFilesystem();
-		
 		return $response;
 	}
 

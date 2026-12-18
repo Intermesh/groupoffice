@@ -6,6 +6,8 @@ use GO\Files\Mcp\FilesToolProvider;
 use GO\Files\Model\File;
 use GO\Files\Model\Folder;
 use go\core\model\User;
+use go\modules\community\files\service\FileInfo;
+use go\modules\community\files\service\FilesService;
 use go\modules\community\documentserver\DocumentServerFixtureTrait;
 use go\modules\community\documentserver\mcp\DocumentToolProvider;
 use go\modules\community\documentserver\mcp\CommentPresentation;
@@ -21,9 +23,9 @@ use go\modules\community\documentserver\model\EditSession;
 use go\modules\community\documentserver\model\Settings;
 use go\modules\community\documentserver\model\VersionAuthor;
 use go\modules\community\documentserver\Module;
-use go\modules\business\mcp\model\McpKey;
-use go\modules\business\mcp\model\McpKeyEntity;
-use go\modules\business\mcp\tool\ToolError;
+use go\modules\community\mcp\model\McpKey;
+use go\modules\community\mcp\model\McpKeyEntity;
+use go\modules\community\mcp\tool\ToolError;
 use go\modules\business\ModuleTablesTrait;
 use PHPUnit\Framework\TestCase;
 
@@ -249,10 +251,10 @@ class AgentServiceTest extends TestCase
 			self::$plugins = (bool) Settings::get()->customizationPlugins;
 
 			// For the tools, which use keys of the MCP module
-			$mcpSql = go()->getEnvironment()->getInstallPath() . '/go/modules/business/mcp/install/install.sql';
+			$mcpSql = go()->getEnvironment()->getInstallPath() . '/go/modules/community/mcp/install/install.sql';
 			if (is_file($mcpSql)) {
 				self::actAs(User::ID_SUPER_ADMIN);
-				self::installModuleTables('business', 'mcp', $mcpSql);
+				self::installModuleTables('community', 'mcp', $mcpSql);
 			}
 		} catch (\Throwable $e) {
 			self::tearDownAfterClass();
@@ -341,6 +343,14 @@ class AgentServiceTest extends TestCase
 	}
 
 	/**
+	 * The file as the files service returns it, which the assistant works with
+	 */
+	private function info(?File $file = null): FileInfo
+	{
+		return FilesService::system()->getFile((int) ($file ?? self::$file)->id);
+	}
+
+	/**
 	 * Open the document in the editor of users
 	 */
 	private function openBy(User ...$users): EditSession
@@ -399,7 +409,7 @@ class AgentServiceTest extends TestCase
 		$job = null;
 		$service->tab = $this->tab(self::$writer, ['ok' => true, 'applied' => 1, 'changed' => true], $job);
 
-		$result = $service->edit($this->file(), self::EDIT);
+		$result = $service->edit($this->info(), self::EDIT);
 
 		$this->assertSame(1, $result['applied']);
 		$this->assertSame(self::EDIT, $job['operations']);
@@ -420,7 +430,7 @@ class AgentServiceTest extends TestCase
 		$service = $this->service(self::$reader);
 		$service->tab = $this->tab(self::$reader, ['ok' => true, 'data' => ['markdown' => '# Title', 'elements' => []]]);
 
-		$result = $service->read($this->file());
+		$result = $service->read($this->info());
 
 		$this->assertSame('editor', $result['source']);
 		$this->assertSame('# Title', $result['markdown']);
@@ -435,14 +445,14 @@ class AgentServiceTest extends TestCase
 		$service->info = ['error' => 0, 'users' => [Author::user((int) self::$writer->id)]];
 		$service->tab = $this->tab(self::$writer, ['ok' => true, 'applied' => 1]);
 
-		$this->assertSame(1, $service->edit($this->file(), self::EDIT)['applied']);
+		$this->assertSame(1, $service->edit($this->info(), self::EDIT)['applied']);
 	}
 
 	public function testRefusedWhenOnlyOthersHaveItOpen(): void
 	{
 		$this->openBy(self::$reader);
 		$service = $this->service(self::$writer);
-		$this->assertAgentError('open in the editor by other people', fn() => $service->edit($this->file(), self::EDIT));
+		$this->assertAgentError('open in the editor by other people', fn() => $service->edit($this->info(), self::EDIT));
 		$this->assertSame(Audit::AGENT_REFUSED, $this->lastAudit()['action']);
 		$this->assertSame(0, (int) go()->getDbConnection()->selectSingleValue('COUNT(*)')->from('documentserver_agent_job')->where(['fileId' => self::$file->id])->single());
 	}
@@ -456,7 +466,7 @@ class AgentServiceTest extends TestCase
 		$service = $this->service(self::$writer);
 		$service->info = ['error' => 1];
 		$service->tab = $this->tab(self::$writer, ['ok' => true, 'data' => []]);
-		$this->assertSame('editor', $service->read($this->file())['source']);
+		$this->assertSame('editor', $service->read($this->info())['source']);
 	}
 
 	/**
@@ -467,7 +477,7 @@ class AgentServiceTest extends TestCase
 		$this->openBy(self::$writer);
 		$service = $this->service(self::$writer);
 		$service->info = ['error' => 0, 'users' => [Author::user((int) self::$reader->id)]];
-		$this->assertAgentError('open in the editor by other people', fn() => $service->edit($this->file(), self::EDIT));
+		$this->assertAgentError('open in the editor by other people', fn() => $service->edit($this->info(), self::EDIT));
 	}
 
 	/**
@@ -523,7 +533,7 @@ class AgentServiceTest extends TestCase
 		$service->builder = TestBuilderJob::result(['ok' => true, 'data' => ['markdown' => '# Stored', 'elements' => []]]);
 		$service->builder->during = fn() => $this->assertSame('', $this->lockId(), 'Reading locked the file');
 
-		$result = $service->read($this->file());
+		$result = $service->read($this->info());
 
 		$this->assertSame('file', $result['source']);
 		$this->assertSame('# Stored', $result['markdown']);
@@ -546,7 +556,7 @@ class AgentServiceTest extends TestCase
 		$service->builder = TestBuilderJob::result(['ok' => true, 'applied' => 1, 'changed' => true], 'changed by the builder');
 		$service->builder->during = fn() => $this->assertSame(Module::AGENT_LOCK_ID, $this->lockId(), 'The file wasn\'t locked');
 
-		$result = $service->edit($this->file(), self::EDIT);
+		$result = $service->edit($this->info(), self::EDIT);
 
 		$this->assertSame(1, $result['applied']);
 		$this->assertStringContainsString('new version', $result['message']);
@@ -579,7 +589,7 @@ class AgentServiceTest extends TestCase
 		$service->builder = TestBuilderJob::result(['ok' => true, 'applied' => 1, 'changed' => true], 'changed by the builder');
 		$service->builder->during = fn() => $this->assertSame($lockId, $this->lockId(), 'The lock of the user was replaced');
 
-		$this->assertSame(1, $service->edit($this->file(), self::EDIT)['applied']);
+		$this->assertSame(1, $service->edit($this->info(), self::EDIT)['applied']);
 		$this->assertSame('changed by the builder', $this->content());
 
 		$file = $this->file();
@@ -595,7 +605,7 @@ class AgentServiceTest extends TestCase
 	{
 		$service = $this->service(self::$writer);
 		$service->builder = TestBuilderJob::result(['ok' => true, 'applied' => 1, 'plainTracking' => true], self::docxWithoutAuthor());
-		$service->edit($this->file(), self::EDIT);
+		$service->edit($this->info(), self::EDIT);
 
 		$zip = new \ZipArchive();
 		$this->assertTrue($zip->open($this->file()->fsFile->path()));
@@ -613,7 +623,7 @@ class AgentServiceTest extends TestCase
 		$service = $this->service(self::$writer);
 		$service->builder = TestBuilderJob::result(['ok' => true, 'applied' => 1, 'plainTracking' => true], 'changed odt', 'odt');
 
-		$this->assertAgentError('can\'t mark changes in odt files', fn() => $service->edit($this->file(self::$odt), self::EDIT));
+		$this->assertAgentError('can\'t mark changes in odt files', fn() => $service->edit($this->info(self::$odt), self::EDIT));
 		$this->assertSame($before, $this->content(self::$odt));
 		$this->assertSame('', $this->lockId(self::$odt));
 		$this->assertSame(DocumentAgentJob::STATUS_FAILED, $this->auditDetails(self::$odt)['status']);
@@ -624,7 +634,7 @@ class AgentServiceTest extends TestCase
 	{
 		$service = $this->service(self::$writer);
 		$service->builder = TestBuilderJob::result(['ok' => true, 'applied' => 1], 'changed odt', 'odt');
-		$service->edit($this->file(self::$odt), self::EDIT);
+		$service->edit($this->info(self::$odt), self::EDIT);
 		$this->assertSame('changed odt', $this->content(self::$odt));
 	}
 
@@ -637,7 +647,7 @@ class AgentServiceTest extends TestCase
 		$service = $this->service(self::$writer);
 		$service->builder = TestBuilderJob::result(['ok' => false, 'applied' => 1, 'error' => 'Operation 2: "x" wasn\'t found.'], 'half changed');
 
-		$this->assertAgentError('wasn\'t found. Nothing was changed.', fn() => $service->edit($this->file(), self::EDIT));
+		$this->assertAgentError('wasn\'t found. Nothing was changed.', fn() => $service->edit($this->info(), self::EDIT));
 		$this->assertSame($before, $this->content());
 		$this->assertSame('', $this->lockId());
 		$this->assertFalse($this->auditDetails()['saved']);
@@ -651,9 +661,14 @@ class AgentServiceTest extends TestCase
 		$service->builder->during = function () {
 			file_put_contents($this->file()->fsFile->path(), 'saved by someone');
 			touch($this->file()->fsFile->path(), time() + 5);
+			// Saved through GroupOffice, which stores the new modification time
+			$file = $this->file();
+			$file->mtime = time() + 5;
+			$file->ignoreLockChange = true;
+			$this->assertTrue($file->save(true));
 		};
 
-		$this->assertAgentError('changed or opened', fn() => $service->edit($this->file(), self::EDIT));
+		$this->assertAgentError('changed or opened', fn() => $service->edit($this->info(), self::EDIT));
 		$this->assertSame('saved by someone', $this->content());
 		$this->assertSame('', $this->lockId());
 	}
@@ -665,7 +680,7 @@ class AgentServiceTest extends TestCase
 		$service->builder = TestBuilderJob::result(['ok' => true, 'applied' => 1], 'changed by the builder');
 		$service->builder->during = fn() => $this->openBy(self::$reader);
 
-		$this->assertAgentError('changed or opened', fn() => $service->edit($this->file(), self::EDIT));
+		$this->assertAgentError('changed or opened', fn() => $service->edit($this->info(), self::EDIT));
 		$this->assertSame($before, $this->content());
 		$this->assertSame('', $this->lockId());
 		$this->assertSame(DocumentAgentJob::STATUS_FAILED, $this->auditDetails()['status']);
@@ -677,7 +692,7 @@ class AgentServiceTest extends TestCase
 		$service = $this->service(self::$writer);
 		$service->builder = new TestBuilderJob();
 
-		$this->assertAgentError('The document server couldn\'t do the job: unreachable. Nothing was changed.', fn() => $service->edit($this->file(), self::EDIT));
+		$this->assertAgentError('The document server couldn\'t do the job: unreachable. Nothing was changed.', fn() => $service->edit($this->info(), self::EDIT));
 		$this->assertSame($before, $this->content());
 		$this->assertSame('', $this->lockId());
 		$this->assertSame(DocumentAgentJob::STATUS_FAILED, $this->lastJob()->status);
@@ -692,7 +707,7 @@ class AgentServiceTest extends TestCase
 		$service = $this->service(self::$reader);
 		$service->builder = new TestBuilderJob();
 		try {
-			$service->read($this->file());
+			$service->read($this->info());
 			$this->fail('No AgentError');
 		} catch (AgentError $e) {
 			$this->assertSame('The document server couldn\'t do the job: unreachable.', $e->getMessage());
@@ -710,19 +725,19 @@ class AgentServiceTest extends TestCase
 
 		// Just closed: open, but nobody is in it
 		$this->openBy();
-		$this->assertAgentError('was just closed in the editor', fn() => $service->edit($this->file(), self::EDIT));
+		$this->assertAgentError('was just closed in the editor', fn() => $service->edit($this->info(), self::EDIT));
 		$this->assertRefused('closing');
 
 		// Locked by the editor
 		go()->getDbConnection()->delete('documentserver_session', ['fileId' => self::$file->id])->execute();
 		go()->getDbConnection()->update('fs_files', ['locked_user_id' => self::$owner->id, 'lock_id' => Module::LOCK_ID, 'lock_expires_at' => time() + 600], ['id' => self::$file->id])->execute();
-		$this->assertAgentError('was just closed in the editor', fn() => $service->read($this->file()));
+		$this->assertAgentError('was just closed in the editor', fn() => $service->read($this->info()));
 		$this->assertRefused('closing');
 
 		// An expired lock of the editor doesn't count
 		go()->getDbConnection()->update('fs_files', ['lock_expires_at' => time() - 1], ['id' => self::$file->id])->execute();
 		$service->builder = TestBuilderJob::result(['ok' => true, 'data' => []]);
-		$this->assertSame('file', $service->read($this->file())['source']);
+		$this->assertSame('file', $service->read($this->info())['source']);
 	}
 
 	/**
@@ -737,13 +752,13 @@ class AgentServiceTest extends TestCase
 
 		$service = $this->service(self::$writer);
 		$service->builder = new TestBuilderJob([], fn() => $this->fail('The builder was used'));
-		$this->assertAgentError('was just closed in the editor', fn() => $service->read($this->file()));
+		$this->assertAgentError('was just closed in the editor', fn() => $service->read($this->info()));
 		$this->assertRefused('closing');
 
 		// As long as a lock of the editor would last
 		go()->getDbConnection()->update('documentserver_session', ['createdAt' => new \go\core\util\DateTime('-40 minutes')], ['id' => $session->id])->execute();
 		$service->builder = TestBuilderJob::result(['ok' => true, 'data' => []]);
-		$this->assertSame('file', $service->read($this->file())['source']);
+		$this->assertSame('file', $service->read($this->info())['source']);
 	}
 
 	public function testSessionWithoutActivityCountsAsClosed(): void
@@ -753,7 +768,7 @@ class AgentServiceTest extends TestCase
 
 		$service = $this->service(self::$writer);
 		$service->builder = TestBuilderJob::result(['ok' => true, 'data' => []]);
-		$this->assertSame('file', $service->read($this->file())['source']);
+		$this->assertSame('file', $service->read($this->info())['source']);
 		$this->assertSame((int) $session->id, (int) $this->lastJob()->sessionId);
 	}
 
@@ -770,7 +785,7 @@ class AgentServiceTest extends TestCase
 
 		$service = $this->service(self::$writer);
 		$service->builder = TestBuilderJob::result(['ok' => true, 'applied' => 1], 'with image');
-		$service->edit($this->file(), [['type' => 'insertImage', 'after' => 0, 'fileId' => (string) $own->id, 'width' => 20]]);
+		$service->edit($this->info(), [['type' => 'insertImage', 'after' => 0, 'fileId' => (string) $own->id, 'width' => 20]]);
 		$op = $service->builder->job['operations'][0];
 		$this->assertSame('data:image/png;base64,' . base64_encode($png), $op['src']);
 		$this->assertSame([720000, 720000], [$op['widthEmu'], $op['heightEmu']]);
@@ -778,7 +793,7 @@ class AgentServiceTest extends TestCase
 		// The owner may change the document, but can't read the writer's image
 		$service = $this->service(self::$owner);
 		$service->builder = new TestBuilderJob([], fn() => $this->fail('The builder was used'));
-		$this->assertAgentError('Image file ' . $own->id . ' wasn\'t found', fn() => $service->edit($this->file(), [['type' => 'insertImage', 'after' => 0, 'fileId' => (string) $own->id]]));
+		$this->assertAgentError('Image file ' . $own->id . ' wasn\'t found', fn() => $service->edit($this->info(), [['type' => 'insertImage', 'after' => 0, 'fileId' => (string) $own->id]]));
 		$this->assertRefused('image');
 	}
 
@@ -789,11 +804,11 @@ class AgentServiceTest extends TestCase
 	{
 		$service = $this->service(self::$writer);
 		$service->builder = new TestBuilderJob([], fn() => $this->fail('The builder was used'));
-		$this->assertAgentError('can only change docx and odt files', fn() => $service->edit($this->file(self::$rtf), self::EDIT));
+		$this->assertAgentError('can only change docx and odt files', fn() => $service->edit($this->info(self::$rtf), self::EDIT));
 		$this->assertSame('', $this->lockId(self::$rtf));
 
 		$service->builder = TestBuilderJob::result(['ok' => true, 'data' => ['markdown' => 'Letter']]);
-		$this->assertSame('Letter', $service->read($this->file(self::$rtf))['markdown']);
+		$this->assertSame('Letter', $service->read($this->info(self::$rtf))['markdown']);
 	}
 
 	public function testReaderMayNotEdit(): void
@@ -801,7 +816,7 @@ class AgentServiceTest extends TestCase
 		$this->openBy(self::$reader);
 		$service = $this->service(self::$reader);
 		$service->tab = fn() => $this->fail('A job was made');
-		$this->assertAgentError('You may not change', fn() => $service->edit($this->file(), self::EDIT));
+		$this->assertAgentError('You may not change', fn() => $service->edit($this->info(), self::EDIT));
 		$this->assertRefused('read only');
 	}
 
@@ -810,14 +825,14 @@ class AgentServiceTest extends TestCase
 		$this->openBy(self::$stranger);
 		$service = $this->service(self::$stranger);
 		$service->tab = fn() => $this->fail('A job was made');
-		$this->assertAgentError('wasn\'t found', fn() => $service->read($this->file()));
+		$this->assertAgentError('wasn\'t found', fn() => $service->read($this->info()));
 		$this->assertRefused('no permission');
 	}
 
 	public function testOnlyTextDocuments(): void
 	{
 		$service = $this->service(self::$writer);
-		$this->assertAgentError('Only text documents', fn() => $service->read(File::model()->findByPk(self::$sheet->id, false, true)));
+		$this->assertAgentError('Only text documents', fn() => $service->read($this->info(self::$sheet)));
 	}
 
 	/**
@@ -828,16 +843,16 @@ class AgentServiceTest extends TestCase
 		$service = $this->service(self::$writer);
 		$service->tab = fn() => $this->fail('A job was made');
 		$service->builder = new TestBuilderJob(during: fn() => $this->fail('The builder ran'));
-		$sheet = $this->file(self::$sheet);
+		$sheet = $this->info(self::$sheet);
 
-		$this->assertAgentError('isn\'t a spreadsheet', fn() => $service->read($this->file(), AgentService::CELL, SpreadsheetOperations::read(null, null)));
-		$this->assertAgentError('isn\'t a presentation', fn() => $service->edit($this->file(), [['type' => 'addComment', 'slide' => 0, 'text' => 'x']], AgentService::SLIDE));
+		$this->assertAgentError('isn\'t a spreadsheet', fn() => $service->read($this->info(), AgentService::CELL, SpreadsheetOperations::read(null, null)));
+		$this->assertAgentError('isn\'t a presentation', fn() => $service->edit($this->info(), [['type' => 'addComment', 'slide' => 0, 'text' => 'x']], AgentService::SLIDE));
 		$this->assertRefused('not a slide document');
-		$this->assertAgentError('isn\'t a spreadsheet', fn() => $service->edit($this->file(self::$slides), [['type' => 'addComment', 'cell' => 'A1', 'text' => 'x']], AgentService::CELL));
+		$this->assertAgentError('isn\'t a spreadsheet', fn() => $service->edit($this->info(self::$slides), [['type' => 'addComment', 'cell' => 'A1', 'text' => 'x']], AgentService::CELL));
 
 		// Operations of text documents aren't operations of a spreadsheet
 		$this->assertAgentError('"type" must be one of addComment', fn() => $service->edit($sheet, self::EDIT, AgentService::CELL));
-		$this->assertAgentError('"type" must be one of addComment', fn() => $service->edit($this->file(self::$slides), [['type' => 'insertParagraphs', 'after' => 0, 'text' => 'x']], AgentService::SLIDE));
+		$this->assertAgentError('"type" must be one of addComment', fn() => $service->edit($this->info(self::$slides), [['type' => 'insertParagraphs', 'after' => 0, 'text' => 'x']], AgentService::SLIDE));
 	}
 
 	public function testReadsAStoredSpreadsheet(): void
@@ -848,7 +863,7 @@ class AgentServiceTest extends TestCase
 		$service->builder = new TestBuilderJob(['result.csv' => TestBuilderJob::csvResult(['ok' => true, 'data' => $data])]);
 		$service->builder->during = fn() => $this->assertSame('', $this->lockId(self::$sheet), 'Reading locked the file');
 
-		$result = $service->read($this->file(self::$sheet), AgentService::CELL, SpreadsheetOperations::read('Budget', 'a1:$B$2'));
+		$result = $service->read($this->info(self::$sheet), AgentService::CELL, SpreadsheetOperations::read('Budget', 'a1:$B$2'));
 
 		$this->assertSame('file', $result['source']);
 		$this->assertSame($data['values'], $result['values']);
@@ -863,7 +878,7 @@ class AgentServiceTest extends TestCase
 		$service->builder = new TestBuilderJob(['result.csv' => TestBuilderJob::csvResult(['ok' => true, 'applied' => 1]), 'output.xlsx' => 'commented sheet']);
 		$service->builder->during = fn() => $this->assertSame(Module::AGENT_LOCK_ID, $this->lockId(self::$sheet), 'The file wasn\'t locked');
 
-		$result = $service->edit($this->file(self::$sheet), [['type' => 'addComment', 'sheet' => 'Budget', 'cell' => 'b3', 'text' => 'Why?']], AgentService::CELL);
+		$result = $service->edit($this->info(self::$sheet), [['type' => 'addComment', 'sheet' => 'Budget', 'cell' => 'b3', 'text' => 'Why?']], AgentService::CELL);
 
 		$this->assertSame(1, $result['applied']);
 		$this->assertStringContainsString('the comments are saved in a new version', $result['message']);
@@ -879,14 +894,14 @@ class AgentServiceTest extends TestCase
 		$data = ['slides' => [['index' => 0, 'shapes' => [['name' => 'Title', 'text' => "Q4 <review> & \"plans\""]]]], 'comments' => []];
 		$service->builder = new TestBuilderJob(['result.pptx' => TestBuilderJob::presentationResult(['ok' => true, 'data' => $data])]);
 
-		$result = $service->read($this->file(self::$slides), AgentService::SLIDE);
+		$result = $service->read($this->info(self::$slides), AgentService::SLIDE);
 
 		$this->assertSame($data['slides'], $result['slides']);
 		$this->assertSame([], $service->builder->job['operations']);
 		$this->assertStringContainsString('var goAssistantRunner = goAssistantRunSlideJob;', $service->builder->script);
 
 		$service->builder = new TestBuilderJob(['result.pptx' => TestBuilderJob::presentationResult(['ok' => true, 'applied' => 1]), 'output.pptx' => 'commented slides']);
-		$result = $service->edit($this->file(self::$slides), [['type' => 'addComment', 'slide' => 0, 'text' => 'Add a chart']], AgentService::SLIDE);
+		$result = $service->edit($this->info(self::$slides), [['type' => 'addComment', 'slide' => 0, 'text' => 'Add a chart']], AgentService::SLIDE);
 
 		$this->assertSame(1, $result['applied']);
 		$this->assertSame([['type' => 'addComment', 'slide' => 0, 'text' => 'Add a chart']], $service->builder->job['operations']);
@@ -899,14 +914,14 @@ class AgentServiceTest extends TestCase
 		go()->getDbConnection()->update('fs_files', ['locked_user_id' => self::$owner->id, 'lock_id' => 'someone'], ['id' => self::$file->id])->execute();
 		$service = $this->service(self::$writer);
 		$service->tab = fn() => $this->fail('A job was made');
-		$this->assertAgentError('is locked', fn() => $service->edit($this->file(), self::EDIT));
+		$this->assertAgentError('is locked', fn() => $service->edit($this->info(), self::EDIT));
 		$this->assertRefused('locked');
 	}
 
 	public function testInvalidOperations(): void
 	{
 		$service = $this->service(self::$writer);
-		$this->assertAgentError('"type" must be one of', fn() => $service->edit($this->file(), [['type' => 'runMacro']]));
+		$this->assertAgentError('"type" must be one of', fn() => $service->edit($this->info(), [['type' => 'runMacro']]));
 	}
 
 	public function testRefusedWhenPluginsAreOff(): void
@@ -918,14 +933,14 @@ class AgentServiceTest extends TestCase
 
 		$service = $this->service(self::$writer);
 		$this->assertFalse(AgentService::isAvailable());
-		$this->assertAgentError('turned off plugins', fn() => $service->read($this->file()));
+		$this->assertAgentError('turned off plugins', fn() => $service->read($this->info()));
 	}
 
 	public function testEditorDoesNotRespond(): void
 	{
 		$this->openBy(self::$writer);
 		$service = $this->service(self::$writer);
-		$this->assertAgentError('Read the document before you try again', fn() => $service->edit($this->file(), self::EDIT));
+		$this->assertAgentError('Read the document before you try again', fn() => $service->edit($this->info(), self::EDIT));
 		$this->assertSame('expired', json_decode($this->lastAudit()['details'], true)['status']);
 	}
 
@@ -934,7 +949,7 @@ class AgentServiceTest extends TestCase
 		$this->openBy(self::$writer);
 		$service = $this->service(self::$writer);
 		$service->tab = $this->tab(self::$writer, ['ok' => false, 'applied' => 2, 'error' => 'Operation 2: "x" wasn\'t found.']);
-		$this->assertAgentError('The first 2 operations were made', fn() => $service->edit($this->file(), self::EDIT));
+		$this->assertAgentError('The first 2 operations were made', fn() => $service->edit($this->info(), self::EDIT));
 	}
 
 	public function testOneJobAtATime(): void
@@ -945,12 +960,12 @@ class AgentServiceTest extends TestCase
 
 		$service = $this->service(self::$writer);
 		$service->tab = fn() => $this->fail('A job was made');
-		$this->assertAgentError('already working', fn() => $service->read($this->file()));
+		$this->assertAgentError('already working', fn() => $service->read($this->info()));
 
 		// A job that nobody finished doesn't block forever
 		go()->getDbConnection()->update('documentserver_agent_job', ['createdAt' => new \go\core\util\DateTime('-2 minutes')], ['id' => $busy->id])->execute();
 		$service->tab = $this->tab(self::$writer, ['ok' => true, 'data' => []]);
-		$this->assertSame('editor', $service->read($this->file())['source']);
+		$this->assertSame('editor', $service->read($this->info())['source']);
 		$this->assertSame(DocumentAgentJob::STATUS_EXPIRED, DocumentAgentJob::findById($busy->id)->status);
 	}
 
@@ -959,9 +974,20 @@ class AgentServiceTest extends TestCase
 	 */
 	public function testNotAvailableWithoutTheMcpModule(): void
 	{
-		self::actAs((int) self::$writer->id);
-		$this->assertFalse(\go\core\model\Module::isAvailableFor('business', 'mcp'));
-		$this->assertFalse(AgentService::isAvailable());
+		// After the installation only the group "Internal" may use the MCP module
+		self::actAs(User::ID_SUPER_ADMIN);
+		$user = self::createUser('dsanomcp');
+		$user->groups = [\go\core\model\Group::ID_EVERYONE, $user->getPersonalGroup()->id];
+		$this->assertTrue($user->save(), $user->getValidationErrorsAsString());
+
+		try {
+			self::actAs((int) $user->id);
+			$this->assertFalse(\go\core\model\Module::isAvailableFor('community', 'mcp'));
+			$this->assertFalse(AgentService::isAvailable());
+		} finally {
+			self::actAs(User::ID_SUPER_ADMIN);
+			User::delete(['id' => $user->id]);
+		}
 	}
 
 	public function testLabelIsCleaned(): void

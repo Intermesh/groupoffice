@@ -6,7 +6,7 @@ use GO\Base\Model\Acl;
 use go\modules\community\documentserver\agent\AgentError;
 use go\modules\community\documentserver\agent\Images;
 use go\modules\community\documentserver\agent\Operations;
-use go\modules\business\mcp\tool\ToolError;
+use go\modules\community\mcp\tool\ToolError;
 
 /**
  * Change a text document and comment on it, as tracked changes by the assistant
@@ -287,7 +287,7 @@ class EditDocument extends DocumentTool
 	public function call(array $arguments): array
 	{
 		$this->checkKey(true);
-		$file = self::file($arguments['fileId'] ?? null, Acl::WRITE_PERMISSION);
+		$file = self::document($arguments['fileId'] ?? null, Acl::WRITE_PERMISSION);
 
 		$operations = $arguments['operations'] ?? null;
 		if (!is_array($operations)) {

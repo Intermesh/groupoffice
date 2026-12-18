@@ -17,14 +17,14 @@ use GO\Email\Mcp\Link;
 use GO\Email\Mcp\Query;
 use GO\Email\Model\Account;
 use go\modules\community\email\write\AutoLinkTags;
-use go\modules\business\mcp\model\McpKey;
-use go\modules\business\mcp\model\McpKeyEntity;
-use go\modules\business\mcp\Server;
-use go\modules\business\mcp\tool\ToolError;
+use go\modules\community\mcp\model\McpKey;
+use go\modules\community\mcp\model\McpKeyEntity;
+use go\modules\community\mcp\Server;
+use go\modules\community\mcp\tool\ToolError;
 use PHPUnit\Framework\TestCase;
 
 require_once __DIR__ . '/../fixtures/SharedAccountTrait.php';
-require_once __DIR__ . '/../../../business/mcp/McpFixtureTrait.php';
+require_once __DIR__ . '/../../../community/mcp/McpFixtureTrait.php';
 require_once __DIR__ . '/../../../business/fixtures/ModuleTablesTrait.php';
 
 /**
@@ -35,7 +35,7 @@ require_once __DIR__ . '/../../../business/fixtures/ModuleTablesTrait.php';
 class EmailToolsTest extends TestCase
 {
 	use SharedAccountTrait;
-	use \go\modules\business\mcp\McpFixtureTrait;
+	use \go\modules\community\mcp\McpFixtureTrait;
 	use \go\modules\business\ModuleTablesTrait;
 
 	public static function setUpBeforeClass(): void
@@ -270,6 +270,28 @@ class EmailToolsTest extends TestCase
 			$this->actAs(\go\core\model\User::ID_SUPER_ADMIN);
 			$otherAccount->delete(true);
 			$this->actAs($this->other->id);
+		}
+	}
+
+	public function testDraftAttachmentOfBlobOfOtherUser(): void
+	{
+		$this->mayCreate();
+		$key = $this->key([[$this->account->id, true]]);
+
+		// Created by the administrator, without a reference the user of the key may read
+		$this->actAs(User::ID_SUPER_ADMIN);
+		$blob = \go\core\fs\Blob::fromString(uniqid('secret', true));
+		$blob->name = 'secret.txt';
+		$blob->type = 'text/plain';
+		$this->assertTrue($blob->save());
+		$this->actAs($this->other->id);
+
+		try {
+			$result = $this->call($key, 'email_draft', ['accountId' => (string) $this->account->id, 'text' => 'Hi', 'attachments' => [$blob->id]]);
+			$this->assertTrue($result['isError']);
+			$this->assertStringContainsString('Unknown blobId', $result['structuredContent']['error']);
+		} finally {
+			\go\core\fs\Blob::delete(['id' => $blob->id]);
 		}
 	}
 

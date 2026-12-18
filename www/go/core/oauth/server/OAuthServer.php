@@ -37,7 +37,8 @@ final class OAuthServer
 	 * Fired to collect the scopes of modules, like "mcp"
 	 *
 	 * The listener gets an ArrayObject and adds scope name => ['description' => string, 'resource' => URL of the
-	 * resource server the tokens are for].
+	 * resource server the tokens are for, 'resourceAliases' => optional other URLs of the same server, like the URL
+	 * of a module before it moved].
 	 */
 	const EVENT_SCOPES = 'scopes';
 
@@ -131,7 +132,11 @@ final class OAuthServer
 			return;
 		}
 
-		$known = array_column(self::moduleScopes(), 'resource');
+		$known = [];
+		foreach (self::moduleScopes() as $scope) {
+			$known[] = $scope['resource'];
+			array_push($known, ...($scope['resourceAliases'] ?? []));
+		}
 		if (!is_string($resource) || !in_array(self::canonicalResource($resource), array_map([self::class, 'canonicalResource'], $known), true)) {
 			throw new OAuthServerException('The requested resource is not served by this authorization server', 3, 'invalid_target', 400);
 		}

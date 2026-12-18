@@ -27,7 +27,7 @@ use go\modules\community\addressbook\model\AddressBook;
 use go\core\model\Group;
 use go\core\model\Acl;
 use go\core\model\Module as GoModule;
-use GO\Files\Model\Folder;
+use go\modules\community\files\service\FilesService;
 use go\modules\community\addressbook\model\Settings;
 use go\modules\community\comments\Module as CommentsModule;
 use GO\Savemailas\SavemailasModule;
@@ -194,19 +194,13 @@ class Module extends core\Module
 	public static function checkRootFolder()
 	{
 
-		if (!GoModule::isInstalled('legacy', 'files')) {
+		if (!FilesService::isAvailable()) {
 			return false;
 		}
 
 		$roAclId = core\model\Module::findByName("community", "addressbook")->getShadowAclId();
 
-		$folder = Folder::model()->findByPath('addressbook', true, ['acl_id' => $roAclId]);
-		if ($folder->acl_id != $roAclId) {
-			$folder->acl_id = $roAclId;
-			$folder->save(true);
-		}
-
-		return $folder;
+		return FilesService::system()->ensureFolder('addressbook', $roAclId);
 	}
 
 	public function checkDatabase()

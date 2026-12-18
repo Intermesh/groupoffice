@@ -13,6 +13,7 @@ use go\core\db\DbException;
 use go\core\db\Statement;
 use go\core\db\Utils;
 use go\core\event\EventEmitterTrait;
+use go\core\fs\Blob;
 use go\core\model\User;
 use go\core\orm\exception\SaveException;
 use go\core\util\DateTime;
@@ -1741,6 +1742,44 @@ abstract class Property extends Model {
 		return $cls::internalDelete($query);
 	}
 
+	/**
+	 * A user may only store a reference to a blob they may read
+	 *
+	 * Without this check a user who knows a blob ID could reference it from an entity of their own and read it through
+	 * that entity. See {@see Blob::mayRead()}.
+	 *
+	 * @param string $tableName The table the record is saved in
+	 * @param array $record Column name => value of the columns that are saved
+	 * @param string|null $propertyName The property to set the validation error on. Defaults to the column name.
+	 * @return bool False when the record references a blob the user may not read
+	 */
+	private function checkBlobReferences(string $tableName, array $record, ?string $propertyName = null): bool
+	{
+		if ($this instanceof Blob) {
+			return true;
+		}
+
+		foreach (Blob::getReferences() as $ref) {
+			if ($ref['table'] !== $tableName || empty($record[$ref['column']])) {
+				continue;
+			}
+
+			// Ask for the user only now. Loading the token saves it (Token::activity()), and asking for the user during that
+			// save would load the token again without end.
+			if (empty(go()->getUserId())) {
+				return true;
+			}
+
+			$blob = Blob::findById($record[$ref['column']]);
+			if ($blob && !$blob->mayRead()) {
+				$this->setValidationError($propertyName ?? $ref['column'], ErrorCode::FORBIDDEN);
+				return false;
+			}
+		}
+
+		return true;
+	}
+
   /**
    * @param Relation $relation
    * @return bool
@@ -1769,6 +1808,14 @@ abstract class Property extends Model {
 		}
 
 		$insertIds = array_diff($new, $old);
+
+		if (!empty($insertIds)) {
+			foreach ($insertIds as $insertId) {
+				if (!$this->checkBlobReferences($relation->tableName, [$key => $insertId], $relation->name)) {
+					return false;
+				}
+			}
+		}
 
 		if(!empty($insertIds)) {
 			$constants = $relation->constants;
@@ -1982,6 +2029,10 @@ abstract class Property extends Model {
 
 		if (empty($modifiedForTable) && !$recordIsNew) {
 			return true;
+		}
+
+		if (!$this->checkBlobReferences($table->getName(), $modifiedForTable)) {
+			return false;
 		}
 
 		// if(empty($table->getPrimaryKey())) {

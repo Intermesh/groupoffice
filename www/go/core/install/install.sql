@@ -1368,6 +1368,21 @@ CREATE TABLE `core_acl_modseq`
             ON DELETE CASCADE
 ) ENGINE = InnoDB;
 
+-- No foreign key to core_blob, because Blob::findStale() would see a grant as a reference. See Blob::mayRead().
+CREATE TABLE `core_blob_grant`
+(
+    `blobId`    BINARY(40) NOT NULL,
+    `userId`    INT(11)    NOT NULL,
+    `expiresAt` DATETIME   NOT NULL,
+    PRIMARY KEY (`blobId`, `userId`),
+    KEY `expiresAt` (`expiresAt`),
+    KEY `userId` (`userId`),
+    CONSTRAINT `core_blob_grant_core_user`
+        FOREIGN KEY (`userId`)
+            REFERENCES `core_user` (`id`)
+            ON DELETE CASCADE
+) ENGINE = InnoDB;
+
 CREATE TABLE `core_quota` (
   `id` INT(11) NOT NULL AUTO_INCREMENT,
   `userId` INT(11) NOT NULL,

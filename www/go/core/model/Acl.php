@@ -497,9 +497,10 @@ class Acl extends Entity {
 	{
 		$refs = self::getMapping()->getPrimaryTable()->getReferences();
 
-		// remove child ref
+		// the groups of the ACL and the logs of its own changes go with it: they don't use it. The change log and history
+		// do: they keep an ACL until their entries are gone.
 		$refs = array_filter($refs, function($r) {
-			return $r['table'] != 'core_acl_group';
+			return !in_array($r['table'], ['core_acl_group', 'core_acl_group_changes', 'core_acl_modseq']);
 		});
 
 		// old framework does not have foreign keys

@@ -8,6 +8,7 @@ use go\core\model\User;
 use go\modules\business\business\model\Business;
 use go\modules\business\ModuleTablesTrait;
 use GO\Files\Model\Folder;
+use go\modules\community\files\service\FilesService;
 use PHPUnit\Framework\TestCase;
 
 require_once __DIR__ . '/../../fixtures/ModuleTablesTrait.php';
@@ -125,6 +126,36 @@ class ProjectBookTest extends TestCase
 
 		PostResponseProcessor::get()->runTasks();
 		$this->assertFalse($this->exists('fs_folders', ['id' => $folder->id]), "The folder of the project is deleted with the book");
+	}
+
+	/**
+	 * A project made from a template gets a copy of the files of the template
+	 */
+	public function testTemplateFilesAreCopiedToTheProject(): void
+	{
+		$book = $this->createBook();
+		// A folder that is deleted with the book: the folder of another project
+		$templateFolder = FilesService::system()->entityFolder($this->createProject($book));
+		FilesService::system()->add($templateFolder->id, 'the plan', 'plan.txt');
+
+		go()->getDbConnection()->insert('business_projects3_book_template', [
+			'bookId' => $book->id,
+			'filesFolderId' => $templateFolder->id,
+			'name' => 'With files'
+		])->execute();
+		$templateId = (int) go()->getDbConnection()->getPDO()->lastInsertId();
+
+		$project = new Project3();
+		$project->name = uniqid('p3project');
+		$project->bookId = $book->id;
+		$project->templateId = $templateId;
+		$this->assertTrue($project->save(), $project->getValidationErrorsAsString());
+
+		$folder = FilesService::system()->entityFolder(Project3::findById($project->id), false);
+		$this->assertNotNull($folder, 'the project got a folder');
+		$file = FilesService::system()->findFileInFolder($folder->id, 'plan.txt');
+		$this->assertNotNull($file, 'the file of the template is copied');
+		$this->assertSame('the plan', FilesService::system()->contents($file->id));
 	}
 
 	public function testDeleteEmptyBook(): void

@@ -2003,6 +2003,19 @@ $updates['202612031200'][] = "ALTER TABLE `core_acl_group_changes` ADD INDEX `gr
 // "Start in module" was replaced by the first pinned tab
 $updates['202612151600'][] = "ALTER TABLE `core_user` DROP COLUMN `start_module`";
 
+// Users who created a blob may read it for a while, also when deduplication gave them an existing blob. See
+// Blob::mayRead(). No foreign key to core_blob: Blob::findStale() treats every such key as a reference, so a grant would
+// keep the blob from being garbage collected.
+$updates['202612171400'][] = "CREATE TABLE `core_blob_grant` (
+  `blobId` BINARY(40) NOT NULL,
+  `userId` INT(11) NOT NULL,
+  `expiresAt` DATETIME NOT NULL,
+  PRIMARY KEY (`blobId`, `userId`),
+  KEY `expiresAt` (`expiresAt`),
+  KEY `userId` (`userId`),
+  CONSTRAINT `core_blob_grant_core_user` FOREIGN KEY (`userId`) REFERENCES `core_user` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB";
+
 // JMAP Quota (RFC 9425): the quotas of a user, which modules keep up to date. See go\core\model\Quota.
 $updates['202612181400'][] = "CREATE TABLE `core_quota` (
   `id` INT(11) NOT NULL AUTO_INCREMENT,

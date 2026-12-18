@@ -16,7 +16,7 @@ use go\core\fs\Blob;
 use go\core\mail\AddressList;
 use go\core\mail\Message;
 use go\core\util\StringUtil;
-use go\modules\business\mcp\tool\ToolError;
+use go\modules\community\mcp\tool\ToolError;
 
 /**
  * Save a draft in the Drafts folder of an e-mail account
@@ -512,7 +512,7 @@ class Draft extends EmailTool
 			$size += strlen($attachment->getString());
 		}
 		foreach ($blobIds as $blobId) {
-			$blob = is_string($blobId) && Blob::isValidId($blobId) ? Blob::findById($blobId) : null;
+			$blob = is_string($blobId) ? Blob::findReadable($blobId) : null;
 			if (!$blob) {
 				throw new ToolError('Unknown blobId in "attachments": ' . (is_string($blobId) ? $blobId : ''));
 			}

@@ -1,0 +1,22 @@
+{
+  "type": "module",
+  "name": "mcp",
+  "devDependencies": {
+    "concurrently": "latest",
+    "esbuild": "latest",
+    "sass": "latest",
+    "typescript": "5.9.x"
+  },
+  "scripts": {
+    "start mcp": "npm run build:clean && concurrently --kill-others \"npm run start:ts\" \"npm run start:sass\" \"npm run start:dts\"",
+    "start:ts": "node ../../../../../../views/goui/esbuild-module.mjs watch",
+    "start:sass": "npx sass --load-path=$(npm root) --watch style:dist",
+    "start:dts": "npx tsc --emitDeclarationOnly --declaration --watch",
+    "build": "npm run build:clean && npm run build:sass && npm run build:ts",
+    "build:clean": "rm -rf ./dist/*",
+    "build:ts": "node ../../../../../../views/goui/esbuild-module.mjs",
+    "build:sass": "npx sass --load-path=$(npm root) --style=compressed --no-source-map style:dist",
+    "build:dts": "npx tsc -b --declaration --emitDeclarationOnly",
+    "test": "npx tsc --noEmit"
+  }
+}

@@ -3,7 +3,7 @@
 namespace GO\Email\Mcp;
 
 use GO\Email\Model\Account;
-use go\modules\business\mcp\tool\ToolError;
+use go\modules\community\mcp\tool\ToolError;
 
 /**
  * Flag or unflag messages

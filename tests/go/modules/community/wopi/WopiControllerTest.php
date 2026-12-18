@@ -13,6 +13,8 @@ use go\modules\community\wopi\model\Token;
 use GO\Base\Model\Acl;
 use GO\Files\Model\File;
 use GO\Files\Model\Folder;
+use go\modules\community\files\service\FileInfo;
+use go\modules\community\files\service\FilesService;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -49,6 +51,10 @@ class WopiControllerTest extends TestCase
 
 		$this->actAs($this->user->id);
 		$this->folder = Folder::model()->findHomeFolder(\GO\Base\Model\User::model()->findByPk($this->user->id));
+		// The other user edits the files of the user together with them
+		$this->assertTrue(
+			Acl::model()->findByPk($this->folder->acl_id)->addGroup($this->other->getPersonalGroup()->id, Acl::WRITE_PERMISSION)
+		);
 		$this->file1 = $this->createFile('one.docx');
 		$this->file2 = $this->createFile('two.docx');
 
@@ -129,6 +135,14 @@ class WopiControllerTest extends TestCase
 	private function setRequestHeaders(?array $headers): void
 	{
 		(new \ReflectionProperty(Request::class, 'headers'))->setValue(Request::get(), $headers);
+	}
+
+	/**
+	 * The file as the files service returns it, which the controller works with
+	 */
+	private function info(File $file): FileInfo
+	{
+		return FilesService::system()->getFile((int) $file->id);
 	}
 
 	private function lockAs(Wopi $controller, string $lockId): void
@@ -259,7 +273,7 @@ class WopiControllerTest extends TestCase
 		$this->assertTrue($file->hasUserLock(), 'The lock must keep having no expiry time');
 
 		// Saving checks the lock ID of the editor
-		$this->call($controller, 'checkLock', $file);
+		$this->call($controller, 'checkLock', $this->info($file));
 
 		$this->call($controller, 'refreshLock', $file->id);
 		$this->assertTrue(File::model()->findByPk($file->id, false, true)->hasUserLock(), 'A refresh must not set an expiry time');
@@ -354,7 +368,7 @@ class WopiControllerTest extends TestCase
 		$controller = $this->controller($this->writeServiceId, $this->file1);
 		$this->setRequestHeaders(['x-wopi-lock' => 'wopi-session']);
 
-		$this->call($controller, 'checkLock', $this->file1, false);
+		$this->call($controller, 'checkLock', $this->info($this->file1));
 		$this->assertTrue($this->file1->save());
 
 		$this->assertFalse(File::model()->findByPk($this->file1->id, false, true)->isLocked(true));
@@ -374,8 +388,8 @@ class WopiControllerTest extends TestCase
 	{
 		$controller = $this->controller($this->writeServiceId, $this->file1);
 
-		$this->assertTrue($this->call($controller, 'canWrite', $this->file1));
-		$this->call($controller, 'requireWrite', $this->file1);
+		$this->assertTrue($this->call($controller, 'canWrite', $this->info($this->file1)));
+		$this->call($controller, 'requireWrite', $this->info($this->file1));
 		$this->assertTrue($this->call($controller, 'checkFileInfo', $this->file1->id)['UserCanWrite']);
 	}
 
@@ -398,7 +412,7 @@ class WopiControllerTest extends TestCase
 
 		// The user may write the file, but not through this service
 		$this->assertTrue($this->file1->checkPermissionLevel(Acl::WRITE_PERMISSION));
-		$this->assertFalse($this->call($controller, 'canWrite', $this->file1));
+		$this->assertFalse($this->call($controller, 'canWrite', $this->info($this->file1)));
 		$this->assertFalse($this->call($controller, 'checkFileInfo', $this->file1->id)['UserCanWrite']);
 
 		foreach(['putFile', 'renameFile', 'delete', 'putRelative'] as $method) {
@@ -411,5 +425,105 @@ class WopiControllerTest extends TestCase
 		}
 
 		$this->assertNotNull(File::model()->findByPk($this->file1->id), 'File must not be deleted');
+	}
+
+	/**
+	 * The editor saves with the token of any user who edits the document, and the ID of the shared lock
+	 */
+	public function testPutFileWithSharedLock(): void
+	{
+		$this->lockAs($this->controller($this->writeServiceId, $this->file1), 'shared-session');
+		$version = $this->info($this->file1)->version;
+
+		$this->actAs($this->other->id);
+		$controller = $this->controller($this->writeServiceId, $this->file1);
+
+		$this->setRequestHeaders(['x-wopi-lock' => 'different-session']);
+		try {
+			$this->call($controller, 'putFile', $this->file1->id);
+			$this->fail('Saved with the ID of another lock');
+		} catch (Exception $e) {
+			$this->assertEquals(409, $e->code);
+		}
+		$this->assertSame($version, $this->info($this->file1)->version);
+
+		$this->setRequestHeaders(['x-wopi-lock' => 'shared-session']);
+		$this->call($controller, 'putFile', $this->file1->id);
+
+		$file = $this->info($this->file1);
+		$this->assertGreaterThan($version, $file->version, 'the old content is kept as a version');
+		$this->assertSame('shared-session', $file->lock->id, 'the lock stays while editing');
+	}
+
+	public function testRenameFile(): void
+	{
+		$controller = $this->controller($this->writeServiceId, $this->file1);
+
+		$this->setRequestHeaders(['x-wopi-requestedname' => 'two.docx']);
+		try {
+			$this->call($controller, 'renameFile', $this->file1->id);
+			$this->fail('Renamed to the name of another file');
+		} catch (Exception $e) {
+			$this->assertEquals(400, $e->code);
+		}
+
+		$this->setRequestHeaders(['x-wopi-requestedname' => 'renamed.docx']);
+		$this->call($controller, 'renameFile', $this->file1->id);
+		$this->assertSame('renamed.docx', $this->info($this->file1)->name);
+	}
+
+	/**
+	 * PutRelativeFile with a suggested name adds a number when the name exists
+	 */
+	public function testPutRelativeWithSuggestedName(): void
+	{
+		$controller = $this->controller($this->writeServiceId, $this->file1);
+
+		$this->setRequestHeaders(['x-wopi-suggestedtarget' => 'two.docx']);
+		$response = $this->call($controller, 'putRelative', $this->file1->id);
+
+		$this->assertNotSame('two.docx', $response['Name']);
+		$file = FilesService::system()->findFileInFolder((int) $this->folder->id, $response['Name']);
+		$this->assertNotNull($file);
+		$this->assertStringContainsString('files/' . $file->id . '?access_token=', $response['Url'], 'a token for the new file');
+	}
+
+	/**
+	 * PutRelativeFile with a relative target only overwrites when the editor asks for it
+	 */
+	public function testPutRelativeWithRelativeTarget(): void
+	{
+		$controller = $this->controller($this->writeServiceId, $this->file1);
+		$version = $this->info($this->file2)->version;
+
+		$this->setRequestHeaders(['x-wopi-relativetarget' => 'two.docx']);
+		try {
+			$this->call($controller, 'putRelative', $this->file1->id);
+			$this->fail('Overwrote a file without X-WOPI-OverwriteRelativeTarget');
+		} catch (Exception $e) {
+			$this->assertEquals(409, $e->code);
+		}
+
+		$this->setRequestHeaders(['x-wopi-relativetarget' => 'two.docx', 'x-wopi-overwriterelativetarget' => 'true']);
+		$response = $this->call($controller, 'putRelative', $this->file1->id);
+		$this->assertSame('two.docx', $response['Name']);
+		$this->assertGreaterThan($version, $this->info($this->file2)->version);
+	}
+
+	public function testDeleteMovesToTrash(): void
+	{
+		$controller = $this->controller($this->writeServiceId, $this->file1);
+		$this->setRequestHeaders([]);
+
+		$this->call($controller, 'delete', $this->file1->id);
+
+		$trashed = \GO\Files\Model\TrashedItem::model()->findSingleByAttributes(['entityId' => $this->file1->id, 'entityTypeId' => \go\core\orm\EntityType::findByName('File')->getId()]);
+		try {
+			$this->assertNotEmpty($trashed, 'in the trash');
+			$this->assertNull(FilesService::system()->findFileInFolder((int) $this->folder->id, 'one.docx'));
+		} finally {
+			\GO::session()->setCurrentUser(User::ID_SUPER_ADMIN);
+			$trashed?->deletePermanently();
+		}
 	}
 }

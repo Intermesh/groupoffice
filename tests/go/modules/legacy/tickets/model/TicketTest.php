@@ -3,6 +3,8 @@ namespace go\modules\legacy\tickets\model;
 
 use GO\Base\Exception\NotFound;
 use GO\Tickets\Controller\ExternalpageController;
+use GO\Tickets\Controller\SiteController;
+use go\modules\community\files\service\FilesService;
 use GO\Tickets\Model\Ticket;
 use go\modules\business\ModuleTablesTrait;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -120,6 +122,43 @@ class TicketTest extends TestCase
 		$this->setExternalPage(true);
 		$this->expectException(NotFound::class);
 		$this->callExternalPage('actionTicket', self::NUMBER, [self::VERIFIER, 1]);
+	}
+
+	private function downloadAttachment(int $fileId): string
+	{
+		$_GET = ['ticket_number' => self::NUMBER, 'ticket_verifier' => (string) self::VERIFIER, 'file' => (string) $fileId];
+		// The constructor loads the site
+		$controller = (new \ReflectionClass(SiteController::class))->newInstanceWithoutConstructor();
+		ob_start();
+		try {
+			(new \ReflectionMethod(SiteController::class, 'actionDownloadAttachment'))->invoke($controller);
+		} finally {
+			$output = ob_get_clean();
+			$_GET = [];
+		}
+		return $output;
+	}
+
+	/**
+	 * The public download only sends files of the folder of the ticket
+	 */
+	public function testDownloadAttachmentOfTheTicket(): void
+	{
+		$files = FilesService::system();
+		$root = $files->ensureFolder('tickets/' . uniqid('tickettest'));
+		try {
+			$folder = $files->ensureFolder($files->folderPath($root->id) . '/ticket');
+			$other = $files->ensureFolder($files->folderPath($root->id) . '/other');
+			$attachment = $files->add($folder->id, 'attachment', 'attachment.txt');
+			$secret = $files->add($other->id, 'secret', 'secret.txt');
+			go()->getDbConnection()->update('ti_tickets', ['files_folder_id' => $folder->id], ['id' => $this->ticketId])->execute();
+
+			$this->assertSame('attachment', $this->downloadAttachment($attachment->id));
+			$this->assertSame('', $this->downloadAttachment($secret->id), 'a file of another folder is not sent');
+			$this->assertSame('', $this->downloadAttachment(999999999));
+		} finally {
+			$files->deleteFolders([$root->id]);
+		}
 	}
 
 	public function testTicketCreatedPageNeedsExternalPage(): void

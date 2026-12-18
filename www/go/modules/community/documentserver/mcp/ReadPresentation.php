@@ -4,7 +4,7 @@ namespace go\modules\community\documentserver\mcp;
 
 use go\modules\community\documentserver\agent\AgentError;
 use go\modules\community\documentserver\agent\AgentService;
-use go\modules\business\mcp\tool\ToolError;
+use go\modules\community\mcp\tool\ToolError;
 
 /**
  * Read the slides, notes and comments of a presentation like the editor shows it, with the changes that aren't saved
@@ -45,7 +45,7 @@ class ReadPresentation extends DocumentTool
 	public function call(array $arguments): array
 	{
 		$this->checkKey();
-		$file = self::file($arguments['fileId'] ?? null);
+		$file = self::document($arguments['fileId'] ?? null);
 
 		try {
 			return $this->agent()->read($file, AgentService::SLIDE);

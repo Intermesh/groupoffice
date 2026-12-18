@@ -271,14 +271,18 @@ class Blob extends orm\Entity {
 			if (!$blob->save()) {
 				throw new Exception("Could not save file: " . $blob->getValidationErrorsAsString());
 			}
-		} else if (!file_exists($blob->path())) {
-			// Restore the missing file of the existing blob
-			if (!is_dir(dirname($blob->path()))) {
-				mkdir(dirname($blob->path()), 0775, true);
-			}
-			$tmpFile->move(new File($blob->path()));
 		} else {
-			$tmpFile->delete();
+			if (!file_exists($blob->path())) {
+				// Restore the missing file of the existing blob
+				if (!is_dir(dirname($blob->path()))) {
+					mkdir(dirname($blob->path()), 0775, true);
+				}
+				$tmpFile->move(new File($blob->path()));
+			} else {
+				$tmpFile->delete();
+			}
+			// Someone else may have uploaded the same content. The uploader may read it now too.
+			$blob->grantCurrentUser();
 		}
 
 		return $blob;
@@ -313,6 +317,215 @@ class Blob extends orm\Entity {
 		return $blob;
 	}
 	
+	/**
+	 * How long the user who created or uploaded a blob may read it without another reason, like {@see $staleAt}.
+	 */
+	const GRANT_LIFETIME = '+1 hour';
+
+	/**
+	 * At most this many referencing entities are checked for read access, per table, in {@see mayRead()}.
+	 */
+	const MAX_ENTITIES_CHECKED = 20;
+
+	/**
+	 * References that every user may read: avatars are shown everywhere.
+	 */
+	const PUBLIC_REFERENCES = ['core_user.avatarId', 'core_principal.avatarId'];
+
+	/**
+	 * Lets the current user read this blob for {@see GRANT_LIFETIME}. Saving a blob does this, also when deduplication
+	 * gave the user an existing blob.
+	 *
+	 * @return void
+	 */
+	public function grantCurrentUser(): void
+	{
+		// Administrators may read every blob. Skipping them also keeps upgrades, which run as an administrator or without a
+		// user, from writing to core_blob_grant before the update that creates it.
+		$userId = go()->getUserId();
+		if (empty($userId) || !self::isValidId($this->id) || go()->getAuthState()->isAdmin()) {
+			return;
+		}
+
+		$expiresAt = new DateTime(self::GRANT_LIFETIME);
+		go()->getDbConnection()->insert(
+			'core_blob_grant',
+			['blobId' => $this->id, 'userId' => $userId, 'expiresAt' => $expiresAt],
+			[],
+			['expiresAt' => $expiresAt]
+		)->execute();
+	}
+
+	/**
+	 * Check if the current user may read this blob
+	 *
+	 * Knowing the ID isn't enough: it would stay readable after access to the entity that holds it was revoked. The user
+	 * may read the blob when:
+	 *
+	 * - there's no user, like in a CLI script or cron job,
+	 * - the user is an administrator,
+	 * - the user created or uploaded it in the last {@see GRANT_LIFETIME},
+	 * - it's the logo or an avatar,
+	 * - the user may read an entity that references it in a foreign key column, see {@see getReferences()}.
+	 *
+	 * @return bool
+	 */
+	public function mayRead(): bool
+	{
+		$authState = go()->getAuthState();
+		$userId = go()->getUserId();
+		if (!$authState || empty($userId) || $authState->isAdmin()) {
+			return true;
+		}
+
+		if ($this->hasGrant((int) $userId)) {
+			return true;
+		}
+
+		$settings = go()->getSettings();
+		if ($this->id === $settings->logoId || $this->id === $settings->logoIdDark) {
+			return true;
+		}
+
+		foreach ($this->findReferencingColumns() as $ref) {
+			if (in_array($ref['table'] . '.' . $ref['column'], self::PUBLIC_REFERENCES)) {
+				return true;
+			}
+			if ($this->mayReadReferencingEntity($ref['table'], $ref['column'])) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * Find a blob by an ID from the client, only when the current user may read it
+	 *
+	 * Use this instead of {@see findById()} in controllers, tools and other code that loads a blob ID given by the client.
+	 *
+	 * @param mixed $id The blob ID
+	 * @return self|null Null when the blob doesn't exist or the user may not read it
+	 */
+	public static function findReadable(mixed $id): ?self
+	{
+		if (!self::isValidId($id)) {
+			return null;
+		}
+
+		$blob = self::findById($id);
+		if (!$blob || !$blob->mayRead()) {
+			return null;
+		}
+
+		return $blob;
+	}
+
+	private function hasGrant(int $userId): bool
+	{
+		return (bool) (new \go\core\db\Query())
+			->selectSingleValue('userId')
+			->from('core_blob_grant')
+			->where(['blobId' => $this->id, 'userId' => $userId])
+			->andWhere('expiresAt', '>', new DateTime())
+			->single();
+	}
+
+	/**
+	 * The columns that reference this blob, out of {@see getReferences()}
+	 *
+	 * @return array[] [['table' => 'foo', 'column' => 'blobId']]
+	 */
+	private function findReferencingColumns(): array
+	{
+		$query = null;
+		foreach (self::getReferences() as $ref) {
+			$q = (new \go\core\db\Query())
+				->select(go()->getDbConnection()->getPDO()->quote($ref['table']) . ' AS `table`, ' .
+					go()->getDbConnection()->getPDO()->quote($ref['column']) . ' AS `column`')
+				->from($ref['table'])
+				->where($ref['column'], '=', $this->id);
+
+			if (!isset($query)) {
+				$query = $q;
+			} else {
+				$query->union($q);
+			}
+		}
+
+		if (!isset($query)) {
+			return [];
+		}
+
+		return $query->fetchMode(\PDO::FETCH_ASSOC)->all();
+	}
+
+	/**
+	 * Check if the current user may read an entity that references this blob in the given table and column
+	 */
+	private function mayReadReferencingEntity(string $table, string $column): bool
+	{
+		if (preg_match('/^core_customfields_attachments_(\d+)$/', $table, $matches)) {
+			return $this->mayReadCustomFieldEntity((int) $matches[1], $table);
+		}
+
+		foreach (\go\core\jmap\Entity::findEntitiesByTable($table) as $entity) {
+			/** @var class-string<\go\core\jmap\Entity> $cls */
+			$cls = $entity['cls'];
+			foreach ($entity['paths'] as $path) {
+				$query = $cls::find();
+				if (empty($path)) {
+					$alias = $cls::getMapping()->getTable($table)->getAlias();
+				} else {
+					$query->joinRelation($path);
+					$alias = end($path);
+				}
+				$query->where($alias . '.' . $column, '=', $this->id)
+					->limit(self::MAX_ENTITIES_CHECKED);
+
+				foreach ($query as $model) {
+					if ($model->hasPermissionLevel(\go\core\model\Acl::LEVEL_READ)) {
+						return true;
+					}
+				}
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * Attachments custom fields store blobs in a table per field, with the ID of the entity in "modelId"
+	 */
+	private function mayReadCustomFieldEntity(int $fieldId, string $table): bool
+	{
+		$field = \go\core\model\Field::findById($fieldId);
+		$fieldSet = $field ? \go\core\model\FieldSet::findById($field->fieldSetId) : null;
+		$entityType = $fieldSet ? orm\EntityType::findByName($fieldSet->getEntity()) : null;
+		if (!$entityType) {
+			return false;
+		}
+
+		/** @var class-string<orm\Entity> $cls */
+		$cls = $entityType->getClassName();
+
+		$ids = (new \go\core\db\Query())
+			->selectSingleValue('modelId')
+			->from($table)
+			->where('blobId', '=', $this->id)
+			->limit(self::MAX_ENTITIES_CHECKED)
+			->all();
+
+		foreach ($ids as $id) {
+			$model = $cls::findById($id);
+			if ($model && $model->hasPermissionLevel(\go\core\model\Acl::LEVEL_READ)) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
 	protected static function defineMapping(): Mapping
 	{
 		return parent::defineMapping()->addTable('core_blob', 'b');
@@ -336,6 +549,9 @@ class Blob extends orm\Entity {
 
 	protected function internalSave(): bool
 	{
+		// Also for an existing blob: deduplication gives every creator of the same content the same blob
+		$this->grantCurrentUser();
+
 		$path = $this->path();
 		if (!is_dir(dirname($path))) {
 			mkdir(dirname($path), 0775, true);

@@ -142,4 +142,25 @@ class InstallerTest extends TestCase
 			go()->getDbConnection()->delete('core_module', ['id' => [$oldId, $newId]])->execute();
 		}
 	}
+
+	/**
+	 * The MCP module moved from business to community. Its keys, OAuth clients and permissions are linked by ID.
+	 */
+	public function testMovedMcpModuleKeepsItsId(): void
+	{
+		$id = $this->findModuleId('community', 'mcp');
+		if (!$id || $this->findModuleId('business', 'mcp')) {
+			$this->markTestSkipped('The mcp module isn\'t installed in community only');
+		}
+
+		// Like an installation of 26.0, where it was a business module
+		go()->getDbConnection()->update('core_module', ['package' => 'business'], ['id' => $id])->execute();
+		try {
+			$this->assertSame(1, go()->getInstaller()->renameModules());
+			$this->assertNull($this->findModuleId('business', 'mcp'));
+			$this->assertSame($id, $this->findModuleId('community', 'mcp'));
+		} finally {
+			go()->getDbConnection()->update('core_module', ['package' => 'community'], ['id' => $id])->execute();
+		}
+	}
 }
