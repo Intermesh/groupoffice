@@ -81,3 +81,18 @@ CREATE TABLE `files_trash` (
   CONSTRAINT `files_trash_node` FOREIGN KEY (`nodeId`) REFERENCES `files_node` (`id`) ON DELETE CASCADE,
   CONSTRAINT `files_trash_deleted_by` FOREIGN KEY (`deletedBy`) REFERENCES `core_user` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `files_share_link` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `nodeId` int(11) NOT NULL,
+  `token` varchar(64) NOT NULL,
+  `expiresAt` datetime NOT NULL,
+  `deleteWhenExpired` tinyint(1) NOT NULL DEFAULT 0,
+  `createdAt` datetime NOT NULL,
+  `createdBy` int(11) DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `files_share_link_token` (`token`),
+  KEY `files_share_link_expires` (`expiresAt`),
+  CONSTRAINT `files_share_link_node` FOREIGN KEY (`nodeId`) REFERENCES `files_node` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `files_share_link_created_by` FOREIGN KEY (`createdBy`) REFERENCES `core_user` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

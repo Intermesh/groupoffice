@@ -85,6 +85,12 @@ abstract class FileNodeTestCase extends TestCase
 		self::actAs(User::ID_SUPER_ADMIN);
 		try {
 			if (isset($this->root)) {
+				// what went to the trash from this test, which would clash with the names of other tests there
+				$trashed = go()->getDbConnection()->selectSingleValue('nodeId')->from('files_trash')
+					->where('originalPath', 'LIKE', '%"id":"' . $this->root->id . '"%')->all();
+				if ($trashed) {
+					FileNode::delete(['id' => $trashed]);
+				}
 				FileNode::delete(['id' => $this->root->id]);
 			}
 		} finally {

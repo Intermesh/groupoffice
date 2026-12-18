@@ -124,11 +124,20 @@ class NodeContent
 			self::status(404);
 			return;
 		}
+		self::output($node, $blob, !empty($_GET['inline']));
+	}
 
+	/**
+	 * Send the content of a file, with its name and media type, and ranges
+	 *
+	 * @param Blob $blob The content of the node, which the caller checked access to
+	 */
+	public static function output(FileNode $node, Blob $blob, bool $inline = false): void
+	{
 		// the name and type of the node, not those the blob was first saved with
 		$blob->name = $node->name;
 		$blob->type = $node->mediaType ?? 'application/octet-stream';
-		$headers = $blob->getOutputHeaders(!empty($_GET['inline']));
+		$headers = $blob->getOutputHeaders($inline);
 		$headers['ETag'] = self::etag($node->blobId);
 		// the same URL has other content after a write
 		unset($headers['Expires']);

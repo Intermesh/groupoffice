@@ -53,20 +53,6 @@ class FileTrashTest extends FileNodeTestCase
 		return FileNode::findById($id);
 	}
 
-	/**
-	 * Nodes in the trash from earlier tests would clash with the names of this one
-	 */
-	protected function tearDown(): void
-	{
-		$ids = go()->getDbConnection()->selectSingleValue('n.id')->from('files_node', 'n')
-			->join('files_trash', 't', 't.nodeId = n.id')
-			->where('t.originalPath', 'LIKE', '%"id":"' . $this->root->id . '"%')->all();
-		if ($ids) {
-			FileNode::delete(['id' => $ids]);
-		}
-		parent::tearDown();
-	}
-
 	public function testAFileInTheTrashKeepsItsAclAndQuota(): void
 	{
 		$sub = $this->folder('sub');

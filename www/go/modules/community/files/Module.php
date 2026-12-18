@@ -82,6 +82,23 @@ class Module extends core\Module
 		]);
 	}
 
+	protected function afterInstall(ModuleModel $model): bool
+	{
+		cron\DeleteExpiredShareLinks::install("0 * * * *");
+		return parent::afterInstall($model);
+	}
+
+	/**
+	 * A share link: a file is downloaded, a folder is shown with what's in it. In a shared folder, $nodeId is a file or
+	 * folder in it. The URL is api/page.php/community/files/shared/{token}[/{nodeId}].
+	 *
+	 * @apiPermission Checked in http\SharedPage::handle(): no login, a link that hasn't expired
+	 */
+	public function pageShared(string $token, ?string $nodeId = null): void
+	{
+		http\SharedPage::handle($token, $nodeId);
+	}
+
 	public function autoInstall(): bool
 	{
 		return true;
