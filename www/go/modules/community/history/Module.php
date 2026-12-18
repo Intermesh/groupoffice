@@ -126,6 +126,29 @@ class Module extends core\Module
 	/**
 	 * @throws Exception
 	 */
+	/**
+	 * Log that an entity was downloaded, like a file
+	 *
+	 * @param array|null $details Shown as the changes of the entry, like the share link that was used
+	 * @param string|null $userId Who the entry is of, when nobody is logged in, like the user who shared the file.
+	 *   Otherwise the core would put it on the admin.
+	 */
+	public static function logDownload(Entity $entity, ?array $details = null, ?string $userId = null): void
+	{
+		if(!self::$enabled || core\Installer::isInProgress() || !$entity::loggable()) {
+			return;
+		}
+
+		$log = new LogEntry();
+		$log->setEntity($entity);
+		$log->setAction('download');
+		$log->changes = $details === null ? null : json_encode($details);
+		if ($userId !== null && !go()->getUserId()) {
+			$log->createdBy = $userId;
+		}
+		self::saveLog($log);
+	}
+
 	public static function onEntitySave(Entity $entity) {
 		self::logEntity($entity, $entity->isNew() ? 'create' : 'update');
 	}

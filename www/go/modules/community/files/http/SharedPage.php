@@ -18,7 +18,7 @@ class SharedPage
 	/**
 	 * The node that the link gives, or a node in its folder, null when the link or the node doesn't give access
 	 */
-	public static function resolve(string $token, ?string $nodeId = null): ?FileNode
+	public static function resolve(string $token, ?string $nodeId = null, ?FileShareLink &$link = null): ?FileNode
 	{
 		$link = FileShareLink::findValid($token);
 		if (!$link) {
@@ -46,7 +46,8 @@ class SharedPage
 		header('X-Robots-Tag: noindex, nofollow');
 
 		$method = Request::get()->getMethod();
-		$node = in_array($method, ['GET', 'HEAD'], true) ? self::resolve($token, $nodeId) : null;
+		$link = null;
+		$node = in_array($method, ['GET', 'HEAD'], true) ? self::resolve($token, $nodeId, $link) : null;
 		if (!$node) {
 			http_response_code(404);
 			echo "Not found";
@@ -64,6 +65,10 @@ class SharedPage
 		if (!$blob) {
 			http_response_code(404);
 			echo "Not found";
+			return;
+		}
+		if (!NodeContent::beforeDownload($node, $method, Request::get()->getHeader('Range'), $link)) {
+			http_response_code(403);
 			return;
 		}
 		NodeContent::output($node, $blob, !empty($_GET['inline']));

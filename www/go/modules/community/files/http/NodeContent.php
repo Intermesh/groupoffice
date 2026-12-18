@@ -8,6 +8,7 @@ use go\core\http\Request;
 use go\core\http\Response;
 use go\core\util\DateTime;
 use go\modules\community\files\model\FileNode;
+use go\modules\community\files\model\FileShareLink;
 use go\modules\community\files\service\FileLocked;
 use go\modules\community\files\service\QuotaExceeded;
 
@@ -77,7 +78,7 @@ class NodeContent
 		switch ($method) {
 			case 'GET':
 			case 'HEAD':
-				self::download($node);
+				self::download($node, $method);
 				break;
 			case 'PUT':
 				self::write($node);
@@ -117,14 +118,39 @@ class NodeContent
 		return '"' . $blobId . '"';
 	}
 
-	private static function download(FileNode $node): void
+	private static function download(FileNode $node, string $method): void
 	{
 		$blob = Blob::findReadable($node->blobId);
 		if (!$blob) {
 			self::status(404);
 			return;
 		}
+		if (!self::beforeDownload($node, $method, self::header('Range'))) {
+			self::status(403);
+			return;
+		}
 		self::output($node, $blob, !empty($_GET['inline']));
+	}
+
+	/**
+	 * Fire {@see FileNode::EVENT_DOWNLOAD} and log the download in the history
+	 *
+	 * Only a GET is logged, and of the ranges only the one from the start, so a video that plays in parts or a PDF viewer
+	 * that reads pages is one download.
+	 *
+	 * @return bool False when a listener refuses the download
+	 */
+	public static function beforeDownload(FileNode $node, string $method, ?string $range, ?FileShareLink $link = null): bool
+	{
+		if (FileNode::fireEvent(FileNode::EVENT_DOWNLOAD, $node, $link) === false) {
+			return false;
+		}
+		if ($method === 'GET' && ($range === null || $range === '' || preg_match('/^\s*bytes\s*=\s*0-/i', $range))
+			&& \go\core\model\Module::isInstalled('community', 'history')) {
+			// a share link is used without logging in: the download is of the user who made the link
+			\go\modules\community\history\Module::logDownload($node, $link ? ['shareLink' => $link->id] : null, $link?->createdBy);
+		}
+		return true;
 	}
 
 	/**

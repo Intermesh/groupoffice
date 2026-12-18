@@ -38,6 +38,12 @@ class FileNode extends AclOwnerEntity
 		deleteSearchAndLinks as private deleteOwnSearchAndLinks;
 	}
 
+	/**
+	 * Fired before the content of a file is sent, with the node and the share link that was used, if any. A listener
+	 * that returns false refuses the download.
+	 */
+	const EVENT_DOWNLOAD = 'download';
+
 	const TYPE_DIRECTORY = 'Directory';
 	const TYPE_FILE = 'File';
 
