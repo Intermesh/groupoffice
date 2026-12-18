@@ -31,8 +31,9 @@ import {AddressBookTree, AddressBookTreeRecord} from "./AddressBookTree.js";
 /**
  * Contacts with an e-mail address, to pick as recipients in the {@link RecipientPicker}
  *
- * Select contacts with the checkboxes and "Add selection", which uses the first e-mail address of each contact. Double
- * click a contact to add it right away, with a choice of its e-mail addresses when it has more than one.
+ * Select contacts with the checkboxes and "Add selection", which uses the first e-mail address of each contact. Click a
+ * contact with more than one address to choose the address and add it right away. Double click a contact with one address
+ * to add it right away.
  */
 export class ContactPicker extends Component implements RecipientPickerComponent {
 	private readonly table: Table<DataSourceStore<JmapDataSource<Contact>, Contact>>;
@@ -83,8 +84,26 @@ export class ContactPicker extends Component implements RecipientPickerComponent
 		this.table.rowSelectionConfig = {multiSelect: true};
 		this.table.scrollLoad = true;
 
-		this.table.on("rowdblclick", ({storeIndex, ev}) => {
-			this.pickContact(this.table.store.get(storeIndex)!, ev);
+		// Like the ExtJS picker: a click on a contact with more than one address shows the addresses to choose from.
+		// Clicks on the checkbox or with ctrl or shift only select.
+		this.table.on("rowclick", ({storeIndex, row, ev}) => {
+			const contact = this.table.store.get(storeIndex)!;
+			if (ev.ctrlKey || ev.metaKey || ev.shiftKey ||
+				(ev.target as HTMLElement).closest(".checkbox-select-column") ||
+				(contact.emailAddresses ?? []).length < 2) {
+				return;
+			}
+			// with the keyboard the menu opens under the row
+			const rect = row.getBoundingClientRect();
+			this.showAddressMenu(contact, ev instanceof MouseEvent ? ev : {x: rect.x, y: rect.bottom});
+		});
+
+		// a contact with one address is added right away. The click shows the menu for the others.
+		this.table.on("rowdblclick", ({storeIndex}) => {
+			const contact = this.table.store.get(storeIndex)!;
+			if ((contact.emailAddresses ?? []).length < 2) {
+				this.select([contactToRecipient(contact)]);
+			}
 		});
 
 		this.tree = new AddressBookTree(true);
@@ -169,24 +188,20 @@ export class ContactPicker extends Component implements RecipientPickerComponent
 	/**
 	 * Adds the contact right away. When it has more than one e-mail address the user chooses one.
 	 */
-	private pickContact(contact: Contact, ev: MouseEvent) {
-		const addresses = contact.emailAddresses ?? [];
-
-		if (addresses.length < 2) {
-			this.select([contactToRecipient(contact)]);
-			return;
-		}
-
+	/**
+	 * Shows the e-mail addresses of the contact. Choosing one adds the contact with that address.
+	 */
+	private showAddressMenu(contact: Contact, at: MouseEvent | {x: number, y: number}) {
 		const types = Object.fromEntries(typeStoreData("emailTypes").map(type => [type.value, type.name]));
 
 		menu({isDropdown: true, removeOnClose: true},
-			...addresses.map(address => btn({
+			...(contact.emailAddresses ?? []).map(address => btn({
 				text: address.email + (types[address.type] ? " (" + types[address.type] + ")" : ""),
 				handler: () => {
 					this.select([contactToRecipient(contact, address.email)]);
 				}
 			}))
-		).showAt(ev);
+		).showAt(at);
 	}
 
 	private select(recipients: Recipient[]) {
