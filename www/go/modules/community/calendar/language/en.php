@@ -47,5 +47,5 @@ return [
 	'Public URL' => 'Public URL',
 	'Enable birthday calendar' => 'Enable birthday calendar',
 	'Starts {diff} ({startTime})' => 'Starts {diff} ({startTime})',
-	'Started {diff} ago ({startTime})' => 'Started {diff} ago ({startTime})',
+	'Started {diff} ({startTime})' => 'Started {diff} ({startTime})',
 ];

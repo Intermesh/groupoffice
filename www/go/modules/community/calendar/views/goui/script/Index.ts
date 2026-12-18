@@ -521,7 +521,7 @@ modules.register(  {
 							diff.seconds = 0;
 
 							// A reminder can be shown after the start, for example at the next login
-							msg.text = (startTime.isInTheFuture() ? t("Starts {diff} ({startTime})") : t("Started {diff} ago ({startTime})"))
+							msg.text = (startTime.isInTheFuture() ? t("Starts {diff} ({startTime})") : t("Started {diff} ({startTime})"))
 								.replace("{diff}", diff.format("T"))
 								.replace("{startTime}", Format.smartDateTime(startTime));
 						}
