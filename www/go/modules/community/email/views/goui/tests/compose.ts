@@ -118,13 +118,15 @@ describe("compose", () => {
 			from: me, to: [alice], cc: [], bcc: [carol], subject: "Plan",
 			html: '<p>Hi</p><img src="blob:x" data-blob-id="img" data-type="image/png">',
 			attachments: [{blobId: "file", type: "application/pdf", name: "plan.pdf", size: 10, disposition: "attachment" as const}],
-			inReplyTo: ["a@x"], references: ["a@x"], forwardedMessageId: null
+			inReplyTo: ["a@x"], references: ["a@x"], forwardedMessageId: null,
+			autoLinks: [{entity: "Contact", entityId: "2"}]
 		};
 
 		it("Gives the properties that Email/set takes for a draft", () => {
 			const p = draftProperties(draft, "5", new Date("2026-12-18T10:00:00Z"));
-			expect(Object.keys(p).sort()).to.deep.equal(["attachments", "bcc", "bodyValues", "from", "htmlBody", "inReplyTo",
+			expect(Object.keys(p).sort()).to.deep.equal(["attachments", "autoLinks", "bcc", "bodyValues", "from", "htmlBody", "inReplyTo",
 				"keywords", "mailboxIds", "references", "sentAt", "subject", "to"]);
+			expect(p.autoLinks).to.deep.equal([{entity: "Contact", entityId: "2"}]);
 			expect(p.mailboxIds).to.deep.equal({"5": true});
 			expect(p.keywords).to.deep.equal({"$draft": true, "$seen": true});
 			expect(p.from).to.deep.equal([me]);
@@ -139,6 +141,10 @@ describe("compose", () => {
 		it("Leaves out empty recipients and thread headers", () => {
 			const p = draftProperties({...draft, to: [], bcc: [], inReplyTo: null, references: []}, "5");
 			expect(p).to.not.have.any.keys("to", "cc", "bcc", "inReplyTo", "references", FORWARDED_MESSAGE_ID);
+		});
+
+		it("Sends no links as an empty list, so that the server removes the tags of removed links", () => {
+			expect(draftProperties({...draft, autoLinks: []}, "5").autoLinks).to.deep.equal([]);
 		});
 
 		it("Keeps the message that a forward forwards", () => {
@@ -215,6 +221,11 @@ describe("compose", () => {
 
 		it("Takes a list of addresses, like the calendar passes", () => {
 			expect(composerStart({to: ["a@example.com", "b@example.com"]}).to.map(a => a.email)).to.deep.equal(["a@example.com", "b@example.com"]);
+		});
+
+		it("Links the message to the item it's written from", () => {
+			expect(composerStart({to: "a@example.com", entity: "Contact", entityId: 2}).autoLinks).to.deep.equal([{entity: "Contact", entityId: "2"}]);
+			expect(composerStart({to: "a@example.com", entity: "Contact"})).to.not.have.key("autoLinks");
 		});
 
 		it("Starts empty without a body", () => {

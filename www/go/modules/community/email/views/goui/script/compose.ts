@@ -35,6 +35,15 @@ export interface DraftAttachment {
 	cid?: string | null
 }
 
+/**
+ * An item that a message is linked to when it's sent, like a contact, see the property autoLinks of Email/set
+ */
+export interface AutoLink {
+	/** The name of the entity, like "Contact" */
+	entity: string,
+	entityId: EntityID
+}
+
 export interface Draft {
 	from: EmailAddress,
 	to: EmailAddress[],
@@ -47,7 +56,8 @@ export interface Draft {
 	inReplyTo: string[] | null,
 	references: string[] | null,
 	/** The Message-ID of the message that this one forwards, so a draft of it still knows which */
-	forwardedMessageId: string | null
+	forwardedMessageId: string | null,
+	autoLinks: AutoLink[]
 }
 
 /**
@@ -202,6 +212,8 @@ export function draftProperties(draft: Draft, mailboxId: EntityID, sentAt: Date 
 	if (draft.forwardedMessageId) {
 		properties[FORWARDED_MESSAGE_ID] = [draft.forwardedMessageId];
 	}
+	// always, so that the server removes the links that the user removed
+	properties.autoLinks = draft.autoLinks;
 	return properties;
 }
 
@@ -271,7 +283,10 @@ export interface ComposerConfig {
 	/** The form of the old composer, with the body in HTML */
 	values?: {to?: string, cc?: string, bcc?: string, subject?: string, body?: string},
 	/** The account of the old e-mail module, which is the same */
-	account_id?: number | string
+	account_id?: number | string,
+	/** The item that the message is written from, like a contact, which it's linked to */
+	entity?: string,
+	entityId?: EntityID | number
 }
 
 /**
@@ -284,7 +299,8 @@ export interface ComposerStart {
 	bcc: EmailAddress[],
 	subject: string,
 	/** HTML for above the signature */
-	html?: string
+	html?: string,
+	autoLinks?: AutoLink[]
 }
 
 /**
@@ -360,6 +376,9 @@ export function composerStart(cfg: ComposerConfig): ComposerStart {
 	}
 	if (cfg.account_id) {
 		start.accountId = String(cfg.account_id);
+	}
+	if (typeof cfg.entity === "string" && cfg.entity && (typeof cfg.entityId === "string" || typeof cfg.entityId === "number") && cfg.entityId !== "") {
+		start.autoLinks = [{entity: cfg.entity, entityId: String(cfg.entityId)}];
 	}
 	return start;
 }

@@ -2,7 +2,7 @@ import {EntityID, Format, t} from "@intermesh/goui";
 import {client} from "@intermesh/groupoffice-core";
 import {Email, emailDS, formatAddress, identityDS, mailboxDS} from "./Index.js";
 import {Composer, ComposeOptions} from "./Composer.js";
-import {ComposerConfig, composerStart, DraftAttachment, FORWARDED_MESSAGE_ID, forwardSubject, replyRecipients, replySubject, threadHeaders} from "./compose.js";
+import {AutoLink, ComposerConfig, composerStart, DraftAttachment, FORWARDED_MESSAGE_ID, forwardSubject, replyRecipients, replySubject, threadHeaders} from "./compose.js";
 import {editableHtml, escapeHtml, textToEditableHtml} from "./MessageHtml.js";
 
 /**
@@ -25,10 +25,11 @@ interface EmailBodyPart {
  *
  * @param keepExternal For a draft of the user, see {@see editableHtml()}
  */
-async function loadBody(emailId: EntityID, keepExternal: boolean): Promise<{html: string, attachments: DraftAttachment[], forwardedMessageId?: string}> {
+async function loadBody(emailId: EntityID, keepExternal: boolean, withAutoLinks = false): Promise<{html: string, attachments: DraftAttachment[], forwardedMessageId?: string, autoLinks?: AutoLink[]}> {
 	const response = await client.jmap("Email/get", {
 		ids: [emailId],
-		properties: ["htmlBody", "attachments", "bodyValues", FORWARDED_MESSAGE_ID],
+		// autoLinks reads the whole body again on the server, so only for a draft
+		properties: ["htmlBody", "attachments", "bodyValues", FORWARDED_MESSAGE_ID, ...(withAutoLinks ? ["autoLinks"] : [])],
 		fetchHTMLBodyValues: true,
 		maxBodyValueBytes: MAX_BODY_BYTES
 	});
@@ -56,6 +57,7 @@ async function loadBody(emailId: EntityID, keepExternal: boolean): Promise<{html
 	return {
 		html: withImages,
 		forwardedMessageId: email[FORWARDED_MESSAGE_ID]?.[0],
+		autoLinks: email.autoLinks ?? undefined,
 		attachments: files
 			.filter(f => !used.has(f.blobId))
 			.map(f => ({blobId: f.blobId, type: f.type, name: f.name, size: f.size, disposition: "attachment"}))
@@ -184,7 +186,7 @@ async function originalMessage(draft: Email, forwardedMessageId?: string): Promi
  * Open a draft to change or send it. Saving or sending replaces it.
  */
 export async function editDraft(email: Email) {
-	const body = await loadBody(email.id, true);
+	const body = await loadBody(email.id, true, true);
 	const original = await originalMessage(email, body.forwardedMessageId);
 	void new Composer().load({
 		accountId: email.emailAccountId,
@@ -198,6 +200,7 @@ export async function editDraft(email: Email) {
 		inReplyTo: email.inReplyTo,
 		references: email.references,
 		forwardedMessageId: body.forwardedMessageId ?? null,
+		autoLinks: body.autoLinks,
 		draftId: email.id,
 		original
 	});

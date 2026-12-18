@@ -22,9 +22,9 @@ import {
 	TextField,
 	Window
 } from "@intermesh/goui";
-import {client, jmapds, validateEmail} from "@intermesh/groupoffice-core";
+import {client, CreateLinkButton, createlinkbutton, jmapds, validateEmail} from "@intermesh/groupoffice-core";
 import {EmailAccount, EmailAddress, emailAccountDS, emailDS, formatAddress, Identity, identityDS, Mailbox, mailboxDS} from "./Index.js";
-import {Draft, DraftAttachment, draftProperties, sentCopyMailbox, sentCopyPatch, submissionArguments} from "./compose.js";
+import {AutoLink, Draft, DraftAttachment, draftProperties, sentCopyMailbox, sentCopyPatch, submissionArguments} from "./compose.js";
 import {editableHtml} from "./MessageHtml.js";
 
 /**
@@ -52,6 +52,8 @@ export interface ComposeOptions {
 	references?: string[] | null,
 	/** The Message-ID of the message that a forward forwards, see {@see Draft} */
 	forwardedMessageId?: string | null,
+	/** The items that the message is linked to when it's sent, like the contact it's written from */
+	autoLinks?: AutoLink[],
 	/** The draft that is edited: it's deleted when the message is saved or sent */
 	draftId?: EntityID,
 	/** The message that this one answers or forwards: it gets the keyword when the message is sent */
@@ -157,6 +159,7 @@ export class Composer extends Window {
 	private readonly attachmentList: Component;
 	private readonly ccButton: Button;
 	private readonly bccButton: Button;
+	private readonly linkButton: CreateLinkButton;
 
 	private identities: Identity[] = [];
 	private accounts: Record<string, EmailAccount> = {};
@@ -215,6 +218,8 @@ export class Composer extends Window {
 				this.attachmentList = comp({cls: "pad email-attachments"}),
 				tbar({cls: "border-top"},
 					btn({icon: "attach_file", title: t("Attach files"), handler: () => void this.pickFiles()}),
+					// not in a form, so it doesn't make links itself: the server links the message when it's sent
+					this.linkButton = createlinkbutton(),
 					"->",
 					btn({text: t("Save draft"), handler: () => void this.save()}),
 					btn({icon: "send", cls: "filled primary", text: t("Send"), handler: () => void this.send()})
@@ -269,6 +274,7 @@ export class Composer extends Window {
 		this.subjectField.value = options.subject ?? "";
 		this.attachments = [...(options.attachments ?? [])];
 		this.renderAttachments();
+		this.linkButton.createLinkField.value = (options.autoLinks ?? []).map(l => ({entityName: l.entity, entityId: l.entityId}));
 
 		this.show();
 		this.bodyField.value = options.body ?? this.initialBody(options.quote ?? "");
@@ -396,8 +402,14 @@ export class Composer extends Window {
 			attachments: this.attachments,
 			inReplyTo: this.options.inReplyTo ?? null,
 			references: this.options.references ?? null,
-			forwardedMessageId: this.options.forwardedMessageId ?? null
+			forwardedMessageId: this.options.forwardedMessageId ?? null,
+			autoLinks: this.autoLinks()
 		};
+	}
+
+	private autoLinks(): AutoLink[] {
+		const value = (this.linkButton.createLinkField.value ?? []) as {entityName: string, entityId: EntityID}[];
+		return value.map(v => ({entity: v.entityName, entityId: String(v.entityId)}));
 	}
 
 	/**
@@ -405,7 +417,7 @@ export class Composer extends Window {
 	 */
 	private state(): string {
 		return JSON.stringify([this.identityField.value, this.toField.value, this.ccField.value, this.bccField.value,
-			this.subjectField.value, this.bodyField.value, this.attachments.map(a => a.blobId)]);
+			this.subjectField.value, this.bodyField.value, this.attachments.map(a => a.blobId), this.autoLinks()]);
 	}
 
 	/**
