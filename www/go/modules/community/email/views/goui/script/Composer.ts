@@ -25,7 +25,7 @@ import {
 import {client, jmapds, validateEmail} from "@intermesh/groupoffice-core";
 import {EmailAccount, EmailAddress, emailAccountDS, emailDS, formatAddress, Identity, identityDS, Mailbox, mailboxDS} from "./Index.js";
 import {Draft, DraftAttachment, draftProperties, sentCopyMailbox, submissionArguments} from "./compose.js";
-import {sanitizeHtml} from "./MessageHtml.js";
+import {editableHtml} from "./MessageHtml.js";
 
 /**
  * "Use account": the permission level to send with the identities of an account
@@ -115,12 +115,19 @@ function addressField(label: string, hidden = false): AddressField {
 	field.chipRenderer = (chip: Component, value: EmailAddress) => {
 		chip.text = formatAddress(value);
 	};
-	field.pickerRecordToValue = (_field: any, record: any) => ({name: record.name, email: record.email});
-	field.valueToKey = (value: EmailAddress) => value.email.toLowerCase();
+	field.pickerRecordToValue = (_field: any, record: any) => ({name: record.name, email: record.email ?? ""});
+	// it's also called for the records in the list, which may have no address, like a user without one
+	field.valueToKey = (value: EmailAddress) => (value.email ?? "").toLowerCase();
 	field.textInputToValue = async (text: string) => {
 		text = text.trim();
 		return validateEmail(text) ? {name: null, email: text} : false;
 	};
+	// a user or contact without an e-mail address can't be a recipient
+	field.on("change", () => {
+		if (field.addresses().some(a => !a.email)) {
+			field.value = field.addresses().filter(a => a.email);
+		}
+	});
 	field.on("autocomplete", async ({input}) => {
 		store.setFilter("text", input ? {text: input} : undefined);
 		await store.load();
@@ -301,8 +308,8 @@ export class Composer extends Window {
 	private signatureHtml(): string {
 		const identity = this.identity();
 		if (identity.htmlSignature) {
-			// the signature is HTML that someone typed, so it's sanitized like a message
-			return "<br>" + sanitizeHtml(identity.htmlSignature).html;
+			// the signature is HTML that someone typed, so it's sanitized like a draft, with its logo from a URL
+			return "<br>" + editableHtml(identity.htmlSignature, true);
 		}
 		return identity.textSignature ? "<br>" + identity.textSignature.htmlEncode().replace(/\n/g, "<br>") : "";
 	}
@@ -485,7 +492,9 @@ export class Composer extends Window {
 			void Window.error(t("The account has no mailbox for drafts or sent messages."));
 			return;
 		}
-		const copy = sentCopyMailbox(account, sent?.id, this.options.original?.mailboxId);
+		// like the old e-mail module, ignoreSentFolder keeps a reply with the message it answers, not a forward
+		const original = this.options.original;
+		const copy = sentCopyMailbox(account, sent?.id, original?.keyword === "$answered" ? original.mailboxId : undefined);
 
 		this.mask();
 		try {

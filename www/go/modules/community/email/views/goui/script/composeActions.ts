@@ -70,7 +70,12 @@ async function showImages(html: string, parts: EmailBodyPart[]): Promise<{html: 
 	template.innerHTML = html;
 	const used = new Set<string>();
 	for (const img of Array.from(template.content.querySelectorAll("img"))) {
-		const cid = (img.getAttribute("src") ?? "").replace(/^cid:/i, "");
+		const src = img.getAttribute("src") ?? "";
+		if (!/^cid:/i.test(src)) {
+			// an image from another server, which editableHtml() keeps only in a draft of the user
+			continue;
+		}
+		const cid = src.substring(4);
 		const part = parts.find(p => p.cid === cid) ?? parts.find(p => p.partId === cid);
 		if (!part || !part.type.startsWith("image/")) {
 			img.remove();

@@ -30,6 +30,17 @@ describe("MessageHtml", () => {
 			expect(html).to.contain('<a href="https://example.com/"');
 		});
 
+		it("Removes data attributes, which the composer uses itself", () => {
+			// eg. the signature of a message from another GroupOffice, or an image that claims a blob
+			const html = editableHtml('<div data-signature="1">Sig</div><img src="cid:a@x" data-blob-id="other" data-cid="b@x">');
+			expect(html).to.equal('<div>Sig</div><img src="cid:a@x">');
+		});
+
+		it("Keeps what loads from another server in a draft of the user", () => {
+			const html = editableHtml('<img src="https://example.com/logo.png" data-x="1"><p style="background:url(https://example.com/bg.png)">x</p>', true);
+			expect(html).to.equal('<img src="https://example.com/logo.png"><p style="background:url(https://example.com/bg.png)">x</p>');
+		});
+
 		it("Keeps the images of the message", () => {
 			expect(editableHtml('<img src="cid:logo@x" alt="Logo">')).to.equal('<img src="cid:logo@x" alt="Logo">');
 		});
