@@ -1,3 +1,5 @@
+- Calendar: The split view scrolls when there are many calendars. Every calendar shows up to 5 events per day and "+ x more" for the rest
+- Calendar: When composing a view, the calendars are sorted by name, a click on a row no longer deselects the other calendars and a checkbox selects all calendars. The split view also shows the calendars sorted by name
 - Projects: When invoicing hours, the invoice line and the attached time registration PDF are in the language of the customer set in the address book
 - E-mail: A timeout or failure connecting to the IMAP server shows a clear message with the server and port instead of a PHP error, and a server that doesn't respond fails after 10 seconds instead of 70
 - WOPI: When two users edited a document together in Collabora Online, it could turn read-only with "Readonly session" and stay locked after it was closed #38382
@@ -5,6 +7,9 @@
 - Mail domains: Deleting several mailboxes or aliases with the delete button of the selection toolbar failed
 - Core: Selecting a protocol is now mandatory when creating an app password. Without a protocol the app password could not be used #37713
 - Automation: Fix foreign key
+- OnlyOffice: Security: a file name with a quote ran a script in the editor page of everyone who opened the file. Any user who may add files to a shared folder could choose such a name.
+- Leavedays: Security: users could see the leave days and year summary of any employee, and a user who only manages their own leave could delete the leave days of any employee.
+- Multi instance: "Login as administrator" showed the login screen of the instance without a message when its primary administrator (user ID 1) was disabled. It now tells you so.
 
 14-12-2026: 26.0.68
 - Email: Viewer and composer use a sandboxed iframe so future XSS vulnerabilities can't use any scripts.
