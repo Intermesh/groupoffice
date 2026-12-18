@@ -36,11 +36,11 @@ class WritablePropertiesTest extends TestCase
 
 	public function testFilesOnlyForEntityWithFilesFolder(): void
 	{
-		$this->assertNotContains('tmpFiles', A::getWritableProperties());
 		$this->assertNotContains('attachments', A::getWritableProperties());
-
-		$this->assertContains('tmpFiles', Note::getWritableProperties());
 		$this->assertContains('attachments', Note::getWritableProperties());
+
+		// temporary files of the user were replaced by blobs in "attachments"
+		$this->assertNotContains('tmpFiles', Note::getWritableProperties());
 	}
 
 	/**
@@ -50,7 +50,6 @@ class WritablePropertiesTest extends TestCase
 	{
 		foreach ([EmailTemplate::class, Comment::class] as $cls) {
 			$this->assertContains('attachments', $cls::getWritableProperties(), $cls);
-			$this->assertNotContains('tmpFiles', $cls::getWritableProperties(), $cls);
 		}
 	}
 

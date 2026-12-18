@@ -157,8 +157,6 @@ abstract class Entity  extends OrmEntity {
 			$this->checkFilesFolder();
 		}
 
-		$this->saveTmpFiles();
-
 		return true;
 	}
 
@@ -181,8 +179,6 @@ abstract class Entity  extends OrmEntity {
 		return true;
 	}
 
-	private $tmpFiles;
-
 	/**
 	 * Logs change for this entity
 	 *
@@ -196,53 +192,18 @@ abstract class Entity  extends OrmEntity {
 	}
 
 	/**
-	 * Set files to be saved into the files folder after save
-	 *
-	 * eg.
-	 *
-	 * [
-	 *  ['name'=>'foo.txt', 'tmpFile' => 'relative/path/to/foo.txt']
-	 * ]
-	 * @param array $files
-	 */
-	public function setTmpFiles(array $files) {
-		$this->tmpFiles = $files;
-	}
-
-	/**
-	 * Adds "tmpFiles" and "attachments" for an entity without a files folder: they only add files to that folder. An
+	 * Adds "attachments" for an entity without a files folder: they only add files to that folder. An
 	 * entity with attachments of its own, like an e-mail template, keeps them.
 	 */
 	public static function atypicalApiProperties(): array
 	{
 		$props = parent::atypicalApiProperties();
 		if (!property_exists(static::class, 'filesFolderId')) {
-			$props[] = 'tmpFiles';
 			if ((new \ReflectionProperty(static::class, 'attachments'))->getDeclaringClass()->getName() === \go\core\orm\Entity::class) {
 				$props[] = 'attachments';
 			}
 		}
 		return $props;
-	}
-
-	/**
-	 * @throws Exception
-	 */
-	private function saveTmpFiles() {
-		if(empty($this->tmpFiles)) {
-			return;
-		}
-
-		$folder = Folder::model()->findForEntity($this);
-		while ($f = array_shift($this->tmpFiles)) {
-			if (!empty($f['tmpFile'])) {
-				$file = go()->getTmpFolder()->getFolder(go()->getAuthState()->getUserId())->getFile($f['tmpFile']);
-				$dest = go()->getDataFolder()->getFile($folder->path . '/' . $f['name']);
-				$dest->appendNumberToNameIfExists();
-				$file->move($dest);
-				$folder->addFile($dest->getName());
-			}
-		}
 	}
 
 	/**
