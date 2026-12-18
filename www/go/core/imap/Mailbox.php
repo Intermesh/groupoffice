@@ -81,6 +81,12 @@ class Mailbox extends Model {
 	private const MIME_DECODE_ATTRIBUTES = ['subject'];
 
 	/**
+	 * The message properties that {@see applyHeaders()} takes from header fields
+	 */
+	private const HEADER_PROPERTIES = ['subject', 'from', 'date', 'to', 'cc', 'bcc', 'replyTo', 'messageId', 'references',
+		'inReplyTo', 'xForwardedMessageId', 'contentType', 'xPriority', 'dispositionNotificationTo'];
+
+	/**
 	 * The sort keys of RFC 5256 that {@see getMessages()} accepts
 	 */
 	/**
@@ -775,13 +781,35 @@ class Mailbox extends Model {
 					break;
 
 				case str_starts_with($name, 'BODY[HEADER'):
-					$attr = array_merge($attr, $this->parseHeaders((string) $value));
+					$attr = array_merge($attr, self::parseHeaders((string) $value));
 					break;
 			}
 		}
 
 		$message = new Message($this, $items['UID']);
+		self::setMessageProperties($message, $attr);
 
+		return $message;
+	}
+
+	/**
+	 * Set the properties of a message from the header fields of its source, as from a FETCH response
+	 *
+	 * For a message that isn't on an IMAP server, like a linked copy of one.
+	 *
+	 * @param string $headers The header block, eg. "From: info@example.com\r\nSubject: Test"
+	 */
+	public static function applyHeaders(Message $message, string $headers): void {
+		// only the fields of a message, not the other properties of the object, like a "Uid" or "Flags" header
+		self::setMessageProperties($message, array_intersect_key(self::parseHeaders($headers), array_flip(self::HEADER_PROPERTIES)));
+	}
+
+	/**
+	 * Set message properties from the attributes of a FETCH response or of header fields
+	 *
+	 * @param array<string, mixed> $attr eg. ['subject' => 'Test', 'to' => 'info@example.com']
+	 */
+	private static function setMessageProperties(Message $message, array $attr): void {
 		foreach ($attr as $prop => $value) {
 			if (in_array($prop, self::MIME_DECODE_ATTRIBUTES)) {
 				$value = Util::mimeHeaderDecode($value);
@@ -803,8 +831,6 @@ class Mailbox extends Model {
 			//can happen due to parse error
 			$message->date = $message->internaldate;
 		}
-
-		return $message;
 	}
 
 	/**
@@ -871,7 +897,7 @@ class Mailbox extends Model {
 	/**
 	 * Parse header fields into an array with the lower camel cased names as keys
 	 */
-	private function parseHeaders(string $headers): array {
+	private static function parseHeaders(string $headers): array {
 
 		$attr = [];
 
@@ -1279,7 +1305,7 @@ class Mailbox extends Model {
 		$headers = [];
 		foreach ($items as $name => $value) {
 			if (str_starts_with($name, 'BODY[HEADER') && is_string($value)) {
-				$headers = $this->parseHeaders($value);
+				$headers = self::parseHeaders($value);
 			}
 		}
 
