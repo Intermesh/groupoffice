@@ -286,7 +286,12 @@ export interface ComposerConfig {
 	account_id?: number | string,
 	/** The item that the message is written from, like a contact, which it's linked to */
 	entity?: string,
-	entityId?: EntityID | number
+	entityId?: EntityID | number,
+	/**
+	 * What the "loadUrl" of the config gave: go.showComposer() loads it from the module of the old framework, see
+	 * {@see legacyMessage()}
+	 */
+	loaded?: LegacyMessage
 }
 
 /**
@@ -381,5 +386,83 @@ export function composerStart(cfg: ComposerConfig): ComposerStart {
 		start.autoLinks = [{entity: cfg.entity, entityId: String(cfg.entityId)}];
 	}
 	return start;
+}
+
+/**
+ * An attachment in what a module of the old framework gives the old composer
+ */
+export interface LegacyAttachment {
+	name?: string,
+	mime?: string,
+	/** A temporary file, relative to the temporary folder */
+	tmp_file?: string | false | null,
+	blobId?: string | null,
+	content_id?: string | null,
+	/** Where an inline image is in htmlbody */
+	url?: string
+}
+
+/**
+ * The message that a module of the old framework gives the old composer, from its "loadUrl"
+ */
+export interface LegacyMessage {
+	to?: string,
+	cc?: string,
+	bcc?: string,
+	subject?: string,
+	htmlbody?: string,
+	attachments?: LegacyAttachment[],
+	inlineAttachments?: LegacyAttachment[]
+}
+
+/**
+ * A file of a {@see LegacyMessage}, a blob or a temporary file that Email/blobsFromTempFiles makes a blob
+ */
+export interface LegacyFile {
+	name: string,
+	type: string,
+	blobId?: string,
+	tmpFile?: string,
+	/** The Content-ID of an inline image, as it is in the HTML */
+	cid?: string
+}
+
+/**
+ * The recipients, subject, HTML and files of a {@see LegacyMessage}
+ *
+ * The old framework put the URLs of its inline images in the HTML; they get their cid: again, for the composer to show
+ * them like the images of a quoted message. The HTML isn't sanitised here.
+ */
+export function legacyMessage(data: LegacyMessage): {to: EmailAddress[], cc: EmailAddress[], bcc: EmailAddress[], subject: string, html: string, files: LegacyFile[]} {
+	let html = typeof data.htmlbody === "string" ? data.htmlbody : "";
+	const files: LegacyFile[] = [];
+	const add = (a: LegacyAttachment, cid?: string) => {
+		const name = typeof a.name === "string" && a.name ? a.name : "attachment";
+		const type = typeof a.mime === "string" && a.mime ? a.mime : "application/octet-stream";
+		if (typeof a.blobId === "string" && a.blobId) {
+			files.push({name, type, blobId: a.blobId, cid});
+		} else if (typeof a.tmp_file === "string" && a.tmp_file) {
+			files.push({name, type, tmpFile: a.tmp_file, cid});
+		}
+	};
+	for (const a of data.attachments ?? []) {
+		add(a);
+	}
+	for (const a of data.inlineAttachments ?? []) {
+		if (typeof a.content_id !== "string" || !a.content_id || typeof a.url !== "string" || !a.url) {
+			add(a);
+			continue;
+		}
+		html = html.split(a.url).join("cid:" + a.content_id);
+		add(a, a.content_id);
+	}
+	return {
+		to: parseAddressList(data.to),
+		cc: parseAddressList(data.cc),
+		bcc: parseAddressList(data.bcc),
+		subject: typeof data.subject === "string" ? data.subject : "",
+		html,
+		files
+	};
 }
 

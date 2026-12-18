@@ -61,4 +61,5 @@ return [
 	'The Mail module' => 'The Mail module',
 	'The mail program of your computer' => 'The mail program of your computer',
 	'The E-mail module' => 'The E-mail module',
+	'These attachments couldn\'t be added:' => 'These attachments couldn\'t be added:',
 ];

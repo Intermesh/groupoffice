@@ -5,6 +5,7 @@ import {
 	FORWARDED_MESSAGE_ID,
 	embedImages,
 	forwardSubject,
+	legacyMessage,
 	parseAddressList,
 	replyRecipients,
 	replySubject,
@@ -232,4 +233,35 @@ describe("compose", () => {
 			expect(composerStart({to: "a@example.com"})).to.deep.equal({to: [{name: null, email: "a@example.com"}], cc: [], bcc: [], subject: ""});
 		});
 	});
+
+	describe("legacyMessage", () => {
+		it("Takes the recipients, subject and files of what an old module gives", () => {
+			const m = legacyMessage({
+				to: '"Doe, John" <john@example.com>', cc: "", subject: "Invoice 12", htmlbody: "<p>Hello</p>",
+				attachments: [
+					{name: "Invoice 12.pdf", mime: "application/pdf", tmp_file: "5/Invoice 12.pdf", blobId: null},
+					{name: "logo.png", mime: "image/png", tmp_file: false, blobId: "b1"},
+					{name: "nothing", tmp_file: false, blobId: null}
+				]
+			});
+			expect(m.to).to.deep.equal([{name: "Doe, John", email: "john@example.com"}]);
+			expect(m.cc).to.deep.equal([]);
+			expect(m.subject).to.equal("Invoice 12");
+			expect(m.files).to.deep.equal([
+				{name: "Invoice 12.pdf", type: "application/pdf", tmpFile: "5/Invoice 12.pdf", cid: undefined},
+				{name: "logo.png", type: "image/png", blobId: "b1", cid: undefined}
+			]);
+		});
+
+		it("Gives inline images their cid: again", () => {
+			const url = "legacy.php?r=email/message/attachment&amp;tmp_file=5%2Flogo.png&amp;token=abc";
+			const m = legacyMessage({
+				htmlbody: '<p><img src="' + url + '"> and <img src="' + url + '"></p>',
+				inlineAttachments: [{name: "logo.png", mime: "image/png", tmp_file: "5/logo.png", content_id: "logo@x", url}]
+			});
+			expect(m.html).to.equal('<p><img src="cid:logo@x"> and <img src="cid:logo@x"></p>');
+			expect(m.files).to.deep.equal([{name: "logo.png", type: "image/png", tmpFile: "5/logo.png", cid: "logo@x"}]);
+		});
+	});
 });
+

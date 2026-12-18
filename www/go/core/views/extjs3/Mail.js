@@ -3,8 +3,8 @@
  * or "desktop" for the mail program of the computer, as the user chose in the setting mailSettings.mailClient of the
  * e-mail module. When the chosen module isn't available to the user, another one writes it.
  *
- * @param {Object} [cfg] The configuration of go.showComposer(): the new module can't write one with loadUrl or blobs
- *   yet, so the old one does, or else the desktop program
+ * @param {Object} [cfg] The configuration of go.showComposer(): the new module can't write one with blobs yet, so the
+ *   old one does, or else the desktop program
  * @return {string}
  */
 go.mailClient = function(cfg) {
@@ -14,11 +14,11 @@ go.mailClient = function(cfg) {
 			? go.User.mailSettings.mailClient
 			: (go.User.emailSettings && go.User.emailSettings.use_desktop_composer ? "desktop" : "legacy");
 
-	if(client === "email" && (!email || (cfg && (cfg.loadUrl || cfg.blobs)))) {
+	if(client === "email" && (!email || (cfg && cfg.blobs))) {
 		client = "legacy";
 	}
 	if(client === "legacy" && !legacy) {
-		client = email && !(cfg && (cfg.loadUrl || cfg.blobs)) ? "email" : "desktop";
+		client = email && !(cfg && cfg.blobs) ? "email" : "desktop";
 	}
 	return client;
 };
@@ -38,7 +38,18 @@ go.showComposer = function(cfg) {
 	var client = go.mailClient(cfg);
 
 	if(client === "email") {
-		go.composeMail(cfg);
+		if(cfg.loadUrl) {
+			// the module makes the message as it did for the old composer, which the new one takes over
+			go.loadComposerMessage(cfg, 'html', function(data) {
+				var c = Ext.apply({}, cfg);
+				delete c.loadUrl;
+				delete c.loadParams;
+				c.loaded = data;
+				go.composeMail(c);
+			});
+		} else {
+			go.composeMail(cfg);
+		}
 		return;
 	}
 
@@ -56,25 +67,13 @@ go.showComposer = function(cfg) {
 	// when the email module is not installed of we want to use the desktop composer.
 	// dissect the cfg passed to email composer
 	if(cfg.loadUrl) {
-		Ext.apply(cfg.loadParams, {
-			content_type: 'plain',
-			template_id: 0
+		go.loadComposerMessage(cfg, 'plain', function(data) {
+			go.util.mailto({
+				to: data.to,
+				body: data.plainbody,
+				subject: data.subject
+			});
 		});
-		GO.request({
-			url: cfg.loadUrl,
-			params: cfg.loadParams,
-			failure:function(response, options) {
-				GO.errorDialog.show(response.result.feedback)
-			},
-			success: function(response, options, result) {
-				//console.log(response, options, result);
-				go.util.mailto({
-					to: result.data.to,
-					body: result.data.plainbody,
-					subject: result.data.subject
-				});
-			}
-		})
 	} else if(cfg.to || (cfg.values && cfg.values.to)) {
 		go.util.mailto({
 			to: cfg.to || cfg.values.to,
@@ -86,3 +85,35 @@ go.showComposer = function(cfg) {
 		alert('incorrect showComposer config');
 	}
 }
+
+/**
+ * Load the message that a module makes for the composer from the "loadUrl" of a go.showComposer() config, as the old
+ * composer did, but without its default template
+ *
+ * @param {Object} cfg With loadUrl and loadParams
+ * @param {string} contentType "html" or "plain"
+ * @param {function(Object)} fn Called with the message: to, cc, bcc and subject, htmlbody or plainbody, attachments
+ */
+go.loadComposerMessage = function(cfg, contentType, fn) {
+	var params = Ext.apply({}, cfg.loadParams, {
+		content_type: contentType,
+		template_id: 0
+	});
+	if(cfg.account_id) {
+		params.account_id = cfg.account_id;
+	}
+	if(cfg.values && cfg.values.body !== undefined) {
+		params.body = cfg.values.body;
+	}
+	if(cfg.values && cfg.values.subject !== undefined) {
+		params.subject = cfg.values.subject;
+	}
+	GO.request({
+		url: cfg.loadUrl,
+		params: params,
+		// without "fail", GO.request() shows the error of the server
+		success: function(response, options, result) {
+			fn(result.data);
+		}
+	});
+};

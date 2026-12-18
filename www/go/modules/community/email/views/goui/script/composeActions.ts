@@ -1,8 +1,8 @@
-import {EntityID, Format, t} from "@intermesh/goui";
+import {EntityID, Format, t, Window} from "@intermesh/goui";
 import {client} from "@intermesh/groupoffice-core";
 import {Email, emailDS, formatAddress, identityDS, mailboxDS} from "./Index.js";
 import {Composer, ComposeOptions} from "./Composer.js";
-import {AutoLink, ComposerConfig, composerStart, DraftAttachment, FORWARDED_MESSAGE_ID, forwardSubject, replyRecipients, replySubject, threadHeaders} from "./compose.js";
+import {AutoLink, ComposerConfig, composerStart, DraftAttachment, LegacyFile, legacyMessage, FORWARDED_MESSAGE_ID, forwardSubject, replyRecipients, replySubject, threadHeaders} from "./compose.js";
 import {editableHtml, escapeHtml, textToEditableHtml} from "./MessageHtml.js";
 
 /**
@@ -117,8 +117,57 @@ export function composeNew(options: ComposeOptions = {}) {
 /**
  * Write an e-mail that another module starts with go.showComposer(), when the user chose this module for it
  */
-export function composeFromConfig(cfg: ComposerConfig) {
-	composeNew(composerStart(cfg));
+export async function composeFromConfig(cfg: ComposerConfig) {
+	const start = composerStart(cfg);
+	if (!cfg.loaded) {
+		composeNew(start);
+		return;
+	}
+
+	// what the module of the old framework gave, from the "loadUrl" of the config
+	const message = legacyMessage(cfg.loaded);
+	const {parts, missing} = await legacyFiles(message.files);
+	const {html, used} = await showImages(editableHtml(message.html), parts);
+	composeNew({
+		...start,
+		to: message.to.length ? message.to : start.to,
+		cc: message.cc.length ? message.cc : start.cc,
+		bcc: message.bcc.length ? message.bcc : start.bcc,
+		subject: message.subject || start.subject,
+		html: html ? "<div>" + html + "</div>" : start.html,
+		attachments: parts.filter(p => !used.has(p.blobId)).map(p => ({blobId: p.blobId, type: p.type, name: p.name, size: p.size, disposition: "attachment"}))
+	});
+	if (missing.length) {
+		void Window.error(t("These attachments couldn't be added:") + " " + missing.map(escapeHtml).join(", "));
+	}
+}
+
+/**
+ * The files of a message of the old framework as blobs: its temporary files become blobs, see Email/blobsFromTempFiles
+ *
+ * @return The blobs, and the names of the files that are gone, like after the temporary folder was cleaned up
+ */
+async function legacyFiles(files: LegacyFile[]): Promise<{parts: EmailBodyPart[], missing: string[]}> {
+	const part = (f: LegacyFile, blobId: string, type: string, size: number): EmailBodyPart =>
+		({partId: blobId, blobId, size, name: f.name, type, cid: f.cid ?? null, disposition: f.cid ? "inline" : "attachment"});
+	const parts: EmailBodyPart[] = [];
+	const missing: string[] = [];
+	const temporary = files.filter(f => f.tmpFile);
+	const result = temporary.length
+		? await client.jmap("Email/blobsFromTempFiles", {files: temporary.map(f => ({tmpFile: f.tmpFile, name: f.name}))})
+		: {created: null};
+	temporary.forEach((f, i) => {
+		const blob = result.created?.[i];
+		if (blob) {
+			parts.push(part(f, blob.blobId, blob.type || f.type, blob.size));
+		} else {
+			missing.push(f.name);
+		}
+	});
+	for (const f of files.filter(f => f.blobId)) {
+		parts.push(part(f, f.blobId!, f.type, 0));
+	}
+	return {parts, missing};
 }
 
 export async function composeReply(email: Email, all: boolean) {
