@@ -67,8 +67,8 @@ class LinkedEmailLinkTest extends TestCase
 		self::setUpUsers();
 		try {
 			self::installModuleTables(null, 'savemailas', go()->getEnvironment()->getInstallPath() . '/promodules/savemailas/install/install.sql');
-			// the writer has no access to the module
-			foreach (['reader', 'stranger'] as $role) {
+			// the writer has no access to the module, the delegate has but may not read the contact
+			foreach (['reader', 'stranger', 'delegate'] as $role) {
 				self::grantModuleRights('legacy', 'savemailas', self::$users[$role], ['mayRead']);
 			}
 
@@ -95,7 +95,7 @@ class LinkedEmailLinkTest extends TestCase
 			}
 		}
 		if (isset(self::$users)) {
-			foreach (['reader', 'stranger'] as $role) {
+			foreach (['reader', 'stranger', 'delegate'] as $role) {
 				if (isset(self::$users[$role]) && go()->getModule(null, 'savemailas')) {
 					self::revokeModuleRights('legacy', 'savemailas', self::$users[$role]);
 				}
@@ -106,12 +106,15 @@ class LinkedEmailLinkTest extends TestCase
 	}
 
 	/**
-	 * Act as a user, also in the legacy code: \GO::user() keeps the user it got first from the auth state
+	 * Act as a user, also in the legacy code: \GO::user() keeps the user it got first from the auth state, and the
+	 * legacy model cache the permissions of the user who loaded a model
 	 */
 	private function actAs(string $role): void
 	{
 		$this->actAsUser($role);
 		\GO::session()->setCurrentUser(go()->getAuthState()->getUserId());
+		// a cached model keeps the permission level of the user who loaded it
+		\GO::modelCache()->remove(LinkedEmail::class);
 	}
 
 	private static function book(array $acl): AddressBook
@@ -229,6 +232,51 @@ class LinkedEmailLinkTest extends TestCase
 		$this->assertSame([$this->emailId => [$linkedEmailId]], $this->link([['entity' => 'Contact', 'entityId' => self::$contact->id]])['linked']);
 		$this->assertReplayComplete();
 		$this->assertCount(1, LinkedEmail::model()->findByAttribute('uid', 'linked@example.com')->fetchAll());
+	}
+
+	/**
+	 * A linked e-mail as a blob, which the e-mail module shows with Email/parse
+	 */
+	public function testReaderGetsTheBlobOfALinkedEmail(): void
+	{
+		$this->serve();
+		$this->actAs('reader');
+		$linkedEmailId = $this->link([['entity' => 'Contact', 'entityId' => self::$contact->id]])['linked'][$this->emailId][0];
+		$this->assertReplayComplete();
+
+		$result = (new LinkedEmailController())->blob(['ids' => [$linkedEmailId]]);
+		$this->assertSame([], $result['notFound']);
+		$blobId = $result['blobIds'][(string) $linkedEmailId];
+		$this->assertSame(sha1(self::SOURCE), $blobId);
+
+		$parsed = (new \go\modules\community\email\controller\Email())->parse(['blobIds' => [$blobId]])->getArrayCopy();
+		$this->assertSame('Order', $parsed['parsed'][$blobId]['subject']);
+		$this->assertSame(['linked@example.com'], $parsed['parsed'][$blobId]['messageId']);
+	}
+
+	/**
+	 * Someone who may not read the item the e-mail is linked to gets no blob, nor does a path outside the file storage
+	 */
+	public function testOnlyReadableLinkedEmailsAsBlob(): void
+	{
+		$this->serve();
+		$this->actAs('reader');
+		$linkedEmailId = $this->link([['entity' => 'Contact', 'entityId' => self::$contact->id]])['linked'][$this->emailId][0];
+		$this->assertReplayComplete();
+
+		$this->actAs('delegate');
+		$this->assertSame([(string) $linkedEmailId], (new LinkedEmailController())->blob(['ids' => [$linkedEmailId]])['notFound']);
+
+		$this->actAs('admin');
+		$path = go()->getDbConnection()->selectSingleValue('path')->from('em_links')->where('id', '=', $linkedEmailId)->single();
+		go()->getDbConnection()->update('em_links', ['path' => '../../../../etc/hostname'], ['id' => $linkedEmailId])->execute();
+		try {
+			$this->actAs('reader');
+			$this->assertSame([(string) $linkedEmailId], (new LinkedEmailController())->blob(['ids' => [$linkedEmailId]])['notFound']);
+		} finally {
+			// tearDown() deletes the file of the path
+			go()->getDbConnection()->update('em_links', ['path' => $path], ['id' => $linkedEmailId])->execute();
+		}
 	}
 
 	/**
