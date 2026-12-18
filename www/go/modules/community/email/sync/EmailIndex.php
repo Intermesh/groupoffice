@@ -40,6 +40,10 @@ final class EmailIndex
 	const MESSAGE_ID = 0;
 	const IN_REPLY_TO = 1;
 	const REFERENCES = 2;
+	/**
+	 * X-Forwarded-Message-Id: the message that a forward, or a draft of one, forwards
+	 */
+	const FORWARDED_MESSAGE_ID = 3;
 
 	/**
 	 * IMAP system flags by JMAP keyword (RFC 8621 section 4.1.1). \Recent and \Deleted have none.
@@ -359,6 +363,7 @@ final class EmailIndex
 			self::MESSAGE_ID => isset($message->messageId) ? [$message->messageId] : [],
 			self::IN_REPLY_TO => isset($message->inReplyTo) ? [$message->inReplyTo] : [],
 			self::REFERENCES => $message->references,
+			self::FORWARDED_MESSAGE_ID => isset($message->xForwardedMessageId) ? [$message->xForwardedMessageId] : [],
 		];
 
 		$rows = [];

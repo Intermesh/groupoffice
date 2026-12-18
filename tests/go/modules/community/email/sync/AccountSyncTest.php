@@ -33,7 +33,7 @@ class AccountSyncTest extends TestCase
 
 	const GMAIL_CAPABILITIES = 'IMAP4rev1 ENABLE CONDSTORE ESEARCH LIST-EXTENDED SPECIAL-USE UIDPLUS X-GM-EXT-1';
 
-	const HEADER_FIELDS = 'BODY.PEEK[HEADER.FIELDS (SUBJECT FROM DATE TO CC BCC REPLY-TO MESSAGE-ID REFERENCES IN-REPLY-TO)]';
+	const HEADER_FIELDS = 'BODY.PEEK[HEADER.FIELDS (SUBJECT FROM DATE TO CC BCC REPLY-TO MESSAGE-ID REFERENCES IN-REPLY-TO X-FORWARDED-MESSAGE-ID)]';
 
 	const FETCH = 'FLAGS INTERNALDATE RFC822.SIZE BODYSTRUCTURE MODSEQ ' . self::HEADER_FIELDS;
 
@@ -140,7 +140,7 @@ class AccountSyncTest extends TestCase
 		$headers = str_replace("\n", "\r\n", trim($headers)) . "\r\n\r\n";
 		return "* $seq FETCH (UID $uid FLAGS ($flags) INTERNALDATE \"01-Dec-2026 10:0$seq:00 +0000\" RFC822.SIZE 100 " .
 			"BODYSTRUCTURE (\"TEXT\" \"PLAIN\" (\"CHARSET\" \"utf-8\") NIL NIL \"7BIT\" 10 1 NIL NIL NIL NIL) MODSEQ ($modSeq) $ids" .
-			"BODY[HEADER.FIELDS (SUBJECT FROM DATE TO CC BCC REPLY-TO MESSAGE-ID REFERENCES IN-REPLY-TO)] {" . strlen($headers) . "}\r\n" .
+			"BODY[HEADER.FIELDS (SUBJECT FROM DATE TO CC BCC REPLY-TO MESSAGE-ID REFERENCES IN-REPLY-TO X-FORWARDED-MESSAGE-ID)] {" . strlen($headers) . "}\r\n" .
 			$headers . ")\r\n";
 	}
 
@@ -162,7 +162,7 @@ class AccountSyncTest extends TestCase
 				$this->command('SELECT "INBOX"', "* 2 EXISTS\r\n* OK [UIDVALIDITY 100] Ok\r\n* OK [UIDNEXT 3] Ok\r\n* OK [HIGHESTMODSEQ 10] Ok\r\n", 'OK [READ-WRITE] Select completed'),
 				$this->command('UID SEARCH ALL', "* SEARCH 1 2\r\n"),
 			);
-			$second = self::fetch(2, 2, '', 10, "Subject: Re: Hello\nFrom: Bob <bob@example.com>\nMessage-ID: <m2@x>\nIn-Reply-To: <m1@x>");
+			$second = self::fetch(2, 2, '', 10, "Subject: Re: Hello\nFrom: Bob <bob@example.com>\nMessage-ID: <m2@x>\nIn-Reply-To: <m1@x>\nX-Forwarded-Message-Id: <f1@x>");
 			$first = self::fetch(1, 1, '\\Seen', 9, "Subject: Hello\nFrom: Alice <alice@example.com>\nTo: owner@example.com\nMessage-ID: <m1@x>");
 			if ($batchSize === 1) {
 				// newest first, and the time is up after the first batch
@@ -220,6 +220,10 @@ class AccountSyncTest extends TestCase
 		$this->assertSame(['Hello', 'Re: Hello'], array_column($emails, 'subject'));
 		$this->assertSame(['$seen', ''], array_column($emails, 'keywords'));
 		$this->assertSame($emails[1]['threadId'], $emails[2]['threadId'], 'the reply is in the thread');
+		$forwarded = (new Query())->selectSingleValue('mi.messageId')->from('email_message_id', 'mi')
+			->join('email_email', 'e', 'e.id = mi.emailId')
+			->where(['e.emailAccountId' => $this->account->id, 'mi.type' => EmailIndex::FORWARDED_MESSAGE_ID])->all();
+		$this->assertSame(['f1@x'], $forwarded);
 
 		$state = AccountSync::findState((int) $this->account->id);
 		$this->assertSame(AccountSync::STATUS_OK, $state['status']);

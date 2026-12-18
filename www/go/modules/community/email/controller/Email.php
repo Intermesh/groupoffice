@@ -109,8 +109,30 @@ class Email extends EntityController
 	{
 		$properties = $params['properties'] ?? null;
 		$bodyProperties = is_array($properties) ? array_values(array_intersect(EmailBodyReader::BODY_PROPERTIES, $properties)) : [];
-		if (empty($bodyProperties)) {
+		// header:{name}:asMessageIds of the headers in the index
+		$headerTypes = [];
+		foreach (is_array($properties) ? $properties : [] as $property) {
+			$type = is_string($property) ? model\Email::idHeaderType($property) : null;
+			if (isset($type)) {
+				$headerTypes[$property] = $type;
+			}
+		}
+		if (empty($bodyProperties) && empty($headerTypes)) {
 			return $this->defaultGet($params);
+		}
+
+		if (empty($bodyProperties)) {
+			$params['properties'] = array_values(array_diff($properties, array_keys($headerTypes))) ?: ['id'];
+			$result = $this->defaultGet($params);
+			$list = $result['list'];
+			foreach ($list as &$item) {
+				$email = model\Email::findById($item['id']);
+				foreach ($headerTypes as $property => $type) {
+					$item[$property] = $email?->messageIds($type);
+				}
+			}
+			$result['list'] = $list;
+			return $result;
 		}
 
 		if (!isset($params['ids']) || !is_array($params['ids']) || count($params['ids']) > self::MAX_BODIES) {
@@ -121,7 +143,7 @@ class Email extends EntityController
 		}
 
 		// without other properties defaultGet() would return all of them
-		$params['properties'] = array_values(array_diff($properties, EmailBodyReader::BODY_PROPERTIES)) ?: ['id'];
+		$params['properties'] = array_values(array_diff($properties, EmailBodyReader::BODY_PROPERTIES, array_keys($headerTypes))) ?: ['id'];
 		$result = $this->defaultGet($params);
 
 		// defaultGet() returned only what the user may read
@@ -131,6 +153,9 @@ class Email extends EntityController
 			$email = model\Email::findById($item['id']);
 			if ($email) {
 				$item = array_merge($item, $reader->read($email, $bodyProperties, $params));
+				foreach ($headerTypes as $property => $type) {
+					$item[$property] = $email->messageIds($type);
+				}
 			}
 		}
 		$reader->close();

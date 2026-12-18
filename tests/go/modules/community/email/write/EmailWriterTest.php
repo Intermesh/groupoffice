@@ -542,10 +542,10 @@ class EmailWriterTest extends TestCase
 		return array_merge(
 			[['C', "$tag APPEND \"INBOX\" ($flags) \"$date\" {" . strlen($source) . "}\r\n"], ['S', "+ Ready for literal data\r\n"],
 				['C', $source . "\r\n"], ['S', "$tag OK [APPENDUID 1 9] Append completed.\r\n"]],
-			$this->command('UID FETCH 9 (FLAGS INTERNALDATE RFC822.SIZE BODYSTRUCTURE BODY.PEEK[HEADER.FIELDS (SUBJECT FROM DATE TO CC BCC REPLY-TO MESSAGE-ID REFERENCES IN-REPLY-TO)])',
+			$this->command('UID FETCH 9 (FLAGS INTERNALDATE RFC822.SIZE BODYSTRUCTURE BODY.PEEK[HEADER.FIELDS (SUBJECT FROM DATE TO CC BCC REPLY-TO MESSAGE-ID REFERENCES IN-REPLY-TO X-FORWARDED-MESSAGE-ID)])',
 				"* 4 FETCH (UID 9 FLAGS ($flags) INTERNALDATE \"$date\" RFC822.SIZE " . strlen($source) .
 				" BODYSTRUCTURE (\"TEXT\" \"PLAIN\" (\"CHARSET\" \"utf-8\") NIL NIL \"7BIT\" 7 1 NIL NIL NIL NIL)" .
-				" BODY[HEADER.FIELDS (SUBJECT FROM DATE TO CC BCC REPLY-TO MESSAGE-ID REFERENCES IN-REPLY-TO)] {" . strlen($headers) . "}\r\n" . $headers . ")\r\n"),
+				" BODY[HEADER.FIELDS (SUBJECT FROM DATE TO CC BCC REPLY-TO MESSAGE-ID REFERENCES IN-REPLY-TO X-FORWARDED-MESSAGE-ID)] {" . strlen($headers) . "}\r\n" . $headers . ")\r\n"),
 		);
 	}
 

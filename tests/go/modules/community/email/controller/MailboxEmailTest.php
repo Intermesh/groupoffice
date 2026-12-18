@@ -63,7 +63,7 @@ class MailboxEmailTest extends TestCase
 			'subject' => 'Re: Kickoff', 'messageId' => 'reply@x', 'inReplyTo' => 'first@x', 'from' => new Address('bob@example.com', 'Bob'),
 		]));
 		$this->emails['other'] = (string) $index->addMessage($this->inboxId, self::message(3, '2026-12-03 10:00:00', [
-			'subject' => 'Quote', 'messageId' => 'other@x', 'flags' => ['\\Flagged'],
+			'subject' => 'Quote', 'messageId' => 'other@x', 'flags' => ['\\Flagged'], 'xForwardedMessageId' => 'first@x',
 		]));
 		// the first message is in the archive too
 		go()->getDbConnection()->insert('email_map', [
@@ -172,6 +172,7 @@ class MailboxEmailTest extends TestCase
 			'message id in brackets' => [['header' => ['message-id', '<reply@x>']], ['reply']],
 			'in reply to' => [['header' => ['In-Reply-To', 'first@x']], ['reply']],
 			'has header' => [['header' => ['In-Reply-To']], ['reply']],
+			'forwarded message' => [['header' => ['X-Forwarded-Message-Id', 'first@x']], ['other']],
 		];
 	}
 
@@ -182,6 +183,41 @@ class MailboxEmailTest extends TestCase
 		$filter['emailAccountId'] = $this->account->id;
 		$query = (new Email())->query(['filter' => $filter])->getArray();
 		$this->assertSame(array_map(fn($name) => $this->emails[$name], $expected), array_map('strval', $query['ids']));
+	}
+
+	/**
+	 * Email/get reads the message ID headers of RFC 8621 from the index, as header:{name}:asMessageIds
+	 */
+	public function testIdHeaderProperties(): void
+	{
+		$this->actAs('reader');
+		$properties = ['header:In-Reply-To:asMessageIds', 'header:x-forwarded-message-id:asMessageIds'];
+		$list = (new Email())->get(['ids' => [$this->emails['reply'], $this->emails['other']], 'properties' => $properties])->getArray()['list'];
+		$byId = array_column($list, null, 'id');
+		$this->assertSame(['first@x'], $byId[$this->emails['reply']]['header:In-Reply-To:asMessageIds']);
+		$this->assertNull($byId[$this->emails['reply']]['header:x-forwarded-message-id:asMessageIds']);
+		$this->assertNull($byId[$this->emails['other']]['header:In-Reply-To:asMessageIds']);
+		$this->assertSame(['first@x'], $byId[$this->emails['other']]['header:x-forwarded-message-id:asMessageIds']);
+	}
+
+	public static function unsupportedHeaderProperties(): array
+	{
+		return [
+			'another header' => ['header:Subject:asText'],
+			'another form' => ['header:In-Reply-To:asText'],
+			'raw' => ['header:In-Reply-To'],
+		];
+	}
+
+	/**
+	 * Only the message ID headers are in the index
+	 */
+	#[\PHPUnit\Framework\Attributes\DataProvider('unsupportedHeaderProperties')]
+	public function testUnsupportedHeaderProperty(string $property): void
+	{
+		$this->actAs('reader');
+		$this->expectException(\go\core\jmap\exception\InvalidArguments::class);
+		(new Email())->get(['ids' => [$this->emails['reply']], 'properties' => [$property]]);
 	}
 
 	/**

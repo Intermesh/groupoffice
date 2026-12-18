@@ -78,6 +78,36 @@ class Email extends AclItemEntity
 			->addArray('messageIdList', MessageIdRow::class, ['id' => 'emailId'], ['orderBy' => 'position']);
 	}
 
+	/**
+	 * The headers with message IDs that are in the index, by lower case name, with their type in email_message_id
+	 */
+	const ID_HEADERS = [
+		'message-id' => EmailIndex::MESSAGE_ID,
+		'in-reply-to' => EmailIndex::IN_REPLY_TO,
+		'references' => EmailIndex::REFERENCES,
+		'x-forwarded-message-id' => EmailIndex::FORWARDED_MESSAGE_ID,
+	];
+
+	/**
+	 * The type in email_message_id of a property header:{name}:asMessageIds (RFC 8621 section 4.1.3), or null for
+	 * another property
+	 *
+	 * @throws \go\core\jmap\exception\InvalidArguments For another form of a header in the index, or another header
+	 */
+	public static function idHeaderType(string $property): ?int
+	{
+		if (!str_starts_with($property, 'header:')) {
+			return null;
+		}
+		$parts = explode(':', $property);
+		$type = self::ID_HEADERS[strtolower($parts[1] ?? '')] ?? null;
+		if (!isset($type) || count($parts) !== 3 || $parts[2] !== 'asMessageIds') {
+			throw new \go\core\jmap\exception\InvalidArguments("Only the message ID headers " . implode(", ", array_keys(self::ID_HEADERS)) .
+				" can be read, as header:{name}:asMessageIds");
+		}
+		return $type;
+	}
+
 	protected static function defineFilters(): Filters
 	{
 		return parent::defineFilters()
@@ -140,7 +170,7 @@ class Email extends AclItemEntity
 
 	/**
 	 * The header filter of RFC 8621: [name] for messages with the header, [name, value] for those whose header has the
-	 * value. Only the headers in the index are supported: Message-ID, In-Reply-To and References. A value is one
+	 * value. Only the headers in the index are supported, see {@see ID_HEADERS}. A value is one
 	 * message ID, with or without <>, which must match whole: the index has no header text to search in.
 	 *
 	 * @param array $value [name] or [name, value]
@@ -149,15 +179,10 @@ class Email extends AclItemEntity
 	private static function withHeader(array $value): Query
 	{
 		$name = strtolower(trim((string) ($value[0] ?? '')));
-		$types = [
-			'message-id' => EmailIndex::MESSAGE_ID,
-			'in-reply-to' => EmailIndex::IN_REPLY_TO,
-			'references' => EmailIndex::REFERENCES
-		];
-		if (!isset($types[$name])) {
+		if (!isset(self::ID_HEADERS[$name])) {
 			throw new UnsupportedFilter(self::entityType()->getName(), 'header ' . $name);
 		}
-		$query = (new Query())->select('emailId')->from('email_message_id')->where('type', '=', $types[$name]);
+		$query = (new Query())->select('emailId')->from('email_message_id')->where('type', '=', self::ID_HEADERS[$name]);
 		if (isset($value[1])) {
 			$query->andWhere('messageId', '=', trim((string) $value[1], " <>"));
 		}
@@ -257,7 +282,7 @@ class Email extends AclItemEntity
 	/**
 	 * @return string[]|null
 	 */
-	private function messageIds(int $type): ?array
+	public function messageIds(int $type): ?array
 	{
 		$this->fetchRelation('messageIdList');
 		$ids = [];

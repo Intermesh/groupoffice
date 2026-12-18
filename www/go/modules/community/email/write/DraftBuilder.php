@@ -27,7 +27,13 @@ final class DraftBuilder
 	 * The properties of the message itself. The caller handles mailboxIds, keywords and receivedAt.
 	 */
 	const PROPERTIES = ['from', 'sender', 'to', 'cc', 'bcc', 'replyTo', 'subject', 'sentAt', 'messageId', 'inReplyTo',
-		'references', 'textBody', 'htmlBody', 'attachments', 'bodyValues'];
+		'references', 'textBody', 'htmlBody', 'attachments', 'bodyValues', self::FORWARDED_MESSAGE_ID];
+
+	/**
+	 * The message that a forward forwards, as Thunderbird writes it, so that a draft of a forward still knows it.
+	 * Exactly this form of the property is taken.
+	 */
+	const FORWARDED_MESSAGE_ID = 'header:X-Forwarded-Message-Id:asMessageIds';
 
 	/**
 	 * The MIME source of the message, stored as a blob
@@ -91,6 +97,13 @@ final class DraftBuilder
 		$references = self::messageIds($email, 'references');
 		if ($references) {
 			$message->setReferences(...$references);
+		}
+		$forwarded = self::messageIds($email, self::FORWARDED_MESSAGE_ID);
+		if (count($forwarded) > 1) {
+			throw new InvalidPatch("A message forwards one message", [self::FORWARDED_MESSAGE_ID]);
+		}
+		if ($forwarded) {
+			$message->setHeader('X-Forwarded-Message-Id', '<' . $forwarded[0] . '>');
 		}
 
 		self::setBody($message, $email);

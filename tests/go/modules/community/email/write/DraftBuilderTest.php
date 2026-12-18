@@ -106,6 +106,21 @@ class DraftBuilderTest extends TestCase
 	}
 
 	/**
+	 * A draft of a forward keeps the message it forwards, to mark it as forwarded when the draft is sent
+	 */
+	public function testForwardedMessageId(): void
+	{
+		$mime = $this->build([
+			'from' => [['email' => 'alice@example.com']],
+			DraftBuilder::FORWARDED_MESSAGE_ID => ['original@example.com'],
+			'textBody' => [['partId' => 't']],
+			'bodyValues' => ['t' => ['value' => 'See below']],
+		]);
+
+		$this->assertStringContainsString("X-Forwarded-Message-Id: <original@example.com>", self::header($mime));
+	}
+
+	/**
 	 * Line breaks in a subject or name can't add a header, like a Bcc that sends the message to someone else
 	 */
 	public function testNoHeaderInjection(): void
@@ -136,6 +151,9 @@ class DraftBuilderTest extends TestCase
 			'html as text' => [$from + ['textBody' => [['partId' => 'a', 'type' => 'text/html']], 'bodyValues' => ['a' => ['value' => 'x']]], 'textBody'],
 			'unknown blob' => [$from + ['attachments' => [['blobId' => str_repeat('f', 40)]]], 'attachments'],
 			'raw header' => [$from + ['header:X-Spam' => 'no'], 'header:X-Spam'],
+			'forwarded message in another form' => [$from + ['header:X-Forwarded-Message-Id' => 'a@example.com'], 'header:X-Forwarded-Message-Id'],
+			'two forwarded messages' => [$from + [DraftBuilder::FORWARDED_MESSAGE_ID => ['a@example.com', 'b@example.com']], DraftBuilder::FORWARDED_MESSAGE_ID],
+			'forwarded message with a header' => [$from + [DraftBuilder::FORWARDED_MESSAGE_ID => ["a@example.com>\r\nBcc: evil@example.com"]], DraftBuilder::FORWARDED_MESSAGE_ID],
 			'body structure' => [$from + ['bodyStructure' => []], 'bodyStructure'],
 		];
 	}

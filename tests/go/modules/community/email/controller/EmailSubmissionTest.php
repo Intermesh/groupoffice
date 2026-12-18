@@ -299,10 +299,10 @@ class EmailSubmissionTest extends TestCase
 					['C', $source . "\r\n"], ['S', "A3 OK [APPENDUID 1 9] Append completed.\r\n"]],
 				(function () use ($date, $source, $fetchHeaders) {
 					$this->tag = 3;
-					return $this->command('UID FETCH 9 (FLAGS INTERNALDATE RFC822.SIZE BODYSTRUCTURE BODY.PEEK[HEADER.FIELDS (SUBJECT FROM DATE TO CC BCC REPLY-TO MESSAGE-ID REFERENCES IN-REPLY-TO)])',
+					return $this->command('UID FETCH 9 (FLAGS INTERNALDATE RFC822.SIZE BODYSTRUCTURE BODY.PEEK[HEADER.FIELDS (SUBJECT FROM DATE TO CC BCC REPLY-TO MESSAGE-ID REFERENCES IN-REPLY-TO X-FORWARDED-MESSAGE-ID)])',
 						"* 2 FETCH (UID 9 FLAGS (\\Draft \\Seen) INTERNALDATE \"$date\" RFC822.SIZE " . strlen($source) .
 						" BODYSTRUCTURE (\"TEXT\" \"PLAIN\" (\"CHARSET\" \"utf-8\") NIL NIL \"7BIT\" 9 1 NIL NIL NIL NIL)" .
-						" BODY[HEADER.FIELDS (SUBJECT FROM DATE TO CC BCC REPLY-TO MESSAGE-ID REFERENCES IN-REPLY-TO)] " . self::literal($fetchHeaders) . ")\r\n");
+						" BODY[HEADER.FIELDS (SUBJECT FROM DATE TO CC BCC REPLY-TO MESSAGE-ID REFERENCES IN-REPLY-TO X-FORWARDED-MESSAGE-ID)] " . self::literal($fetchHeaders) . ")\r\n");
 				})(),
 			)),
 			// EmailSubmission/set reads the source
