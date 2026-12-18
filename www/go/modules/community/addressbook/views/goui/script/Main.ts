@@ -305,7 +305,7 @@ export class Main extends MainThreeColumnPanel {
 	protected createCenter(): Component {
 		this.contactGrid = contactgrid({
 			stateId: "addressbook-contactgrid",
-			draggable: true,
+			draggableRows: true,
 			sortableGroup: "contactgrid-addressbooktree",
 			rowSelectionConfig: {
 				multiSelect: true,

@@ -177,7 +177,6 @@ export class AddressBookTree extends Tree {
 		);
 
 		this.headers = false;
-		this.draggable = false;
 		this.dropOn = true;
 	}
 
