@@ -9,6 +9,7 @@ use go\core\jmap\SetError;
 use go\core\util\ArrayObject;
 use go\modules\community\files\jmap\AlreadyExists;
 use go\modules\community\files\model;
+use go\modules\community\files\navigation\Navigation;
 use go\modules\community\files\service\FileExists;
 use go\modules\community\files\service\FileLocked;
 
@@ -158,6 +159,28 @@ class FileNode extends EntityController
 			}
 		}
 		return $result;
+	}
+
+	/**
+	 * The navigation that modules add, like projects by book and year, as GroupOffice extension of JMAP FileNode
+	 *
+	 * Takes "id", the item to open, or null for the roots. Returns "list" with the items in it: "id", "name",
+	 * "hasChildren", and for a leaf the "entity" and "entityId" it stands for and its "folderId", which is null while the
+	 * entity has no folder. An item the user may not see gives a "notFound" error.
+	 *
+	 * @apiParam string|null id The item to open, null for the roots
+	 * @apiResponse {list: {id: string, name: string, hasChildren: bool, folderId: string|null, entity: string|null, entityId: string|null}[]} What's in the item
+	 * @apiPermission Checked in NavigationProvider::children(): only entities the user may read, and folders they may read
+	 * @apiReadOnly
+	 */
+	public function navigation(array $params): ArrayObject
+	{
+		$id = isset($params['id']) ? (string) $params['id'] : null;
+		$list = Navigation::children($id);
+		if ($list === null) {
+			throw new \go\core\exception\NotFound();
+		}
+		return new ArrayObject(['list' => $list]);
 	}
 
 	/**
