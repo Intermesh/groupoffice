@@ -88,7 +88,7 @@ go.modules.community.addressbook.ContactContextMenu = Ext.extend(Ext.menu.Menu,{
 							if(!success) {
 								Ext.MessageBox.alert(t("Error"), response.message);
 							} else {
-								GO.email.showComposer({blobs: [response.blob]});
+								go.showComposer({blobs: [response.blob]});
 							}
 						}
 					});
