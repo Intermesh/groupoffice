@@ -17,11 +17,12 @@ go.mailClient = function(cfg) {
 	if(client === "desktop" && cfg && cfg.blobs && cfg.blobs.length && (email || legacy)) {
 		client = email ? "email" : "legacy";
 	}
-	if(client === "email" && !email) {
+	// only the old module loads the message of a "loadUrl": a module now writes the message itself, with "blobs"
+	if(client === "email" && (!email || (cfg && cfg.loadUrl))) {
 		client = "legacy";
 	}
 	if(client === "legacy" && !legacy) {
-		client = email ? "email" : "desktop";
+		client = email && !(cfg && cfg.loadUrl) ? "email" : "desktop";
 	}
 	return client;
 };
@@ -41,18 +42,7 @@ go.showComposer = function(cfg) {
 	var client = go.mailClient(cfg);
 
 	if(client === "email") {
-		if(cfg.loadUrl) {
-			// the module makes the message as it did for the old composer, which the new one takes over
-			go.loadComposerMessage(cfg, 'html', function(data) {
-				var c = Ext.apply({}, cfg);
-				delete c.loadUrl;
-				delete c.loadParams;
-				c.loaded = data;
-				go.composeMail(c);
-			});
-		} else {
-			go.composeMail(cfg);
-		}
+		go.composeMail(cfg);
 		return;
 	}
 

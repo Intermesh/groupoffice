@@ -4,7 +4,6 @@ namespace go\modules\community\email\controller;
 
 use go\core\ErrorHandler;
 use go\core\fs\Blob;
-use go\core\fs\File;
 use go\core\jmap\Capabilities;
 use go\core\jmap\EntityController;
 use go\core\jmap\exception\InvalidArguments;
@@ -173,60 +172,6 @@ class Email extends EntityController
 		$result['list'] = $list;
 
 		return $result;
-	}
-
-	/**
-	 * The most files of one Email/blobsFromTempFiles call
-	 */
-	const MAX_TEMP_FILES = 50;
-
-	/**
-	 * Handles Email/blobsFromTempFiles, a GroupOffice extension: the attachments that a module of the old framework
-	 * made for the old composer, as blobs for this one
-	 *
-	 * Such a module answers go.showComposer() with "loadUrl" with a message whose attachments are temporary files, like
-	 * the PDF of an invoice: "files" is a list of their "tmpFile" paths, relative to the temporary folder, and their
-	 * "name". A file becomes a blob and is removed. The paths come from the client, so only regular files in the user's
-	 * own temporary folder are taken, with symbolic links resolved.
-	 *
-	 * Returns "created" with blobId, name, type and size by the index in "files", and "notCreated" with a SetError for
-	 * a file that isn't there.
-	 *
-	 * @apiPermission Module access: only files in the user's own temporary folder, which the user's own requests made
-	 * @throws InvalidArguments
-	 */
-	public function blobsFromTempFiles(array $params): ArrayObject
-	{
-		$files = $params['files'] ?? null;
-		if (!is_array($files) || !array_is_list($files) || count($files) > self::MAX_TEMP_FILES) {
-			throw new InvalidArguments("files must be a list of at most " . self::MAX_TEMP_FILES . " objects with tmpFile and name");
-		}
-
-		$folder = realpath(\GO::config()->getTempFolder(true, go()->getAuthState()->getUserId())->path());
-		$created = null;
-		$notCreated = null;
-		foreach ($files as $index => $file) {
-			$file = (array) $file;
-			$tmpFile = $file['tmpFile'] ?? null;
-			$name = $file['name'] ?? null;
-			if (!is_string($tmpFile) || $tmpFile === '' || !is_string($name) || $name === '') {
-				throw new InvalidArguments("files must be a list of objects with tmpFile and name");
-			}
-			$path = $folder ? realpath(\GO::config()->tmpdir . $tmpFile) : false;
-			if ($path === false || !str_starts_with($path, $folder . DIRECTORY_SEPARATOR) || !is_file($path)) {
-				$notCreated[$index] = new SetError('notFound', "The file isn't in your temporary folder");
-				continue;
-			}
-			$blob = Blob::fromTmp(new File($path));
-			if (!$blob->save()) {
-				$notCreated[$index] = new SetError('serverFail', $blob->getValidationErrorsAsString());
-				continue;
-			}
-			// a blob with the same content keeps its name, so the name of this file
-			$created[$index] = ['blobId' => $blob->id, 'name' => basename(str_replace('\\', '/', $name)), 'type' => $blob->type, 'size' => $blob->size];
-		}
-
-		return new ArrayObject(['created' => $created, 'notCreated' => $notCreated]);
 	}
 
 	/**
