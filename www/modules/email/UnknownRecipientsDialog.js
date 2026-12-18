@@ -42,6 +42,10 @@ GO.email.UnknownRecipientsDialog = Ext.extend(go.Window, {
 				if(tldi)
 				{
 					var tld = email.substring(tldi+1, email.length).toUpperCase();
+					// the country code of the United Kingdom is GB
+					if(tld == "UK") {
+						tld = "GB";
+					}
 					if(t("countries")[tld])
 					{
 						record.data.country=tld;
@@ -55,7 +59,7 @@ GO.email.UnknownRecipientsDialog = Ext.extend(go.Window, {
 						firstName: record.data.first_name,
 						middleName: record.data.middle_name,
 						lastName: record.data.last_name
-					}, record.data.email);
+					}, record.data.email, record.data.country);
 				}else
 				{
 					// the GOUI recipient picker, with the recipient's name as search, and the GOUI contact dialog
