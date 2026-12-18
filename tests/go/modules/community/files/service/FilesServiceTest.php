@@ -8,6 +8,7 @@ use go\core\exception\NotFound;
 use go\core\fs\Blob;
 use go\core\model\Acl;
 use go\core\model\User;
+use go\core\http\PostResponseProcessor;
 use go\modules\community\addressbook\model\AddressBook;
 use go\modules\community\addressbook\model\Contact;
 use go\modules\community\notes\model\NoteBook;
@@ -20,12 +21,24 @@ use Throwable;
  *
  * The folders are the folders of note books: the owner may delete in a book, the reader may only read and the
  * stranger has no access.
+ *
+ * The tests run on the old files module here, and on the new one in {@see FileNodeFilesServiceTest}.
  */
 class FilesServiceTest extends TestCase
 {
-	private static User $owner;
-	private static User $reader;
-	private static User $stranger;
+	/**
+	 * The implementation of the service that the tests run on
+	 *
+	 * @return class-string<FilesService>
+	 */
+	protected static function implementation(): string
+	{
+		return LegacyFilesService::class;
+	}
+
+	protected static User $owner;
+	protected static User $reader;
+	protected static User $stranger;
 
 	private $authState;
 	private static string $language;
@@ -36,18 +49,27 @@ class FilesServiceTest extends TestCase
 	/** @var int[] */
 	private array $addressBookIds = [];
 
+	/**
+	 * Files that a test moved to the trash, to delete in tearDown()
+	 *
+	 * @var int[]
+	 */
+	protected array $trashedFileIds = [];
+
 	public static function setUpBeforeClass(): void
 	{
 		// Acting as a new user switches to the language of that user
 		self::$language = go()->getLanguage()->getIsoCode();
 		$authState = go()->getAuthState();
 		self::actAs(User::ID_SUPER_ADMIN);
+		FilesService::useImplementation(static::implementation());
 		try {
 			self::$owner = self::newUser();
 			self::$reader = self::newUser();
 			self::$stranger = self::newUser();
 		} catch (Throwable $e) {
 			self::cleanUpUsers();
+			FilesService::useImplementation(null);
 			throw $e;
 		} finally {
 			go()->setAuthState($authState);
@@ -60,7 +82,10 @@ class FilesServiceTest extends TestCase
 		self::actAs(User::ID_SUPER_ADMIN);
 		try {
 			self::cleanUpUsers();
+			PostResponseProcessor::get()->runTasks();
 		} finally {
+			// after the cleanup, which deletes folders through the service
+			FilesService::useImplementation(null);
 			go()->setAuthState($authState);
 		}
 		go()->getLanguage()->setLanguage(self::$language);
@@ -90,7 +115,26 @@ class FilesServiceTest extends TestCase
 			Contact::delete(['addressBookId' => $this->addressBookIds]);
 			AddressBook::delete(['id' => $this->addressBookIds]);
 		}
+		// The folders of deleted entities are deleted after the response, so with the implementation of this test
+		PostResponseProcessor::get()->runTasks();
+		if ($this->trashedFileIds) {
+			static::deleteFromTrash($this->trashedFileIds);
+		}
 		go()->setAuthState($this->authState);
+	}
+
+	/**
+	 * Delete files from the trash for good
+	 *
+	 * @param int[] $fileIds
+	 */
+	protected static function deleteFromTrash(array $fileIds): void
+	{
+		$entityTypeId = \go\core\orm\EntityType::findByName('File')->getId();
+		foreach ($fileIds as $fileId) {
+			\GO\Files\Model\TrashedItem::model()->findSingleByAttributes(['entityId' => $fileId, 'entityTypeId' => $entityTypeId])
+				?->deletePermanently();
+		}
 	}
 
 	private static function newUser(): User
@@ -111,20 +155,25 @@ class FilesServiceTest extends TestCase
 	/**
 	 * Act as a user, also in the session of the old framework, which the old files module reads
 	 */
-	private static function actAs(int $userId): void
+	protected static function actAs(int $userId): void
 	{
 		go()->setAuthState(new TemporaryState($userId));
 		\GO::session()->setCurrentUser($userId);
 	}
 
-	private function noteBook(): NoteBook
+	/**
+	 * A new note book. By default the owner may delete and the reader may read.
+	 *
+	 * @param int $readerLevel The level of the reader
+	 */
+	protected function noteBook(int $readerLevel = Acl::LEVEL_READ): NoteBook
 	{
 		self::actAs(User::ID_SUPER_ADMIN);
 		$noteBook = new NoteBook();
 		$noteBook->name = uniqid('filesservice');
 		$noteBook->setAcl([
 			self::$owner->getPersonalGroup()->id => Acl::LEVEL_DELETE,
-			self::$reader->getPersonalGroup()->id => Acl::LEVEL_READ
+			self::$reader->getPersonalGroup()->id => $readerLevel
 		]);
 		$this->assertTrue($noteBook->save(), $noteBook->getValidationErrorsAsString());
 		$this->noteBookIds[] = $noteBook->id;
@@ -135,12 +184,12 @@ class FilesServiceTest extends TestCase
 	/**
 	 * The folder of a new note book
 	 */
-	private function folder(): int
+	protected function folder(int $readerLevel = Acl::LEVEL_READ): int
 	{
-		return FilesService::system()->entityFolder($this->noteBook())->id;
+		return FilesService::system()->entityFolder($this->noteBook($readerLevel))->id;
 	}
 
-	private function contentOf(FilesService $service, int $fileId): string
+	protected function contentOf(FilesService $service, int $fileId): string
 	{
 		return $service->blob($fileId)->getFile()->getContents();
 	}
@@ -736,5 +785,133 @@ class FilesServiceTest extends TestCase
 		$this->assertSame('c.txt', FilesService::get()->rename($file->id, 'c.txt')->name);
 		$this->assertSame('a', FilesService::get()->contents($file->id));
 		$this->assertSame($file->id, FilesService::get()->findFileInFolder($folderId, 'c.txt')->id);
+	}
+
+	/**
+	 * Who may only add files adds a copy with a number, but doesn't replace what's there
+	 */
+	public function testCreatePermission(): void
+	{
+		$folderId = $this->folder(Acl::LEVEL_CREATE);
+		self::actAs(self::$owner->id);
+		$file = FilesService::get()->add($folderId, 'mine', 'mine.txt');
+
+		self::actAs(self::$reader->id);
+		$this->assertSame('mine (1).txt', FilesService::get()->add($folderId, 'theirs', 'mine.txt')->name);
+		try {
+			FilesService::get()->add($folderId, 'theirs', 'mine.txt', OnExists::Replace);
+			$this->fail('Replaced a file with only create access');
+		} catch (Forbidden) {
+		}
+		$this->assertSame('mine', FilesService::get()->contents($file->id));
+	}
+
+	/**
+	 * Moving the files out of a folder deletes them there
+	 */
+	public function testMoveContentsNeedsDeletePermission(): void
+	{
+		$from = $this->folder();
+		$to = $this->folder(Acl::LEVEL_DELETE);
+		self::actAs(self::$owner->id);
+		FilesService::get()->add($from, 'stays', 'stays.txt');
+
+		self::actAs(self::$reader->id);
+		try {
+			FilesService::get()->moveContents($from, $to);
+			$this->fail('Moved the files out of a folder with only read access');
+		} catch (Forbidden) {
+		}
+		$this->assertCount(1, FilesService::get()->listFiles($from));
+		$this->assertSame([], FilesService::get()->listFiles($to));
+	}
+
+	public function testDeletePermission(): void
+	{
+		$folderId = $this->folder();
+		self::actAs(self::$owner->id);
+		$file = FilesService::get()->add($folderId, 'x', 'delete.txt');
+
+		foreach ([self::$reader, self::$stranger] as $user) {
+			self::actAs($user->id);
+			try {
+				FilesService::get()->delete($file->id);
+				$this->fail('Deleted without delete access');
+			} catch (Forbidden) {
+			}
+		}
+
+		self::actAs(self::$owner->id);
+		FilesService::get()->delete($file->id);
+		$this->trashedFileIds[] = $file->id;
+		$this->assertSame([], FilesService::get()->listFiles($folderId));
+	}
+
+	/**
+	 * Deleting an entity deletes its folder, after the response
+	 */
+	public function testDeletingTheEntityDeletesItsFolder(): void
+	{
+		$noteBook = $this->noteBook();
+		$folder = FilesService::system()->entityFolder($noteBook);
+		$file = FilesService::system()->add($folder->id, 'x', 'with the entity.txt');
+
+		self::actAs(User::ID_SUPER_ADMIN);
+		$this->assertTrue(NoteBook::delete(['id' => $noteBook->id]));
+		PostResponseProcessor::get()->runTasks();
+
+		foreach ([fn() => FilesService::system()->getFolder($folder->id), fn() => FilesService::system()->getFile($file->id)] as $call) {
+			try {
+				$call();
+				$this->fail('Still there after deleting the entity');
+			} catch (NotFound) {
+			}
+		}
+	}
+
+	/**
+	 * The folder of a contact that moves to another address book gets the permissions of that book, also in its subfolders
+	 */
+	public function testEntityFolderTakesThePermissionsOfTheEntity(): void
+	{
+		self::actAs(User::ID_SUPER_ADMIN);
+		$books = [];
+		foreach ([self::$reader, self::$owner] as $user) {
+			$addressBook = new AddressBook();
+			$addressBook->name = uniqid('filesservice');
+			$addressBook->setAcl([$user->getPersonalGroup()->id => Acl::LEVEL_DELETE]);
+			$this->assertTrue($addressBook->save(), $addressBook->getValidationErrorsAsString());
+			$this->addressBookIds[] = $addressBook->id;
+			$books[] = $addressBook;
+		}
+
+		$contact = new Contact();
+		$contact->addressBookId = $books[0]->id;
+		$contact->firstName = 'Moves';
+		$contact->lastName = uniqid('Book');
+		$this->assertTrue($contact->save(), $contact->getValidationErrorsAsString());
+
+		$folder = FilesService::system()->entityFolder($contact);
+		$file = FilesService::system()->add($folder->id, 'private', 'moves.txt');
+		$subfolder = FilesService::system()->ensureFolder(FilesService::system()->folderPath($folder->id) . '/sub');
+		$inSubfolder = FilesService::system()->add($subfolder->id, 'private', 'deeper.txt');
+
+		$contact = Contact::findById($contact->id);
+		$contact->addressBookId = $books[1]->id;
+		$this->assertTrue($contact->save(), $contact->getValidationErrorsAsString());
+
+		// only after the move: the levels are cached for the request
+		self::actAs(self::$reader->id);
+		foreach ([$file->id, $inSubfolder->id] as $fileId) {
+			try {
+				FilesService::get()->contents($fileId);
+				$this->fail('The reader of the old address book still reads file ' . $fileId);
+			} catch (Forbidden) {
+			}
+		}
+
+		self::actAs(self::$owner->id);
+		$this->assertSame('private', FilesService::get()->contents($file->id));
+		$this->assertSame('private', FilesService::get()->contents($inSubfolder->id));
 	}
 }

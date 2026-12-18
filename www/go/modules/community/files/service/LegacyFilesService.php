@@ -164,26 +164,6 @@ class LegacyFilesService extends FilesService
 	}
 
 	/**
-	 * Store a new folder ID of an entity in its row, without saving the entity. The entity logs a change, so clients
-	 * get the new filesFolderId.
-	 */
-	private static function storeFolderId(Entity $entity, ?int $oldFolderId): void
-	{
-		$folderId = $entity->filesFolderId ?? null;
-		// A new entity that isn't inserted yet stores the ID when it's saved. While it's saved, isNew() is still true.
-		if ($oldFolderId == $folderId || in_array(null, $entity->primaryKeyValues(), true)) {
-			return;
-		}
-
-		$column = $entity->getMapping()->getColumn('filesFolderId');
-		go()->getDbConnection()
-			->update($column->table->getName(), ['filesFolderId' => $folderId], $entity->primaryKeyValues())
-			->execute();
-
-		$entity->change(true);
-	}
-
-	/**
 	 * Throw Forbidden when the current user has a lower level on a model of the old framework
 	 */
 	private function checkModelLevel(ActiveRecord $model, int $level): void

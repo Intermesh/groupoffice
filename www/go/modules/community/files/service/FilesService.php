@@ -32,11 +32,33 @@ abstract class FilesService
 	}
 
 	/**
+	 * The implementation that get() and system() return. The old files module until the switch.
+	 *
+	 * @var class-string<FilesService>
+	 */
+	private static string $implementation = LegacyFilesService::class;
+
+	/**
+	 * Use another implementation, for tests only. Never switch on an installation with data: a filesFolderId of one
+	 * implementation means nothing to the other.
+	 *
+	 * @internal
+	 * @param class-string<FilesService>|null $class Null for the default
+	 */
+	public static function useImplementation(?string $class): void
+	{
+		if ($class !== null && !is_a($class, self::class, true)) {
+			throw new \InvalidArgumentException($class . " is no files service");
+		}
+		self::$implementation = $class ?? LegacyFilesService::class;
+	}
+
+	/**
 	 * The service as the current user
 	 */
 	public static function get(): FilesService
 	{
-		return new LegacyFilesService(true);
+		return new (self::$implementation)(true);
 	}
 
 	/**
@@ -44,7 +66,27 @@ abstract class FilesService
 	 */
 	public static function system(): FilesService
 	{
-		return new LegacyFilesService(false);
+		return new (self::$implementation)(false);
+	}
+
+	/**
+	 * Store a new folder ID of an entity in its row, without saving the entity. The entity logs a change, so clients
+	 * get the new filesFolderId.
+	 */
+	protected static function storeFolderId(Entity $entity, ?int $oldFolderId): void
+	{
+		$folderId = $entity->filesFolderId ?? null;
+		// A new entity that isn't inserted yet stores the ID when it's saved. While it's saved, isNew() is still true.
+		if ($oldFolderId == $folderId || in_array(null, $entity->primaryKeyValues(), true)) {
+			return;
+		}
+
+		$column = $entity->getMapping()->getColumn('filesFolderId');
+		go()->getDbConnection()
+			->update($column->table->getName(), ['filesFolderId' => $folderId], $entity->primaryKeyValues())
+			->execute();
+
+		$entity->change(true);
 	}
 
 	/**
