@@ -48,6 +48,8 @@ export interface ComposeOptions {
 	attachments?: DraftAttachment[],
 	inReplyTo?: string[] | null,
 	references?: string[] | null,
+	/** The Message-ID of the message that a forward forwards, see {@see Draft} */
+	forwardedMessageId?: string | null,
 	/** The draft that is edited: it's deleted when the message is saved or sent */
 	draftId?: EntityID,
 	/** The message that this one answers or forwards: it gets the keyword when the message is sent */
@@ -391,7 +393,8 @@ export class Composer extends Window {
 			html: this.bodyField.value,
 			attachments: this.attachments,
 			inReplyTo: this.options.inReplyTo ?? null,
-			references: this.options.references ?? null
+			references: this.options.references ?? null,
+			forwardedMessageId: this.options.forwardedMessageId ?? null
 		};
 	}
 

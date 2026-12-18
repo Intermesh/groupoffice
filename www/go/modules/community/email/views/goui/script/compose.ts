@@ -44,8 +44,16 @@ export interface Draft {
 	html: string,
 	attachments: DraftAttachment[],
 	inReplyTo: string[] | null,
-	references: string[] | null
+	references: string[] | null,
+	/** The Message-ID of the message that this one forwards, so a draft of it still knows which */
+	forwardedMessageId: string | null
 }
+
+/**
+ * The property of Email/get and Email/set create with the message that a forward forwards. Thunderbird writes the
+ * header too.
+ */
+export const FORWARDED_MESSAGE_ID = "header:X-Forwarded-Message-Id:asMessageIds";
 
 export function replySubject(subject: string): string {
 	return REPLY_PREFIX.test(subject) ? subject : "Re: " + subject;
@@ -189,6 +197,9 @@ export function draftProperties(draft: Draft, mailboxId: EntityID, sentAt: Date 
 	}
 	if (draft.references?.length) {
 		properties.references = draft.references;
+	}
+	if (draft.forwardedMessageId) {
+		properties[FORWARDED_MESSAGE_ID] = [draft.forwardedMessageId];
 	}
 	return properties;
 }

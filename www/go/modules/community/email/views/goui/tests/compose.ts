@@ -1,6 +1,7 @@
 import {expect} from "chai";
 import {
 	draftProperties,
+	FORWARDED_MESSAGE_ID,
 	embedImages,
 	forwardSubject,
 	replyRecipients,
@@ -115,7 +116,7 @@ describe("compose", () => {
 			from: me, to: [alice], cc: [], bcc: [carol], subject: "Plan",
 			html: '<p>Hi</p><img src="blob:x" data-blob-id="img" data-type="image/png">',
 			attachments: [{blobId: "file", type: "application/pdf", name: "plan.pdf", size: 10, disposition: "attachment" as const}],
-			inReplyTo: ["a@x"], references: ["a@x"]
+			inReplyTo: ["a@x"], references: ["a@x"], forwardedMessageId: null
 		};
 
 		it("Gives the properties that Email/set takes for a draft", () => {
@@ -135,7 +136,12 @@ describe("compose", () => {
 
 		it("Leaves out empty recipients and thread headers", () => {
 			const p = draftProperties({...draft, to: [], bcc: [], inReplyTo: null, references: []}, "5");
-			expect(p).to.not.have.any.keys("to", "cc", "bcc", "inReplyTo", "references");
+			expect(p).to.not.have.any.keys("to", "cc", "bcc", "inReplyTo", "references", FORWARDED_MESSAGE_ID);
+		});
+
+		it("Keeps the message that a forward forwards", () => {
+			const p = draftProperties({...draft, inReplyTo: null, references: null, forwardedMessageId: "orig@x"}, "5");
+			expect(p[FORWARDED_MESSAGE_ID]).to.deep.equal(["orig@x"]);
 		});
 	});
 
