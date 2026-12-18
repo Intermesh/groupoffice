@@ -69,7 +69,7 @@ class Alert extends UserProperty {
 			$this->offset = $v['offset'];
 			$this->relatedTo = isset($v['relatedTo']) ? $v['relatedTo'] : self::Start;
 		} elseif(isset($v['when'])) {
-			$this->when = $v['when'];
+			$this->when = $v['when'] instanceof DateTimeInterface ? $v['when'] : new DateTime($v['when']);
 		}
 	}
 
