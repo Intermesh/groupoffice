@@ -210,6 +210,19 @@ abstract class Entity  extends OrmEntity {
 	}
 
 	/**
+	 * Adds "tmpFiles" and "attachments" for an entity without a files folder: they only add files to that folder.
+	 */
+	public static function atypicalApiProperties(): array
+	{
+		$props = parent::atypicalApiProperties();
+		if (!property_exists(static::class, 'filesFolderId')) {
+			$props[] = 'tmpFiles';
+			$props[] = 'attachments';
+		}
+		return $props;
+	}
+
+	/**
 	 * @throws Exception
 	 */
 	private function saveTmpFiles() {

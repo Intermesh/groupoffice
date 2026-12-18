@@ -323,16 +323,18 @@ abstract class Model implements ArrayableInterface, JsonSerializable, ArrayAcces
 		}));
 	}
 
-  /**
-   * Get the readable property names as array
-   *
-   * @return string[]
-   */
+	/**
+	 * Get the names of the properties a client may set
+	 *
+	 * Leaves out the {@see atypicalApiProperties()}, such as "values" and "dontChangeModifiedAt".
+	 *
+	 * @return string[]
+	 */
 	public static function getWritableProperties(): array
 	{
-		return array_keys(array_filter(static::getApiProperties(), function($props){
+		return array_values(array_diff(array_keys(array_filter(static::getApiProperties(), function($props){
 			return $props['setter'] || $props['access'] == self::PROP_PUBLIC;
-		}));
+		})), static::atypicalApiProperties()));
 	}
 
 	protected static function isProtectedProperty($name): bool
