@@ -51,6 +51,7 @@ return [
 	'Send the message without a subject?' => 'Send the message without a subject?',
 	'The account has no mailbox for drafts or sent messages.' => 'The account has no mailbox for drafts or sent messages.',
 	'The message is sent.' => 'The message is sent.',
+	'The message is sent, but it is still in the drafts mailbox as a draft. Delete it there, so that it isn\'t sent again.' => 'The message is sent, but it is still in the drafts mailbox as a draft. Delete it there, so that it isn\'t sent again.',
 	'On {date}, {name} wrote:' => 'On {date}, {name} wrote:',
 	'Forwarded message' => 'Forwarded message',
 	'Reply all' => 'Reply all',

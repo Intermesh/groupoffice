@@ -24,7 +24,7 @@ import {
 } from "@intermesh/goui";
 import {client, jmapds, validateEmail} from "@intermesh/groupoffice-core";
 import {EmailAccount, EmailAddress, emailAccountDS, emailDS, formatAddress, Identity, identityDS, Mailbox, mailboxDS} from "./Index.js";
-import {Draft, DraftAttachment, draftProperties, sentCopyMailbox, submissionArguments} from "./compose.js";
+import {Draft, DraftAttachment, draftProperties, sentCopyMailbox, sentCopyPatch, submissionArguments} from "./compose.js";
 import {editableHtml} from "./MessageHtml.js";
 
 /**
@@ -517,6 +517,7 @@ export class Composer extends Window {
 				return;
 			}
 			this.draftId = undefined;
+			await this.checkSentCopy(created.created.draft.id, draftMailbox.id, copy);
 			await this.markOriginal();
 			this.discard = true;
 			this.close();
@@ -525,6 +526,32 @@ export class Composer extends Window {
 			void Window.error(e.description ?? e.message ?? e);
 		} finally {
 			this.unmask();
+		}
+	}
+
+	/**
+	 * Make sure the sent draft became the sent copy
+	 *
+	 * The server does that after sending, in an Email/set response with the call ID of the submission, which the client
+	 * drops as it already has a response for that ID. So when it failed, the sent message would stay in the drafts
+	 * mailbox as a draft, and the user could send it again. This does it once more and tells the user when that fails.
+	 */
+	private async checkSentCopy(emailId: EntityID, draftMailboxId: EntityID, copyMailboxId: EntityID | null) {
+		try {
+			const email = (await client.jmap("Email/get", {ids: [emailId], properties: ["keywords"]})).list[0];
+			if (!email || !email.keywords?.["$draft"]) {
+				return;
+			}
+			const response = await client.jmap("Email/set", copyMailboxId === null ?
+				{destroy: [emailId]} :
+				{update: {[emailId]: sentCopyPatch(draftMailboxId, copyMailboxId)}});
+			const error = response.notDestroyed?.[emailId] ?? response.notUpdated?.[emailId];
+			if (error) {
+				throw new Error(error.description ?? error.type);
+			}
+		} catch (e: any) {
+			console.error(e);
+			void Window.error(t("The message is sent, but it is still in the drafts mailbox as a draft. Delete it there, so that it isn't sent again."));
 		}
 	}
 

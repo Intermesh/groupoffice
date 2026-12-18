@@ -225,13 +225,20 @@ export function submissionArguments(identityId: EntityID, draftMailboxId: Entity
 	};
 	if (copyMailboxId === null) {
 		args.onSuccessDestroyEmail = ["#send"];
-		return args;
+	} else {
+		args.onSuccessUpdateEmail = {"#send": sentCopyPatch(draftMailboxId, copyMailboxId)};
 	}
+	return args;
+}
+
+/**
+ * The Email/set update that turns the sent draft into the sent copy
+ */
+export function sentCopyPatch(draftMailboxId: EntityID, copyMailboxId: EntityID): Record<string, any> {
 	const patch: Record<string, any> = {"keywords/$draft": null};
 	if (copyMailboxId != draftMailboxId) {
 		patch["mailboxIds/" + draftMailboxId] = null;
 		patch["mailboxIds/" + copyMailboxId] = true;
 	}
-	args.onSuccessUpdateEmail = {"#send": patch};
-	return args;
+	return patch;
 }
