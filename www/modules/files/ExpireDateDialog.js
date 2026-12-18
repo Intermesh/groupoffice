@@ -51,16 +51,7 @@ GO.files.ExpireDateDialog = Ext.extend(GO.dialog.TabbedFormDialog , {
 			}
 			
 			if(this.emailDownloadLink){
-
-				go.showComposer({
-					loadUrl:GO.url('files/file/emailDownloadLink'),
-					loadParams:{
-						ids: Ext.encode(this.downloadLinkIds),
-						expire_time: parseInt(date.setDate(date.getDate())/1000),
-						delete_when_expired: deleteWhenExpired
-					}
-				});
-
+				this.emailLinks(this.downloadLinkRecords, date, deleteWhenExpired);
 			} else {
 				GO.request({
 					maskEl: this.getEl(),
@@ -112,6 +103,53 @@ GO.files.ExpireDateDialog = Ext.extend(GO.dialog.TabbedFormDialog , {
 		this.addPanel(this.propertiesPanel);
 	},
 	
+	/**
+	 * Write an e-mail with download links to the files, with the mail program the user chose
+	 *
+	 * @param {Ext.data.Record[]} records The files
+	 * @param {Date} date Until when the links work
+	 * @param {int} deleteWhenExpired 1 to delete the files then
+	 */
+	emailLinks : function(records, date, deleteWhenExpired) {
+		const expireTime = parseInt(date.getTime() / 1000),
+			el = this.getEl();
+		el.mask(t("Loading..."));
+
+		Promise.all(records.map(record => new Promise((resolve, reject) => {
+			GO.request({
+				url: 'files/file/createDownloadLink',
+				params: {
+					id: record.data.id,
+					expire_time: expireTime,
+					delete_when_expired: deleteWhenExpired
+				},
+				success: (options, response, result) => resolve({name: record.data.name, url: result.url.replace(/&amp;/g, "&")}),
+				fail: (response, options, result) => reject(result && result.feedback ? result.feedback : t("Request error"))
+			});
+		}))).then(links => {
+			el.unmask();
+			this.refreshActiveDisplayPanels();
+
+			const until = " (" + t("possible until", "files") + " " + date.format(GO.settings.date_format) + ")",
+				enc = Ext.util.Format.htmlEncode;
+
+			go.showComposer({
+				subject: t("Download link", "files"),
+				// the composers write HTML, the program of the computer takes text
+				values: {
+					subject: t("Download link", "files"),
+					body: enc(t("Click on the link to download the file", "files") + until) + "<ul>" +
+						links.map(l => '<li><a href="' + enc(l.url) + '">' + enc(l.name) + '</a></li>').join("") + "</ul>"
+				},
+				body: t("Click the secured link below or copy it to your browser's address bar to download the file.", "files") + until + "\n\n" +
+					links.map(l => l.url).join("\n") + "\n"
+			});
+		}, error => {
+			el.unmask();
+			GO.errorDialog.show(error);
+		});
+	},
+
 	show : function(records, sendByMail, pasteLinks){
 		
 		GO.request({
@@ -129,6 +167,7 @@ GO.files.ExpireDateDialog = Ext.extend(GO.dialog.TabbedFormDialog , {
 		
 		// reset the file list that will be add to the mail
 		this.downloadLinkIds = [];
+		this.downloadLinkRecords = records;
 		for(var i=0; i<records.length; i++){
 			this.downloadLinkIds.push(records[i].data.id);
 		}

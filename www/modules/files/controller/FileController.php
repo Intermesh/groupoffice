@@ -15,7 +15,6 @@ use GO\Files\Model\File;
 use go\core\fs\Blob;
 use go\core\fs\File as GoFile;
 use go\core\fs\Folder;
-use GO\Email\Controller\MessageController;
 use go\modules\community\history\Module;
 use Exception;
 
@@ -598,54 +597,6 @@ class FileController extends \GO\Base\Controller\AbstractModelController {
 			throw new AccessDenied();
 		}
 		return $file;
-	}
-	
-	/**
-	 * This action will generate multiple Email Download link and return a JSON
-	 * response with the generated links in the email subject
-	 * @param array $params
-	 * - string ids: json encode file ids to mail
-	 * - timestamp expire_time: chosen email link expire time 
-	 * - int template_id: id of used template
-	 * - int alias_id: id of alias to mail from
-	 * - string content_type : html | plain  
-	 * @return string Json response
-	 */
-	protected function actionEmailDownloadLink($params){
-		$msgController = new MessageController();
-		$templateContent = $msgController->loadTemplate($params);
-		$ids = json_decode($params['ids'], true);
-		if(!is_array($ids) || empty($ids)) {
-			throw new NotFound();
-		}
-		$files = array_map(fn($id) => $this->findFileForDownloadLink($id), $ids);
-		
-		$html=$params['content_type']=='html';
-		$bodyindex = $html ? 'htmlbody' : 'plainbody';
-		$lb = $html ? '<br />' : "\n";
-
-		$text = $html ? \GO::t("Click on the link to download the file", "files") : \GO::t("Click the secured link below or copy it to your browser's address bar to download the file.", "files");
-		$linktext = $html ? "<ul>" : $lb;
-		
-		foreach($files as $file) {
-			$url = $file->getEmailDownloadURL($html,\GO\Base\Util\Date::date_add($params['expire_time'],1),$params['delete_when_expired']);
-			$linktext .= $html ?  '<li><a href="'.$url.'">'.htmlspecialchars($file->name, ENT_QUOTES, 'UTF-8').'</a></li>'.$lb : $url.$lb;
-		}
-		$linktext .= $html ? "</ul>" : "\n";
-		$text .= ' ('.\GO::t("possible until", "files").' '.\GO\Base\Util\Date::get_timestamp(\GO\Base\Util\Date::date_add($file->expire_time,-1), false).')'.$lb;
-		$text .= $linktext;
-
-		$params['body']= $text;
-
-    $msgController = new MessageController();
-    $response = $msgController->loadTemplate($params);
-
-//		$response['data'][$bodyindex]=$text;
-				
-		$response['data']['subject'] = \GO::t("Download link", "files"); //.' '.$file->name;
-		$response['success']=true;
-		
-		return $response;
 	}
 	
 	

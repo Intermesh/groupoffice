@@ -77,9 +77,10 @@ go.showComposer = function(cfg) {
 				subject: data.subject
 			});
 		});
-	} else if(cfg.to || (cfg.values && cfg.values.to)) {
+	} else if(cfg.to || cfg.subject || cfg.body || cfg.values) {
+		// without recipients, mailto:?subject=... lets the user fill them in
 		go.util.mailto({
-			to: cfg.to || cfg.values.to,
+			to: cfg.to || (cfg.values && cfg.values.to) || '',
 			name:cfg.name,
 			body: cfg.body || '',
 			subject: cfg.subject || (cfg.values && cfg.values.subject) || ''

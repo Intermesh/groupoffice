@@ -97,21 +97,6 @@ class DownloadLinkPermissionTest extends TestCase
 		]);
 	}
 
-	private function emailDownloadLink(int $expireTime, int $deleteWhenExpired = 0): array
-	{
-		$controller = new FileController();
-		$method = new \ReflectionMethod($controller, 'actionEmailDownloadLink');
-		$method->setAccessible(true);
-
-		return $method->invoke($controller, [
-			'ids' => json_encode([$this->file->id]),
-			'expire_time' => $expireTime,
-			'delete_when_expired' => $deleteWhenExpired,
-			'content_type' => 'html',
-			'template_id' => 0
-		]);
-	}
-
 	private function reloadFile(): File
 	{
 		return File::model()->findByPk($this->file->id, false, true, true);
@@ -127,28 +112,11 @@ class DownloadLinkPermissionTest extends TestCase
 		$this->assertStringContainsString($randomCode, $response['url']);
 	}
 
-	public function testReaderCanEmailDownloadLink(): void
-	{
-		$this->actAs($this->reader->id);
-		$response = $this->emailDownloadLink(time() + 5 * 86400);
-
-		$randomCode = $this->reloadFile()->random_code;
-		$this->assertNotEmpty($randomCode);
-		$this->assertStringContainsString($randomCode, $response['data']['htmlbody']);
-	}
-
 	public function testReaderCannotDeleteFileWhenLinkExpires(): void
 	{
 		$this->actAs($this->reader->id);
 		try {
 			$this->createDownloadLink(time() + 5 * 86400, 1);
-			$this->fail('A user with read permission made the file delete itself when the link expires');
-		} catch (AccessDenied $e) {
-			$this->assertFalse((bool) $this->reloadFile()->delete_when_expired);
-		}
-
-		try {
-			$this->emailDownloadLink(time() + 5 * 86400, 1);
 			$this->fail('A user with read permission made the file delete itself when the link expires');
 		} catch (AccessDenied $e) {
 			$this->assertFalse((bool) $this->reloadFile()->delete_when_expired);
@@ -183,17 +151,5 @@ class DownloadLinkPermissionTest extends TestCase
 			User::delete(['id' => $stranger->id]);
 			\GO::$ignoreAclPermissions = false;
 		}
-	}
-
-	public function testFileNameIsEscaped(): void
-	{
-		$this->actAs($this->owner->id);
-		$this->file->name = '<img src=x onerror=alert(1)>.txt';
-		$this->assertTrue($this->file->save());
-
-		$response = $this->emailDownloadLink(time() + 5 * 86400);
-
-		$this->assertStringNotContainsString('<img', $response['data']['htmlbody']);
-		$this->assertStringContainsString('&lt;img src=x onerror=alert(1)&gt;.txt', $response['data']['htmlbody']);
 	}
 }
