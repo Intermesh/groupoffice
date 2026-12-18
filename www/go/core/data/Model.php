@@ -422,6 +422,7 @@ abstract class Model implements ArrayableInterface, JsonSerializable, ArrayAcces
 	 *
 	 * This function is typically used by the JMAP API endpoint. If you need to set
 	 * read only properties like "createdAt" you have to set $checkAPIRights to false.
+	 * The same goes for the {@see atypicalApiProperties()}, like "dontChangeModifiedAt".
 	 *
 	 *
 	 * @Example
@@ -462,6 +463,12 @@ abstract class Model implements ArrayableInterface, JsonSerializable, ArrayAcces
 
 		if(!isset($props[$propName])) {
 			throw new InvalidArgumentException("Not existing property $propName for " . static::class);
+		}
+
+		// Not for clients, see getWritableProperties()
+		if($checkAPIRights && in_array($propName, static::atypicalApiProperties(), true)) {
+			go()->warn("Ignoring setting of atypical property ". $propName ." for " . static::class);
+			return $this;
 		}
 
 		if($props[$propName]['setter']) {
