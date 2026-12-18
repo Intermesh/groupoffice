@@ -36,15 +36,15 @@ class Mailbox extends AclItemEntity
 	/**
 	 * eg. "inbox", "sent", "drafts", "trash", "junk" or "archive"
 	 */
-	public ?string $role = null;
+	protected ?string $role = null;
 
-	public int $sortOrder = 0;
+	protected int $sortOrder = 0;
 
 	public bool $isSubscribed = false;
 
-	public int $totalEmails = 0;
+	protected int $totalEmails = 0;
 
-	public int $unreadEmails = 0;
+	protected int $unreadEmails = 0;
 
 	/**
 	 * The full name on the IMAP server
@@ -140,6 +140,38 @@ class Mailbox extends AclItemEntity
 			'mayDelete' => $use && $this->role === null,
 			'maySubmit' => $use,
 		];
+	}
+
+	/**
+	 * eg. "inbox", "sent", "drafts", "trash", "junk" or "archive". The sync sets it, from the server or the account.
+	 */
+	public function getRole(): ?string
+	{
+		return $this->role;
+	}
+
+	/**
+	 * The position among the mailboxes of the account, set by the sync from the role
+	 */
+	public function getSortOrder(): int
+	{
+		return $this->sortOrder;
+	}
+
+	/**
+	 * The number of messages in this mailbox, set by the sync
+	 */
+	public function getTotalEmails(): int
+	{
+		return $this->totalEmails;
+	}
+
+	/**
+	 * The number of unread messages in this mailbox, set by the sync
+	 */
+	public function getUnreadEmails(): int
+	{
+		return $this->unreadEmails;
 	}
 
 	/**

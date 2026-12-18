@@ -65,6 +65,10 @@ class Mailbox extends EntityController
 	/**
 	 * The properties that Mailbox/set takes on create. "emailAccountId" is a GroupOffice extension: the account of a
 	 * mailbox without a parent.
+	 *
+	 * Mailbox/set doesn't save the entity with setValues(), but changes the IMAP server (see {@see MailboxWriter}), so
+	 * these lists say what a client may set instead of the writable properties of the model, which also has the setters
+	 * of Entity. "role" is only accepted as null.
 	 */
 	private const CREATE_PROPERTIES = ['name', 'parentId', 'isSubscribed', 'emailAccountId', 'role'];
 
@@ -192,7 +196,7 @@ class Mailbox extends EntityController
 			}
 			$moves = array_key_exists('parentId', $patch) && (string) $patch['parentId'] !== (string) $mailbox->parentId;
 			$renames = isset($patch['name']) && $patch['name'] !== $mailbox->name;
-			if (($moves || $renames) && isset($mailbox->role)) {
+			if (($moves || $renames) && $mailbox->getRole() !== null) {
 				$result['notUpdated'][$id] = new SetError('forbidden', "A mailbox with a role can't be renamed or moved");
 				continue;
 			}
@@ -227,7 +231,7 @@ class Mailbox extends EntityController
 				$result['notDestroyed'][$id] = $error;
 				continue;
 			}
-			if (isset($mailbox->role)) {
+			if ($mailbox->getRole() !== null) {
 				$result['notDestroyed'][$id] = new SetError('forbidden', "A mailbox with a role can't be deleted");
 				continue;
 			}
