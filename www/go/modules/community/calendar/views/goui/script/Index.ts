@@ -504,14 +504,27 @@ modules.register(  {
 						break;
 					default: // normal Event alert
 
-						const startTime = new DateTime(alert.recurrenceId || entity.start),
-							diff = (new DateTime()).diff(startTime);
+						// The occurrence in the time zone of the user, also for an all-day event or a changed occurrence
+						const occurrence = new CalendarItem({
+								key: alert.entityId + (alert.recurrenceId ? "/" + alert.recurrenceId : ""),
+								recurrenceId: alert.recurrenceId ?? undefined,
+								override: alert.recurrenceId ? entity.recurrenceOverrides?.[alert.recurrenceId] : undefined,
+								data: entity
+							}),
+							startTime = occurrence.start;
 
-						diff.seconds = 0;
+						if(entity.showWithoutTime) {
+							// "Today", as the reminder of an all-day event triggers at 9:00, after the start
+							msg.text = Format.smartDateTime(startTime, false);
+						} else {
+							const diff = (new DateTime()).diff(startTime);
+							diff.seconds = 0;
 
-						msg.text = t(`Starts {diff} ({startTime})`)
-							.replace("{diff}", diff.format("T"))
-							.replace("{startTime}", Format.smartDateTime(startTime));
+							// A reminder can be shown after the start, for example at the next login
+							msg.text = (startTime.isInTheFuture() ? t("Starts {diff} ({startTime})") : t("Started {diff} ago ({startTime})"))
+								.replace("{diff}", diff.format("T"))
+								.replace("{startTime}", Format.smartDateTime(startTime));
+						}
 
 						if(entity.location) {
 							msg.text += ", " + (entity.location.indexOf('http') === 0 ? "Online" : entity.location);
