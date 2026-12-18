@@ -7,6 +7,8 @@ import {Main} from "./Main.js";
 import {ContactCustomField} from "./ContactCustomField.js";
 import {MultiContactCustomField} from "./MultiContactCustomField.js";
 import {AddressBookCombo} from "./AddressBookCombo.js";
+import {ContactDialog} from "./ContactDialog.js";
+import {ContactDetail} from "./ContactDetail.js";
 // adds the address book to the recipient picker of core
 import "./ContactPicker.js";
 
@@ -91,6 +93,23 @@ export const typeStoreData = function (langKey: string) {
 		value,
 		name
 	}));
+}
+
+/**
+ * A dialog for a new contact or organization that is linked to another item. It's created in the address book of that
+ * item when it has one, for example when it's a contact too.
+ *
+ * @param isOrganization
+ * @param data The item to link to
+ */
+function linkWindow(isOrganization: boolean, data: any) {
+	const dlg = new ContactDialog(isOrganization);
+
+	if (data?.addressBookId) {
+		dlg.form.findField("addressBookId")!.value = data.addressBookId;
+	}
+
+	return dlg;
 }
 
 customFields.registerType(new ContactCustomField());
@@ -461,31 +480,16 @@ modules.register({
 			/**
 			 * Opens a dialog to create a new linked item
 			 *
-			 * @param {string} entity eg. "Note"
-			 * @param {string|int} entityId
-			 * @returns {go.form.Dialog}
+			 * @param entity eg. "Note"
+			 * @param entityId
+			 * @param data The item to link to
 			 */
-			linkWindow: function (entity, entityId, data) {
-				const dlg = new go.modules.community.addressbook.ContactDialog();
-				const v:any = {
-					isOrganization: false
-				};
-
-				if(data.addressBookId) {
-					v.addressBookId = data.addressBookId;
-				}
-				dlg.setValues(v);
-				return dlg;
-			},
+			linkWindow: (entity, entityId, data) => linkWindow(false, data),
 
 			/**
 			 * Return component for the detail view
-			 *
-			 * @returns {go.detail.Panel}
 			 */
-			linkDetail: function () {
-				return new go.modules.community.addressbook.ContactDetail();
-			}
+			linkDetail: () => new ContactDetail()
 		}, {
 
 			/**
@@ -504,31 +508,16 @@ modules.register({
 			/**
 			 * Opens a dialog to create a new linked item
 			 *
-			 * @param {string} entity eg. "Note"
-			 * @param {string|int} entityId
-			 * @returns {go.form.Dialog}
+			 * @param entity eg. "Note"
+			 * @param entityId
+			 * @param data The item to link to
 			 */
-			linkWindow: function (entity, entityId, data) {
-				const dlg = new go.modules.community.addressbook.ContactDialog();
-				const v:any = {
-					isOrganization: true
-				};
-
-				if(data.addressBookId) {
-					v.addressBookId = data.addressBookId;
-				}
-				dlg.setValues(v);
-				return dlg;
-			},
+			linkWindow: (entity, entityId, data) => linkWindow(true, data),
 
 			/**
 			 * Return component for the detail view
-			 *
-			 * @returns {go.detail.Panel}
 			 */
-			linkDetail: function () {
-				return new go.modules.community.addressbook.ContactDetail();
-			}
+			linkDetail: () => new ContactDetail()
 		}]
 
 	}, {
