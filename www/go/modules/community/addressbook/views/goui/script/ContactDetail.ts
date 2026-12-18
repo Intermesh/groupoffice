@@ -423,38 +423,56 @@ export class ContactDetail extends DetailPanel<Contact> {
 	}
 
 	private buildUrlLinks(contactUrls: ContactUrl[] | undefined) {
-		if (!contactUrls) {
-			return [comp()];
-		}
-
 		const links: Component[] = [];
 
-		contactUrls.forEach((contactUrl) => {
-			let isUri = contactUrl.url.toLowerCase().indexOf("http") !== -1;
-
-			let linkUrl = contactUrl.url;
-
-			if (!isUri) {
-				switch (contactUrl.type) {
-					case "twitter":
-						linkUrl = "https://x.com/" + contactUrl.url;
-						break;
-					case "facebook":
-						linkUrl = "https://www.facebook.com/" + contactUrl.url;
-						break;
-					case "linkedin":
-						linkUrl = "https://linkedin.com/in/" + contactUrl.url;
-						break;
-					default:
-						linkUrl = "https://" + contactUrl.url;
-						break;
-				}
+		(contactUrls ?? []).forEach((contactUrl) => {
+			const href = ContactDetail.urlToHref(contactUrl);
+			if (!href) {
+				return;
 			}
 
-			links.push(a({cls: `addressbook-url ${contactUrl.type}`, href: linkUrl, target: "_blank"}));
+			const link = comp({
+				tagName: "a",
+				cls: `addressbook-url ${contactUrl.type}`,
+				title: contactUrl.url
+			});
+			link.attr = {href, target: "_blank", rel: "noopener noreferrer"};
+			links.push(link);
 		});
 
 		return links;
+	}
+
+	/**
+	 * Make a link of a URL of a contact. Social media types may hold just the user name. Only http and https are
+	 * allowed, so a "javascript:" URL can't run.
+	 */
+	private static urlToHref(contactUrl: ContactUrl): string | undefined {
+		let url = contactUrl.url.trim();
+
+		if (!/^[a-z][a-z0-9+.-]*:/i.test(url)) {
+			switch (contactUrl.type) {
+				case "twitter":
+					url = "https://x.com/" + url;
+					break;
+				case "facebook":
+					url = "https://www.facebook.com/" + url;
+					break;
+				case "linkedin":
+					url = "https://linkedin.com/in/" + url;
+					break;
+				default:
+					url = "https://" + url;
+					break;
+			}
+		}
+
+		try {
+			const parsed = new URL(url);
+			return parsed.protocol === "http:" || parsed.protocol === "https:" ? parsed.href : undefined;
+		} catch (e) {
+			return undefined;
+		}
 	}
 
 	private addActionDate() {

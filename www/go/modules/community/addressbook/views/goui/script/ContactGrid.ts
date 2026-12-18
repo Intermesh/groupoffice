@@ -103,13 +103,13 @@ export class ContactGrid extends Table<DataSourceStore<JmapDataSource<Contact>, 
 				width: 220,
 				resizable: true,
 				sortable: true,
-				htmlEncode: false,
 				renderer: (columnValue, record) => {
-					if (record.color) {
-						return `<div style="color: #${record.color}">${columnValue}</div>`
-					} else {
-						return columnValue
+					const name = comp({text: columnValue ?? ""});
+					// the color is chosen per contact, so it can't be a class
+					if (record.color && /^[0-9a-f]{6}$/i.test(record.color)) {
+						name.el.style.color = "#" + record.color;
 					}
+					return name;
 				}
 			}),
 			column({

@@ -60,8 +60,7 @@ export class ContactCombo extends AutocompleteField<Table<DataSourceStore>> {
 					header: t("Name"),
 					id: "name",
 					resizable: true,
-					sortable: true,
-					htmlEncode: false
+					sortable: true
 				})
 			]
 		}));
