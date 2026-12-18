@@ -193,6 +193,8 @@ namespace go\core {
 		{
 			$capabilities = parent::getCapabilities($module);
 			$capabilities['urn:ietf:params:jmap:core'] = Capabilities::get();
+			// RFC 9425: an empty object
+			$capabilities['urn:ietf:params:jmap:quota'] = new \stdClass();
 			return $capabilities;
 		}
 
