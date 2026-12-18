@@ -21,7 +21,7 @@ use go\core\util\DateTime;
  */
 class Alert extends UserProperty {
 
-	/* relatedTo */
+	/* relativeTo */
 	const Start = 'start';
 	const End = 'end';
 
@@ -38,8 +38,8 @@ class Alert extends UserProperty {
 	/** Time to trigger the alarm. */
 	protected DateTimeInterface|null $when;
 
-	/** @var string 'start' | 'end' of the startdate of the event */
-	protected string $relatedTo = self::Start;
+	/** @var string 'start' | 'end': whether the offset is relative to the start or the end of the event */
+	protected string $relativeTo = self::Start;
 
 	/** when to user has dismissed the alert or when the server has carried out sending the email */
 	public DateTimeInterface|null $acknowledged;
@@ -58,7 +58,7 @@ class Alert extends UserProperty {
 	public function getTrigger() {
 		return isset($this->offset) ? [
 			'offset' => $this->offset,
-			'relatedTo' => $this->relatedTo
+			'relativeTo' => $this->relativeTo
 		] : [
 			'when' => $this->when
 		];
@@ -67,7 +67,9 @@ class Alert extends UserProperty {
 	public function setTrigger($v) {
 		if(isset($v['offset'])) {
 			$this->offset = $v['offset'];
-			$this->relatedTo = isset($v['relatedTo']) ? $v['relatedTo'] : self::Start;
+			// "relatedTo" is the name that the server returned before, so a client may send it back
+			$relativeTo = $v['relativeTo'] ?? $v['relatedTo'] ?? self::Start;
+			$this->relativeTo = $relativeTo === self::End ? self::End : self::Start;
 		} elseif(isset($v['when'])) {
 			$this->when = $v['when'] instanceof DateTimeInterface ? $v['when'] : new DateTime($v['when']);
 		}
@@ -116,7 +118,7 @@ class Alert extends UserProperty {
 				$coreAlert->recurrenceId = $recurrenceId->format('Y-m-d\TH:i:s');
 				$date = clone $next;
 				$next->add(new \DateInterval($event->duration));
-				if ($this->relatedTo === self::End) {
+				if ($this->relativeTo === self::End) {
 					// Todo: this is not finished/supported
 					$date = $next;
 				} else {
@@ -124,8 +126,8 @@ class Alert extends UserProperty {
 				}
 
 			} else {
-				$date = clone ($this->relatedTo === self::End ? $event->end() : $event->start());
-				if($this->relatedTo === self::Start) // don't stale if event is set to trigger after the event
+				$date = clone ($this->relativeTo === self::End ? $event->end() : $event->start());
+				if($this->relativeTo === self::Start) // don't stale if event is set to trigger after the event
 					$coreAlert->staleAt = (clone $event->end())->setTimezone($utcTz);
 			}
 
