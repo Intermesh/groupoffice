@@ -85,6 +85,27 @@ class DraftBuilderTest extends TestCase
 	}
 
 	/**
+	 * A message with only HTML gets a text part made from it, for spam filters and readers that show only text
+	 */
+	public function testTextPartFromHtml(): void
+	{
+		$mime = $this->build([
+			'from' => [['email' => 'alice@example.com']],
+			'htmlBody' => [['partId' => 'h', 'type' => 'text/html']],
+			'bodyValues' => ['h' => ['value' => '<p>Hello <b>Bob</b></p><p>See <a href="https://example.com/plan">the plan</a></p>']],
+		]);
+
+		$structure = (new MimeDecode($mime))->decodeToArray();
+		$this->assertSame('alternative', $structure->ctype_secondary);
+		$this->assertSame('plain', $structure->parts[0]->ctype_secondary);
+		$text = $structure->parts[0]->body;
+		$this->assertStringContainsString('Hello BOB', $text);
+		$this->assertStringContainsString('https://example.com/plan', $text);
+		$this->assertStringNotContainsString('<', $text);
+		$this->assertSame('html', $structure->parts[1]->ctype_secondary);
+	}
+
+	/**
 	 * Line breaks in a subject or name can't add a header, like a Bcc that sends the message to someone else
 	 */
 	public function testNoHeaderInjection(): void

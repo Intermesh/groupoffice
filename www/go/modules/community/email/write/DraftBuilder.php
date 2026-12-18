@@ -8,6 +8,7 @@ use go\core\mail\Attachment;
 use go\core\mail\Mailer;
 use go\core\mail\Message;
 use go\core\util\DateTime;
+use go\core\util\StringUtil;
 use PHPMailer\PHPMailer\PHPMailer;
 
 /**
@@ -110,7 +111,8 @@ final class DraftBuilder
 	/**
 	 * The body from textBody and htmlBody, with the values in bodyValues
 	 *
-	 * Both give a multipart/alternative message. Each has at most one part: a composer doesn't make more.
+	 * Both give a multipart/alternative message. Each has at most one part: a composer doesn't make more. A message
+	 * with only HTML gets a text part made from it, for spam filters and for readers that show only text.
 	 *
 	 * @param array<string, mixed> $email
 	 * @throws InvalidPatch
@@ -128,9 +130,7 @@ final class DraftBuilder
 
 		if (isset($html)) {
 			$message->setBody($html, 'text/html');
-			if (isset($text)) {
-				$message->setAlternateBody($text);
-			}
+			$message->setAlternateBody($text ?? StringUtil::htmlToText($html));
 		} else {
 			$message->setBody($text ?? '', 'text/plain');
 		}
