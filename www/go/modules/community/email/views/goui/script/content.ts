@@ -13,15 +13,16 @@ const MAX_BODY_BYTES = 2 * 1024 * 1024;
  * What another module saves of a message, like a note or a task made from it
  */
 export interface EmailContent {
-	/**
-	 * The body as HTML, sanitised like a quoted message, see {@see editableHtml()}: nothing loads from another server.
-	 * Its images are stored blobs of the user, with download URLs, so an item made from it keeps them.
-	 */
-	html: string,
 	/** The text body, or the text of the HTML body when the message has no text */
 	text: string,
 	/** The attachments, without the images in the body. Their blobs are routed IDs that the server stores when used. */
-	attachments: {blobId: string, name: string | null, type: string, size?: number}[]
+	attachments: {blobId: string, name: string | null, type: string, size?: number}[],
+	/**
+	 * The body as HTML, sanitised like a quoted message, see {@see editableHtml()}: nothing loads from another server.
+	 * Its images are stored as blobs of the user, with download URLs, so an item made from it keeps them. Only an action
+	 * that uses the HTML calls this, as storing the images uploads them.
+	 */
+	html: () => Promise<string>
 }
 
 /**
@@ -29,10 +30,11 @@ export interface EmailContent {
  */
 export async function loadContent(emailId: EntityID): Promise<EmailContent> {
 	const [body, text] = await Promise.all([loadBody(emailId, false), loadText(emailId)]);
+	let html: Promise<string> | undefined;
 	return {
-		html: await storeImages(body.html),
 		text,
-		attachments: body.attachments.map(a => ({blobId: a.blobId, name: a.name, type: a.type, size: a.size}))
+		attachments: body.attachments.map(a => ({blobId: a.blobId, name: a.name, type: a.type, size: a.size})),
+		html: () => html ??= storeImages(body.html)
 	};
 }
 
