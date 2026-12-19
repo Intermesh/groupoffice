@@ -128,3 +128,10 @@ CREATE TABLE `files_notification` (
   CONSTRAINT `files_notification_to_folder` FOREIGN KEY (`toFolderId`) REFERENCES `files_node` (`id`) ON DELETE SET NULL,
   CONSTRAINT `files_notification_changed_by` FOREIGN KEY (`changedBy`) REFERENCES `core_user` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- State of the migration from the old files module, see go\modules\community\files\migration\Migrator
+CREATE TABLE `files_migration` (
+  `name` varchar(64) NOT NULL,
+  `value` text DEFAULT NULL,
+  PRIMARY KEY (`name`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

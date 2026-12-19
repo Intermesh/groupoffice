@@ -1,0 +1,438 @@
+<?php
+
+namespace go\modules\community\files\migration;
+
+use go\core\auth\TemporaryState;
+use go\core\db\Query;
+use go\core\fs\Blob;
+use go\core\model\Acl;
+use go\core\model\Group;
+use go\core\model\Module;
+use go\core\model\User;
+use go\core\orm\EntityType;
+use go\core\http\PostResponseProcessor;
+use GO\Files\Model\Folder;
+use go\modules\community\files\model\FileNode;
+use go\modules\community\files\service\FilesService;
+use go\modules\community\files\service\LegacyFilesService;
+use go\modules\community\notes\model\NoteBook;
+use PHPUnit\Framework\TestCase;
+use Throwable;
+
+/**
+ * The migration of the old files module into files_node. The fixtures are made in the old module, the migration runs
+ * once for the class, and the tests check the result. The migration covers the whole database, so files_node must be
+ * empty first: nodes that other tests left are removed, as a reset of the migration does.
+ */
+class MigratorTest extends TestCase
+{
+	private static $authState;
+	private static bool $ignoreAcl;
+
+	private static int $rootId;
+	private static int $ownId;
+	private static int $ownAclId;
+	private static int $subId;
+	private static int $docId;
+	private static string $docContent;
+	private static int $lockedId;
+	private static int $trashedId;
+	private static int $longId;
+	private static int $missingId;
+	private static int $orphanId;
+	private static int $orphanFileId;
+	private static NoteBook $noteBook;
+	private static int $noteFolderId;
+	private static int $sameAclId;
+	private static int $moduleId;
+	private static int $moduleOwnId;
+	private static int $moduleInnerId;
+	private static int $moduleAclId;
+	private static ?int $trashEveryoneLevel;
+	private static ?array $noteParent = null;
+	private static int $noteBookFolderId;
+
+	public static function setUpBeforeClass(): void
+	{
+		self::$authState = go()->getAuthState();
+		go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
+		\GO::session()->setCurrentUser(User::ID_SUPER_ADMIN);
+		self::$ignoreAcl = \GO::$ignoreAclPermissions;
+		FilesService::useImplementation(LegacyFilesService::class);
+		try {
+			self::resetMigration();
+			self::createFixtures();
+			$migrator = new Migrator();
+			self::assertTrue($migrator->run(), implode("\n", $migrator->log));
+		} catch (Throwable $e) {
+			self::cleanUp();
+			throw $e;
+		}
+	}
+
+	public static function tearDownAfterClass(): void
+	{
+		self::cleanUp();
+	}
+
+	private static function resetMigration(): void
+	{
+		Migrator::reset();
+		$trashId = new \ReflectionProperty(FileNode::class, 'trashId');
+		$trashId->setValue(null, null);
+	}
+
+	private static function cleanUp(): void
+	{
+		try {
+			self::resetMigration();
+			\GO::$ignoreAclPermissions = true;
+			if (isset(self::$noteParent)) {
+				go()->getDbConnection()->update('fs_folders', ['acl_id' => self::$noteParent['acl_id']], ['id' => self::$noteParent['id']])->execute();
+			}
+			if (isset(self::$noteBook)) {
+				NoteBook::delete(['id' => self::$noteBook->id]);
+				PostResponseProcessor::get()->runTasks();
+			}
+			if (isset(self::$orphanId)) {
+				go()->getDbConnection()->delete('fs_files', ['folder_id' => self::$orphanId])->execute();
+				go()->getDbConnection()->delete('fs_folders', ['id' => self::$orphanId])->execute();
+			}
+			if (isset(self::$trashedId)) {
+				$entityTypeId = EntityType::findByClassName(\GO\Files\Model\File::class)->getId();
+				\GO\Files\Model\TrashedItem::model()->findSingleByAttributes(['entityId' => self::$trashedId, 'entityTypeId' => $entityTypeId])
+					?->deletePermanently();
+			}
+			if (isset(self::$rootId)) {
+				Folder::model()->findByPk(self::$rootId, false, true)?->delete(true);
+			}
+		} finally {
+			FilesService::useImplementation(null);
+			\GO::$ignoreAclPermissions = self::$ignoreAcl;
+			go()->setAuthState(self::$authState);
+		}
+	}
+
+	private static function createFixtures(): void
+	{
+		$files = FilesService::system();
+		\GO::$ignoreAclPermissions = true;
+		// not in the root of the file storage, which the test storage refuses to delete from
+		$home = Folder::model()->findHomeFolder(\GO\Base\Model\User::model()->findByPk(User::ID_SUPER_ADMIN));
+		$root = $home->addFolder(uniqid('migratortest'));
+		self::$rootId = (int) $root->id;
+
+		// a folder with an ACL of its own, and a folder in it that inherits it
+		$own = $root->addFolder('own');
+		$acl = $own->setNewAcl(User::ID_SUPER_ADMIN);
+		$own->save(true);
+		self::$ownId = (int) $own->id;
+		self::$ownAclId = (int) $acl->id;
+		$coreAcl = Acl::findById(self::$ownAclId);
+		$coreAcl->addGroup(Group::ID_INTERNAL, Acl::LEVEL_WRITE);
+		self::assertTrue($coreAcl->save());
+		self::$subId = (int) $own->addFolder('sub')->id;
+		// a folder that names the ACL of its parent, which is inheriting
+		$same = $own->addFolder('same');
+		$same->acl_id = self::$ownAclId;
+		$same->save(true);
+		self::$sameAclId = (int) $same->id;
+
+		// folders with the ACL of a module: in one with an ACL of its own, one with the module's ACL again
+		self::$moduleAclId = (int) Module::findByName(null, 'files', null)->getShadowAclId();
+		$module = $root->addFolder('module');
+		$module->acl_id = self::$moduleAclId;
+		$module->save(true);
+		self::$moduleId = (int) $module->id;
+		$moduleOwn = $module->addFolder('own');
+		$moduleOwn->setNewAcl(User::ID_SUPER_ADMIN);
+		$moduleOwn->save(true);
+		self::$moduleOwnId = (int) $moduleOwn->id;
+		$moduleInner = $moduleOwn->addFolder('inner');
+		$moduleInner->acl_id = self::$moduleAclId;
+		$moduleInner->save(true);
+		self::$moduleInnerId = (int) $moduleInner->id;
+
+		// a file with versions, and a locked file
+		self::$docContent = uniqid('third ', true);
+		$doc = $files->add(self::$subId, 'first', 'doc.txt');
+		// the old module names a version by the modification time of the file, in seconds
+		sleep(1);
+		$files->replace($doc->id, 'second');
+		$files->replace($doc->id, self::$docContent);
+		// files from before the old module counted versions start at 1
+		go()->getDbConnection()->update('fs_files', ['version' => 1], ['id' => $doc->id])->execute();
+		self::$docId = $doc->id;
+		self::$lockedId = $files->add(self::$subId, 'locked', 'locked.txt')->id;
+		$files->lock(self::$lockedId, 'editor-lock', null, User::ID_SUPER_ADMIN);
+
+		// a file in the trash
+		self::$trashedId = $files->add(self::$rootId, 'trashed', 'trashed.txt')->id;
+		$files->delete(self::$trashedId);
+		$trashAclId = (new Query())->selectSingleValue('acl_id')->from('fs_folders')
+			->where(['parent_id' => 0, 'name' => 'trash'])->single();
+		self::$trashEveryoneLevel = Acl::findById($trashAclId)->findGroup(Group::ID_EVERYONE)->level ?? null;
+
+		// a name longer than the new module takes; a folder on disk can't have it, but a row can
+		go()->getDbConnection()->insert('fs_folders', ['parent_id' => self::$rootId, 'name' => str_repeat('a', 258),
+			'ctime' => time(), 'mtime' => time()])->execute();
+		self::$longId = (int) go()->getDbConnection()->getPDO()->lastInsertId();
+
+		// a file that is missing on disk
+		self::$missingId = $files->add(self::$rootId, 'missing', 'missing.txt')->id;
+		unlink(go()->getDataFolder()->getPath() . '/' . $files->path(self::$missingId));
+
+		// the folder of an entity, and a subscription to changes
+		self::$noteBook = new NoteBook();
+		self::$noteBook->name = uniqid('migratortest');
+		self::assertTrue(self::$noteBook->save());
+		self::$noteBookFolderId = $files->entityFolder(self::$noteBook)->id;
+		$note = new \go\modules\community\notes\model\Note();
+		$note->setValues(['noteBookId' => self::$noteBook->id, 'name' => 'note', 'content' => 'note']);
+		self::assertTrue($note->save(), $note->getValidationErrorsAsString());
+		self::$noteFolderId = $files->entityFolder($note)->id;
+		// the folder the note folder is in gets the same ACL, as the folder of an address book has for its contacts
+		self::$noteParent = (new Query())->select('p.id, p.acl_id')->from('fs_folders', 'f')
+			->join('fs_folders', 'p', 'p.id = f.parent_id')->where('f.id', '=', self::$noteFolderId)
+			->fetchMode(\PDO::FETCH_ASSOC)->single();
+		go()->getDbConnection()->update('fs_folders', ['acl_id' => self::$noteBook->findAclId()], ['id' => self::$noteParent['id']])->execute();
+		go()->getDbConnection()->insert('fs_notifications', ['folder_id' => self::$ownId, 'user_id' => User::ID_SUPER_ADMIN])->execute();
+
+		// a folder whose parent doesn't exist, with a file
+		self::$orphanId = (int) go()->getDbConnection()->selectSingleValue('MAX(id) + 1000')->from('fs_folders')->single();
+		go()->getDbConnection()->insert('fs_folders', ['id' => self::$orphanId, 'parent_id' => self::$orphanId + 1000000,
+			'name' => 'orphan', 'ctime' => time(), 'mtime' => time()])->execute();
+		self::$orphanFileId = (int) go()->getDbConnection()->selectSingleValue('MAX(id) + 1000')->from('fs_files')->single();
+		go()->getDbConnection()->insert('fs_files', ['id' => self::$orphanFileId, 'folder_id' => self::$orphanId,
+			'name' => 'orphan.txt', 'size' => 1, 'user_id' => 1, 'extension' => 'txt'])->execute();
+	}
+
+	private static function node(int $id): ?array
+	{
+		return (new Query())->select('*')->from('files_node')->where('id', '=', $id)
+			->fetchMode(\PDO::FETCH_ASSOC)->single() ?: null;
+	}
+
+	private static function fileNode(int $legacyId): ?array
+	{
+		return self::node($legacyId + Migrator::offset());
+	}
+
+	public function testFoldersKeepTheirIds(): void
+	{
+		$own = self::node(self::$ownId);
+		$this->assertNotNull($own);
+		$this->assertSame(FileNode::TYPE_DIRECTORY, $own['type']);
+		$this->assertSame('own', $own['name']);
+		$this->assertSame(self::$rootId, (int) $own['parentId']);
+		$this->assertSame(self::$ownId, (int) self::node(self::$subId)['parentId']);
+	}
+
+	public function testAFolderWithAnAclOfItsOwnKeepsIt(): void
+	{
+		$own = self::node(self::$ownId);
+		$this->assertSame(1, (int) $own['hasOwnAcl']);
+		$this->assertSame(self::$ownAclId, (int) $own['aclId']);
+		$this->assertSame(FileNode::entityType()->getId(), (int) Acl::findById(self::$ownAclId)->entityTypeId,
+			'the ACL belongs to the node, otherwise it counts as the ACL of an entity');
+		$this->assertSame(Acl::LEVEL_WRITE, Acl::findById(self::$ownAclId)->findGroup(Group::ID_INTERNAL)->level);
+
+		$sub = self::node(self::$subId);
+		$this->assertSame(0, (int) $sub['hasOwnAcl'], 'the folder in it inherits');
+		$this->assertSame(self::$ownAclId, (int) $sub['aclId']);
+	}
+
+	public function testAFolderThatNamesTheAclOfItsParentInherits(): void
+	{
+		$same = self::node(self::$sameAclId);
+		$this->assertSame(0, (int) $same['hasOwnAcl'], 'two folders owning one ACL would change each other');
+		$this->assertSame(self::$ownAclId, (int) $same['aclId']);
+	}
+
+	public function testFoldersWithTheAclOfAModuleGetACopyEach(): void
+	{
+		$module = self::node(self::$moduleId);
+		$moduleOwn = self::node(self::$moduleOwnId);
+		$inner = self::node(self::$moduleInnerId);
+		$this->assertSame(1, (int) $module['hasOwnAcl']);
+		$this->assertSame(1, (int) $inner['hasOwnAcl']);
+		$this->assertNotEquals(self::$moduleAclId, (int) $module['aclId']);
+		$this->assertNotEquals(self::$moduleAclId, (int) $inner['aclId']);
+		$this->assertNotEquals((int) $module['aclId'], (int) $inner['aclId'], 'each has its own copy');
+		$this->assertSame((int) $inner['id'], (int) Acl::findById($inner['aclId'])->entityId);
+		$this->assertSame(FileNode::entityType()->getId(), (int) Acl::findById($moduleOwn['aclId'])->entityTypeId);
+		$this->assertNotEquals((int) $module['aclId'], (int) $moduleOwn['aclId'], 'a folder in it with its own ACL keeps it');
+	}
+
+	public function testATopLevelFolderGetsACopyOfTheAclOfTheModule(): void
+	{
+		$legacy = (new Query())->select('id, acl_id')->from('fs_folders')
+			->where('parent_id', '=', 0)->andWhere('name', '=', 'users')->fetchMode(\PDO::FETCH_ASSOC)->single();
+		$users = self::node((int) $legacy['id']);
+		$this->assertSame(1, (int) $users['hasOwnAcl']);
+		$this->assertNotEquals((int) $legacy['acl_id'], (int) $users['aclId']);
+		$acl = Acl::findById($users['aclId']);
+		$this->assertSame(FileNode::entityType()->getId(), (int) $acl->entityTypeId);
+		$this->assertSame((int) $users['id'], (int) $acl->entityId);
+
+		$groups = fn(int $aclId) => (new Query())->select('groupId, level')->from('core_acl_group')
+			->where('aclId', '=', $aclId)->orderBy(['groupId' => 'ASC'])->fetchMode(\PDO::FETCH_ASSOC)->all();
+		$this->assertEquals($groups((int) $legacy['acl_id']), $groups((int) $acl->id), 'nobody gains or loses access');
+	}
+
+	public function testFilesGetNewIdsAndTheirContent(): void
+	{
+		$doc = self::fileNode(self::$docId);
+		$this->assertNotNull($doc);
+		$this->assertSame(FileNode::TYPE_FILE, $doc['type']);
+		$this->assertSame('doc.txt', $doc['name']);
+		$this->assertSame(self::$subId, (int) $doc['parentId']);
+		$this->assertSame(sha1(self::$docContent), $doc['blobId']);
+		$this->assertSame(strlen(self::$docContent), (int) $doc['size']);
+		$this->assertSame('text/plain', $doc['mediaType']);
+		$this->assertSame(self::$ownAclId, (int) $doc['aclId'], 'a file has the ACL of its folder');
+		$this->assertSame(self::$docContent, file_get_contents(Blob::buildPath($doc['blobId'])));
+	}
+
+	public function testVersionsAreKept(): void
+	{
+		$doc = self::fileNode(self::$docId);
+		$versions = (new Query())->select('version, blobId')->from('files_version')->where('nodeId', '=', $doc['id'])
+			->orderBy(['version' => 'ASC'])->fetchMode(\PDO::FETCH_ASSOC)->all();
+		$this->assertSame([sha1('first'), sha1('second')], array_column($versions, 'blobId'));
+		$this->assertGreaterThan(max(array_column($versions, 'version')), (int) $doc['version'], 'the content is newer than its versions');
+	}
+
+	public function testLocksAreKept(): void
+	{
+		$locked = self::fileNode(self::$lockedId);
+		$this->assertSame('editor-lock', $locked['lockId']);
+		$this->assertSame(User::ID_SUPER_ADMIN, (int) $locked['lockedBy']);
+		$this->assertNotNull($locked['lockExpiresAt']);
+	}
+
+	public function testTheTrashKeepsWhereANodeCameFrom(): void
+	{
+		$trashed = self::fileNode(self::$trashedId);
+		$trash = self::node((int) $trashed['parentId']);
+		$this->assertSame(FileNode::ROLE_TRASH, $trash['role']);
+		$this->assertSame((int) self::node(self::$rootId)['aclId'], (int) $trashed['aclId'], 'it keeps the ACL of where it was deleted');
+		$this->assertSame(Acl::LEVEL_READ, Acl::findById($trash['aclId'])->findGroup(Group::ID_EVERYONE)->level);
+
+		$record = (new Query())->select('*')->from('files_trash')->where('nodeId', '=', $trashed['id'])
+			->fetchMode(\PDO::FETCH_ASSOC)->single();
+		$this->assertSame(self::$rootId, (int) $record['originalParentId']);
+		$this->assertSame('trashed.txt', $record['originalName']);
+		$path = json_decode($record['originalPath'], true);
+		$this->assertSame(['id' => (string) self::$rootId, 'name' => self::node(self::$rootId)['name']], end($path));
+	}
+
+	public function testANameThatIsTooLongIsShortened(): void
+	{
+		$this->assertSame(str_repeat('a', 230) . ' (' . self::$longId . ')', self::node(self::$longId)['name']);
+		$this->assertGreaterThanOrEqual(1, Migrator::status()['renamed']);
+	}
+
+	public function testAMissingFileIsReported(): void
+	{
+		$this->assertNull(self::fileNode(self::$missingId));
+		$missing = array_column(Migrator::missingFiles(1000), null, 'id');
+		$this->assertArrayHasKey(self::$missingId, $missing);
+		$this->assertStringEndsWith(self::node(self::$rootId)['name'] . '/missing.txt', $missing[self::$missingId]['path']);
+	}
+
+	public function testAFolderWithoutParentIsNotMigrated(): void
+	{
+		$this->assertNull(self::node(self::$orphanId));
+		$missing = array_column(Migrator::missingFiles(1000), null, 'id');
+		$this->assertNull($missing[self::$orphanFileId]['path']);
+	}
+
+	public function testTheFolderOfAnEntityKnowsItsEntity(): void
+	{
+		$folder = self::node(self::$noteBookFolderId);
+		$this->assertSame(NoteBook::entityType()->getId(), (int) $folder['entityTypeId']);
+		$this->assertSame((int) self::$noteBook->id, (int) $folder['entityId']);
+		$this->assertSame(1, (int) $folder['hasOwnAcl']);
+		$this->assertSame(self::$noteBook->findAclId(), (int) $folder['aclId']);
+		$this->assertSame(NoteBook::entityType()->getId(), (int) Acl::findById($folder['aclId'])->entityTypeId,
+			'the ACL still belongs to the entity');
+	}
+
+	public function testTheFolderOfAnEntityHasTheAclOfTheEntityAlsoWhenItsParentHasIt(): void
+	{
+		$folder = self::node(self::$noteFolderId);
+		$this->assertSame(\go\modules\community\notes\model\Note::entityType()->getId(), (int) $folder['entityTypeId']);
+		$this->assertSame(self::$noteBook->findAclId(), (int) $folder['aclId']);
+		$this->assertSame(1, (int) $folder['hasOwnAcl'], 'it follows the entity, not its parent');
+	}
+
+	public function testTheTreeHasEveryAncestor(): void
+	{
+		$doc = self::fileNode(self::$docId);
+		$ancestors = (new Query())->selectSingleValue('ancestorId')->from('files_node_tree')
+			->where('nodeId', '=', $doc['id'])->orderBy(['depth' => 'ASC'])->all();
+		$this->assertSame([(int) $doc['id'], self::$subId, self::$ownId, self::$rootId], array_map('intval', array_slice($ancestors, 0, 4)));
+		$this->assertNull(self::node((int) end($ancestors))['parentId'], 'up to the top level');
+	}
+
+	public function testSubscriptionsAreKept(): void
+	{
+		$this->assertSame(1, (int) (new Query())->selectSingleValue('notify')->from('files_node_user')
+			->where(['nodeId' => self::$ownId, 'userId' => User::ID_SUPER_ADMIN])->single());
+	}
+
+	public function testTheTemporaryFolderIsNotMigrated(): void
+	{
+		$tmp = (new Query())->selectSingleValue('id')->from('fs_folders')
+			->where('parent_id', '=', 0)->andWhere('name', '=', 'tmp')->single();
+		if (!$tmp) {
+			$this->markTestSkipped('There is no tmp folder');
+		}
+		$this->assertNull(self::node((int) $tmp));
+	}
+
+	public function testTheMigrationRefusesToStartWhenThereAreNodes(): void
+	{
+		$state = go()->getDbConnection()->select('*')->from('files_migration')->fetchMode(\PDO::FETCH_ASSOC)->all();
+		go()->getDbConnection()->exec("DELETE FROM files_migration");
+		try {
+			(new Migrator())->run();
+			$this->fail('The migration started');
+		} catch (\LogicException $e) {
+			$this->assertStringContainsString('must be empty', $e->getMessage());
+		} finally {
+			foreach ($state as $row) {
+				go()->getDbConnection()->insert('files_migration', $row)->execute();
+			}
+		}
+	}
+
+	public function testResetUndoesTheMigrationAndItRunsAgain(): void
+	{
+		$nodeTypeId = FileNode::entityType()->getId();
+		$folderTypeId = EntityType::findByClassName(Folder::class)->getId();
+		$trashAclId = (int) self::node((int) self::fileNode(self::$trashedId)['parentId'])['aclId'];
+		$copyId = (int) self::node(self::$moduleId)['aclId'];
+
+		self::resetMigration();
+		$this->assertFalse(Migrator::isStarted());
+		$this->assertSame(0, (int) go()->getDbConnection()->selectSingleValue('COUNT(*)')->from('files_node')->single());
+		$this->assertSame($folderTypeId, (int) Acl::findById(self::$ownAclId)->entityTypeId, 'the ACL belongs to the old folder again');
+		$this->assertSame(0, (int) go()->getDbConnection()->selectSingleValue('COUNT(*)')->from('core_acl')
+			->where(['entityTypeId' => $nodeTypeId, 'usedIn' => 'files_node.aclId'])->single());
+		$this->assertNull(Acl::findById($copyId), 'the copies of ACLs are deleted');
+		$everyone = Acl::findById($trashAclId)->findGroup(Group::ID_EVERYONE);
+		$this->assertSame(self::$trashEveryoneLevel, $everyone->level ?? null, 'the old trash is shared as it was');
+
+		// a run that stops goes on where it was
+		$migrator = new Migrator();
+		$this->assertFalse($migrator->run(0));
+		$this->assertTrue($migrator->run());
+		$this->assertTrue(Migrator::isDone());
+		$this->assertNotNull(self::fileNode(self::$docId));
+		$this->assertSame($nodeTypeId, (int) Acl::findById(self::$ownAclId)->entityTypeId);
+		$this->assertSame(1, (int) (new Query())->selectSingleValue('COUNT(*)')->from('files_trash')
+			->where('nodeId', '=', self::$trashedId + Migrator::offset())->single(), 'nothing is migrated twice');
+	}
+}

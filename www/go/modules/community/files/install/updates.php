@@ -138,3 +138,10 @@ $updates['202612181600'][] = function () {
 // The number of the content goes up also when versions aren't kept. It continues after the versions that are kept.
 $updates['202612181700'][] = "ALTER TABLE `files_node` ADD `version` int(11) NOT NULL DEFAULT 1 AFTER `lockExpiresAt`";
 $updates['202612181700'][] = "UPDATE `files_node` n JOIN (SELECT `nodeId`, MAX(`version`) AS `last` FROM `files_version` GROUP BY `nodeId`) v ON v.`nodeId` = n.`id` SET n.`version` = v.`last` + 1";
+
+// State of the migration from the old files module, see go\modules\community\files\migration\Migrator
+$updates['202612191000'][] = "CREATE TABLE `files_migration` (
+  `name` varchar(64) NOT NULL,
+  `value` text DEFAULT NULL,
+  PRIMARY KEY (`name`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci";
