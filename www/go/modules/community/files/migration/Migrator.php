@@ -4,6 +4,7 @@ namespace go\modules\community\files\migration;
 
 use Exception;
 use go\core\db\Query;
+use go\core\event\EventEmitterTrait;
 use go\core\model\Acl;
 use go\core\model\Group;
 use go\core\model\Module;
@@ -31,6 +32,20 @@ use go\modules\community\files\model\FileNode;
  */
 final class Migrator
 {
+	use EventEmitterTrait;
+
+	/**
+	 * Fired once, when the references to files and folders in tables with an entityTypeId and entityId column are
+	 * rewritten. A module with other columns that reference them rewrites those then, for example with
+	 * {@see rewriteReferences()}. It may be fired again after a failed run, so listeners must be able to run twice.
+	 *
+	 * @param int $offset What a new file ID is more than the old one
+	 */
+	const EVENT_REFERENCES = 'references';
+
+	/** Tables with an entityTypeId and entityId that aren't references to rewrite */
+	const NOT_REFERENCES = ['core_acl', 'core_acl_modseq', 'core_change', 'core_change_user', 'core_change_user_modseq', 'core_principal'];
+
 	/** Rows per query */
 	const BATCH_SIZE = 5000;
 
@@ -38,7 +53,7 @@ final class Migrator
 	const SKIPPED_TOP_LEVEL = ['tmp'];
 
 	/** The steps, in the order they run */
-	const STEPS = ['blobs', 'folders', 'entityFolders', 'files', 'versions', 'tree', 'acls', 'trash', 'subscriptions'];
+	const STEPS = ['blobs', 'folders', 'entityFolders', 'files', 'versions', 'tree', 'acls', 'trash', 'subscriptions', 'references'];
 
 	private ?float $until = null;
 
@@ -557,6 +572,90 @@ final class Migrator
 	}
 
 	/**
+	 * The columns that reference files and folders by entity type and ID: the links, and every table with an
+	 * entityTypeId and entityId column, like search, history, comments and alerts, also of other modules
+	 *
+	 * @return array<array{string, string, string}> [table, entity type column, ID column]
+	 */
+	public static function referenceColumns(): array
+	{
+		$db = go()->getDbConnection();
+		$excluded = implode(',', array_map(fn($t) => $db->getPDO()->quote($t), self::NOT_REFERENCES));
+		// the tables of the old module stay as they are, and the new module's are migrated already
+		$tables = $db->query("SELECT c.TABLE_NAME FROM information_schema.COLUMNS c
+			JOIN information_schema.COLUMNS i ON i.TABLE_SCHEMA = c.TABLE_SCHEMA AND i.TABLE_NAME = c.TABLE_NAME AND i.COLUMN_NAME = 'entityId'
+			JOIN information_schema.TABLES t ON t.TABLE_SCHEMA = c.TABLE_SCHEMA AND t.TABLE_NAME = c.TABLE_NAME AND t.TABLE_TYPE = 'BASE TABLE'
+			WHERE c.TABLE_SCHEMA = DATABASE() AND c.COLUMN_NAME = 'entityTypeId' AND c.TABLE_NAME NOT IN ($excluded)
+			AND c.TABLE_NAME NOT LIKE 'fs\\_%' AND c.TABLE_NAME NOT LIKE 'files\\_%'
+			ORDER BY c.TABLE_NAME")->fetchAll(\PDO::FETCH_COLUMN);
+
+		$columns = [['core_link', 'fromEntityTypeId', 'fromId'], ['core_link', 'toEntityTypeId', 'toId']];
+		foreach ($tables as $table) {
+			$columns[] = [$table, 'entityTypeId', 'entityId'];
+		}
+		return $columns;
+	}
+
+	/**
+	 * Make references to files and folders of the old module reference their nodes. A reference to a file that wasn't
+	 * migrated stays as it is. It can run again: what is rewritten has another entity type.
+	 *
+	 * @param string $table
+	 * @param string $typeColumn The column with the entity type
+	 * @param string $idColumn The column with the ID, a number or a string
+	 * @param float|null $until Stop at this time, from microtime(true)
+	 * @return bool True when everything is rewritten, false when the time was up first
+	 * @throws Exception
+	 */
+	public static function rewriteReferences(string $table, string $typeColumn, string $idColumn, ?float $until = null): bool
+	{
+		$db = go()->getDbConnection();
+		$offset = self::offset();
+		$nodeTypeId = FileNode::entityType()->getId();
+		// search words are made again for the node, with the description and words of the new module
+		$extra = $table === 'core_search' ? ', `rebuild` = 1' : '';
+		$types = [
+			// [old entity type, the new ID, the node type]
+			[self::legacyTypeId('Folder'), "`$idColumn`", FileNode::TYPE_DIRECTORY],
+			[self::legacyTypeId('File'), "`$idColumn` + $offset", FileNode::TYPE_FILE],
+		];
+		foreach ($types as [$typeId, $newId, $nodeType]) {
+			do {
+				if ($until !== null && microtime(true) >= $until) {
+					return false;
+				}
+				$count = $db->exec("UPDATE `$table` SET `$typeColumn` = $nodeTypeId, `$idColumn` = $newId $extra
+					WHERE `$typeColumn` = $typeId AND $newId IN (SELECT id FROM files_node WHERE type = '$nodeType')
+					LIMIT " . self::BATCH_SIZE);
+			} while ($count > 0);
+		}
+		return true;
+	}
+
+	/**
+	 * Rewrite the references to files and folders. Links to and search words of files that weren't migrated are
+	 * deleted; other references to them, like history, stay as they were.
+	 *
+	 * @throws Exception
+	 */
+	private function references(): bool
+	{
+		$db = go()->getDbConnection();
+		foreach (self::referenceColumns() as [$table, $typeColumn, $idColumn]) {
+			if (!self::rewriteReferences($table, $typeColumn, $idColumn, $this->until)) {
+				return false;
+			}
+		}
+
+		$legacyTypeIds = [self::legacyTypeId('File'), self::legacyTypeId('Folder')];
+		$db->delete('core_link', (new Query())->where('fromEntityTypeId', 'IN', $legacyTypeIds)->orWhere('toEntityTypeId', 'IN', $legacyTypeIds))->execute();
+		$db->delete('core_search', ['entityTypeId' => $legacyTypeIds])->execute();
+
+		static::fireEvent(self::EVENT_REFERENCES, self::offset());
+		return true;
+	}
+
+	/**
 	 * Undo the migration, to start again or to go back to the old module. Only before anyone used the new module: it
 	 * deletes every node.
 	 *
@@ -569,6 +668,7 @@ final class Migrator
 		$trashAclId = $db->selectSingleValue('aclId')->from('files_node')
 			->where('role', '=', FileNode::ROLE_TRASH)->andWhere('parentId', 'IS', null)->single();
 		$everyoneLevel = self::state('trash.everyone');
+		$offset = self::isStarted() ? self::offset() : null;
 
 		$db->beginTransaction();
 		try {
@@ -587,6 +687,17 @@ final class Migrator
 				$acl->addGroup(Group::ID_EVERYONE, (int) $everyoneLevel ?: null);
 				if (!$acl->save()) {
 					throw new Exception("Could not restore the ACL of the trash");
+				}
+			}
+			if ($offset !== null) {
+				// references point to the files and folders of the old module again; deleted links of missing files stay
+				// deleted, and search words are made again by the search rebuild
+				$fileTypeId = self::legacyTypeId('File');
+				$folderTypeId = self::legacyTypeId('Folder');
+				foreach (self::referenceColumns() as [$table, $typeColumn, $idColumn]) {
+					$db->exec("UPDATE `$table` SET `$typeColumn` = IF(`$idColumn` > $offset, $fileTypeId, $folderTypeId),
+						`$idColumn` = IF(`$idColumn` > $offset, `$idColumn` - $offset, `$idColumn`)
+						WHERE `$typeColumn` = $nodeTypeId");
 				}
 			}
 			$db->exec("DELETE FROM files_migration");

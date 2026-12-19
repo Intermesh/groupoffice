@@ -50,6 +50,15 @@ class MigratorTest extends TestCase
 	private static int $moduleAclId;
 	private static ?int $trashEveryoneLevel;
 	private static ?array $noteParent = null;
+	private static int $noteId;
+
+	/** The offset that listeners of Migrator::EVENT_REFERENCES got */
+	public static array $referencesEvents = [];
+
+	public static function onReferences(int $offset): void
+	{
+		self::$referencesEvents[] = $offset;
+	}
 	private static int $noteBookFolderId;
 
 	public static function setUpBeforeClass(): void
@@ -62,6 +71,8 @@ class MigratorTest extends TestCase
 		try {
 			self::resetMigration();
 			self::createFixtures();
+			// only for this request
+			Migrator::on(Migrator::EVENT_REFERENCES, self::class, 'onReferences');
 			$migrator = new Migrator();
 			self::assertTrue($migrator->run(), implode("\n", $migrator->log));
 		} catch (Throwable $e) {
@@ -87,6 +98,14 @@ class MigratorTest extends TestCase
 		try {
 			self::resetMigration();
 			\GO::$ignoreAclPermissions = true;
+			$db = go()->getDbConnection();
+			$db->delete('history_log_entry', ['description' => 'migratortest'])->execute();
+			$db->delete('comments_comment', ['text' => 'migratortest'])->execute();
+			if (isset(self::$noteId)) {
+				$noteTypeId = \go\modules\community\notes\model\Note::entityType()->getId();
+				$db->delete('core_link', (new Query())->where(['fromEntityTypeId' => $noteTypeId, 'fromId' => self::$noteId])
+					->orWhere(['toEntityTypeId' => $noteTypeId, 'toId' => self::$noteId]))->execute();
+			}
 			if (isset(self::$noteParent)) {
 				go()->getDbConnection()->update('fs_folders', ['acl_id' => self::$noteParent['acl_id']], ['id' => self::$noteParent['id']])->execute();
 			}
@@ -191,11 +210,31 @@ class MigratorTest extends TestCase
 		$note->setValues(['noteBookId' => self::$noteBook->id, 'name' => 'note', 'content' => 'note']);
 		self::assertTrue($note->save(), $note->getValidationErrorsAsString());
 		self::$noteFolderId = $files->entityFolder($note)->id;
+		self::$noteId = (int) $note->id;
 		// the folder the note folder is in gets the same ACL, as the folder of an address book has for its contacts
 		self::$noteParent = (new Query())->select('p.id, p.acl_id')->from('fs_folders', 'f')
 			->join('fs_folders', 'p', 'p.id = f.parent_id')->where('f.id', '=', self::$noteFolderId)
 			->fetchMode(\PDO::FETCH_ASSOC)->single();
 		go()->getDbConnection()->update('fs_folders', ['acl_id' => self::$noteBook->findAclId()], ['id' => self::$noteParent['id']])->execute();
+		// references to files and folders: links, history and a comment
+		$noteTypeId = \go\modules\community\notes\model\Note::entityType()->getId();
+		$fileTypeId = EntityType::findByClassName(\GO\Files\Model\File::class)->getId();
+		$folderTypeId = EntityType::findByClassName(Folder::class)->getId();
+		$db = go()->getDbConnection();
+		foreach ([[$fileTypeId, self::$docId], [$folderTypeId, self::$ownId], [$fileTypeId, self::$missingId]] as [$typeId, $id]) {
+			$db->insert('core_link', ['fromEntityTypeId' => $noteTypeId, 'fromId' => self::$noteId, 'toEntityTypeId' => $typeId,
+				'toId' => $id, 'createdAt' => gmdate('Y-m-d H:i:s')])->execute();
+			$db->insert('core_link', ['fromEntityTypeId' => $typeId, 'fromId' => $id, 'toEntityTypeId' => $noteTypeId,
+				'toId' => self::$noteId, 'createdAt' => gmdate('Y-m-d H:i:s')])->execute();
+		}
+		$db->insert('history_log_entry', ['action' => 1, 'description' => 'migratortest', 'createdAt' => gmdate('Y-m-d H:i:s'),
+			'entityTypeId' => $fileTypeId, 'entityId' => (string) self::$docId])->execute();
+		$db->insert('comments_comment', ['createdAt' => gmdate('Y-m-d H:i:s'), 'date' => gmdate('Y-m-d H:i:s'),
+			'entityTypeId' => $folderTypeId, 'entityId' => self::$ownId, 'text' => 'migratortest'])->execute();
+		if (!$db->selectSingleValue('id')->from('core_search')->where(['entityTypeId' => $fileTypeId, 'entityId' => self::$docId])->single()) {
+			throw new \LogicException("The old module didn't index the file; the test needs a search entry");
+		}
+
 		go()->getDbConnection()->insert('fs_notifications', ['folder_id' => self::$ownId, 'user_id' => User::ID_SUPER_ADMIN])->execute();
 
 		// a folder whose parent doesn't exist, with a file
@@ -367,6 +406,51 @@ class MigratorTest extends TestCase
 		$this->assertSame(1, (int) $folder['hasOwnAcl'], 'it follows the entity, not its parent');
 	}
 
+	private static function links(): array
+	{
+		$noteTypeId = \go\modules\community\notes\model\Note::entityType()->getId();
+		return (new Query())->select('toEntityTypeId, toId')->from('core_link')
+			->where(['fromEntityTypeId' => $noteTypeId, 'fromId' => self::$noteId])
+			->orderBy(['toId' => 'ASC'])->fetchMode(\PDO::FETCH_NUM)->all();
+	}
+
+	public function testLinksPointToTheNodes(): void
+	{
+		$nodeTypeId = FileNode::entityType()->getId();
+		$docNodeId = self::$docId + Migrator::offset();
+		$this->assertEqualsCanonicalizing([[$nodeTypeId, self::$ownId], [$nodeTypeId, $docNodeId]], self::links(),
+			'the link to the missing file is gone');
+		$noteTypeId = \go\modules\community\notes\model\Note::entityType()->getId();
+		$from = (new Query())->selectSingleValue('fromId')->from('core_link')
+			->where(['fromEntityTypeId' => $nodeTypeId, 'toEntityTypeId' => $noteTypeId, 'toId' => self::$noteId])
+			->orderBy(['fromId' => 'ASC'])->all();
+		$this->assertEqualsCanonicalizing([self::$ownId, $docNodeId], array_map('intval', $from));
+	}
+
+	public function testHistoryCommentsAndSearchPointToTheNodes(): void
+	{
+		$nodeTypeId = FileNode::entityType()->getId();
+		$docNodeId = self::$docId + Migrator::offset();
+		$this->assertSame([$nodeTypeId, (string) $docNodeId], array_values(array_map(fn($v) => is_numeric($v) && !is_string($v) ? (int) $v : $v,
+			(new Query())->select('entityTypeId, entityId')->from('history_log_entry')->where('description', '=', 'migratortest')
+				->fetchMode(\PDO::FETCH_ASSOC)->single())));
+		$this->assertEquals(['entityTypeId' => $nodeTypeId, 'entityId' => self::$ownId], (new Query())->select('entityTypeId, entityId')
+			->from('comments_comment')->where('text', '=', 'migratortest')->fetchMode(\PDO::FETCH_ASSOC)->single());
+
+		$search = (new Query())->select('rebuild')->from('core_search')
+			->where(['entityTypeId' => $nodeTypeId, 'entityId' => $docNodeId])->fetchMode(\PDO::FETCH_ASSOC)->single();
+		$this->assertNotFalse($search);
+		$this->assertSame(1, (int) $search['rebuild'], 'the words are made again by the search rebuild');
+		$fileTypeId = EntityType::findByClassName(\GO\Files\Model\File::class)->getId();
+		$this->assertEmpty((new Query())->selectSingleValue('id')->from('core_search')
+			->where(['entityTypeId' => $fileTypeId, 'entityId' => self::$missingId])->single(), 'a missing file isn\'t found');
+	}
+
+	public function testModulesAreToldToRewriteTheirReferences(): void
+	{
+		$this->assertContains(Migrator::offset(), self::$referencesEvents);
+	}
+
 	public function testTheTreeHasEveryAncestor(): void
 	{
 		$doc = self::fileNode(self::$docId);
@@ -422,6 +506,9 @@ class MigratorTest extends TestCase
 		$this->assertSame(0, (int) go()->getDbConnection()->selectSingleValue('COUNT(*)')->from('core_acl')
 			->where(['entityTypeId' => $nodeTypeId, 'usedIn' => 'files_node.aclId'])->single());
 		$this->assertNull(Acl::findById($copyId), 'the copies of ACLs are deleted');
+		$fileTypeId = EntityType::findByClassName(\GO\Files\Model\File::class)->getId();
+		$this->assertEqualsCanonicalizing([[$folderTypeId, self::$ownId], [$fileTypeId, self::$docId]], self::links(),
+			'links point to the old module again');
 		$everyone = Acl::findById($trashAclId)->findGroup(Group::ID_EVERYONE);
 		$this->assertSame(self::$trashEveryoneLevel, $everyone->level ?? null, 'the old trash is shared as it was');
 
