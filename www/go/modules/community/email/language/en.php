@@ -69,4 +69,6 @@ return [
 	'Your default template' => 'Your default template',
 	'A template that you can\'t see' => 'A template that you can\'t see',
 	'Use {body} for the place of the text of the message, and tags like {contact:firstName} for the contact it\'s written to.' => 'Use {body} for the place of the text of the message, and tags like {contact:firstName} for the contact it\'s written to.',
+	'Open mailto links with GroupOffice' => 'Open mailto links with GroupOffice',
+	'Your browser doesn\'t allow this.' => 'Your browser doesn\'t allow this.',
 ];

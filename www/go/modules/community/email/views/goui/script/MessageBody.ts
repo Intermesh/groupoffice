@@ -1,5 +1,5 @@
 import {btn, comp, Component, EntityID, Format, t, tbar} from "@intermesh/goui";
-import {client} from "@intermesh/groupoffice-core";
+import {client, parseMailto} from "@intermesh/groupoffice-core";
 import type {EmailAddress} from "./Index.js";
 import {escapeHtml, frameDocument, hasExternalContent, sanitizeHtml, textToHtml} from "./MessageHtml.js";
 
@@ -233,8 +233,26 @@ export class MessageBody extends Component {
 		this.resizeObserver?.disconnect();
 
 		const iframe = this.frame.el as HTMLIFrameElement;
-		iframe.onload = () => this.fitFrame(iframe);
+		iframe.onload = () => {
+			this.fitFrame(iframe);
+			iframe.contentDocument?.addEventListener("click", e => this.onLinkClick(e));
+		};
 		iframe.srcdoc = frameDocument(this.messageHtml, this.messageStyle, this.allowExternal);
+	}
+
+	/**
+	 * A mailto link opens the composer of the program that the user chose, see go.showComposer(). Other links open in
+	 * a new window, see {@see sanitizeHtml()}.
+	 */
+	private onLinkClick(e: MouseEvent) {
+		const link = (e.target as Element | null)?.closest?.("a, area");
+		const fields = link ? parseMailto(link.getAttribute("href") ?? "") : undefined;
+		if (!fields) {
+			return;
+		}
+		e.preventDefault();
+		// text from the sender: the composer escapes it
+		go.showComposer(fields);
 	}
 
 	/**

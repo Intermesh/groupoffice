@@ -1,4 +1,5 @@
 import {
+	btn,
 	comp,
 	containerfield,
 	datasourceform,
@@ -6,10 +7,11 @@ import {
 	EntityID,
 	fieldset,
 	select,
+	Notifier,
 	SelectField,
 	t
 } from "@intermesh/goui";
-import {AclLevel, AppSettingsPanel, EmailTemplatePanel, emailTemplateDS, modules, User, userDS} from "@intermesh/groupoffice-core";
+import {AclLevel, AppSettingsPanel, EmailTemplatePanel, emailTemplateDS, main, modules, User, userDS} from "@intermesh/groupoffice-core";
 import {accountTemplate, accountTemplateChoice, USER_DEFAULT_TEMPLATE} from "./compose.js";
 import {EmailAccount, emailAccountDS} from "./Index.js";
 import {templates} from "./templates.js";
@@ -42,6 +44,17 @@ export class UserSettingsPanel extends AppSettingsPanel {
 							hint: t("For an e-mail that you start elsewhere, like a click on an address or sending a file."),
 							options: []
 						}),
+						comp({cls: "hbox gap"},
+							btn({
+								icon: "link",
+								text: t("Open mailto links with GroupOffice"),
+								handler: () => {
+									if (!main.registerMailtoHandler()) {
+										Notifier.error(t("Your browser doesn't allow this."));
+									}
+								}
+							})
+						),
 						this.templateField = select({
 							name: "defaultTemplateId",
 							label: t("Default template"),
