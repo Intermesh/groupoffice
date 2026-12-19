@@ -308,7 +308,9 @@ export class Composer extends Window {
 		this.bccField.value = options.bcc ?? [];
 		for (const [field, button] of [[this.ccField, this.ccButton], [this.bccField, this.bccButton]] as const) {
 			if (field.value.length) {
-				this.showField(field, button);
+				// without focus: the window isn't shown yet
+				field.hidden = false;
+				button.hidden = true;
 			}
 		}
 		this.subjectField.value = templateSubject(options.subject ?? "", undefined, this.template?.subject ?? "");
