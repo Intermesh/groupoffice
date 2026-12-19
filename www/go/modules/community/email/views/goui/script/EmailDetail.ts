@@ -27,6 +27,15 @@ export interface EmailAction {
 }
 
 /**
+ * The extension point of opening an unread e-mail, for example to link it automatically: another module adds a
+ * handler with `modules.register({..., extensions: {[EMAIL_OPENED]: [(email) => {...}]}})`. A handler runs once per
+ * message, when it's still unread, and the message is marked as read at the same time.
+ */
+export const EMAIL_OPENED = "community/email/emailOpened";
+
+export type EmailOpenedHandler = (email: Email) => void | Promise<void>;
+
+/**
  * A message: what the index knows of it (the headers, the mailboxes, the keywords and the thread), and its body and
  * attachments from the IMAP server, see {@see MessageBody}
  *
@@ -108,8 +117,14 @@ export class EmailDetail extends Component {
 		);
 		void this.body.load(email.id);
 
-		if (!email.keywords["$seen"] && !this.seenButton.disabled) {
-			void emailDS.update(email.id, {"keywords/$seen": true}).then(() => this.setKeyword("$seen", true));
+		if (!email.keywords["$seen"]) {
+			for (const handler of modules.getExtensions<EmailOpenedHandler>(EMAIL_OPENED)) {
+				// a module's failure doesn't stop opening the message
+				Promise.resolve().then(() => handler(email)).catch(e => console.error(e));
+			}
+			if (!this.seenButton.disabled) {
+				void emailDS.update(email.id, {"keywords/$seen": true}).then(() => this.setKeyword("$seen", true));
+			}
 		}
 
 		if (threadEmails.length) {
