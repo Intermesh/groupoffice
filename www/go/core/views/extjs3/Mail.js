@@ -14,7 +14,8 @@ go.mailClient = function(cfg) {
 			? go.User.mailSettings.mailClient
 			: (go.User.emailSettings && go.User.emailSettings.use_desktop_composer ? "desktop" : "legacy");
 
-	if(client === "desktop" && cfg && cfg.blobs && cfg.blobs.length && (email || legacy)) {
+	// a link from the mailto handler of GroupOffice would come back from the program of the computer
+	if(client === "desktop" && cfg && ((cfg.blobs && cfg.blobs.length) || cfg.mailtoHandler) && (email || legacy)) {
 		client = email ? "email" : "legacy";
 	}
 	// only the old module loads the message of a "loadUrl": a module now writes the message itself, with "blobs"
@@ -39,10 +40,16 @@ go.mailClient = function(cfg) {
  * - entity, entityId: the item that the message is written from, which it's linked to
  * - links: more items to link it to: [{entity, entityId}]
  * - loadUrl, loadParams: only the old e-mail module loads the message from a module
+ * - mailtoHandler: a mailto link that the browser handed to GroupOffice, which never goes to the program of the
+ *   computer, as that hands it back
  */
 go.showComposer = function(cfg) {
 
 	var client = go.mailClient(cfg);
+
+	if(client === "desktop" && cfg.mailtoHandler) {
+		return;
+	}
 
 	if(client === "email") {
 		go.composeMail(cfg);

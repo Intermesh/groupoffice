@@ -8,6 +8,24 @@ if (str_starts_with($ua, 'AppleExchangeWebServices')) {
     exit;
 }
 
+// A mailto handler registered with the old e-mail module: "?r=email/message/mailto&mailto=%1". The web client writes it
+// with the program the user chose, see openMailtoLink() of groupoffice-core. The link is passed on as it is: the
+// client parses it as text. The parameters of a link with "?subject=x&body=y" arrive as parameters of this URL.
+if(($_GET['r'] ?? '') === 'email/message/mailto') {
+	$qs = $_SERVER['QUERY_STRING'] ?? '';
+	$pos = stripos($qs, 'mailto=');
+	$link = $pos === false ? '' : substr($qs, $pos + 7);
+	if(stripos($link, 'mailto%3a') === 0) {
+		$link = rawurldecode($link);
+	}
+	// "mailto:a@example.com&subject=x", as the old handler took it too
+	if(!str_contains($link, '?') && ($amp = strpos($link, '&')) !== false) {
+		$link = substr_replace($link, '?', $amp, 1);
+	}
+	header('Location: ./?mailto=' . rawurlencode($link));
+	exit;
+}
+
 // Routes of the old framework moved to legacy.php. Older URLs like "?r=email/message/mailto" of registered mailto
 // handlers, bookmarks and links in e-mails still point here. 307 keeps the method and body of a POST. An empty "r" is
 // part of the external URLs of GO::createExternalUrl(), which the web client handles.
