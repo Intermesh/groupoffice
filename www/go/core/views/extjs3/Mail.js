@@ -50,12 +50,13 @@ go.showComposer = function(cfg) {
 	}
 
 	if(client === "legacy") {
+		// the old composer writes HTML, and "body" is text that can come from anyone, like a mailto link
 		cfg.values = cfg.values || {
 			name: cfg.name || '',
 			to:cfg.to || '',
 			cc: cfg.cc || '',
 			bcc: cfg.bcc || '',
-			body: cfg.body || '',
+			body: Ext.util.Format.htmlEncode(cfg.body || '').replace(/\r?\n/g, '<br>'),
 			subject: cfg.subject|| ''
 		}
 		var composer = GO.email.showComposer(cfg);
