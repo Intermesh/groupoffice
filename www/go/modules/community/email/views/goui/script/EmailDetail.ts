@@ -142,7 +142,10 @@ export class EmailDetail extends Component {
 		const email = this.email!;
 		this.moreMenu.items.add(btn({icon: "download", text: t("Download"), handler: () => void client.downloadBlobId(email.blobId, (email.subject || "message") + ".eml")}));
 		for (const action of modules.getExtensions<EmailAction>(EMAIL_ACTIONS)) {
-			this.moreMenu.items.add(this.actionButton(action, email));
+			// a submenu without items, like "Save as" without modules to save in
+			if (!action.items || action.items.length) {
+				this.moreMenu.items.add(this.actionButton(action, email));
+			}
 		}
 		this.moreButton.hidden = false;
 
