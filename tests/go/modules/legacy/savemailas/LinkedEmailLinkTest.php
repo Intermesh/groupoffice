@@ -18,8 +18,11 @@ use go\modules\business\ModuleRightsTrait;
 use go\modules\business\ModuleTablesTrait;
 use go\modules\community\addressbook\model\AddressBook;
 use go\modules\community\addressbook\model\Contact;
+use go\modules\community\addressbook\model\EmailAddress;
+use go\modules\community\addressbook\model\Settings as AddressBookSettings;
 use go\modules\community\email\AccountFixtureTrait;
 use go\modules\community\email\sync\EmailIndex;
+use go\modules\community\email\write\AutoLinkTags;
 use go\modules\community\files\service\FilesService;
 use GO\Savemailas\Controller\LinkedEmail as LinkedEmailController;
 use GO\Savemailas\Model\LinkedEmail;
@@ -47,6 +50,28 @@ class LinkedEmailLinkTest extends TestCase
 	const SOURCE = "Message-ID: <linked@example.com>\r\nSubject: Order\r\nFrom: alice@example.com\r\n\r\nHello\r\n";
 
 	private string $emailId;
+
+	private int $mailboxId;
+
+	/**
+	 * @var string[] The sources the mail server gave, whose blobs are removed
+	 */
+	private array $sources = [];
+
+	/**
+	 * @var int[] Contacts a test made
+	 */
+	private array $contactIds = [];
+
+	/**
+	 * @var int[] Address books a test made
+	 */
+	private array $bookIds = [];
+
+	/**
+	 * @var array{string, array}|null The setting "autoLink" of the address book and its books before a test changed it
+	 */
+	private ?array $autoLinkSetting = null;
 
 	private ?ReplayServer $server = null;
 
@@ -144,7 +169,7 @@ class LinkedEmailLinkTest extends TestCase
 		go()->getDbConnection()->insert('email_mailbox', [
 			'emailAccountId' => $this->account->id, 'name' => 'INBOX', 'imapName' => 'INBOX', 'role' => 'inbox',
 		])->execute();
-		$mailboxId = (int) go()->getDbConnection()->getPDO()->lastInsertId();
+		$this->mailboxId = $mailboxId = (int) go()->getDbConnection()->getPDO()->lastInsertId();
 
 		$message = new Message(ImapMailbox::forName(new Connection(), 'INBOX'), 5);
 		$message->flags = [];
@@ -168,7 +193,18 @@ class LinkedEmailLinkTest extends TestCase
 				$file->delete();
 			}
 		}
-		Blob::delete(['id' => sha1(self::SOURCE)]);
+		foreach (array_unique([self::SOURCE, ...$this->sources]) as $source) {
+			Blob::delete(['id' => sha1($source)]);
+		}
+		if ($this->contactIds) {
+			Contact::delete(['id' => $this->contactIds]);
+		}
+		if ($this->bookIds) {
+			AddressBook::delete(['id' => $this->bookIds]);
+		}
+		if (isset($this->autoLinkSetting)) {
+			$this->setAutoLink(...$this->autoLinkSetting);
+		}
 		$this->tearDownAccount();
 	}
 
@@ -181,14 +217,15 @@ class LinkedEmailLinkTest extends TestCase
 	/**
 	 * The mail server of the account, which gives the source of the message once
 	 */
-	private function serve(): void
+	private function serve(string $source = self::SOURCE): void
 	{
+		$this->sources[] = $source;
 		$this->tag = 1;
 		$this->server = ReplayServer::forTranscript(array_merge(
 			[['S', self::GREETING], ['C', "A1 LOGIN \"owner\" \"imap-secret\"\r\n"], ['S', "A1 OK [CAPABILITY IMAP4rev1] Logged in\r\n"]],
 			$this->command('SELECT "INBOX"', "* 1 EXISTS\r\n* OK [UIDVALIDITY 1] Ok\r\n", 'OK [READ-WRITE] Select completed'),
 			$this->command('UID FETCH 5 (BODYSTRUCTURE)', "* 1 FETCH (UID 5 BODYSTRUCTURE (\"TEXT\" \"PLAIN\" (\"CHARSET\" \"utf-8\") NIL NIL \"7BIT\" 6 1 NIL NIL NIL NIL))\r\n"),
-			$this->command('UID FETCH 5 BODY.PEEK[]', "* 1 FETCH (UID 5 BODY[] {" . strlen(self::SOURCE) . "}\r\n" . self::SOURCE . ")\r\n"),
+			$this->command('UID FETCH 5 BODY.PEEK[]', "* 1 FETCH (UID 5 BODY[] {" . strlen($source) . "}\r\n" . $source . ")\r\n"),
 			$this->command('LOGOUT', "* BYE Logging out\r\n"),
 		));
 		go()->getDbConnection()->update('em_accounts', ['port' => $this->server->port], ['id' => $this->account->id])->execute();
@@ -424,5 +461,155 @@ class LinkedEmailLinkTest extends TestCase
 		$this->actAs('reader');
 		$this->expectException(InvalidArguments::class);
 		$this->link($links ?? [['entity' => 'Contact', 'entityId' => self::$contact->id]], $emailIds);
+	}
+	/**
+	 * Set the setting "autoLink" of the address book, and remember the old one for tearDown()
+	 */
+	private function setAutoLink(string $autoLink, array $bookIds = []): void
+	{
+		$settings = AddressBookSettings::get();
+		$this->autoLinkSetting ??= [$settings->autoLink, $settings->getAutoLinkAddressBookIds()];
+		$settings->autoLink = $autoLink;
+		$settings->setAutoLinkAddressBookIds($bookIds);
+		$this->assertTrue($settings->save());
+	}
+
+	/**
+	 * A contact of the sender, alice@example.com, made by the administrator
+	 */
+	private function sender(AddressBook $book, bool $isOrganization = false): Contact
+	{
+		$this->actAs('admin');
+		$contact = new Contact();
+		$contact->addressBookId = $book->id;
+		$contact->isOrganization = $isOrganization;
+		$contact->firstName = 'Alice';
+		$contact->lastName = uniqid();
+		if (!$isOrganization) {
+			$contact->emailAddresses[] = (new EmailAddress($contact))->setValues(['email' => 'alice@example.com']);
+		}
+		$this->assertTrue($contact->save(), $contact->getValidationErrorsAsString());
+		$this->contactIds[] = $contact->id;
+		return $contact;
+	}
+
+	/**
+	 * A reply to the message, with the link tags of the items it's linked to
+	 */
+	private function reply(array $items): string
+	{
+		$tags = array_map(fn(Contact $contact) => AutoLinkTags::create((int) $this->account->id, 'Contact', $contact->id), $items);
+		return "Message-ID: <linked@example.com>\r\nSubject: Re: Order\r\nFrom: alice@example.com\r\n\r\nThanks\r\n" . implode("\r\n", $tags) . "\r\n";
+	}
+
+	private function autoLink(): array
+	{
+		return (new LinkedEmailController())->autoLink(['emailId' => $this->emailId])['linked'];
+	}
+
+	/**
+	 * The items of the link tags that the reader may read, the contact of the sender and its organization are linked
+	 */
+	public function testAutoLinkToTheTagsAndTheSender(): void
+	{
+		$this->setAutoLink('on');
+		$sender = $this->sender(self::$book);
+		$organization = $this->sender(self::$book, true);
+		Link::create($sender, $organization);
+
+		$this->serve($this->reply([self::$contact, self::$privateContact]));
+		$this->actAs('reader');
+		$expected = [
+			['entity' => 'Contact', 'entityId' => (string) self::$contact->id],
+			['entity' => 'Contact', 'entityId' => (string) $sender->id],
+			['entity' => 'Contact', 'entityId' => (string) $organization->id],
+		];
+		$this->assertSame($expected, $this->autoLink());
+		$this->assertReplayComplete();
+
+		// again, as when the message is opened again: nothing new
+		$this->serve($this->reply([self::$contact, self::$privateContact]));
+		$this->assertSame($expected, $this->autoLink());
+		$this->assertReplayComplete();
+
+		$this->actAs('admin');
+		$linkedEmails = LinkedEmail::model()->findByAttribute('uid', 'linked@example.com')->fetchAll();
+		$this->assertCount(1, $linkedEmails, 'One copy, as the items have the same permissions');
+		$links = Link::find()->where(['fromEntityTypeId' => LinkedEmail::entityType()->getId(), 'fromId' => $linkedEmails[0]->id])->all();
+		$this->assertEqualsCanonicalizing([self::$contact->id, $sender->id, $organization->id], array_map(fn(Link $link) => $link->toId, $links));
+	}
+
+	public static function autoLinkSettings(): array
+	{
+		return [
+			'off' => ['off', [], false],
+			'on' => ['on', [], true],
+			'in the address book' => ['incl', ['book'], true],
+			'in another address book' => ['incl', ['other'], false],
+			'all but the address book' => ['excl', ['book'], false],
+			'all but another address book' => ['excl', ['other'], true],
+		];
+	}
+
+	/**
+	 * The setting of the address book decides about the contacts of the sender, not about the link tags
+	 */
+	#[DataProvider('autoLinkSettings')]
+	public function testTheSettingDecidesAboutTheSender(string $autoLink, array $books, bool $linked): void
+	{
+		$this->setAutoLink($autoLink, array_map(fn(string $book) => $book === 'book' ? self::$book->id : self::$privateBook->id, $books));
+		$sender = $this->sender(self::$book);
+
+		$this->serve($this->reply([self::$contact]));
+		$this->actAs('reader');
+		$items = array_column($this->autoLink(), 'entityId');
+		$this->assertReplayComplete();
+		$this->assertContains((string) self::$contact->id, $items, 'The tag is linked anyway');
+		$this->assertSame($linked, in_array((string) $sender->id, $items));
+	}
+
+	/**
+	 * A contact the reader may only read isn't changed by a link
+	 */
+	public function testOnlyContactsTheReaderMayChange(): void
+	{
+		$this->setAutoLink('on');
+		$this->actAs('admin');
+		$book = self::book([self::$users['reader']->getPersonalGroup()->id => Acl::LEVEL_READ]);
+		$this->bookIds[] = $book->id;
+		$this->sender($book);
+
+		$this->serve($this->reply([]));
+		$this->actAs('reader');
+		$this->assertSame([], $this->autoLink());
+		$this->assertReplayComplete();
+	}
+
+	public static function ownMailboxes(): array
+	{
+		return [['sent'], ['drafts'], ['trash']];
+	}
+
+	/**
+	 * Messages in Sent, Drafts and Trash aren't linked, and the mail server isn't asked for them
+	 */
+	#[DataProvider('ownMailboxes')]
+	public function testNotInSentDraftsOrTrash(string $role): void
+	{
+		$this->setAutoLink('on');
+		$this->sender(self::$book);
+		go()->getDbConnection()->update('email_mailbox', ['role' => $role], ['id' => $this->mailboxId])->execute();
+
+		$this->actAs('reader');
+		$this->assertSame([], $this->autoLink());
+	}
+
+	public function testStrangerCanNotAutoLinkTheMessage(): void
+	{
+		$this->setAutoLink('on');
+		$this->sender(self::$book);
+		$this->actAs('stranger');
+		$this->expectException(NotFound::class);
+		$this->autoLink();
 	}
 }
