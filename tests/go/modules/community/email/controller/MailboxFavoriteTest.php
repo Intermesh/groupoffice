@@ -102,6 +102,20 @@ class MailboxFavoriteTest extends TestCase
 		$this->assertSame('Archive ü', $mailbox['name']);
 	}
 
+	/**
+	 * With other changes the mail server goes first: when it fails, the favourite isn't saved either
+	 */
+	public function testNothingIsSavedWhenTheMailServerFails(): void
+	{
+		$this->actAs('user');
+		$result = $this->set([$this->archiveId => ['isFavorite' => true, 'name' => 'Renamed']]);
+		$this->assertArrayHasKey((string) $this->archiveId, $result['notUpdated'] ?? [], json_encode($result));
+
+		$this->assertSame(0, (int) go()->getDbConnection()->selectSingleValue('COUNT(*)')->from('email_mailbox_user')
+			->where('mailboxId', '=', $this->archiveId)->single());
+		$this->assertSame('Archive ü', $this->mailbox($this->archiveId)['name']);
+	}
+
 	public function testStrangerCanNotFavoriteTheMailbox(): void
 	{
 		$this->actAs('stranger');
