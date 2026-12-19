@@ -131,7 +131,9 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 	 * The actions of the mailbox menu for the selected node
 	 */
 	private updateMailboxMenu() {
-		const {mailbox} = this.selectedNode();
+		const {accountId, mailbox} = this.selectedNode();
+		// nothing applies to the favourites group itself
+		this.mailboxMenuButton.disabled = !accountId;
 		this.favoriteButton.hidden = !mailbox;
 		this.favoriteButton.text = mailbox?.isFavorite ? t("Remove from favorites") : t("Add to favorites");
 		this.favoriteButton.icon = mailbox?.isFavorite ? "star_border" : "star";
