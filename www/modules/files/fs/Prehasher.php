@@ -59,6 +59,108 @@ final class Prehasher
 		return $this->hashFiles($until) && $this->hashVersions($until);
 	}
 
+	/** Number of files and versions that changed on disk since they were hashed, found by {@see verify()} */
+	public int $changed = 0;
+
+	/**
+	 * Forget the blob of files and versions that changed on disk since they were hashed, so {@see run()} hashes them again
+	 *
+	 * A file that was written outside GroupOffice, like by rsync --inplace, keeps its mtime and size in the database but
+	 * gets another ctime, or another inode when it was replaced. The blob may then have changed too, when it's a hard link.
+	 *
+	 * @param int|null $seconds Stop after this many seconds. Null to check everything.
+	 * @return bool True when everything is checked, false when the time was up first
+	 * @throws Exception
+	 */
+	public function verify(?int $seconds = null): bool
+	{
+		$until = $seconds === null ? null : microtime(true) + $seconds;
+
+		return $this->verifyFiles($until) && $this->verifyVersions($until);
+	}
+
+	/**
+	 * Whether the file on disk is still the one that was hashed
+	 */
+	private function isUnchanged(string $path, array $row): bool
+	{
+		clearstatcache(true, $path);
+		$stat = @stat($path);
+		return $stat !== false && is_file($path) && (int) $stat['ino'] === (int) $row['inode'] && (int) $stat['ctime'] === (int) $row['ctime'];
+	}
+
+	/**
+	 * @throws Exception
+	 */
+	private function verifyFiles(?float $until): bool
+	{
+		$lastId = 0;
+		do {
+			$rows = (new Query())
+				->select('f.id, f.folder_id, f.name, fb.inode, fb.ctime')
+				->from('fs_file_blob', 'fb')
+				->join('fs_files', 'f', 'f.id = fb.fileId and fb.mtime = f.mtime and fb.size = f.size')
+				->where('fb.fileId', '>', $lastId)
+				->andWhere('fb.blobId is not null')
+				->orderBy(['fb.fileId' => 'ASC'])
+				->limit(self::BATCH_SIZE)
+				->fetchMode(\PDO::FETCH_ASSOC)
+				->all();
+
+			foreach ($rows as $row) {
+				if ($this->isTimeUp($until)) {
+					return false;
+				}
+				$lastId = $row['id'];
+
+				$folderPath = $this->folderPath((int) $row['folder_id']);
+				if (isset($folderPath) && $this->isUnchanged($this->storagePath . $folderPath . $row['name'], $row)) {
+					continue;
+				}
+				$this->changed++;
+				go()->getDbConnection()->delete('fs_file_blob', ['fileId' => $row['id']])->execute();
+			}
+		} while (count($rows) === self::BATCH_SIZE);
+
+		return true;
+	}
+
+	/**
+	 * @throws Exception
+	 */
+	private function verifyVersions(?float $until): bool
+	{
+		$lastId = 0;
+		do {
+			$rows = (new Query())
+				->select('v.id, v.path, vb.inode, vb.ctime')
+				->from('fs_version_blob', 'vb')
+				->join('fs_versions', 'v', 'v.id = vb.versionId')
+				->where('vb.versionId', '>', $lastId)
+				->andWhere('vb.blobId is not null')
+				->orderBy(['vb.versionId' => 'ASC'])
+				->limit(self::BATCH_SIZE)
+				->fetchMode(\PDO::FETCH_ASSOC)
+				->all();
+
+			foreach ($rows as $row) {
+				if ($this->isTimeUp($until)) {
+					return false;
+				}
+				$lastId = $row['id'];
+
+				$path = $this->storagePath . ltrim($row['path'], '/');
+				if ($this->isInStorage($path) && $this->isUnchanged($path, $row)) {
+					continue;
+				}
+				$this->changed++;
+				go()->getDbConnection()->delete('fs_version_blob', ['versionId' => $row['id']])->execute();
+			}
+		} while (count($rows) === self::BATCH_SIZE);
+
+		return true;
+	}
+
 	/**
 	 * Count the files and versions, and how far pre-hashing is
 	 *

@@ -177,4 +177,40 @@ class PrehasherTest extends TestCase
 		$this->assertFalse((new Prehasher())->run(0));
 		$this->assertNull($this->row($file));
 	}
+
+	public function testVerifyForgetsAFileThatWasWrittenOutsideGroupOffice(): void
+	{
+		$content = uniqid('verify ', true);
+		$file = $this->addFile('verify.txt', $content);
+		$prehasher = new Prehasher();
+		$prehasher->run();
+		$this->assertSame(sha1($content), $this->row($file)['blobId']);
+
+		$this->assertTrue($prehasher->verify());
+		$this->assertSame(0, $prehasher->changed, 'a file that didn\'t change keeps its blob');
+		$this->assertNotNull($this->row($file));
+
+		// written in place, as rsync --inplace does: the size and the modification time stay the same
+		$path = $file->fsFile->path();
+		$mtime = filemtime($path);
+		$changed = strrev($content);
+		$handle = fopen($path, 'r+');
+		fwrite($handle, $changed);
+		fclose($handle);
+		touch($path, $mtime);
+		if ($prehasher->isBlobStoreOnSameFileSystem()) {
+			// the blob is the same file on disk: this is the risk that verify() can't undo, only detect
+			$this->assertSame($changed, file_get_contents(Blob::buildPath(sha1($content))));
+		}
+		// the ctime of the file changed with the write; wait for a new second, so the check can see it
+		sleep(1);
+		touch($path, $mtime);
+
+		$this->assertTrue($prehasher->verify());
+		$this->assertSame(1, $prehasher->changed);
+		$this->assertNull($this->row($file), 'the file is hashed again');
+
+		$prehasher->run();
+		$this->assertSame(sha1($changed), $this->row($file)['blobId']);
+	}
 }
