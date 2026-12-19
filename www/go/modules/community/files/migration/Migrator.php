@@ -29,6 +29,8 @@ use go\modules\community\files\model\FileNode;
  * - The content of a file is the blob that pre-hashing made, when the file didn't change since. Otherwise the file is
  *   hashed now. A file that is missing on disk isn't migrated: see {@see missingFiles()}.
  * - The top-level folder "tmp" isn't migrated: temporary files are blobs now.
+ * - Only what's in a home folder counts for a quota, of the owner of the home folder, also in the trash. The old
+ *   module counted everything else for the owner of the folder at the top level, mostly the administrator.
  */
 final class Migrator
 {
@@ -53,7 +55,7 @@ final class Migrator
 	const SKIPPED_TOP_LEVEL = ['tmp'];
 
 	/** The steps, in the order they run */
-	const STEPS = ['blobs', 'folders', 'entityFolders', 'files', 'versions', 'tree', 'acls', 'trash', 'subscriptions', 'references'];
+	const STEPS = ['blobs', 'folders', 'entityFolders', 'files', 'versions', 'tree', 'acls', 'trash', 'quota', 'subscriptions', 'references'];
 
 	private ?float $until = null;
 
@@ -213,7 +215,7 @@ final class Migrator
 					CASE WHEN $own THEN f.acl_id WHEN ta.id IS NOT NULL AND p.role <=> 'trash' THEN t.aclId WHEN p.id IS NOT NULL THEN p.aclId ELSE $fallbackAclId END,
 					IF(p.id IS NULL OR ($own AND (p.role <=> 'trash' OR f.acl_id != p.aclId)), 1, 0),
 					IF(f.parent_id = 0 AND f.name = 'trash', 'trash', NULL),
-					IF(qu.id IS NULL, NULL, f.quota_user_id),
+					NULL,
 					NULLIF(f.comment, ''),
 					FROM_UNIXTIME(f.ctime), FROM_UNIXTIME(f.mtime), FROM_UNIXTIME(f.mtime), FROM_UNIXTIME(f.mtime),
 					IF(cu.id IS NULL, NULL, f.user_id), IF(mu.id IS NULL, NULL, f.muser_id)", true)
@@ -223,7 +225,6 @@ final class Migrator
 				->join('core_acl', 'a', 'a.id = f.acl_id', 'LEFT')
 				->join('fs_trash', 't', 't.entityTypeId = ' . $folderTypeId . ' AND t.entityId = f.id', 'LEFT')
 				->join('core_acl', 'ta', 'ta.id = t.aclId', 'LEFT')
-				->join('core_user', 'qu', 'qu.id = f.quota_user_id', 'LEFT')
 				->join('core_user', 'cu', 'cu.id = f.user_id', 'LEFT')
 				->join('core_user', 'mu', 'mu.id = f.muser_id', 'LEFT')
 				->where('e.id IS NULL')
@@ -317,7 +318,7 @@ final class Migrator
 
 			$select = (new Query())
 				->select("$newId, f.folder_id, 'File', $name, fb.blobId, b.size, b.type,
-					IF(ta.id IS NOT NULL AND p.role <=> 'trash', t.aclId, p.aclId), 0, p.quotaUserId, NULLIF(f.comment, ''),
+					IF(ta.id IS NOT NULL AND p.role <=> 'trash', t.aclId, p.aclId), 0, NULL, NULLIF(f.comment, ''),
 					IF(f.content_expire_date > 0, FROM_UNIXTIME(f.content_expire_date), NULL),
 					FROM_UNIXTIME(f.ctime), FROM_UNIXTIME(f.mtime), FROM_UNIXTIME(f.mtime), FROM_UNIXTIME(f.mtime),
 					IF(cu.id IS NULL, NULL, f.user_id), IF(mu.id IS NULL, NULL, f.muser_id),
@@ -557,6 +558,58 @@ final class Migrator
 	}
 
 	/**
+	 * The user whose quota a node counts for, as in the new module: the user whose home folder (users/{name}) it is in.
+	 * In the trash, the user whose home folder it was deleted from.
+	 *
+	 * @throws Exception
+	 */
+	private function quota(): bool
+	{
+		$db = go()->getDbConnection();
+		$db->exec("UPDATE files_node n
+			JOIN files_node_tree t ON t.nodeId = n.id
+			JOIN files_node h ON h.id = t.ancestorId AND h.type = 'Directory'
+			JOIN files_node r ON r.id = h.parentId AND r.parentId IS NULL AND r.name = 'users'
+			JOIN core_user u ON u.homeDir = CONCAT('users/', h.name)
+			SET n.quotaUserId = u.id");
+
+		// originalPath starts at the top level. The old module doesn't delete home folders themselves: they're read-only.
+		$db->exec("UPDATE files_node n
+			JOIN files_node_tree t ON t.nodeId = n.id
+			JOIN files_trash x ON x.nodeId = t.ancestorId
+			JOIN core_user u ON u.homeDir = CONCAT('users/', JSON_UNQUOTE(JSON_EXTRACT(x.originalPath, '$[1].name')))
+			SET n.quotaUserId = u.id
+			WHERE JSON_UNQUOTE(JSON_EXTRACT(x.originalPath, '$[0].name')) = 'users'");
+		return true;
+	}
+
+	/**
+	 * The users with a disk quota that the files in the new module don't fit in. The old module checked the usage that
+	 * it counted along, which may be less than what the files and their versions add up to.
+	 *
+	 * @return array<array{id: int, username: string, quota: int, usage: int, oldUsage: int}> Quota and usage in bytes
+	 */
+	public static function overQuota(): array
+	{
+		$usage = (new Query())->select('quotaUserId AS userId, size')->from('files_node')
+			->where("type = 'File' AND quotaUserId IS NOT NULL")
+			->union((new Query())->select('n.quotaUserId, v.size')->from('files_version', 'v')
+				->join('files_node', 'n', 'n.id = v.nodeId')->where('n.quotaUserId IS NOT NULL'), true);
+		$rows = (new Query())
+			->select('u.id, u.username, u.disk_quota * 1048576 AS quota, SUM(q.size) AS `usage`, u.disk_usage AS oldUsage')
+			->from('core_user', 'u')
+			->join($usage, 'q', 'q.userId = u.id')
+			->where('u.disk_quota > 0')
+			->groupBy(['u.id'])
+			->having('`usage` > quota')
+			->orderBy(['u.id' => 'ASC'])
+			->fetchMode(\PDO::FETCH_ASSOC)
+			->all();
+		return array_map(fn($row) => ['id' => (int) $row['id'], 'username' => $row['username'], 'quota' => (int) $row['quota'],
+			'usage' => (int) $row['usage'], 'oldUsage' => (int) $row['oldUsage']], $rows);
+	}
+
+	/**
 	 * Users who are notified of changes in a folder
 	 *
 	 * @throws Exception
@@ -764,6 +817,9 @@ final class Migrator
 				+ (int) $db->selectSingleValue('COUNT(*)')->from('files_node', 'n')
 				->join('fs_folders', 'f', "f.id = n.id")
 				->where("n.type = 'Directory' AND n.name != f.name")->single();
+		}
+		if (self::state('step.quota') !== null) {
+			$status['overQuota'] = count(self::overQuota());
 		}
 		foreach (self::STEPS as $step) {
 			$status['step.' . $step] = self::state('step.' . $step);

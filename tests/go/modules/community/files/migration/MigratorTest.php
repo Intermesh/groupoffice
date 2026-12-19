@@ -60,6 +60,7 @@ class MigratorTest extends TestCase
 		self::$referencesEvents[] = $offset;
 	}
 	private static int $noteBookFolderId;
+	private static int $notHomeId;
 
 	public static function setUpBeforeClass(): void
 	{
@@ -206,6 +207,8 @@ class MigratorTest extends TestCase
 		self::$noteBook->name = uniqid('migratortest');
 		self::assertTrue(self::$noteBook->save());
 		self::$noteBookFolderId = $files->entityFolder(self::$noteBook)->id;
+		// a folder named like the one with the home folders, not at the top level
+		self::$notHomeId = (int) Folder::model()->findByPk(self::$noteBookFolderId)->addFolder('users')->addFolder('admin')->id;
 		$note = new \go\modules\community\notes\model\Note();
 		$note->setValues(['noteBookId' => self::$noteBook->id, 'name' => 'note', 'content' => 'note']);
 		self::assertTrue($note->save(), $note->getValidationErrorsAsString());
@@ -364,6 +367,53 @@ class MigratorTest extends TestCase
 		$this->assertSame('trashed.txt', $record['originalName']);
 		$path = json_decode($record['originalPath'], true);
 		$this->assertSame(['id' => (string) self::$rootId, 'name' => self::node(self::$rootId)['name']], end($path));
+	}
+
+	public function testOnlyWhatIsInAHomeFolderCountsForTheQuotaOfItsOwner(): void
+	{
+		$this->assertSame(User::ID_SUPER_ADMIN, (int) self::node(self::$rootId)['quotaUserId']);
+		$this->assertSame(User::ID_SUPER_ADMIN, (int) self::node(self::$subId)['quotaUserId'], 'also deeper in it');
+		$this->assertSame(User::ID_SUPER_ADMIN, (int) self::fileNode(self::$docId)['quotaUserId']);
+		$home = self::node((int) self::node(self::$rootId)['parentId']);
+		$this->assertSame(User::ID_SUPER_ADMIN, (int) $home['quotaUserId'], 'the home folder itself');
+		// the old module counted these for the owner of the folder at the top level
+		$this->assertNull(self::node((int) $home['parentId'])['quotaUserId'], 'the folder with the home folders');
+		$this->assertNull(self::node(self::$noteFolderId)['quotaUserId'], 'the folder of an entity');
+		$this->assertNull(self::node(self::$notHomeId)['quotaUserId'], 'only the folder users at the top level has home folders');
+	}
+
+	public function testANodeInTheTrashCountsForTheUserItWasDeletedFrom(): void
+	{
+		$trashed = self::fileNode(self::$trashedId);
+		$this->assertSame(User::ID_SUPER_ADMIN, (int) $trashed['quotaUserId']);
+		$this->assertNull(self::node((int) $trashed['parentId'])['quotaUserId'], 'the trash itself counts for nobody');
+	}
+
+	public function testUsersWhoseFilesDontFitInTheirQuotaAreReported(): void
+	{
+		$db = go()->getDbConnection();
+		$user = $db->select('disk_quota, disk_usage')->from('core_user')->where('id', '=', User::ID_SUPER_ADMIN)
+			->fetchMode(\PDO::FETCH_ASSOC)->single();
+		$doc = self::fileNode(self::$docId);
+		try {
+			// the file is 2 MB now
+			$db->update('files_node', ['size' => 2 * 1048576], ['id' => $doc['id']])->execute();
+			$db->update('core_user', ['disk_quota' => 1000000], ['id' => User::ID_SUPER_ADMIN])->execute();
+			$this->assertArrayNotHasKey(User::ID_SUPER_ADMIN, array_column(Migrator::overQuota(), null, 'id'), 'it fits');
+			$db->update('core_user', ['disk_quota' => 0], ['id' => User::ID_SUPER_ADMIN])->execute();
+			$this->assertArrayNotHasKey(User::ID_SUPER_ADMIN, array_column(Migrator::overQuota(), null, 'id'), 'no quota');
+
+			$db->update('core_user', ['disk_quota' => 1, 'disk_usage' => 1234], ['id' => User::ID_SUPER_ADMIN])->execute();
+			$over = array_column(Migrator::overQuota(), null, 'id');
+			$this->assertArrayHasKey(User::ID_SUPER_ADMIN, $over);
+			$this->assertSame(1048576, $over[User::ID_SUPER_ADMIN]['quota']);
+			$this->assertSame(FileNode::usage(User::ID_SUPER_ADMIN), $over[User::ID_SUPER_ADMIN]['usage'], 'files and versions, as the new module counts');
+			$this->assertSame(1234, $over[User::ID_SUPER_ADMIN]['oldUsage']);
+			$this->assertGreaterThanOrEqual(1, Migrator::status()['overQuota']);
+		} finally {
+			$db->update('files_node', ['size' => $doc['size']], ['id' => $doc['id']])->execute();
+			$db->update('core_user', $user, ['id' => User::ID_SUPER_ADMIN])->execute();
+		}
 	}
 
 	public function testANameThatIsTooLongIsShortened(): void

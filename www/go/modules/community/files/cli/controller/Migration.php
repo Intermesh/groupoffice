@@ -77,6 +77,21 @@ class Migration extends Controller
 	}
 
 	/**
+	 * The users with a disk quota that the files in the new module don't fit in, with the usage in MB in the new module
+	 * and as the old module counted it
+	 *
+	 * docker compose exec -u www-data groupoffice php ./www/cli.php community/files/Migration/overQuota
+	 */
+	public function overQuota(): void
+	{
+		$mb = fn(int $bytes) => round($bytes / 1048576, 1);
+		foreach (Migrator::overQuota() as $user) {
+			echo $user['id'] . "\t" . $user['username'] . "\tquota " . $mb($user['quota']) . " MB\tusage " . $mb($user['usage'])
+				. " MB\twas " . $mb($user['oldUsage']) . " MB\n";
+		}
+	}
+
+	/**
 	 * The files that weren't migrated, because they're missing on disk or their folder wasn't migrated
 	 *
 	 * docker compose exec -u www-data groupoffice php ./www/cli.php community/files/Migration/missing [--limit=100]
