@@ -17,6 +17,7 @@ use go\core\model\Alert;
 use go\core\orm\exception\SaveException;
 use go\core\util\DateTime;
 use go\core\util\Lock;
+use go\modules\community\email\install\CopyLegacyFavorites;
 use go\modules\community\email\model\EmailAccount;
 use Throwable;
 
@@ -382,6 +383,7 @@ final class AccountSync
 		$usedRoles = [];
 		$idByName = [];
 		$result = [];
+		$copyFavorites = null;
 
 		foreach ($list as $imap) {
 			$name = (string) $imap->getName();
@@ -421,6 +423,11 @@ final class AccountSync
 				$db->insert('email_mailbox', $values + ['emailAccountId' => $this->accountId])->execute();
 				$id = (int) $db->getPDO()->lastInsertId();
 				$this->index->mailboxChanged($id);
+				// the favourites of the old e-mail module, once, as a mailbox is added once
+				$copyFavorites ??= CopyLegacyFavorites::isAvailable();
+				if ($copyFavorites) {
+					CopyLegacyFavorites::run($id);
+				}
 				$row = $values + ['id' => $id, 'emailAccountId' => $this->accountId, 'uidValidity' => null, 'uidNext' => null,
 						'highestModSeq' => null, 'fillUid' => null, 'syncedAt' => null, 'totalEmails' => 0, 'unreadEmails' => 0];
 			} else {

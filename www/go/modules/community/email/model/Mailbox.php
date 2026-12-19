@@ -74,9 +74,21 @@ class Mailbox extends AclItemEntity
 
 	protected ?int $highestModSeq = null;
 
+	/**
+	 * Null when the user has no record in email_mailbox_user, see {@see getIsFavorite()}
+	 */
+	protected ?bool $isFavorite = null;
+
+	/**
+	 * The name of the mailbox in the favourites of the user, or null for its name. GroupOffice extension, per user.
+	 */
+	public ?string $favoriteName = null;
+
 	protected static function defineMapping(): Mapping
 	{
-		return parent::defineMapping()->addTable('email_mailbox');
+		return parent::defineMapping()
+			->addTable('email_mailbox')
+			->addUserTable('email_mailbox_user', 'mu', ['id' => 'mailboxId'], ['isFavorite', 'favoriteName']);
 	}
 
 	protected static function aclEntityClass(): string
@@ -140,6 +152,20 @@ class Mailbox extends AclItemEntity
 			'mayDelete' => $use && $this->role === null,
 			'maySubmit' => $use,
 		];
+	}
+
+	/**
+	 * Whether the mailbox is in the favourites of the user. GroupOffice extension, per user: a user who may read the
+	 * mailbox may change it.
+	 */
+	public function getIsFavorite(): bool
+	{
+		return (bool) $this->isFavorite;
+	}
+
+	public function setIsFavorite(bool $isFavorite): void
+	{
+		$this->isFavorite = $isFavorite;
 	}
 
 	/**

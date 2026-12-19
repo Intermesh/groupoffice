@@ -81,8 +81,12 @@ class Mailbox extends EntityController
 	 * parent may be a mailbox created earlier in the same call ("#clientId"). The argument onDestroyRemoveEmails is
 	 * supported.
 	 *
+	 * The properties of the user, isFavorite and favoriteName, are saved without the mail server, and need read permission
+	 * only when nothing else changes.
+	 *
 	 * @apiPermission "Use account" on the e-mail account of the mailbox, checked in canCreate(), canUpdate() and
-	 *   canDestroy(); without read permission a mailbox or account is unknown.
+	 *   canDestroy(); read permission for a change of only the properties of the user (isFavorite, favoriteName); without
+	 *   read permission a mailbox or account is unknown.
 	 * @throws InvalidArguments
 	 * @throws StateMismatch
 	 * @see https://www.rfc-editor.org/rfc/rfc8621.html#section-2.5
@@ -187,6 +191,21 @@ class Mailbox extends EntityController
 				continue;
 			}
 
+			// the properties of the user, like isFavorite, need read permission only, which getEntity() checked, and no
+			// mail server
+			$modified = array_keys($mailbox->getModified());
+			$userModified = array_values(array_intersect($modified, model\Mailbox::getUserProperties()));
+			if ($userModified && count($userModified) === count($modified)) {
+				$error = $this->saveUserProperties($id, $mailbox, $userModified);
+				if ($error) {
+					$result['notUpdated'][$id] = $error;
+					continue;
+				}
+				$diff = (new ArrayObject(model\Mailbox::findById($id)->toArray()))->diff($clientProps);
+				$result['updated'][$id] = empty($diff) ? null : $diff;
+				continue;
+			}
+
 			if (!$this->canUpdate($mailbox)) {
 				$result['notUpdated'][$id] = new SetError('forbidden', go()->t("Permission denied"));
 				continue;
@@ -215,6 +234,11 @@ class Mailbox extends EntityController
 				$mailbox->isModified('isSubscribed') ? $mailbox->isSubscribed : null
 			));
 			if ($error) {
+				$result['notUpdated'][$id] = $error;
+				continue;
+			}
+			// after the mail server, so nothing is saved when that fails
+			if ($userModified && ($error = $this->saveUserProperties($id, $mailbox, $userModified))) {
 				$result['notUpdated'][$id] = $error;
 				continue;
 			}
@@ -336,6 +360,23 @@ class Mailbox extends EntityController
 	private function resolveId(string $id, array $createdIds): string
 	{
 		return str_starts_with($id, '#') ? (string) ($createdIds[substr($id, 1)] ?? '') : $id;
+	}
+
+	/**
+	 * Save the properties of the user, like isFavorite, on the stored mailbox. The patched mailbox itself is never saved:
+	 * its other properties change on the mail server first, see {@see MailboxWriter}.
+	 *
+	 * @param string[] $properties The names of the user properties to save
+	 * @return SetError|null
+	 */
+	private function saveUserProperties(string $id, model\Mailbox $patched, array $properties): ?SetError
+	{
+		$mailbox = model\Mailbox::findById($id);
+		$mailbox->setValues($patched->toArray($properties));
+		if (!$mailbox->save()) {
+			return new SetError('invalidProperties', $mailbox->getValidationErrorsAsString(), array_keys($mailbox->getValidationErrors()));
+		}
+		return null;
 	}
 
 	/**

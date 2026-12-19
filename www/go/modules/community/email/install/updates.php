@@ -189,3 +189,13 @@ $updates['202612181800'][] = "CREATE TABLE IF NOT EXISTS `email_account_template
 $updates['202612181800'][] = function () {
 	\go\modules\community\email\install\MigrateLegacyTemplates::run();
 };
+
+// Favourite mailboxes per user, which replace the emailfavorites module: user properties need a modSeq, and the name of
+// a favourite can be as long as in the old module
+$updates['202612191200'][] = "ALTER TABLE `email_mailbox_user` ADD COLUMN `modSeq` int(11) NOT NULL DEFAULT 0,
+  MODIFY `favoriteName` varchar(255) DEFAULT NULL";
+$updates['202612191200'][] = function () {
+	\go\modules\community\email\install\CopyLegacyFavorites::run();
+	// clients keep mailboxes without the new properties
+	\go\modules\community\email\model\Mailbox::entityType()->resetSyncState();
+};
