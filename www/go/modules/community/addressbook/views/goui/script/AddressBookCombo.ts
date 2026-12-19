@@ -64,7 +64,7 @@ export class AddressBookCombo extends AutocompleteField<Table<DataSourceStore>> 
 
 		this.permissionLevel = AclLevel.WRITE;
 
-		this.label = t("Addressbook", "community", "addressbook");
+		this.label = t("Address book", "community", "addressbook");
 		this.name = "addressBookId";
 
 		this.on("autocomplete", async ({input}) => {

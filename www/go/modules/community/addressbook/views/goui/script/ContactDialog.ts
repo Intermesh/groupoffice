@@ -62,7 +62,7 @@ export class ContactDialog extends FormWindow {
 				),
 				...(isOrganization ? [] : this.buildContactFields()),
 				hr(),
-				h3({text: t("Communications")}),
+				h3({text: t("Communication")}),
 				comp({cls: "hbox gap"},
 					comp({flex: 1, cls: "vbox gap"},
 						arrayfield({
