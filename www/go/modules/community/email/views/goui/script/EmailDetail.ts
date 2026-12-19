@@ -2,7 +2,8 @@ import {btn, Button, comp, Component, E, EntityID, Format, h3, menu, Menu, t, tb
 import {Email, EmailAddress, emailDS, formatAddress, formatNames, Mailbox, mailboxDS, threadDS} from "./Index.js";
 import {MessageBody} from "./MessageBody.js";
 import {composeForward, composeReply, editDraft} from "./composeActions.js";
-import {modules} from "@intermesh/groupoffice-core";
+import {client, modules} from "@intermesh/groupoffice-core";
+import {EmailContent, loadContent} from "./content.js";
 
 /**
  * The extension point of the actions on an e-mail: another module adds an action with
@@ -16,7 +17,13 @@ export const EMAIL_ACTIONS = "community/email/emailActions";
 export interface EmailAction {
 	icon?: string
 	text: string
-	handler: (email: Email) => void
+	/**
+	 * @param email The message as the index has it, with its headers
+	 * @param content Loads the body and the attachments, see {@see EmailContent}
+	 */
+	handler?: (email: Email, content: () => Promise<EmailContent>) => void
+	/** The actions of a submenu, like "Save as" */
+	items?: EmailAction[]
 }
 
 /**
@@ -133,10 +140,11 @@ export class EmailDetail extends Component {
 
 		this.moreMenu.items.clear();
 		const email = this.email!;
+		this.moreMenu.items.add(btn({icon: "download", text: t("Download"), handler: () => void client.downloadBlobId(email.blobId, (email.subject || "message") + ".eml")}));
 		for (const action of modules.getExtensions<EmailAction>(EMAIL_ACTIONS)) {
-			this.moreMenu.items.add(btn({icon: action.icon as any, text: action.text, handler: () => action.handler(email)}));
+			this.moreMenu.items.add(this.actionButton(action, email));
 		}
-		this.moreButton.hidden = this.moreMenu.items.count() === 0;
+		this.moreButton.hidden = false;
 
 		this.moveMenu.items.clear();
 		for (const mailbox of this.accountMailboxes) {
@@ -147,6 +155,16 @@ export class EmailDetail extends Component {
 				}));
 			}
 		}
+	}
+
+	private actionButton(action: EmailAction, email: Email): Button {
+		const config: Partial<Button> & {menu?: Menu} = {icon: action.icon as any, text: action.text};
+		if (action.items?.length) {
+			config.menu = menu({}, ...action.items.map(item => this.actionButton(item, email)));
+		} else if (action.handler) {
+			config.handler = () => action.handler!(email, () => loadContent(email.id));
+		}
+		return btn(config);
 	}
 
 	/**

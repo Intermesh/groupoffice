@@ -4,7 +4,7 @@ import {existsSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {pathToFileURL} from "node:url";
-import {contentSecurityPolicy, editableHtml, frameDocument, hasExternalContent, sanitizeHtml, textToHtml} from "../script/MessageHtml.js";
+import {contentSecurityPolicy, editableHtml, frameDocument, hasExternalContent, htmlToText, sanitizeHtml, textToHtml} from "../script/MessageHtml.js";
 
 const CSP_META = /<meta http-equiv="Content-Security-Policy"[^>]*>/;
 
@@ -97,6 +97,18 @@ describe("MessageHtml", () => {
 	describe("textToHtml", () => {
 		it("Escapes the text", () => {
 			expect(textToHtml('<b>"bold"</b> & more')).to.equal('<div class="text-part">&lt;b&gt;&quot;bold&quot;&lt;/b&gt; &amp; more</div>');
+		});
+	});
+
+	describe("htmlToText", () => {
+		it("Keeps the lines of breaks and blocks, without styles and scripts", () => {
+			const text = htmlToText('<style>p{color:red}</style><p>Dear&nbsp;Ann,</p><div>Line 1<br>Line 2</div>' +
+				'<script>alert(1)</script><ul><li>One</li><li>Two</li></ul><p></p><p></p><p>Bye &amp; thanks</p>');
+			expect(text).to.equal("Dear Ann,\nLine 1\nLine 2\nOne\nTwo\n\nBye & thanks");
+		});
+
+		it("Doesn't load images", () => {
+			expect(htmlToText('<img src="https://tracker.example.com/p.gif" onerror="alert(1)">Hi')).to.equal("Hi");
 		});
 	});
 

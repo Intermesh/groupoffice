@@ -105,7 +105,9 @@ export interface Email extends AclItemEntity {
 	sentAt: string | null,
 	size: number,
 	hasAttachment: boolean,
-	preview: string | null
+	preview: string | null,
+	/** The whole message, see Module::downloadMessage() */
+	blobId: string
 }
 
 export interface Thread extends AclItemEntity {

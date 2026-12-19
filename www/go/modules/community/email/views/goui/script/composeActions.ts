@@ -14,9 +14,11 @@ const MAX_BODY_BYTES = 2 * 1024 * 1024;
 /**
  * The body of a message as HTML for the editor, with its images, and its attachments
  *
+ * The images are shown through blob URLs, with their blobs in data attributes, see {@see showImages()}.
+ *
  * @param keepExternal For a draft of the user, see {@see editableHtml()}
  */
-async function loadBody(emailId: EntityID, keepExternal: boolean, withAutoLinks = false): Promise<{html: string, attachments: DraftAttachment[], forwardedMessageId?: string, autoLinks?: AutoLink[]}> {
+export async function loadBody(emailId: EntityID, keepExternal: boolean, withAutoLinks = false): Promise<{html: string, attachments: DraftAttachment[], forwardedMessageId?: string, autoLinks?: AutoLink[]}> {
 	const response = await client.jmap("Email/get", {
 		ids: [emailId],
 		// autoLinks reads the whole body again on the server, so only for a draft

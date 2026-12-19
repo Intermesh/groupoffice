@@ -122,6 +122,23 @@ export function textToEditableHtml(text: string): string {
 }
 
 /**
+ * The text of an HTML part, with line breaks for breaks, paragraphs and other blocks, for a message without a text part.
+ * The HTML is parsed in a template, which loads and runs nothing.
+ */
+export function htmlToText(html: string): string {
+	const template = document.createElement("template");
+	template.innerHTML = html;
+	template.content.querySelectorAll("style, script, title, head").forEach(el => el.remove());
+	template.content.querySelectorAll("br").forEach(el => el.replaceWith("\n"));
+	template.content.querySelectorAll("p, div, li, tr, h1, h2, h3, h4, h5, h6, blockquote, pre, table").forEach(el => el.append("\n"));
+	return (template.content.textContent ?? "")
+		.replace(/\u00a0/g, " ")
+		.replace(/[ \t]+\n/g, "\n")
+		.replace(/\n{3,}/g, "\n\n")
+		.trim();
+}
+
+/**
  * Whether the message loads something from another server, like images and styles. Links aren't loaded, so they
  * don't count.
  */
