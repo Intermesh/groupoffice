@@ -1,11 +1,16 @@
-import {AclOwnerEntity, customFields, JmapDataSource, modules, GroupCombo} from "@intermesh/groupoffice-core";
+import {AclItemEntity, AclOwnerEntity, customFields, JmapDataSource, modules, GroupCombo, RecipientPicker} from "@intermesh/groupoffice-core";
 import {Settings} from "./Settings.js";
 import {UserAddressbookSettingsPanel} from "./UserAddressbookSettingsPanel.js";
 import {UserProfileSettingsPanel} from "./UserProfileSettingsPanel.js";
-import {BaseEntity, t, translate} from "@intermesh/goui";
+import {EntityID, t, translate} from "@intermesh/goui";
+import {Main} from "./Main.js";
 import {ContactCustomField} from "./ContactCustomField.js";
 import {MultiContactCustomField} from "./MultiContactCustomField.js";
 import {AddressBookCombo} from "./AddressBookCombo.js";
+import {ContactDialog} from "./ContactDialog.js";
+import {ContactDetail} from "./ContactDetail.js";
+// also adds the address book to the recipient picker of core
+import {ContactPicker} from "./ContactPicker.js";
 
 export * from "./AddressBookCombo.js";
 export * from "./ContactCombo.js";
@@ -17,27 +22,45 @@ export interface AddressBook extends AclOwnerEntity {
 	createdBy: string;
 	filesFolderId: string | null | undefined;
 	salutationTemplate: string;
+	groups: string[];
 }
 
-export interface Contact extends BaseEntity {
+export interface Contact extends AclItemEntity {
 	name?: string;
 	isOrganization?: boolean;
 	addressBookId?: string;
 	photoBlobId?: string | null;
 	jobTitle?: string;
 	department?: string;
-	gender?: 'M' | 'F' | null;
+	gender?: 'M' | 'F' | 'N' | 'P' | null;
 	organizationIds?: number[];
 	phoneNumbers?: PhoneNumber[];
+	emailAddresses?: EmailAddress[];
 	addresses?: Address[];
 	dates?: ContactDate[];
 	urls?: ContactUrl[];
-	photoBlobId?: string;
+	prefixes?: string,
+	suffixes?: string,
+	color?: string,
+	actionAt?: string;
+	groups?: string[];
+	starred?: boolean | null;
+	vatNo?: string;
+	vatReverseCharge?: boolean;
+	IBAN?: string;
+	registrationNumber?: string;
+	debtorNumber?: string;
+	notes?: string;
 }
 
 interface PhoneNumber {
 	type: string;
 	number: string;
+}
+
+interface EmailAddress {
+	type: string;
+	email: string;
 }
 
 interface Address {
@@ -54,23 +77,160 @@ interface ContactDate {
 	date: string;
 }
 
-interface ContactUrl {
+export interface ContactUrl {
 	type: string;
 	url: string;
 }
 
 export const addressBookDS = new JmapDataSource<AddressBook>("AddressBook");
 export const contactDS = new JmapDataSource<Contact>("Contact");
+export const addressBookGroupDS = new JmapDataSource("AddressBookGroup");
+
+export const typeStoreData = function (langKey: string) {
+	const types = t(langKey, "community", "addressbook");
+
+	return Object.entries(types).map(([value, name]) => ({
+		value,
+		name
+	}));
+}
+
+/**
+ * A dialog for a new contact or organization that is linked to another item. It's created in the address book of that
+ * item when it has one, for example when it's a contact too.
+ *
+ * @param isOrganization
+ * @param data The item to link to
+ */
+function linkWindow(isOrganization: boolean, data: any) {
+	const dlg = new ContactDialog(isOrganization);
+
+	if (data?.addressBookId) {
+		dlg.form.findField("addressBookId")!.value = data.addressBookId;
+	}
+
+	return dlg;
+}
 
 customFields.registerType(new ContactCustomField());
 customFields.registerType(new MultiContactCustomField());
+
+/**
+ * Lets the user pick one contact, also one without an e-mail address. Used by the ExtJS e-mail module, see
+ * go.modules.community.addressbook.selectContact.
+ *
+ * @param query Search for this text in all address books when the picker opens
+ * @return The id of the contact, or undefined when the picker was closed without picking one
+ */
+function selectContact(query = ""): Promise<EntityID | undefined> {
+	return new Promise(resolve => {
+		const picker = new RecipientPicker([
+			class extends ContactPicker {
+				constructor() {
+					super({emailRequired: false, multiSelect: false, query});
+				}
+			}
+		]);
+
+		let picked: EntityID | undefined;
+		picker.on("select", ({recipients}) => {
+			// the recipient id is "Contact:<id>"
+			picked = recipients[0]?.id.toString().replace("Contact:", "");
+		});
+		picker.on("close", () => {
+			resolve(picked);
+		});
+		picker.show();
+	});
+}
+
+/**
+ * The parts of the name of a person
+ */
+interface ContactName {
+	firstName?: string;
+	middleName?: string;
+	lastName?: string;
+}
+
+/**
+ * Opens the dialog for a new contact with the given name and e-mail address. Used by the ExtJS e-mail module, see
+ * go.modules.community.addressbook.createContact.
+ *
+ * @param name The parts of the name, or the full name. Of a full name the first word becomes the first name and the rest
+ *   the last name.
+ * @param email
+ * @param countryCode Adds an address in this country, for example the country of the e-mail domain
+ */
+function createContact(name: string | ContactName, email: string, countryCode?: string) {
+	const dlg = new ContactDialog();
+
+	if (typeof name === "string") {
+		const [firstName = "", ...lastName] = name.trim().split(/\s+/);
+		name = {firstName, lastName: lastName.join(" ")};
+	}
+
+	// not with form.value, which would clear the default address book
+	for (const part of ["firstName", "middleName", "lastName"] as const) {
+		if (name[part]) {
+			dlg.form.findField(part)!.value = name[part];
+		}
+	}
+	dlg.form.findField("emailAddresses")!.value = [{type: "work", email}];
+	if (countryCode) {
+		dlg.form.findField("addresses")!.value = [{type: "work", countryCode}];
+	}
+	dlg.show();
+}
+
+/**
+ * Opens the dialog of the contact with the e-mail address added. Used by the ExtJS e-mail module, see
+ * go.modules.community.addressbook.addEmailToContact.
+ *
+ * @param id The contact or organization
+ * @param email
+ */
+async function addEmailToContact(id: EntityID, email: string) {
+	const contact = await contactDS.single(id);
+	if (!contact) {
+		return;
+	}
+
+	const dlg = new ContactDialog(contact.isOrganization);
+	dlg.show();
+	await dlg.load(id);
+
+	// set the field after the load, so it counts as a change and is saved
+	const field = dlg.form.findField("emailAddresses")!;
+	field.value = [...(field.value as Contact["emailAddresses"] ?? []), {type: "work", email}];
+}
 
 modules.register({
 	name:  "addressbook",
 	package: "community",
 
-	title: t("Address book"),
-	mainPanel: "go.modules.community.addressbook.MainPanel",
+	init() {
+		go.modules.community.addressbook.selectContact = selectContact;
+		go.modules.community.addressbook.createContact = createContact;
+		go.modules.community.addressbook.addEmailToContact = addEmailToContact;
+	},
+
+	panels: {
+		addressbook: {
+			cmp: Main,
+			title: t("Address book"),
+			routes: {
+				"^addressbook/(\\d+)$"(addressBookId) {
+					this.show();
+					void this.showAddressBook(addressBookId);
+				},
+				"^contact/(\\d+)$"(contactId) {
+					this.show();
+					this.showContact(contactId);
+				}
+			}
+		}
+	},
 
 	userSettingsPanels: [UserAddressbookSettingsPanel, UserProfileSettingsPanel],
 	systemSettingsPanels: [Settings],
@@ -106,8 +266,7 @@ modules.register({
 			organizations: {store: "Contact", fk: "organizationIds"},
 			creator: {store: "Principal", fk: "createdBy"},
 			modifier: {store: "Principal", fk: "modifiedBy"},
-			addressbook: {store: "AddressBook", fk: "addressBookId"},
-			test: {store: "AddressBook", fk: "testId"}
+			addressbook: {store: "AddressBook", fk: "addressBookId"}
 		},
 
 		/**
@@ -277,6 +436,12 @@ modules.register({
 					value: 'F',
 					title: t("Female")
 				}, {
+					value: 'N',
+					title: t("Non-binary")
+				}, {
+					value: 'P',
+					title: t("Won't say")
+				}, {
 					value: null,
 					title: t("Unknown")
 				}]
@@ -411,31 +576,16 @@ modules.register({
 			/**
 			 * Opens a dialog to create a new linked item
 			 *
-			 * @param {string} entity eg. "Note"
-			 * @param {string|int} entityId
-			 * @returns {go.form.Dialog}
+			 * @param entity eg. "Note"
+			 * @param entityId
+			 * @param data The item to link to
 			 */
-			linkWindow: function (entity, entityId, data) {
-				const dlg = new go.modules.community.addressbook.ContactDialog();
-				const v:any = {
-					isOrganization: false
-				};
-
-				if(data.addressBookId) {
-					v.addressBookId = data.addressBookId;
-				}
-				dlg.setValues(v);
-				return dlg;
-			},
+			linkWindow: (entity, entityId, data) => linkWindow(false, data),
 
 			/**
 			 * Return component for the detail view
-			 *
-			 * @returns {go.detail.Panel}
 			 */
-			linkDetail: function () {
-				return new go.modules.community.addressbook.ContactDetail();
-			}
+			linkDetail: () => new ContactDetail()
 		}, {
 
 			/**
@@ -454,31 +604,16 @@ modules.register({
 			/**
 			 * Opens a dialog to create a new linked item
 			 *
-			 * @param {string} entity eg. "Note"
-			 * @param {string|int} entityId
-			 * @returns {go.form.Dialog}
+			 * @param entity eg. "Note"
+			 * @param entityId
+			 * @param data The item to link to
 			 */
-			linkWindow: function (entity, entityId, data) {
-				const dlg = new go.modules.community.addressbook.ContactDialog();
-				const v:any = {
-					isOrganization: true
-				};
-
-				if(data.addressBookId) {
-					v.addressBookId = data.addressBookId;
-				}
-				dlg.setValues(v);
-				return dlg;
-			},
+			linkWindow: (entity, entityId, data) => linkWindow(true, data),
 
 			/**
 			 * Return component for the detail view
-			 *
-			 * @returns {go.detail.Panel}
 			 */
-			linkDetail: function () {
-				return new go.modules.community.addressbook.ContactDetail();
-			}
+			linkDetail: () => new ContactDetail()
 		}]
 
 	}, {

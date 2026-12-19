@@ -43,5 +43,9 @@ return [
 		"salutationTemplate" => 'Hi {{contact.firstName}}',
 		'You do not have create permissions for this address book' => 'You do not have create permissions for this address book',
 		'Organization not found' => 'Organization not found',
-		'Press Enter or click the button to create it.' => 'Press Enter or click the button to create it.'
+		'Press Enter or click the button to create it.' => 'Press Enter or click the button to create it.',
+		'Make address book available in CardDAV' => 'Make address book available in CardDAV',
+		'Organization or contact' => 'Organization or contact',
+		'Unstar' => 'Unstar',
+		'vCard (Virtual Contact File)' => 'vCard (Virtual Contact File)'
 ];

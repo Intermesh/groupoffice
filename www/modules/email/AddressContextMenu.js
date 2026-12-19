@@ -103,21 +103,8 @@ GO.email.AddressContextMenu = function(config)
 			iconCls: 'ic-add',
 			text: t("Create contact", "email"),
 			handler: function() {
-				
-				var nameParts = this.personal.split(" "), v = {
-					name: this.personal,
-					firstName: nameParts.shift(),
-					emailAddresses: [{
-							type: "work",
-							email: this.address
-					}]
-				};
-				
-				v.lastName = nameParts.join(" ");				
-				
-				var dlg = new go.modules.community.addressbook.ContactDialog();
-				dlg.show();
-				dlg.setValues(v);
+				// the GOUI contact dialog
+				go.modules.community.addressbook.createContact(this.personal, this.address);
 			},
 			scope: this
 		});
@@ -125,32 +112,17 @@ GO.email.AddressContextMenu = function(config)
 		this.updateItem = new Ext.menu.Item({
 			iconCls: 'ic-add',
 			text: t("Add to contact", "email"),
-			handler: function() {
+			handler: async function() {
+				const address = this.address;
 
-				var me = this;
-				
-				var select = new go.util.SelectDialog({
-					entities: ['Contact'],
-					query: me.personal,
-					mode: 'id',				
-					singleSelect: true,
-					selectMultiple: function (ids) {
-						var dlg = new go.modules.community.addressbook.ContactDialog();
-						dlg.on("load", function() {
-							dlg.setValues({
-								emailAddresses: [...dlg.formPanel.entity.emailAddresses, {
-									type: "work",
-									email: me.address
-								}]
-							}, false);
-						});
-						dlg.load(ids[0]).show();
+				// the GOUI recipient picker, with the sender's name as search
+				const id = await go.modules.community.addressbook.selectContact(this.personal);
+				if(!id) {
+					return;
+				}
 
-						
-					}					
-				});
-				select.show();
-				
+				// the GOUI contact dialog
+				await go.modules.community.addressbook.addEmailToContact(id, address);
 			},
 			scope: this
 		});
