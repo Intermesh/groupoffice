@@ -77,6 +77,10 @@ export interface Mailbox extends AclItemEntity {
 	unreadEmails: number,
 	totalThreads: number,
 	unreadThreads: number,
+	/** In the favourites of the user. GroupOffice extension, per user. */
+	isFavorite: boolean,
+	/** The name in the favourites of the user, or null for the name */
+	favoriteName: string | null,
 	myRights: {
 		mayReadItems: boolean,
 		mayAddItems: boolean,

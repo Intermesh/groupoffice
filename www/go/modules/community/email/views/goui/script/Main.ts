@@ -23,6 +23,8 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 	private emailGrid!: EmailGrid;
 	private reloadTimeout?: any;
 	private mailboxMenuButton!: Button;
+	private favoriteButton!: Button;
+	private renameFavoriteButton!: Button;
 	/** The mailboxes in the tree, by ID */
 	private mailboxes: Record<string, Mailbox> = {};
 
@@ -49,11 +51,15 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 		const accounts = await emailAccountDS.get((await emailAccountDS.query({sort: [{property: "id", isAscending: true}]})).ids);
 
 		const nodes: TreeRecord[] = [];
+		const favorites: Mailbox[] = [];
 		this.mailboxes = {};
 		for (const account of accounts.list) {
 			const mailboxes = await mailboxDS.get((await mailboxDS.query({filter: {emailAccountId: account.id}} as any)).ids);
 			for (const mailbox of mailboxes.list) {
 				this.mailboxes[mailbox.id] = mailbox;
+				if (mailbox.isFavorite) {
+					favorites.push(mailbox);
+				}
 			}
 			nodes.push({
 				id: "account-" + account.id,
@@ -64,7 +70,72 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 				children: this.mailboxNodes(mailboxes.list, null)
 			});
 		}
+		if (favorites.length) {
+			nodes.unshift({
+				id: "favorites",
+				text: t("Favorites"),
+				icon: "star",
+				expanded: true,
+				children: favorites
+					.map(m => ({mailbox: m, name: m.favoriteName || m.name}))
+					.sort((a, b) => a.name.localeCompare(b.name))
+					.map(({mailbox, name}) => ({
+						// the mailbox is in the tree of its account too
+						id: "favorite-" + mailbox.id,
+						mailboxId: mailbox.id,
+						text: name + (mailbox.unreadEmails ? " (" + mailbox.unreadEmails + ")" : ""),
+						icon: (ROLE_ICONS[mailbox.role ?? ""] ?? "folder") as any,
+						children: []
+					}))
+			});
+		}
 		return nodes;
+	}
+
+	/**
+	 * Add the selected mailbox to the favourites of the user, or remove it. Read permission on the account is enough.
+	 */
+	private async toggleFavorite() {
+		const {mailbox} = this.selectedNode();
+		if (!mailbox) {
+			return;
+		}
+		try {
+			// a removed favourite forgets its name, like in the old module
+			await mailboxDS.update(mailbox.id, mailbox.isFavorite ? {isFavorite: false, favoriteName: null} : {isFavorite: true});
+		} catch (e: any) {
+			void Window.error(e.description ?? e);
+		}
+	}
+
+	/**
+	 * The name of the selected mailbox in the favourites of the user, without renaming the mailbox
+	 */
+	private async renameFavorite() {
+		const {mailbox} = this.selectedNode();
+		if (!mailbox?.isFavorite) {
+			return;
+		}
+		const name = await Window.prompt({title: t("Name in favorites"), inputLabel: t("Name"), defaultValue: mailbox.favoriteName || mailbox.name});
+		if (name === undefined || name === null) {
+			return;
+		}
+		try {
+			await mailboxDS.update(mailbox.id, {favoriteName: name.trim() === "" || name === mailbox.name ? null : name.trim()});
+		} catch (e: any) {
+			void Window.error(e.description ?? e);
+		}
+	}
+
+	/**
+	 * The actions of the mailbox menu for the selected node
+	 */
+	private updateMailboxMenu() {
+		const {mailbox} = this.selectedNode();
+		this.favoriteButton.hidden = !mailbox;
+		this.favoriteButton.text = mailbox?.isFavorite ? t("Remove from favorites") : t("Add to favorites");
+		this.favoriteButton.icon = mailbox?.isFavorite ? "star_border" : "star";
+		this.renameFavoriteButton.hidden = !mailbox?.isFavorite;
 	}
 
 	private mailboxNodes(mailboxes: Mailbox[], parentId: EntityID | null): TreeRecord[] {
@@ -180,6 +251,7 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 				listeners: {
 					selectionchange: ({selected}) => {
 						this.mailboxMenuButton.disabled = !selected.length;
+						this.updateMailboxMenu();
 						const mailboxId = selected[0]?.record.mailboxId;
 						if (!mailboxId || this.emailGrid.store.getFilter("mailbox")?.inMailbox == mailboxId) {
 							return;
@@ -211,7 +283,10 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 					menu: menu({},
 						btn({icon: "create_new_folder", text: t("New mailbox"), handler: () => this.createMailbox()}),
 						btn({icon: "edit", text: t("Rename"), handler: () => this.renameMailbox()}),
-						btn({icon: "delete", text: t("Delete"), handler: () => this.deleteMailbox()})
+						btn({icon: "delete", text: t("Delete"), handler: () => this.deleteMailbox()}),
+						"-",
+						this.favoriteButton = btn({icon: "star", text: t("Add to favorites"), handler: () => this.toggleFavorite()}),
+						this.renameFavoriteButton = btn({icon: "edit", text: t("Name in favorites"), hidden: true, handler: () => this.renameFavorite()})
 					)
 				}),
 				this.hideWestButton(),

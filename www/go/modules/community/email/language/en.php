@@ -71,4 +71,7 @@ return [
 	'Use {body} for the place of the text of the message, and tags like {contact:firstName} for the contact it\'s written to.' => 'Use {body} for the place of the text of the message, and tags like {contact:firstName} for the contact it\'s written to.',
 	'Open mailto links with GroupOffice' => 'Open mailto links with GroupOffice',
 	'Your browser doesn\'t allow this.' => 'Your browser doesn\'t allow this.',
+	'Favorites' => 'Favorites',
+	'Remove from favorites' => 'Remove from favorites',
+	'Name in favorites' => 'Name in favorites',
 ];
