@@ -20,6 +20,7 @@ use go\modules\community\addressbook\model\AddressBook;
 use go\modules\community\addressbook\model\Contact;
 use go\modules\community\email\AccountFixtureTrait;
 use go\modules\community\email\sync\EmailIndex;
+use go\modules\community\files\service\FilesService;
 use GO\Savemailas\Controller\LinkedEmail as LinkedEmailController;
 use GO\Savemailas\Model\LinkedEmail;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -72,10 +73,10 @@ class LinkedEmailLinkTest extends TestCase
 				self::grantModuleRights('legacy', 'savemailas', self::$users[$role], ['mayRead']);
 			}
 
-			// a contact the reader and the stranger may read, and one only the administrator may read
+			// a contact the reader and the stranger may change, with files, and one only the administrator may read
 			self::$book = self::book([
-				self::$users['reader']->getPersonalGroup()->id => Acl::LEVEL_READ,
-				self::$users['stranger']->getPersonalGroup()->id => Acl::LEVEL_READ,
+				self::$users['reader']->getPersonalGroup()->id => Acl::LEVEL_WRITE,
+				self::$users['stranger']->getPersonalGroup()->id => Acl::LEVEL_WRITE,
 			]);
 			self::$contact = self::contact(self::$book);
 			self::$privateBook = self::book([]);
@@ -276,6 +277,72 @@ class LinkedEmailLinkTest extends TestCase
 		} finally {
 			// tearDown() deletes the file of the path
 			go()->getDbConnection()->update('em_links', ['path' => $path], ['id' => $linkedEmailId])->execute();
+		}
+	}
+
+	/**
+	 * Save a message as a file in the folder of the contact, as a user
+	 */
+	private function saveToFiles(string $role, Contact $contact, string $name = 'Order: 1/2.eml'): array
+	{
+		// the folder is made as the administrator, like the files of the contact are when they're opened
+		$this->actAs('admin');
+		// the contact as stored, as an earlier test deleted its folder
+		$folderId = FilesService::system()->entityFolder(Contact::findById($contact->id))->id;
+		$this->actAs($role);
+		return (new LinkedEmailController())->saveToFiles(['emailId' => $this->emailId, 'folderId' => $folderId, 'name' => $name]);
+	}
+
+	private static function deleteFolder(Contact $contact): void
+	{
+		go()->setAuthState(new \go\core\auth\TemporaryState(\go\core\model\User::ID_SUPER_ADMIN));
+		$folder = FilesService::system()->entityFolder(Contact::findById($contact->id), false);
+		if ($folder) {
+			FilesService::system()->deleteFolders([$folder->id]);
+		}
+		// the legacy folder model keeps the deleted folder by its path, which the next test would get for the contact
+		\GO\Files\Model\Folder::model()->clearFolderCache();
+	}
+
+	public function testReaderSavesAMessageInFiles(): void
+	{
+		try {
+			$this->serve();
+			$fileId = $this->saveToFiles('reader', self::$contact)['fileId'];
+			$this->assertReplayComplete();
+
+			$files = FilesService::system();
+			$this->assertSame(self::SOURCE, $files->contents($fileId));
+			// a name can't have a slash or a colon
+			$this->assertSame('Order 12.eml', $files->getFile($fileId)->name);
+		} finally {
+			self::deleteFolder(self::$contact);
+		}
+	}
+
+	/**
+	 * Saving in a folder the user may only read is refused before anything connects
+	 */
+	public function testOnlyInAFolderTheUserMayAddTo(): void
+	{
+		try {
+			$this->expectException(Forbidden::class);
+			$this->saveToFiles('delegate', self::$contact);
+		} finally {
+			self::deleteFolder(self::$contact);
+		}
+	}
+
+	/**
+	 * Someone who may add files to the folder, but has no access to the account, can't save the message
+	 */
+	public function testStrangerCanNotSaveTheMessage(): void
+	{
+		try {
+			$this->expectException(NotFound::class);
+			$this->saveToFiles('stranger', self::$contact);
+		} finally {
+			self::deleteFolder(self::$contact);
 		}
 	}
 
