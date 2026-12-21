@@ -230,6 +230,29 @@ class SmimeReaderTest extends TestCase
 	}
 
 	/**
+	 * The authority revoked the signer's certificate: the signature isn't valid and the certificate isn't kept. The
+	 * answer of the authority is in the cache, see RevocationTest for asking it.
+	 */
+	public function testRevokedSigner(): void
+	{
+		$bob = SmimeTestCertificates::withAuthorityInfoAccess('bob@example.com', 'http://ocsp.example.com/', 'http://ca.example.com/ca.crt');
+		$key = 'smime-revocation-' . sha1($bob['cert']);
+		go()->getCache()->set($key, ['revoked' => true]);
+		try {
+			$this->serveSource(Smime::sign("From: bob@example.com\r\nSubject: Plans\r\n\r\nPay Mallory\r\n", $bob['cert'], $bob['pkey']));
+			$this->actAs('user');
+			$result = $this->open();
+			$this->assertReplayComplete();
+			$this->assertFalse($result['signature']['isValid']);
+			$this->assertTrue($result['signature']['isIntact']);
+			$this->assertSame("The authority that issued the certificate revoked it, so it may have been stolen or misused.", $result['signature']['error']);
+			$this->assertSame([], SmimePublicCertificate::findCertificates(['bob@example.com']));
+		} finally {
+			go()->getCache()->delete($key);
+		}
+	}
+
+	/**
 	 * Why a signature can't be trusted is told in words, not with the error of OpenSSL
 	 */
 	public function testCertificateOfAnotherAuthority(): void

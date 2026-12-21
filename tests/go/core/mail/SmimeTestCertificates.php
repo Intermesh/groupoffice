@@ -54,6 +54,39 @@ final class SmimeTestCertificates
 	}
 
 	/**
+	 * A new certificate for an address, issued by the test authority, that names an OCSP responder and the certificate
+	 * of the authority in its Authority Information Access
+	 *
+	 * @return array{cert: string, pkey: string, serial: int}
+	 */
+	public static function withAuthorityInfoAccess(string $email, string $ocspUri, string $issuerUri): array
+	{
+		$config = tempnam(sys_get_temp_dir(), 'smime-cnf');
+		file_put_contents($config, "[req]\ndistinguished_name = dn\n[dn]\n[aia]\nauthorityInfoAccess = OCSP;URI:" . $ocspUri . ",caIssuers;URI:" . $issuerUri . "\n");
+		try {
+			$privateKey = openssl_pkey_new(['private_key_bits' => 2048, 'private_key_type' => OPENSSL_KEYTYPE_RSA, 'config' => $config]);
+			$csr = openssl_csr_new(['commonName' => $email, 'emailAddress' => $email], $privateKey, ['digest_alg' => 'sha256', 'config' => $config]);
+			$authority = self::authorityPair();
+			$serial = random_int(1000, PHP_INT_MAX);
+			$cert = openssl_csr_sign($csr, $authority['cert'], $authority['pkey'], 30, ['digest_alg' => 'sha256', 'config' => $config, 'x509_extensions' => 'aia'], $serial);
+		} finally {
+			unlink($config);
+		}
+		openssl_x509_export($cert, $certPem);
+		openssl_pkey_export($privateKey, $keyPem);
+		return ['cert' => $certPem, 'pkey' => $keyPem, 'serial' => $serial];
+	}
+
+	/**
+	 * The private key of the test authority in PEM format, to answer OCSP requests
+	 */
+	public static function authorityKey(): string
+	{
+		openssl_pkey_export(self::authorityPair()['pkey'], $pem);
+		return $pem;
+	}
+
+	/**
 	 * A file with the certificate of the test authority, to trust it; the caller deletes it
 	 */
 	public static function authorityFile(): string

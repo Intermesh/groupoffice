@@ -182,7 +182,7 @@ class SmimeCertificate extends EntityController
 			$certificate = $reader->signature->certificate ? new model\SmimePublicCertificate() : null;
 			$certificate?->setCertificate((string) $reader->signature->certificate);
 			$result['signature'] = [
-				'isValid' => $reader->signature->valid,
+				'isValid' => $reader->signatureIsValid(),
 				'isIntact' => $reader->signature->intact,
 				'signerIsSender' => $reader->signerIsSender(),
 				'emailAddresses' => $reader->signature->getEmailAddresses(),

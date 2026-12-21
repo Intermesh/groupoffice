@@ -58,6 +58,11 @@ final class SmimeReader
 
 	public ?SmimeSignature $signature = null;
 
+	/**
+	 * The authority of the signer's certificate revoked it, see {@see Revocation}
+	 */
+	public bool $isRevoked = false;
+
 	private function __construct(public readonly Email $email)
 	{
 	}
@@ -105,7 +110,10 @@ final class SmimeReader
 				$source = $outer . $reader->signature->content;
 			}
 			if ($reader->signature->valid && $reader->signature->certificate) {
-				self::storeSignerCertificate($reader->signature);
+				$reader->isRevoked = Revocation::isRevoked($reader->signature->certificate) === true;
+				if (!$reader->isRevoked) {
+					self::storeSignerCertificate($reader->signature);
+				}
 			}
 		} else if (!$reader->isEncrypted) {
 			throw new SmimeReadException(self::INVALID, go()->t("The message isn't signed or encrypted"));
@@ -117,6 +125,14 @@ final class SmimeReader
 			throw new SmimeReadException(self::INVALID, go()->t("The message can't be read"), $e);
 		}
 		return $reader;
+	}
+
+	/**
+	 * Whether the signature is valid: intact, with a certificate that can be trusted and that wasn't revoked
+	 */
+	public function signatureIsValid(): bool
+	{
+		return isset($this->signature) && $this->signature->valid && !$this->isRevoked;
 	}
 
 	/**
@@ -136,6 +152,9 @@ final class SmimeReader
 	public function signatureProblem(): ?string
 	{
 		$signature = $this->signature;
+		if ($this->isRevoked) {
+			return go()->t("The authority that issued the certificate revoked it, so it may have been stolen or misused.");
+		}
 		if (!$signature || $signature->valid) {
 			return null;
 		}
