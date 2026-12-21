@@ -6,6 +6,9 @@ import {
 	composerStart,
 	draftProperties,
 	FORWARDED_MESSAGE_ID,
+	PRIORITY,
+	priorityOf,
+	READ_NOTIFICATION,
 	embedImages,
 	forwardSubject,
 	parseAddressList,
@@ -126,7 +129,9 @@ describe("compose", () => {
 			html: '<p>Hi</p><img src="blob:x" data-blob-id="img" data-type="image/png">',
 			attachments: [{blobId: "file", type: "application/pdf", name: "plan.pdf", size: 10, disposition: "attachment" as const}],
 			inReplyTo: ["a@x"], references: ["a@x"], forwardedMessageId: null,
-			autoLinks: [{entity: "Contact", entityId: "2"}]
+			autoLinks: [{entity: "Contact", entityId: "2"}],
+			priority: "3" as const,
+			readNotification: false
 		};
 
 		it("Gives the properties that Email/set takes for a draft", () => {
@@ -154,9 +159,27 @@ describe("compose", () => {
 			expect(draftProperties({...draft, autoLinks: []}, "5").autoLinks).to.deep.equal([]);
 		});
 
+		it("Has a priority other than normal, and a read notification to the from address", () => {
+			expect(draftProperties(draft, "5")).to.not.have.any.keys(PRIORITY, READ_NOTIFICATION);
+			const p = draftProperties({...draft, priority: "1", readNotification: true}, "5");
+			expect(p[PRIORITY]).to.equal("1");
+			expect(p[READ_NOTIFICATION]).to.deep.equal([me]);
+		});
+
 		it("Keeps the message that a forward forwards", () => {
 			const p = draftProperties({...draft, inReplyTo: null, references: null, forwardedMessageId: "orig@x"}, "5");
 			expect(p[FORWARDED_MESSAGE_ID]).to.deep.equal(["orig@x"]);
+		});
+	});
+
+	describe("priorityOf", () => {
+		it("Reads the priority of the header, also as another client writes it", () => {
+			expect(priorityOf("1")).to.equal("1");
+			expect(priorityOf("2 (High)")).to.equal("1");
+			expect(priorityOf("3")).to.equal("3");
+			expect(priorityOf("5 (Lowest)")).to.equal("5");
+			expect(priorityOf(null)).to.equal("3");
+			expect(priorityOf("urgent")).to.equal("3");
 		});
 	});
 

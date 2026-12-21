@@ -2,7 +2,7 @@ import {EntityID, Format, t} from "@intermesh/goui";
 import {client, modules} from "@intermesh/groupoffice-core";
 import {Email, emailDS, formatAddress, identityDS, mailboxDS} from "./Index.js";
 import {Composer, ComposeOptions} from "./Composer.js";
-import {AutoLink, ComposerConfig, composerStart, DraftAttachment, FORWARDED_MESSAGE_ID, forwardSubject, replyRecipients, replySubject, threadHeaders} from "./compose.js";
+import {AutoLink, ComposerConfig, composerStart, DraftAttachment, FORWARDED_MESSAGE_ID, forwardSubject, Priority, PRIORITY, priorityOf, READ_NOTIFICATION, replyRecipients, replySubject, threadHeaders} from "./compose.js";
 import {editableHtml, escapeHtml, textToEditableHtml} from "./MessageHtml.js";
 import {EmailBodyPart, showImages} from "./images.js";
 import {MESSAGE_READERS, MessageReader} from "./MessageBody.js";
@@ -48,16 +48,30 @@ export async function readEmail(emailId: EntityID, properties: string[] = []): P
  *
  * @param keepExternal For a draft of the user, see {@see editableHtml()}
  */
-export async function loadBody(emailId: EntityID, keepExternal: boolean, withAutoLinks = false): Promise<{html: string, attachments: DraftAttachment[], forwardedMessageId?: string, autoLinks?: AutoLink[]}> {
-	// autoLinks reads the whole body again on the server, so only for a draft
-	const email = await readEmail(emailId, [FORWARDED_MESSAGE_ID, ...(withAutoLinks ? ["autoLinks"] : [])]);
+export async function loadBody(emailId: EntityID, keepExternal: boolean, withAutoLinks = false): Promise<LoadedBody> {
+	// autoLinks reads the whole body again on the server, and the headers the header, so only for a draft
+	const email = await readEmail(emailId, [FORWARDED_MESSAGE_ID, ...(withAutoLinks ? ["autoLinks", PRIORITY, READ_NOTIFICATION] : [])]);
 	return email ? bodyOf(email, keepExternal) : {html: "", attachments: []};
 }
 
 /**
  * The body of a message that {@link readEmail} read, as HTML for the editor, see {@link loadBody}
  */
-export async function bodyOf(email: any, keepExternal: boolean): Promise<{html: string, attachments: DraftAttachment[], forwardedMessageId?: string, autoLinks?: AutoLink[]}> {
+/**
+ * The body of a message for the editor, see {@link loadBody}
+ */
+export interface LoadedBody {
+	html: string,
+	attachments: DraftAttachment[],
+	forwardedMessageId?: string,
+	autoLinks?: AutoLink[],
+	/** Of a draft */
+	priority?: Priority,
+	/** Of a draft: whether it asks for a read notification */
+	readNotification?: boolean
+}
+
+export async function bodyOf(email: any, keepExternal: boolean): Promise<LoadedBody> {
 	const parts: EmailBodyPart[] = email.htmlBody ?? [];
 	const files: EmailBodyPart[] = email.attachments ?? [];
 	const values: Record<string, {value: string}> = email.bodyValues ?? {};
@@ -79,6 +93,8 @@ export async function bodyOf(email: any, keepExternal: boolean): Promise<{html: 
 		html: withImages,
 		forwardedMessageId: email[FORWARDED_MESSAGE_ID]?.[0],
 		autoLinks: email.autoLinks ?? undefined,
+		priority: PRIORITY in email ? priorityOf(email[PRIORITY]) : undefined,
+		readNotification: READ_NOTIFICATION in email ? !!email[READ_NOTIFICATION]?.length : undefined,
 		attachments: files
 			.filter(f => !used.has(f.blobId))
 			.map(f => ({blobId: f.blobId, type: f.type, name: f.name, size: f.size, disposition: "attachment"}))
@@ -205,6 +221,8 @@ export async function editDraft(email: Email) {
 		references: email.references,
 		forwardedMessageId: body.forwardedMessageId ?? null,
 		autoLinks: body.autoLinks,
+		priority: body.priority,
+		readNotification: body.readNotification,
 		draftId: email.id,
 		original
 	});

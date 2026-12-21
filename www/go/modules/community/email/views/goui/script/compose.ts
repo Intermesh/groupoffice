@@ -57,7 +57,33 @@ export interface Draft {
 	references: string[] | null,
 	/** The Message-ID of the message that this one forwards, so a draft of it still knows which */
 	forwardedMessageId: string | null,
-	autoLinks: AutoLink[]
+	autoLinks: AutoLink[],
+	priority: Priority,
+	/** Ask the recipients for a read notification, to the from address */
+	readNotification: boolean
+}
+
+/**
+ * The priority of a message: "1" high, "3" normal or "5" low, as in the header X-Priority
+ */
+export type Priority = "1" | "3" | "5";
+
+/**
+ * The property of Email/get and Email/set create with the priority
+ */
+export const PRIORITY = "header:X-Priority:asText";
+
+/**
+ * The property of Email/get and Email/set create with the address of a read notification (RFC 8098)
+ */
+export const READ_NOTIFICATION = "header:Disposition-Notification-To:asAddresses";
+
+/**
+ * The priority of the header X-Priority of a message, which another client may write like "2 (High)"
+ */
+export function priorityOf(header: string | null | undefined): Priority {
+	const level = parseInt(header ?? "");
+	return level <= 2 ? "1" : level >= 4 ? "5" : "3";
 }
 
 /**
@@ -211,6 +237,12 @@ export function draftProperties(draft: Draft, mailboxId: EntityID, sentAt: Date 
 	}
 	if (draft.forwardedMessageId) {
 		properties[FORWARDED_MESSAGE_ID] = [draft.forwardedMessageId];
+	}
+	if (draft.priority !== "3") {
+		properties[PRIORITY] = draft.priority;
+	}
+	if (draft.readNotification) {
+		properties[READ_NOTIFICATION] = [draft.from];
 	}
 	// always, so that the server removes the links that the user removed
 	properties.autoLinks = draft.autoLinks;

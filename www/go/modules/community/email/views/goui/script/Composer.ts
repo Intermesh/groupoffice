@@ -24,13 +24,14 @@ import {
 	TextField,
 	Window
 } from "@intermesh/goui";
-import {client, CreateLinkButton, createlinkbutton, jmapds, modules, validateEmail} from "@intermesh/groupoffice-core";
+import {client, CreateLinkButton, createlinkbutton, jmapds, modules, RecipientPicker, validateEmail} from "@intermesh/groupoffice-core";
 import {EmailAccount, EmailAddress, emailAccountDS, emailDS, formatAddress, Identity, identityDS, Mailbox, mailboxDS} from "./Index.js";
 import {
 	AutoLink,
 	Draft,
 	DraftAttachment,
 	draftProperties,
+	Priority,
 	sentCopyMailbox,
 	sentCopyPatch,
 	submissionArguments,
@@ -119,6 +120,10 @@ export interface ComposeOptions {
 	forwardedMessageId?: string | null,
 	/** The items that the message is linked to when it's sent, like the contact it's written from */
 	autoLinks?: AutoLink[],
+	/** Normal by default */
+	priority?: Priority,
+	/** Ask the recipients for a read notification */
+	readNotification?: boolean,
 	/** The draft that is edited: it's deleted when the message is saved or sent */
 	draftId?: EntityID,
 	/** The message that this one answers or forwards: it gets the keyword when the message is sent */
@@ -167,6 +172,36 @@ class AddressField extends AutocompleteChips {
 	public addresses(): EmailAddress[] {
 		return this.value as EmailAddress[];
 	}
+
+	/**
+	 * Add addresses that aren't in the field yet
+	 */
+	public addAddresses(addresses: EmailAddress[]) {
+		const keys = new Set(this.addresses().map(a => a.email.toLowerCase()));
+		const added = addresses.filter(a => {
+			const key = a.email.toLowerCase();
+			if (keys.has(key)) {
+				return false;
+			}
+			keys.add(key);
+			return true;
+		});
+		if (added.length) {
+			this.value = this.value.concat(added);
+		}
+	}
+
+	/**
+	 * Pick users and contacts with the picker of GroupOffice, which other modules add to, like the address book
+	 */
+	public pickRecipients() {
+		const picker = new RecipientPicker();
+		picker.on("select", ({recipients}) => {
+			// a contact without an e-mail address can't be a recipient
+			this.addAddresses(recipients.filter(r => r.email).map(r => ({name: r.name || null, email: r.email!})));
+		});
+		picker.show();
+	}
 }
 
 function addressField(label: string, hidden = false): AddressField {
@@ -188,6 +223,7 @@ function addressField(label: string, hidden = false): AddressField {
 	field.label = label;
 	field.hidden = hidden;
 	field.value = [];
+	field.buttons = [btn({icon: "person_add", title: t("Select people"), handler: () => field.pickRecipients()})];
 	field.chipRenderer = (chip: Component, value: EmailAddress) => {
 		chip.text = formatAddress(value);
 	};
@@ -241,6 +277,10 @@ export class Composer extends Window {
 	private readonly linkButton: CreateLinkButton;
 	private readonly templateButton: Button;
 	private readonly templateMenu: Menu;
+	private readonly priorityButton: Button;
+	private readonly readNotificationButton: Button;
+	private priority: Priority = "3";
+	private readNotification = false;
 	/** The plugins of other modules, see {@link COMPOSER_EXTENSIONS} */
 	private readonly plugins: ComposerPlugin[];
 
@@ -310,6 +350,18 @@ export class Composer extends Window {
 					// not in a form, so it doesn't make links itself: the savemailas module links the message when it's sent,
 					// so only with that module
 					this.linkButton = createlinkbutton({hidden: !mayLinkMessages()}),
+					this.priorityButton = btn({
+						icon: "priority_high",
+						menu: menu({},
+							btn({icon: "priority_high", text: t("High priority"), handler: () => this.setPriority("1")}),
+							btn({icon: "remove", text: t("Normal priority"), handler: () => this.setPriority("3")}),
+							btn({icon: "low_priority", text: t("Low priority"), handler: () => this.setPriority("5")})
+						)
+					}),
+					this.readNotificationButton = btn({
+						icon: "mark_email_read",
+						handler: () => this.setReadNotification(!this.readNotification)
+					}),
 					...this.plugins.flatMap(p => p.items ?? []),
 					"->",
 					btn({text: t("Save draft"), handler: () => void this.save()}),
@@ -332,6 +384,31 @@ export class Composer extends Window {
 		this.on("close", () => {
 			this.imageUrls.forEach(url => URL.revokeObjectURL(url));
 		});
+		// Ctrl+Enter, or Cmd+Enter on a Mac, sends. Captured, before the editor adds a line.
+		this.on("render", () => {
+			this.el.addEventListener("keydown", (ev: KeyboardEvent) => {
+				if (ev.key === "Enter" && (ev.ctrlKey || ev.metaKey)) {
+					ev.preventDefault();
+					ev.stopPropagation();
+					void this.send();
+				}
+			}, {capture: true});
+		});
+		this.setPriority("3");
+		this.setReadNotification(false);
+	}
+
+	private setPriority(priority: Priority) {
+		this.priority = priority;
+		this.priorityButton.icon = priority === "5" ? "low_priority" : "priority_high";
+		this.priorityButton.title = priority === "1" ? t("High priority") : priority === "5" ? t("Low priority") : t("Normal priority");
+		this.priorityButton.el.classList.toggle("accent", priority !== "3");
+	}
+
+	private setReadNotification(on: boolean) {
+		this.readNotification = on;
+		this.readNotificationButton.title = on ? t("A read notification is requested") : t("Request a read notification");
+		this.readNotificationButton.el.classList.toggle("accent", on);
 	}
 
 	/**
@@ -378,6 +455,8 @@ export class Composer extends Window {
 		this.attachments = templateAttachments(options.attachments ?? [], [], this.template?.attachments ?? []);
 		this.renderAttachments();
 		this.linkButton.createLinkField.value = (options.autoLinks ?? []).map(l => ({entityName: l.entity, entityId: l.entityId}));
+		this.setPriority(options.priority ?? "3");
+		this.setReadNotification(!!options.readNotification);
 
 		this.show();
 		this.bodyField.value = options.body ?? this.initialBody(options.quote ?? "");
@@ -589,7 +668,9 @@ export class Composer extends Window {
 			inReplyTo: this.options.inReplyTo ?? null,
 			references: this.options.references ?? null,
 			forwardedMessageId: this.options.forwardedMessageId ?? null,
-			autoLinks: this.autoLinks()
+			autoLinks: this.autoLinks(),
+			priority: this.priority,
+			readNotification: this.readNotification
 		};
 	}
 
@@ -603,7 +684,8 @@ export class Composer extends Window {
 	 */
 	private state(): string {
 		return JSON.stringify([this.identityField.value, this.toField.value, this.ccField.value, this.bccField.value,
-			this.subjectField.value, this.bodyField.value, this.attachments.map(a => a.blobId), this.autoLinks()]);
+			this.subjectField.value, this.bodyField.value, this.attachments.map(a => a.blobId), this.autoLinks(),
+			this.priority, this.readNotification]);
 	}
 
 	/**
