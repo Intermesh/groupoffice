@@ -2,7 +2,7 @@ import {btn, Button, comp, Component, dl, E, EntityID, Format, h3, menu, Menu, t
 import {Email, EmailAddress, emailDS, formatAddress, formatNames, Mailbox, mailboxDS, threadDS} from "./Index.js";
 import {MessageBody} from "./MessageBody.js";
 import {composeForward, composeReply, editDraft} from "./composeActions.js";
-import {client, modules} from "@intermesh/groupoffice-core";
+import {activeItem, client, modules} from "@intermesh/groupoffice-core";
 import {EmailContent, loadContent} from "./content.js";
 
 /**
@@ -90,6 +90,8 @@ export class EmailDetail extends Component {
 			mailboxDS.query({filter: {emailAccountId: email.emailAccountId}} as any)
 		]);
 		this.email = email;
+		// for AI assistants that are asked about "this e-mail"
+		activeItem.set("Email", email.id, email.subject);
 		this.accountMailboxes = (await mailboxDS.get(accountMailboxIds.ids)).list;
 		this.updateActions(mailboxes.list);
 		const threadEmails = thread.emailIds.length > 1 ? (await emailDS.get(thread.emailIds)).list : [];
