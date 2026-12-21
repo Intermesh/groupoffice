@@ -47,7 +47,9 @@ class McpKey extends Entity
 		'go\\modules\\community\\email\\model\\Mailbox',
 		'go\\modules\\community\\email\\model\\Thread',
 		'go\\modules\\community\\email\\model\\Identity',
-		'go\\modules\\community\\email\\model\\EmailSubmission'
+		'go\\modules\\community\\email\\model\\EmailSubmission',
+		// filters can redirect mail to any address
+		'go\\modules\\community\\email\\model\\SieveScript'
 	];
 
 	/**
