@@ -44,3 +44,14 @@ ADD CONSTRAINT `fk_pks_cert_account_id_email_account`
   REFERENCES `em_accounts` (`id`)
   ON DELETE CASCADE
   ON UPDATE NO ACTION;';
+
+// The module community/smime owns the tables now, and this module depends on it
+$updates['202612211800'][] = function() {
+	if (go()->getDbConnection()->selectSingleValue('id')->from('core_module')->where(['package' => 'community', 'name' => 'smime'])->single()) {
+		return;
+	}
+	echo "Installing module community/smime\n";
+	if (!\go\modules\community\smime\Module::get()->install()) {
+		throw new \Exception("Could not install the module community/smime");
+	}
+};

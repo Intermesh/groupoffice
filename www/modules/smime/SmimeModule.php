@@ -24,6 +24,14 @@ class SmimeModule extends \GO\Base\Module{
 		
 	}
 
+	/**
+	 * community/smime owns the tables of the certificates
+	 */
+	public function depends()
+	{
+		return ['community/smime'];
+	}
+
 	public function getCategory(): string
 	{
 		return go()->t("E-mail", $this->getPackage(), $this->getName());
