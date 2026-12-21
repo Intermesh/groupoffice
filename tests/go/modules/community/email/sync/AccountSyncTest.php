@@ -135,10 +135,27 @@ class AccountSyncTest extends TestCase
 		return $complete;
 	}
 
-	private static function fetch(int $seq, int $uid, string $flags, int $modSeq, string $headers, string $ids = ''): string
+	/**
+	 * The FETCH of the start of the text of messages, for their previews, see {@see PreviewReader}
+	 */
+	private function previews(string $uids): array
+	{
+		$untagged = '';
+		foreach (explode(',', $uids) as $i => $uid) {
+			$text = "Preview of $uid";
+			$untagged .= '* ' . ($i + 1) . " FETCH (UID $uid BODY[1]<0> {" . strlen($text) . "}\r\n$text)\r\n";
+		}
+		return $this->command("UID FETCH $uids (BODY.PEEK[1]<0.2048>)", $untagged);
+	}
+
+	/**
+	 * @param string $day The day it was received, recent by default: the first sync reads the previews of the last days
+	 */
+	private static function fetch(int $seq, int $uid, string $flags, int $modSeq, string $headers, string $ids = '', string $day = '-1 day'): string
 	{
 		$headers = str_replace("\n", "\r\n", trim($headers)) . "\r\n\r\n";
-		return "* $seq FETCH (UID $uid FLAGS ($flags) INTERNALDATE \"01-Dec-2026 10:0$seq:00 +0000\" RFC822.SIZE 100 " .
+		$date = date('d-M-Y', strtotime($day));
+		return "* $seq FETCH (UID $uid FLAGS ($flags) INTERNALDATE \"$date 10:0$seq:00 +0000\" RFC822.SIZE 100 " .
 			"BODYSTRUCTURE (\"TEXT\" \"PLAIN\" (\"CHARSET\" \"utf-8\") NIL NIL \"7BIT\" 10 1 NIL NIL NIL NIL) MODSEQ ($modSeq) $ids" .
 			"BODY[HEADER.FIELDS (SUBJECT FROM DATE TO CC BCC REPLY-TO MESSAGE-ID REFERENCES IN-REPLY-TO X-FORWARDED-MESSAGE-ID)] {" . strlen($headers) . "}\r\n" .
 			$headers . ")\r\n";
@@ -166,11 +183,12 @@ class AccountSyncTest extends TestCase
 			$first = self::fetch(1, 1, '\\Seen', 9, "Subject: Hello\nFrom: Alice <alice@example.com>\nTo: owner@example.com\nMessage-ID: <m1@x>");
 			if ($batchSize === 1) {
 				// newest first, and the time is up after the first batch
-				return array_merge($commands, $this->command('UID FETCH 2 (' . self::FETCH . ')', $second));
+				return array_merge($commands, $this->command('UID FETCH 2 (' . self::FETCH . ')', $second), $this->previews('2'));
 			}
 			return array_merge(
 				$commands,
 				$this->command('UID FETCH 2,1 (' . self::FETCH . ')', $second . $first),
+				$this->previews('2,1'),
 				$this->command('SELECT "Trash"', "* 0 EXISTS\r\n* OK [UIDVALIDITY 101] Ok\r\n* OK [UIDNEXT 1] Ok\r\n* OK [HIGHESTMODSEQ 1] Ok\r\n", 'OK [READ-WRITE] Select completed'),
 			);
 		}, timeLimit: $timeLimit, batchSize: $batchSize, password: $password);
@@ -219,6 +237,9 @@ class AccountSyncTest extends TestCase
 		$emails = $this->emails('INBOX');
 		$this->assertSame(['Hello', 'Re: Hello'], array_column($emails, 'subject'));
 		$this->assertSame(['$seen', ''], array_column($emails, 'keywords'));
+		$previews = (new Query())->selectSingleValue('preview')->from('email_email')
+			->where('emailAccountId', '=', $this->account->id)->orderBy(['id' => 'ASC'])->all();
+		$this->assertSame(['Preview of 2', 'Preview of 1'], $previews, 'the sync reads the previews, newest first');
 		$this->assertSame($emails[1]['threadId'], $emails[2]['threadId'], 'the reply is in the thread');
 		$forwarded = (new Query())->selectSingleValue('mi.messageId')->from('email_message_id', 'mi')
 			->join('email_email', 'e', 'e.id = mi.emailId')
@@ -233,6 +254,30 @@ class AccountSyncTest extends TestCase
 	/**
 	 * When the time is up, the sync stops after a batch and the next one continues with the older messages
 	 */
+	/**
+	 * The first sync reads the previews of the messages of the last days only, the others get theirs when a list shows
+	 * them
+	 */
+	public function testFirstSyncReadsThePreviewsOfRecentMessages(): void
+	{
+		$this->assertTrue($this->sync(fn() => array_merge(
+			$this->command('ENABLE QRESYNC CONDSTORE', "* ENABLED QRESYNC CONDSTORE\r\n"),
+			$this->command(self::DOVECOT_LIST, self::dovecotList("MESSAGES 2 UNSEEN 0 UIDNEXT 3 UIDVALIDITY 100 HIGHESTMODSEQ 10")),
+			$this->command('SELECT "INBOX"', "* 2 EXISTS\r\n* OK [UIDVALIDITY 100] Ok\r\n* OK [UIDNEXT 3] Ok\r\n* OK [HIGHESTMODSEQ 10] Ok\r\n", 'OK [READ-WRITE] Select completed'),
+			$this->command('UID SEARCH ALL', "* SEARCH 1 2\r\n"),
+			$this->command('UID FETCH 2,1 (' . self::FETCH . ')',
+				self::fetch(2, 2, '\\Seen', 10, "Subject: Recent\nMessage-ID: <r@x>") .
+				self::fetch(1, 1, '\\Seen', 9, "Subject: Old\nMessage-ID: <o@x>", day: '-' . (MailboxSync::PREVIEW_DAYS + 1) . ' days')),
+			// not UID 1
+			$this->previews('2'),
+			$this->command('SELECT "Trash"', "* 0 EXISTS\r\n* OK [UIDVALIDITY 101] Ok\r\n* OK [UIDNEXT 1] Ok\r\n* OK [HIGHESTMODSEQ 1] Ok\r\n", 'OK [READ-WRITE] Select completed'),
+		)));
+
+		$previews = (new Query())->select('subject, preview')->from('email_email')
+			->where('emailAccountId', '=', $this->account->id)->fetchMode(\PDO::FETCH_KEY_PAIR)->all();
+		$this->assertSame(['Recent' => 'Preview of 2', 'Old' => null], $previews);
+	}
+
 	public function testFirstSyncContinuesInTheNextRun(): void
 	{
 		$this->assertFalse($this->firstDovecotSync(0, 1));
@@ -248,6 +293,7 @@ class AccountSyncTest extends TestCase
 			// the fill
 			$this->command('UID SEARCH UID 1:1', "* SEARCH 1\r\n"),
 			$this->command('UID FETCH 1 (' . self::FETCH . ')', self::fetch(1, 1, '\\Seen', 9, "Subject: Hello\nMessage-ID: <m1@x>")),
+			$this->previews('1'),
 			$this->command('SELECT "Trash"', "* 0 EXISTS\r\n* OK [UIDVALIDITY 101] Ok\r\n* OK [UIDNEXT 1] Ok\r\n* OK [HIGHESTMODSEQ 1] Ok\r\n", 'OK [READ-WRITE] Select completed'),
 		)));
 
@@ -276,6 +322,7 @@ class AccountSyncTest extends TestCase
 				'OK [READ-WRITE] Select completed'),
 			$this->command('UID SEARCH UID 3:*', "* SEARCH 3\r\n"),
 			$this->command('UID FETCH 3 (' . self::FETCH . ')', self::fetch(2, 3, '', 13, "Subject: New\nMessage-ID: <m3@x>")),
+			$this->previews('3'),
 		)));
 
 		$emails = $this->emails('INBOX');
@@ -344,6 +391,7 @@ class AccountSyncTest extends TestCase
 			$this->command('SELECT "INBOX"', "* 1 EXISTS\r\n* OK [UIDVALIDITY 200] Ok\r\n* OK [UIDNEXT 2] Ok\r\n* OK [HIGHESTMODSEQ 2] Ok\r\n", 'OK [READ-WRITE] Select completed'),
 			$this->command('UID SEARCH ALL', "* SEARCH 1\r\n"),
 			$this->command('UID FETCH 1 (' . self::FETCH . ')', self::fetch(1, 1, '', 2, "Subject: Other\nMessage-ID: <other@x>")),
+			$this->previews('1'),
 		)));
 
 		$this->assertSame([1 => 'Other'], array_map(fn(array $email) => $email['subject'], $this->emails('INBOX')));
@@ -390,9 +438,11 @@ class AccountSyncTest extends TestCase
 			$this->command('SELECT "INBOX"', "* 1 EXISTS\r\n* OK [UIDVALIDITY 1] Ok\r\n* OK [UIDNEXT 6] Ok\r\n* OK [HIGHESTMODSEQ 500] Ok\r\n", 'OK [READ-WRITE] Select completed'),
 			$this->command('UID SEARCH ALL', "* SEARCH 5\r\n"),
 			$this->command('UID FETCH 5 (' . self::GMAIL_FETCH . ')', self::fetch(1, 5, '', 500, "Subject: Labelled\nMessage-ID: <g@x>", $ids)),
+			$this->previews('5'),
 			$this->command('SELECT "[Gmail]/All Mail"', "* 1 EXISTS\r\n* OK [UIDVALIDITY 11] Ok\r\n* OK [UIDNEXT 813] Ok\r\n* OK [HIGHESTMODSEQ 500] Ok\r\n", 'OK [READ-WRITE] Select completed'),
 			$this->command('UID SEARCH ALL', "* SEARCH 812\r\n"),
 			$this->command('UID FETCH 812 (' . self::GMAIL_FETCH . ')', self::fetch(1, 812, '', 500, "Subject: Labelled\nMessage-ID: <g@x>", $ids)),
+			$this->previews('812'),
 		), self::GMAIL_CAPABILITIES));
 
 		$inbox = $this->emails('INBOX');

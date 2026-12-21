@@ -160,9 +160,10 @@ final class EmailIndex
 	 *
 	 * @param Message $message Fetched with the flags, dates, size, body structure, the headers of {@see MailboxSync::FETCH_PROPERTIES}
 	 *   and the server IDs
+	 * @param ?string $preview See {@see PreviewReader}, null when it wasn't read
 	 * @return int The e-mail ID
 	 */
-	public function addMessage(int $mailboxId, Message $message): int
+	public function addMessage(int $mailboxId, Message $message, ?string $preview = null): int
 	{
 		$db = go()->getDbConnection();
 		$receivedAt = $message->internaldate ?? $message->date ?? new DateTime();
@@ -180,6 +181,7 @@ final class EmailIndex
 				'subject' => mb_substr((string) $message->subject, 0, 255),
 				'size' => (int) $message->size,
 				'hasAttachment' => self::hasAttachment($message),
+				'preview' => $preview,
 			])->execute();
 			$emailId = (int) $db->getPDO()->lastInsertId();
 
@@ -465,6 +467,20 @@ final class EmailIndex
 			foreach ($mailboxIds as $mailboxId) {
 				$this->mailboxChanged((int) $mailboxId);
 			}
+		}
+	}
+
+	/**
+	 * Save the previews of indexed messages, see {@see PreviewReader}
+	 *
+	 * @param array<int, string> $previews Preview by e-mail ID
+	 */
+	public function setPreviews(array $previews): void
+	{
+		$db = go()->getDbConnection();
+		foreach ($previews as $emailId => $preview) {
+			$db->update('email_email', ['preview' => $preview], ['id' => $emailId, 'emailAccountId' => $this->accountId])->execute();
+			$this->emailChanges[$emailId] ??= false;
 		}
 	}
 

@@ -35,6 +35,13 @@ final class MailboxSync
 	const BATCH_SIZE = 100;
 
 	/**
+	 * When the sync indexes the messages that were already there, like in the first sync of an account, it reads the
+	 * previews of the messages of these last days only. The others get theirs when a list shows them, see
+	 * {@see PreviewFill}. New messages always get one.
+	 */
+	const PREVIEW_DAYS = 90;
+
+	/**
 	 * UIDs per FETCH of the flags, without CONDSTORE
 	 */
 	const FLAGS_BATCH_SIZE = 1000;
@@ -275,6 +282,7 @@ final class MailboxSync
 
 		rsort($uids);
 		$mailboxId = (int) $this->row['id'];
+		$previewSince = new DateTime('-' . self::PREVIEW_DAYS . ' days');
 		$fillUid = isset($this->row['fillUid']) ? (int) $this->row['fillUid'] : null;
 
 		foreach (array_chunk($uids, $this->batchSize) as $i => $chunk) {
@@ -283,11 +291,14 @@ final class MailboxSync
 			}
 
 			$messages = $imap->getMessagesUnsorted($chunk, self::FETCH_PROPERTIES);
+			$previews = PreviewReader::read($imap, $filling
+				? array_filter($messages, fn(Message $m) => !isset($m->internaldate) || $m->internaldate >= $previewSince)
+				: $messages);
 			$db = go()->getDbConnection();
 			$db->beginTransaction();
 			try {
 				foreach ($messages as $message) {
-					$this->index->addMessage($mailboxId, $message);
+					$this->index->addMessage($mailboxId, $message, $previews[$message->uid] ?? null);
 				}
 				$db->commit();
 			} catch (\Throwable $e) {

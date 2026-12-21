@@ -20,6 +20,7 @@ use go\modules\community\email\body\EmailParser;
 use go\modules\community\email\model;
 use go\modules\community\email\sync\AccountSync;
 use go\modules\community\email\sync\EmailIndex;
+use go\modules\community\email\sync\PreviewFill;
 use go\modules\community\email\template\Templates;
 use go\modules\community\email\template\TemplateFiller;
 use go\modules\community\email\write\AutoLinkTags;
@@ -115,6 +116,31 @@ class Email extends EntityController
 	 * @see https://www.rfc-editor.org/rfc/rfc8621.html#section-4.2
 	 */
 	public function get(array $params): ArrayObject
+	{
+		$result = $this->getEmails($params);
+
+		// the sync reads the previews of recent messages only: older ones are read now that a client shows them
+		$properties = $params['properties'] ?? null;
+		if (!is_array($properties) || in_array('preview', $properties, true)) {
+			$ids = [];
+			foreach ($result['list'] as $item) {
+				if (array_key_exists('preview', (array) $item) && $item['preview'] === null) {
+					$ids[] = $item['id'];
+				}
+			}
+			if ($ids) {
+				PreviewFill::request($ids);
+			}
+		}
+		return $result;
+	}
+
+	/**
+	 * Email/get without reading the missing previews, see {@see get()}
+	 *
+	 * @throws \Exception
+	 */
+	private function getEmails(array $params): ArrayObject
 	{
 		$properties = $params['properties'] ?? null;
 		$bodyProperties = is_array($properties) ? array_values(array_intersect(EmailBodyReader::BODY_PROPERTIES, $properties)) : [];
