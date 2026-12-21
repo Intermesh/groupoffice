@@ -3,6 +3,7 @@
 namespace go\modules\community\smime\model;
 
 use go\core\db\Criteria;
+use go\core\fs\Blob;
 use go\core\jmap\Entity;
 use go\core\mail\Smime;
 use go\core\mail\SmimeException;
@@ -20,6 +21,9 @@ use go\core\validate\ErrorCode;
  * Each user keeps their own list, by e-mail address, like in the old smime module. A certificate is added from a file
  * or from the valid signature of a message, see {@see \go\modules\community\smime\SmimeReader}. Only the user and
  * administrators may read and change it; queries find only the user's own.
+ *
+ * From a file: create with blobId, the uploaded file in PEM or DER format (.pem, .crt, .cer). Without email it's for
+ * the first address in the certificate. An update with blobId replaces the certificate.
  */
 class SmimePublicCertificate extends Entity
 {
@@ -32,6 +36,11 @@ class SmimePublicCertificate extends Entity
 	protected string $cert = '';
 
 	private ?array $details = null;
+
+	/**
+	 * The uploaded file to read the certificate from, see {@see setBlobId()}
+	 */
+	private ?string $blobId = null;
 
 	protected static function defineMapping(): Mapping
 	{
@@ -103,6 +112,53 @@ class SmimePublicCertificate extends Entity
 	{
 		$this->cert = trim($certificate) . "\n";
 		$this->details = null;
+	}
+
+	/**
+	 * Read the certificate from an uploaded file, in PEM or DER format. Write only.
+	 */
+	public function setBlobId(string $blobId): void
+	{
+		$this->blobId = $blobId;
+	}
+
+	/**
+	 * The certificate of a file in PEM format, or null when it isn't a certificate
+	 */
+	private static function readFile(string $data): ?string
+	{
+		if (str_contains($data, '-----BEGIN CERTIFICATE-----')) {
+			$pem = $data;
+		} else {
+			// DER, the binary format of most .cer and .crt files
+			$pem = "-----BEGIN CERTIFICATE-----\n" . chunk_split(base64_encode($data), 64, "\n") . "-----END CERTIFICATE-----\n";
+		}
+		try {
+			Smime::parseCertificate($pem);
+		} catch (SmimeException) {
+			return null;
+		}
+		// only the first certificate of a file with more, without text around it
+		return openssl_x509_export($pem, $export) ? $export : null;
+	}
+
+	/**
+	 * @return bool Whether the file is read
+	 */
+	private function readUpload(): bool
+	{
+		$blob = Blob::findReadable($this->blobId);
+		if (!$blob) {
+			$this->setValidationError('blobId', ErrorCode::NOT_FOUND, go()->t("The file isn't found"));
+			return false;
+		}
+		$pem = $blob->size <= 1024 * 1024 ? self::readFile($blob->getFile()->getContents()) : null;
+		if ($pem === null) {
+			$this->setValidationError('blobId', ErrorCode::INVALID_INPUT, go()->t("The file isn't a certificate in PEM or DER format"));
+			return false;
+		}
+		$this->setCertificate($pem);
+		return true;
 	}
 
 	/**
@@ -204,6 +260,16 @@ class SmimePublicCertificate extends Entity
 
 	protected function internalValidate()
 	{
+		if (isset($this->blobId) && !$this->readUpload()) {
+			return;
+		}
+		if ($this->isNew() && $this->email === '') {
+			$this->email = $this->getEmailAddresses()[0] ?? '';
+			if ($this->email === '' && $this->cert !== '') {
+				$this->setValidationError('email', ErrorCode::REQUIRED, go()->t("The certificate has no e-mail address. Enter the address it's for."));
+				return;
+			}
+		}
 		if ($this->isNew()) {
 			$this->user_id = (int) go()->getUserId();
 		} else if ($this->isModified('user_id')) {
@@ -219,8 +285,12 @@ class SmimePublicCertificate extends Entity
 				$this->setValidationError('certificate', ErrorCode::INVALID_INPUT, go()->t("The certificate can't be read"));
 			}
 		}
-		if ($this->isNew() && self::find()->where(['user_id' => $this->user_id, 'email' => $this->email])->selectSingleValue('smc.id')->single()) {
-			$this->setValidationError('email', ErrorCode::UNIQUE, go()->t("There is a certificate for this address already"));
+		$existingId = $this->isNew() ? go()->getDbConnection()->selectSingleValue('id')->from('smi_certs')
+			->where(['user_id' => $this->user_id, 'email' => $this->email])->single() : null;
+		if ($existingId) {
+			// so the client can offer to replace it
+			$this->setValidationError('email', ErrorCode::UNIQUE, go()->t("There is a certificate for this address already"),
+				['id' => (string) $existingId, 'email' => $this->email]);
 		}
 		parent::internalValidate();
 	}
