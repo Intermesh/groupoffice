@@ -70,6 +70,14 @@ export interface MessageReader {
 	 *   the state of a signature. Without email nothing of the message is shown.
 	 */
 	read(emailId: EntityID, reload: () => void, email: BodyOf): Promise<{email?: BodyOf, banner?: Component}>
+
+	/**
+	 * The body to quote, forward or save, like in a reply. It may ask the user for what it needs, like a password.
+	 *
+	 * @param email The body as Email/get gives it, with textBody too
+	 * @return The body with the properties of {@link BodyOf} and textBody, or undefined when it can't be read
+	 */
+	readBody?(emailId: EntityID, email: BodyOf): Promise<BodyOf | undefined>
 }
 
 /**

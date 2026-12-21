@@ -1,13 +1,8 @@
 import {EntityID} from "@intermesh/goui";
 import {client} from "@intermesh/groupoffice-core";
-import {loadBody} from "./composeActions.js";
+import {bodyOf, readEmail} from "./composeActions.js";
 import {htmlToText} from "./MessageHtml.js";
 import {EmailBodyPart} from "./images.js";
-
-/**
- * The largest text body that is fetched, in bytes, as in the reading pane
- */
-const MAX_BODY_BYTES = 2 * 1024 * 1024;
 
 /**
  * What another module saves of a message, like a note or a task made from it
@@ -29,7 +24,10 @@ export interface EmailContent {
  * The body and the attachments of a message, for another module to save it, see {@see EmailContent}
  */
 export async function loadContent(emailId: EntityID): Promise<EmailContent> {
-	const [body, text] = await Promise.all([loadBody(emailId, false), loadText(emailId)]);
+	// once, so a reader like the one of encrypted messages asks for a password once
+	const email = await readEmail(emailId);
+	const body = email ? await bodyOf(email, false) : {html: "", attachments: []};
+	const text = email ? textOf(email) : "";
 	let html: Promise<string> | undefined;
 	return {
 		text,
@@ -38,14 +36,7 @@ export async function loadContent(emailId: EntityID): Promise<EmailContent> {
 	};
 }
 
-async function loadText(emailId: EntityID): Promise<string> {
-	const response = await client.jmap("Email/get", {
-		ids: [emailId],
-		properties: ["textBody", "bodyValues"],
-		fetchTextBodyValues: true,
-		maxBodyValueBytes: MAX_BODY_BYTES
-	});
-	const email = response.list[0];
+function textOf(email: any): string {
 	const parts: EmailBodyPart[] = email?.textBody ?? [];
 	const values: Record<string, {value: string}> = email?.bodyValues ?? {};
 	const texts: string[] = [];

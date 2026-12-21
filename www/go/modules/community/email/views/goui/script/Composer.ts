@@ -65,6 +65,11 @@ export interface ComposerPlugin {
 	items?: Component[],
 
 	/**
+	 * The message that this one answers or forwards, when the composer opens
+	 */
+	setOriginal?(emailId: EntityID): void,
+
+	/**
 	 * The identity to send with is chosen, also when the composer opens
 	 *
 	 * @param account The account of the identity
@@ -348,6 +353,11 @@ export class Composer extends Window {
 
 		this.identityField.options = this.identities.map(i => ({value: i.id, name: formatAddress(i)}));
 		this.identityField.value = this.chooseIdentity(options).id;
+		if (options.original) {
+			for (const plugin of this.plugins) {
+				plugin.setOriginal?.(options.original.emailId);
+			}
+		}
 		this.updatePlugins();
 
 		if (options.body === undefined && options.template !== undefined) {

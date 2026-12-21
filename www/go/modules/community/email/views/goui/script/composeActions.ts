@@ -1,15 +1,45 @@
 import {EntityID, Format, t} from "@intermesh/goui";
-import {client} from "@intermesh/groupoffice-core";
+import {client, modules} from "@intermesh/groupoffice-core";
 import {Email, emailDS, formatAddress, identityDS, mailboxDS} from "./Index.js";
 import {Composer, ComposeOptions} from "./Composer.js";
 import {AutoLink, ComposerConfig, composerStart, DraftAttachment, FORWARDED_MESSAGE_ID, forwardSubject, replyRecipients, replySubject, threadHeaders} from "./compose.js";
 import {editableHtml, escapeHtml, textToEditableHtml} from "./MessageHtml.js";
 import {EmailBodyPart, showImages} from "./images.js";
+import {MESSAGE_READERS, MessageReader} from "./MessageBody.js";
 
 /**
  * The largest body that is quoted, in bytes, as in the reading pane
  */
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
+
+/**
+ * A message with its body: htmlBody, textBody, attachments and the values of both bodies
+ *
+ * A message that a reader of another module reads, like an encrypted one, has the body that the reader gives, see
+ * {@link MESSAGE_READERS}. When it can't be read, its body is empty.
+ *
+ * @param properties More properties of the message
+ */
+export async function readEmail(emailId: EntityID, properties: string[] = []): Promise<any | undefined> {
+	const response = await client.jmap("Email/get", {
+		ids: [emailId],
+		properties: ["htmlBody", "textBody", "attachments", "bodyValues", ...properties],
+		fetchHTMLBodyValues: true,
+		fetchTextBodyValues: true,
+		maxBodyValueBytes: MAX_BODY_BYTES
+	});
+	const email = response.list[0];
+	if (!email) {
+		return undefined;
+	}
+	const reader = modules.getExtensions<MessageReader>(MESSAGE_READERS).find(r => r.readBody && r.handles(email));
+	if (!reader) {
+		return email;
+	}
+	const body = await reader.readBody!(emailId, email);
+	// the other properties stay those of the message, like its Message-ID
+	return {...email, htmlBody: [], textBody: [], attachments: [], bodyValues: {}, ...(body ?? {})};
+}
 
 /**
  * The body of a message as HTML for the editor, with its images, and its attachments
@@ -19,17 +49,15 @@ const MAX_BODY_BYTES = 2 * 1024 * 1024;
  * @param keepExternal For a draft of the user, see {@see editableHtml()}
  */
 export async function loadBody(emailId: EntityID, keepExternal: boolean, withAutoLinks = false): Promise<{html: string, attachments: DraftAttachment[], forwardedMessageId?: string, autoLinks?: AutoLink[]}> {
-	const response = await client.jmap("Email/get", {
-		ids: [emailId],
-		// autoLinks reads the whole body again on the server, so only for a draft
-		properties: ["htmlBody", "attachments", "bodyValues", FORWARDED_MESSAGE_ID, ...(withAutoLinks ? ["autoLinks"] : [])],
-		fetchHTMLBodyValues: true,
-		maxBodyValueBytes: MAX_BODY_BYTES
-	});
-	const email = response.list[0];
-	if (!email) {
-		return {html: "", attachments: []};
-	}
+	// autoLinks reads the whole body again on the server, so only for a draft
+	const email = await readEmail(emailId, [FORWARDED_MESSAGE_ID, ...(withAutoLinks ? ["autoLinks"] : [])]);
+	return email ? bodyOf(email, keepExternal) : {html: "", attachments: []};
+}
+
+/**
+ * The body of a message that {@link readEmail} read, as HTML for the editor, see {@link loadBody}
+ */
+export async function bodyOf(email: any, keepExternal: boolean): Promise<{html: string, attachments: DraftAttachment[], forwardedMessageId?: string, autoLinks?: AutoLink[]}> {
 	const parts: EmailBodyPart[] = email.htmlBody ?? [];
 	const files: EmailBodyPart[] = email.attachments ?? [];
 	const values: Record<string, {value: string}> = email.bodyValues ?? {};
