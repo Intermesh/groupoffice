@@ -10,7 +10,9 @@ use go\core\jmap\SetError;
 use go\core\sieve\SieveException;
 use go\core\util\ArrayObject;
 use go\modules\community\email\model;
+use go\modules\community\email\sieve\ActiveScript;
 use go\modules\community\email\sieve\ScriptIndex;
+use go\modules\community\email\sieve\VacationIndex;
 
 /**
  * The JMAP methods of Sieve scripts (RFC 9661), the filters of an e-mail account on its ManageSieve server
@@ -263,6 +265,100 @@ class SieveScript extends EntityController
 		$result['newState'] = $this->getState();
 
 		return $result;
+	}
+
+	/**
+	 * The filter rules of the active script of an account, for the filter editor
+	 *
+	 * Arguments: emailAccountId. Returns:
+	 * - scriptName: the name of the active script, or null when there is none yet;
+	 * - blobId: the version of the script, which setRules checks, or null;
+	 * - rules: the rules, see {@see \go\core\sieve\Script}. A rule that the editor can't show has "raw" with its Sieve;
+	 * - extensions: the Sieve extensions of the server, like "fileinto" and "vacation".
+	 *
+	 * @apiPermission Checked in SieveScript::account(): manage permission on the e-mail account.
+	 * @apiReadOnly
+	 * @throws InvalidArguments
+	 * @throws \Exception When the server can't be reached
+	 */
+	public function getRules(array $params): ArrayObject
+	{
+		$account = self::account($params['emailAccountId'] ?? null);
+		$index = new ScriptIndex($account);
+		try {
+			$active = ActiveScript::read($index);
+			$extensions = $active->getServerExtensions();
+		} finally {
+			$index->close();
+		}
+		return new ArrayObject([
+			'accountId' => $params['accountId'] ?? null,
+			'emailAccountId' => (string) $account->id,
+			'scriptName' => $active->name,
+			'blobId' => $active->blobId,
+			'rules' => $active->script->rules,
+			'extensions' => $extensions,
+		]);
+	}
+
+	/**
+	 * Replace the filter rules of the active script of an account, which is created when there is none
+	 *
+	 * Arguments: emailAccountId, rules (see {@see getRules()}) and ifInBlobId, the blobId that getRules returned: when
+	 * the script changed since, nothing is stored and the error is "stateMismatch". The comments at the start of the
+	 * script stay.
+	 *
+	 * Returns "error": null, or a SetError "invalidProperties" for a value that can't be written or "invalidSieve" with
+	 * the errors of the server; and the new blobId and rules.
+	 *
+	 * @apiPermission Checked in SieveScript::account(): manage permission on the e-mail account.
+	 * @throws InvalidArguments
+	 * @throws StateMismatch When the script changed since ifInBlobId
+	 * @throws \Exception When the server can't be reached
+	 */
+	public function setRules(array $params): ArrayObject
+	{
+		$account = self::account($params['emailAccountId'] ?? null);
+		$rules = $params['rules'] ?? null;
+		if (!is_array($rules) || !array_is_list($rules)) {
+			throw new InvalidArguments("rules must be a list");
+		}
+		foreach ($rules as $rule) {
+			if (!is_array($rule) || (isset($rule['raw']) && !is_string($rule['raw'])) || (isset($rule['name']) && !is_string($rule['name']))) {
+				throw new InvalidArguments("Every rule must be an object, see SieveScript/getRules");
+			}
+		}
+
+		$index = new ScriptIndex($account);
+		try {
+			$active = ActiveScript::read($index);
+			if (array_key_exists('ifInBlobId', $params) && $params['ifInBlobId'] !== $active->blobId) {
+				throw new StateMismatch("The filters were changed since they were read");
+			}
+			$active->script->rules = $rules;
+			$error = null;
+			try {
+				$active->write();
+				// the rule of the automatic reply may have changed
+				(new VacationIndex($account, $index))->syncFrom($active->script);
+			} catch (\InvalidArgumentException $e) {
+				$error = new SetError('invalidProperties', $e->getMessage(), ['rules']);
+			} catch (SieveException $e) {
+				$error = $e->hasCode('QUOTA') ? new SetError('overQuota', $e->getMessage()) : new SetError('invalidSieve', $e->getMessage(), ['rules']);
+			}
+		} finally {
+			$index->close();
+		}
+		// the changes are in the states, which are cached
+		model\SieveScript::entityType()->clearCache();
+		model\VacationResponse::entityType()->clearCache();
+		return new ArrayObject([
+			'accountId' => $params['accountId'] ?? null,
+			'error' => $error,
+			'scriptName' => $active->name,
+			'blobId' => $active->blobId,
+			'rules' => $error ? $rules : $active->script->rules,
+		]);
 	}
 
 	/**

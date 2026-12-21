@@ -16,11 +16,6 @@ use go\modules\community\email\model\VacationResponse;
  */
 class VacationIndex
 {
-	/**
-	 * The name of a new script, when the account has no active script yet, as the old sieve module names it
-	 */
-	const SCRIPT_NAME = 'default';
-
 	public function __construct(private readonly EmailAccount $account, private readonly ScriptIndex $scripts)
 	{
 	}
@@ -32,8 +27,17 @@ class VacationIndex
 	 */
 	public function sync(): VacationResponse
 	{
-		[, $script] = $this->activeScript($this->scripts->sync());
-		return $this->store(VacationRule::fromScript($script ?? new Script())->toProperties($this->timeZone()));
+		return $this->syncFrom(ActiveScript::read($this->scripts)->script);
+	}
+
+	/**
+	 * Make the reply match a script that was just read or written, like the filters that changed the rule
+	 *
+	 * @throws \Exception
+	 */
+	public function syncFrom(Script $activeScript): VacationResponse
+	{
+		return $this->store(VacationRule::fromScript($activeScript)->toProperties($this->timeZone()));
 	}
 
 	/**
@@ -48,10 +52,8 @@ class VacationIndex
 	 */
 	public function update(array $changes): VacationResponse
 	{
-		$scripts = $this->scripts->sync();
-		[$name, $script] = $this->activeScript($scripts);
-		$script ??= new Script();
-		$rule = VacationRule::fromScript($script);
+		$active = ActiveScript::read($this->scripts);
+		$rule = VacationRule::fromScript($active->script);
 		if (!$rule->isEditable()) {
 			throw new \LogicException("The rule " . VacationRule::NAME . " can't be changed here");
 		}
@@ -62,42 +64,13 @@ class VacationIndex
 			throw new \InvalidArgumentException("fromDate must be before toDate");
 		}
 
-		if ($name === null && !$properties['isEnabled']) {
+		if ($active->name === null && !$properties['isEnabled']) {
 			// no script, so no reply: nothing to switch off
-			return $this->store(VacationRule::fromScript($script)->toProperties($timeZone));
+			return $this->syncFrom($active->script);
 		}
-		$rule->apply($script, $properties, $timeZone, $this->addresses());
-
-		$connection = $this->scripts->connection();
-		if ($name === null) {
-			$name = self::SCRIPT_NAME;
-			for ($i = 2; isset($scripts[$name]); $i++) {
-				$name = self::SCRIPT_NAME . '-' . $i;
-			}
-			$connection->putScript($name, $script->toString());
-			$connection->setActive($name);
-		} else {
-			$connection->putScript($name, $script->toString());
-		}
-		return $this->sync();
-	}
-
-	/**
-	 * The name and content of the active script
-	 *
-	 * @param array<string, \go\modules\community\email\model\SieveScript> $scripts
-	 * @return array{?string, ?Script}
-	 * @throws \Exception
-	 */
-	private function activeScript(array $scripts): array
-	{
-		foreach ($scripts as $name => $script) {
-			if ($script->getIsActive()) {
-				$content = ScriptIndex::readStoredContent($script->getBlobId());
-				return [(string) $name, Script::parse($content)];
-			}
-		}
-		return [null, null];
+		$rule->apply($active->script, $properties, $timeZone, $this->addresses());
+		$active->write();
+		return $this->syncFrom($active->script);
 	}
 
 	/**

@@ -308,4 +308,125 @@ class SieveScriptTest extends TestCase
 		$this->expectException(InvalidArguments::class);
 		(new SieveScript())->validate(['emailAccountId' => $this->account->id, 'blobId' => $this->blob("keep;\n")]);
 	}
+	public function testGetRules(): void
+	{
+		$script = "require [\"fileinto\"];\n# rule:[Invoices]\nif header :contains \"subject\" \"invoice\"\n{\n\tfileinto \"Invoices\";\n}\n# rule:[Odd]\nif true { addheader \"X\" \"y\"; }\n";
+		$this->serve(self::session(self::list(['other' => ["keep;\r\n", false], 'default' => [$script, true]])));
+
+		$this->actAs('owner');
+		$result = (new SieveScript())->getRules(['emailAccountId' => $this->account->id])->getArrayCopy();
+		$this->assertReplayComplete();
+		$this->blobIds[] = $result['blobId'];
+
+		$this->assertSame('default', $result['scriptName']);
+		$this->assertSame(sha1($script), $result['blobId']);
+		$this->assertSame(['fileinto', 'vacation'], $result['extensions']);
+		$this->assertSame([
+			['name' => 'Invoices', 'disabled' => false, 'join' => false, 'tests' => [['test' => 'header', 'not' => false, 'type' => 'contains', 'arg1' => 'subject', 'arg2' => 'invoice']], 'actions' => [['type' => 'fileinto', 'target' => 'Invoices']]],
+			['name' => 'Odd', 'raw' => 'if true { addheader "X" "y"; }'],
+		], $result['rules']);
+	}
+
+	public function testSetRules(): void
+	{
+		$old = "require [\"fileinto\"];\n# rule:[Spam]\nif header :contains \"X-Spam-Flag\" \"YES\"\n{\n\tfileinto \"Spam\";\n}\n";
+		$new = "require [\"fileinto\"];\n# rule:[Spam]\nif false # header :contains \"X-Spam-Flag\" \"YES\"\n{\n\tfileinto \"Spam\";\n}\n# rule:[Odd]\nif true { addheader \"X\" \"y\"; }\n";
+		$this->serve(self::session(
+			self::list(['default' => [$old, true]]),
+			self::command("PUTSCRIPT \"default\" {" . strlen($new) . "+}\r\n" . $new),
+			self::list(['default' => [$new, true]]),
+		));
+
+		$this->actAs('owner');
+		$result = (new SieveScript())->setRules([
+			'emailAccountId' => $this->account->id,
+			'ifInBlobId' => sha1($old),
+			'rules' => [
+				['name' => 'Spam', 'disabled' => true, 'join' => false, 'tests' => [['test' => 'header', 'not' => false, 'type' => 'contains', 'arg1' => 'X-Spam-Flag', 'arg2' => 'YES']], 'actions' => [['type' => 'fileinto', 'target' => 'Spam']]],
+				['name' => 'Odd', 'raw' => 'if true { addheader "X" "y"; }'],
+			],
+		])->getArrayCopy();
+		$this->assertReplayComplete();
+		$this->blobIds[] = sha1($old);
+		$this->blobIds[] = sha1($new);
+
+		$this->assertNull($result['error']);
+		$this->assertSame(sha1($new), $result['blobId']);
+		$this->assertTrue($result['rules'][0]['disabled']);
+		$this->assertFalse(\go\modules\community\email\model\VacationResponse::findById($this->account->id)->getIsEnabled(), 'The automatic reply follows the script');
+	}
+
+	/**
+	 * Without an active script, a new one is made and activated
+	 */
+	public function testSetRulesWithoutAScript(): void
+	{
+		$new = "# rule:[All]\nkeep;\n";
+		$this->serve(self::session(
+			self::list([]),
+			self::command("PUTSCRIPT \"default\" {" . strlen($new) . "+}\r\n" . $new),
+			self::command('SETACTIVE "default"'),
+			self::list(['default' => [$new, true]]),
+		));
+		$this->actAs('owner');
+		$result = (new SieveScript())->setRules(['emailAccountId' => $this->account->id, 'ifInBlobId' => null, 'rules' => [['name' => 'All', 'actions' => [['type' => 'keep']]]]])->getArrayCopy();
+		$this->assertReplayComplete();
+		$this->blobIds[] = sha1($new);
+		$this->assertNull($result['error']);
+		$this->assertSame('default', $result['scriptName']);
+	}
+
+	public function testSetRulesRefusesAChangedScript(): void
+	{
+		$this->serve(self::session(self::list(['default' => ["keep;\n", true]])));
+		$this->actAs('owner');
+		try {
+			(new SieveScript())->setRules(['emailAccountId' => $this->account->id, 'ifInBlobId' => sha1("discard;\n"), 'rules' => []]);
+			$this->fail('A changed script was overwritten');
+		} catch (\go\core\jmap\exception\StateMismatch) {
+		}
+		$this->assertReplayComplete();
+		$this->blobIds[] = sha1("keep;\n");
+	}
+
+	public function testSetRulesErrors(): void
+	{
+		$script = "keep;\n";
+		$invalid = "require [\"fileinto\"];\n# rule:[Broken]\nif true\n{\n\tfileinto \"x\";\n}\n";
+		$this->serve(
+			// a value that can't be written: nothing is sent
+			self::session(self::list(['default' => [$script, true]])),
+			// the server refuses the script
+			self::session(
+				self::list(['default' => [$script, true]]),
+				self::command("PUTSCRIPT \"default\" {" . strlen($invalid) . "+}\r\n" . $invalid, "NO \"line 5: error: unknown mailbox\"\r\n"),
+			),
+		);
+		$this->actAs('owner');
+		$id = $this->account->id;
+		$this->blobIds[] = sha1($script);
+
+		$result = (new SieveScript())->setRules(['emailAccountId' => $id, 'rules' => [['name' => "x\nredirect \"evil@example.com\";", 'actions' => [['type' => 'keep']]]]])->getArrayCopy();
+		$this->assertSame('invalidProperties', $result['error']->type);
+
+		$result = (new SieveScript())->setRules(['emailAccountId' => $id, 'rules' => [['name' => 'Broken', 'disabled' => false, 'join' => false, 'tests' => [['test' => 'true', 'not' => false]], 'actions' => [['type' => 'fileinto', 'target' => 'x']]]]])->getArrayCopy();
+		$this->assertReplayComplete();
+		$this->assertSame('invalidSieve', $result['error']->type);
+		$this->assertStringContainsString('unknown mailbox', $result['error']->description);
+		$this->assertSame('Broken', $result['rules'][0]['name'], 'The rules of the client come back, to correct them');
+	}
+
+	public function testOnlyManagersReachTheRules(): void
+	{
+		foreach (['writer', 'reader', 'stranger'] as $role) {
+			$this->actAs($role);
+			foreach (['getRules', 'setRules'] as $method) {
+				try {
+					(new SieveScript())->$method(['emailAccountId' => $this->account->id, 'rules' => []]);
+					$this->fail($role . ' may call ' . $method);
+				} catch (InvalidArguments) {
+				}
+			}
+		}
+	}
 }
