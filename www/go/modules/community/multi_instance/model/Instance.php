@@ -8,6 +8,7 @@ use go\core\db\Criteria;
 use go\core\db\Database;
 use go\core\db\Utils;
 use go\core\ErrorHandler;
+use go\core\exception\UserMessage;
 use go\core\fs\File;
 use go\core\fs\Folder;
 use go\core\http\Client;
@@ -635,9 +636,30 @@ class Instance extends Entity {
 
 
 	/**
+	 * Create an access token in the instance database to log in as its primary administrator (user ID 1)
+	 *
+	 * @throws UserMessage When the primary administrator doesn't exist or is disabled. The instance would refuse the token
+	 *  and silently show its login screen.
 	 * @throws Exception
 	 */
 	public function createAccessToken() {
+		$admin = (new \go\core\db\Query())
+			->setDbConnection($this->getInstanceDbConnection())
+			->select('enabled')
+			->from('core_user')
+			->where('id', '=', 1)
+			->single();
+
+		if(!$admin) {
+			$this->getInstanceDbConnection()->disconnect();
+			throw new UserMessage(go()->t("The primary administrator (user ID 1) of this instance doesn't exist. Log in with another administrator account.", "community", "multi_instance"));
+		}
+
+		if(!$admin['enabled']) {
+			$this->getInstanceDbConnection()->disconnect();
+			throw new UserMessage(go()->t("The primary administrator (user ID 1) of this instance is disabled. Enable this user in the instance or log in with another administrator account.", "community", "multi_instance"));
+		}
+
 		// UTC like the instance stores it. The instance only accepts the token shortly after it was created and when it
 		// expires within an hour. See Token::findHandoff().
 		$now = new DateTime("now", new \DateTimeZone("UTC"));

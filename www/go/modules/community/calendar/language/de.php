@@ -285,4 +285,5 @@ return array (
   'Excluded' => 'Entfernt',
   'Starts {diff} ({startTime})' => 'Beginnt {diff} ({startTime})',
   'Started {diff} ({startTime})' => 'Begonnen {diff} ({startTime})',
+  'Started: {date}' => 'Begonnen: {date}',
 );

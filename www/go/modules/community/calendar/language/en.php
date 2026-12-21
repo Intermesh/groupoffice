@@ -48,4 +48,5 @@ return [
 	'Enable birthday calendar' => 'Enable birthday calendar',
 	'Starts {diff} ({startTime})' => 'Starts {diff} ({startTime})',
 	'Started {diff} ({startTime})' => 'Started {diff} ({startTime})',
+	'Started: {date}' => 'Started: {date}',
 ];
