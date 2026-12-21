@@ -1,4 +1,15 @@
 <?php
 return [
 	'All files' => 'Alle Dateien',
+	'My files' => 'Meine Dateien',
+	'Shared with me' => 'Mit mir geteilt',
+	'Favorites' => 'Favoriten',
+	'Remove from favorites' => 'Aus Favoriten entfernen',
+	'Open in the browser' => 'Im Browser öffnen',
+	'This folder is empty' => 'Dieser Ordner ist leer',
+	'Drop files here to upload them, or use the add button.' => 'Ziehen Sie Dateien hierher, um sie hochzuladen, oder verwenden Sie die Schaltfläche Hinzufügen.',
+	'This item has no folder yet, and you may not create it.' => 'Dieses Element hat noch keinen Ordner, und Sie dürfen ihn nicht anlegen.',
+	"The file or folder wasn't found." => 'Die Datei oder der Ordner wurde nicht gefunden.',
+	'A file or folder with this name exists already.' => 'Eine Datei oder ein Ordner mit diesem Namen existiert bereits.',
+	'There is not enough disk space for this file' => 'Es ist nicht genug Speicherplatz für diese Datei vorhanden',
 ];

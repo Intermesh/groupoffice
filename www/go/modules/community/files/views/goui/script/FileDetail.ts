@@ -1,0 +1,130 @@
+import {btn, Button, comp, Component, DescriptionList, dl, Format, h3, menu, t, Window} from "@intermesh/goui";
+import {DetailPanel, principalDS} from "@intermesh/groupoffice-core";
+import {downloadUrl, FileNode, fileNodeDS, isDirectory} from "./Index.js";
+import {nodeIcon} from "./FileTable.js";
+
+/**
+ * The properties of the selected file or folder, with its actions
+ */
+export class FileDetail extends DetailPanel<FileNode> {
+	private header: Component;
+	private preview: Component;
+	private list: DescriptionList;
+	private downloadButton: Button;
+	private openButton: Button;
+	private favoriteButton: Button;
+	private deleteButton: Button;
+
+	constructor() {
+		super("FileNode");
+
+		this.scroller.items.add(
+			this.header = comp({cls: "card pad hbox gap files-detail-header"}),
+			this.preview = comp({cls: "files-preview", hidden: true}),
+			this.list = dl({cls: "pad"})
+		);
+
+		this.toolbar.items.add(
+			this.downloadButton = btn({
+				icon: "download",
+				title: t("Download"),
+				handler: () => {
+					window.open(downloadUrl(this.entity!));
+				}
+			}),
+			btn({
+				icon: "more_vert",
+				menu: menu({},
+					this.openButton = btn({
+						icon: "open_in_new",
+						text: t("Open in the browser"),
+						handler: () => {
+							window.open(downloadUrl(this.entity!, true));
+						}
+					}),
+					this.favoriteButton = btn({
+						icon: "star",
+						text: t("Add to favorites"),
+						handler: () => void this.toggleFavorite()
+					}),
+					"-",
+					this.deleteButton = btn({
+						icon: "delete",
+						text: t("Delete"),
+						handler: () => {
+							void fileNodeDS.confirmDestroy([this.entity!.id]);
+						}
+					})
+				)
+			})
+		);
+
+		this.on("load", ({entity}) => void this.showNode(entity));
+	}
+
+	private async showNode(node: FileNode) {
+		this.title = node.name;
+		const directory = isDirectory(node);
+
+		this.header.items.replace(
+			comp({cls: "files-detail-icon", html: nodeIcon(node)}),
+			h3({flex: 1, text: node.name})
+		);
+
+		// a preview of an image, which the browser shows by itself
+		const image = !directory && (node.mediaType ?? "").startsWith("image/");
+		this.preview.hidden = !image;
+		this.preview.items.clear();
+		if (image) {
+			const img = document.createElement("img");
+			img.src = downloadUrl(node, true);
+			img.alt = node.name;
+			this.preview.el.append(img);
+		}
+
+		const records: [string, string][] = [];
+		if (!directory) {
+			records.push([t("Size"), Format.fileSize(node.size ?? 0)]);
+			if (node.mediaType) {
+				records.push([t("Type"), node.mediaType]);
+			}
+		}
+		if (node.modified) {
+			records.push([t("Modified at"), Format.dateTime(node.modified)]);
+		}
+		if (node.modifiedBy) {
+			const modifier = await principalDS.single(node.modifiedBy).catch(() => undefined);
+			if (modifier) {
+				records.push([t("Modified by"), modifier.name]);
+			}
+		}
+		if (node.created) {
+			records.push([t("Created at"), Format.dateTime(node.created)]);
+		}
+		if (node.comment) {
+			records.push([t("Comment"), node.comment]);
+		}
+		this.list.records = records;
+
+		this.downloadButton.hidden = directory;
+		this.openButton.hidden = directory;
+		// favourites are folders, outside the trash
+		this.favoriteButton.hidden = !directory || node.role === "trash";
+		this.favoriteButton.text = node.isFavorite ? t("Remove from favorites") : t("Add to favorites");
+		this.favoriteButton.icon = node.isFavorite ? "star_border" : "star";
+		this.deleteButton.disabled = !node.myRights.mayDelete || !!node.role;
+	}
+
+	/**
+	 * Add the folder to the favourites of the user, or remove it. Read permission is enough.
+	 */
+	private async toggleFavorite() {
+		const node = this.entity!;
+		try {
+			// a removed favourite forgets its name, like in the email module
+			await fileNodeDS.update(node.id, node.isFavorite ? {isFavorite: false, favoriteName: null} : {isFavorite: true});
+		} catch (e: any) {
+			void Window.error(e.description ?? e);
+		}
+	}
+}

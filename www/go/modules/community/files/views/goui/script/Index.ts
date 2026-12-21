@@ -1,0 +1,96 @@
+import {client, JmapDataSource, modules} from "@intermesh/groupoffice-core";
+import {EntityID, t} from "@intermesh/goui";
+import {Main} from "./Main.js";
+
+modules.register({
+	package: "community",
+	name: "files",
+	panels: {
+		files: {
+			cmp: Main,
+			title: t("Files"),
+			routes: {
+				// a folder opens, a file opens in its folder
+				"^filenode/(\\d+)$"(id) {
+					this.show();
+					void this.openNode(id);
+				}
+			}
+		}
+	},
+	entities: [{
+		name: "FileNode",
+		title: t("File")
+	}]
+});
+
+/**
+ * What the user may do with a node, see FileNode::rightsForLevel()
+ */
+export interface FileNodeRights {
+	mayRead: boolean,
+	mayAddChildren: boolean,
+	mayRename: boolean,
+	mayDelete: boolean,
+	mayModifyContent: boolean,
+	mayShare: boolean
+}
+
+export const TYPE_DIRECTORY = "Directory";
+export const TYPE_FILE = "File";
+
+export interface FileNode {
+	id: EntityID,
+	/** Null at the top level, also for a folder whose parent the user can't read */
+	parentId: EntityID | null,
+	"@type": typeof TYPE_DIRECTORY | typeof TYPE_FILE,
+	name: string,
+	blobId?: string | null,
+	size?: number,
+	mediaType?: string | null,
+	/** "home" for the user's own home folder, "trash" for the trash */
+	role?: string | null,
+	myRights: FileNodeRights,
+	isFavorite?: boolean,
+	favoriteName?: string | null,
+	comment?: string | null,
+	created?: string,
+	modified?: string,
+	createdBy?: string | null,
+	modifiedBy?: string | null,
+	lockedBy?: string | null
+}
+
+/**
+ * An item of the navigation that modules add, like projects by book and year, see FileNode/navigation
+ */
+export interface NavigationItem {
+	id: string,
+	name: string,
+	hasChildren: boolean,
+	/** Null while the entity of a leaf has no folder */
+	folderId: EntityID | null,
+	entity: string | null,
+	entityId: EntityID | null
+}
+
+export const fileNodeDS = new JmapDataSource<FileNode>("FileNode");
+
+export function isDirectory(node: Pick<FileNode, "@type">): boolean {
+	return node["@type"] === TYPE_DIRECTORY;
+}
+
+/**
+ * The extension of a file name, lower case, without the dot
+ */
+export function extension(name: string): string {
+	const dot = name.lastIndexOf(".");
+	return dot > 0 ? name.substring(dot + 1).toLowerCase() : "";
+}
+
+/**
+ * The URL that downloads a file. It goes through the files module, not the blob, so the download is in the history.
+ */
+export function downloadUrl(node: Pick<FileNode, "id">, inline = false): string {
+	return client.downloadUrl("community/files/node/" + node.id) + (inline ? "&inline=1" : "");
+}

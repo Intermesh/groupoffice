@@ -1,0 +1,49 @@
+@use '@intermesh/goui/style/util'  as *;
+@use '@intermesh/goui/style/config' as *;
+
+// the path to the open folder, in the toolbar of the table
+.files-breadcrumb {
+	overflow: hidden;
+	align-items: center;
+
+	> .goui-button {
+		flex-shrink: 1;
+		min-width: 0;
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+
+	> .goui-button:not(:last-child)::after {
+		content: "chevron_right";
+		font-family: "Material Symbols Outlined", "Material Icons";
+		margin-left: dp(4);
+	}
+
+	> .files-breadcrumb-current {
+		font-weight: bold;
+	}
+}
+
+// files are dragged over the table to upload them
+.files-drop {
+	outline: dp(2) dashed var(--c-primary);
+	outline-offset: dp(-4);
+}
+
+.files-detail-icon {
+	.icon {
+		font-size: dp(32);
+	}
+}
+
+.files-preview {
+	padding: 0 dp(16);
+
+	img {
+		display: block;
+		max-width: 100%;
+		max-height: dp(320);
+		margin: 0 auto;
+	}
+}
