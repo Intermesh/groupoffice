@@ -1,5 +1,5 @@
 - Quicktimeentry: translate 'Quick entry' button
-- Quicktimeentri: hide button if user has no access to module
+- Quicktimeentry: hide button if user has no access to module
 - Calendar: A reminder relative to the end of an event was saved as relative to the start. CalDAV clients now also get and send RELATED=END
 - Core: Expired reminders, like a reminder of a calendar event that has ended, are no longer shown at login while they wait for the nightly clean up #1666
 - Calendar: A reminder that is shown after the event started, for example at the next login, says "Started: ..." instead of looking like a reminder for an upcoming event #1666
