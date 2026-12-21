@@ -214,7 +214,7 @@ class Connection
 
 	public function isConnected(): bool
 	{
-		return isset($this->handle);
+		return is_resource($this->handle);
 	}
 
 	/**
@@ -458,7 +458,9 @@ class Connection
 	 */
 	private function send(string $command, ?string $debug = null): void
 	{
-		if (!isset($this->handle)) {
+		if (!is_resource($this->handle)) {
+			// also when the tokenizer closed the socket of a broken connection
+			$this->close();
 			throw new ConnectionLostException("Not connected to a ManageSieve server");
 		}
 		go()->debug("ManageSieve > " . ($debug ?? (strlen($command) > 200 ? substr($command, 0, 200) . '...' : $command)));
