@@ -62,7 +62,7 @@ class MailboxFavoriteTest extends TestCase
 
 	private function mailbox(int $id): array
 	{
-		return (new Mailbox())->get(['ids' => [$id], 'properties' => ['name', 'isFavorite', 'favoriteName']])->getArray()['list'][0];
+		return (new Mailbox())->get(['ids' => [$id], 'properties' => ['name', 'isFavorite', 'favoriteName', 'isSubscribed']])->getArray()['list'][0];
 	}
 
 	public function testReaderFavoritesAMailboxForThemselves(): void
@@ -100,6 +100,19 @@ class MailboxFavoriteTest extends TestCase
 		$mailbox = $this->mailbox($this->archiveId);
 		$this->assertFalse($mailbox['isFavorite'], 'Nothing is stored');
 		$this->assertSame('Archive ü', $mailbox['name']);
+	}
+
+	/**
+	 * A subscription is on the mail server, for everyone who uses the account: a reader can't change it
+	 */
+	public function testReaderCanNotSubscribe(): void
+	{
+		$this->actAs('reader');
+		$subscribed = $this->mailbox($this->archiveId)['isSubscribed'];
+		$result = $this->set([$this->archiveId => ['isSubscribed' => !$subscribed]]);
+		$error = json_decode(json_encode($result['notUpdated'][(string) $this->archiveId] ?? null), true);
+		$this->assertSame('forbidden', $error['type'] ?? null, json_encode($result));
+		$this->assertSame($subscribed, $this->mailbox($this->archiveId)['isSubscribed']);
 	}
 
 	/**

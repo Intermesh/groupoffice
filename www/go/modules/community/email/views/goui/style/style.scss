@@ -142,3 +142,8 @@
 	color: #fff;
 	background-color: var(--email-label-color, $colorTextSecondary);
 }
+
+// an unsubscribed mailbox in the tree, shown for a subscribed child
+#mail .email-unsubscribed {
+	opacity: 0.6;
+}

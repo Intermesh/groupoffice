@@ -8,6 +8,7 @@ import {Email, EmailAccount, emailAccountDS, emailDS, Mailbox, mailboxDS} from "
 import {showFilters} from "./FilterWindow.js";
 import {showVacation} from "./VacationWindow.js";
 import {composeNew} from "./composeActions.js";
+import {isShown, setSubscriptions, showSubscriptions} from "./SubscriptionsWindow.js";
 
 /**
  * The extension point of the actions on an e-mail account, in the menu of its mailboxes: another module adds an action
@@ -55,6 +56,8 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 	private favoriteButton!: Button;
 	private renameFavoriteButton!: Button;
 	private startPageButton!: Button;
+	private subscribeButton!: Button;
+	private subscriptionsButton!: Button;
 	/** The mailboxes in the tree, by ID */
 	private mailboxes: Record<string, Mailbox> = {};
 	private accounts: Record<string, EmailAccount> = {};
@@ -213,6 +216,11 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 		this.renameFavoriteButton.hidden = !mailbox?.isFavorite;
 		this.startPageButton.hidden = !mailbox;
 		this.startPageButton.text = mailbox?.showOnStartPage ? t("Remove from start page") : t("Show on start page");
+		// the subscriptions are on the mail server, for who may use the account
+		const usable = this.accounts[accountId]?.permissionLevel >= AclLevel.CREATE;
+		this.subscribeButton.hidden = !usable || !mailbox || !!mailbox.role;
+		this.subscribeButton.text = mailbox?.isSubscribed ? t("Unsubscribe") : t("Subscribe");
+		this.subscriptionsButton.hidden = !usable;
 		// the filters are on the ManageSieve server of the account, for who may manage it
 		const managed = this.managedAccount() !== undefined;
 		this.filtersSeparator.hidden = this.filtersButton.hidden = this.vacationButton.hidden = !managed;
@@ -252,9 +260,13 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 		}
 	}
 
+	/**
+	 * The nodes of the mailboxes that show: the subscribed ones and those with a role. An unsubscribed parent of a
+	 * subscribed mailbox shows greyed out.
+	 */
 	private mailboxNodes(mailboxes: Mailbox[], parentId: EntityID | null): TreeRecord[] {
 		return mailboxes
-			.filter(m => (m.parentId ?? null) == parentId)
+			.filter(m => (m.parentId ?? null) == parentId && isShown(m, mailboxes))
 			.sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name))
 			.map(m => {
 				const children = this.mailboxNodes(mailboxes, m.id);
@@ -263,6 +275,7 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 					mailboxId: m.id,
 					text: m.name + (m.unreadEmails ? " (" + m.unreadEmails + ")" : ""),
 					icon: (ROLE_ICONS[m.role ?? ""] ?? "folder") as any,
+					cls: m.isSubscribed || m.role ? undefined : "email-unsubscribed",
 					expanded: children.length > 0,
 					children
 				};
@@ -327,6 +340,25 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 	/**
 	 * Delete the selected mailbox with its messages, as the old e-mail module does
 	 */
+	/**
+	 * Subscribe to the mailbox of the menu, or unsubscribe: an unsubscribed one is gone from the tree, unless a
+	 * subscribed child keeps it there
+	 */
+	private async toggleSubscription() {
+		const {mailbox} = this.menuNode;
+		if (mailbox) {
+			await setSubscriptions({[mailbox.id]: !mailbox.isSubscribed});
+		}
+	}
+
+	private openSubscriptions() {
+		const accountId = this.menuNode.accountId;
+		const account = this.accounts[accountId ?? ""];
+		if (account) {
+			showSubscriptions(account, Object.values(this.mailboxes).filter(m => m.emailAccountId == accountId));
+		}
+	}
+
 	private async deleteMailbox() {
 		const {mailbox} = this.menuNode;
 		if (!mailbox) {
@@ -593,6 +625,8 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 			this.favoriteButton = btn({icon: "star", text: t("Add to favorites"), handler: () => this.toggleFavorite()}),
 			this.renameFavoriteButton = btn({icon: "edit", text: t("Name in favorites"), hidden: true, handler: () => this.renameFavorite()}),
 			this.startPageButton = btn({icon: "dashboard", text: t("Show on start page"), handler: () => this.toggleStartPage()}),
+			this.subscribeButton = btn({icon: "visibility_off", text: t("Unsubscribe"), handler: () => this.toggleSubscription()}),
+			this.subscriptionsButton = btn({icon: "checklist", text: t("Subscriptions"), handler: () => this.openSubscriptions()}),
 			this.filtersSeparator = comp({tagName: "hr"}),
 			this.filtersButton = btn({icon: "filter_list", text: t("Filters"), handler: () => this.withManagedAccount(showFilters)}),
 			this.vacationButton = btn({icon: "beach_access", text: t("Automatic reply"), handler: () => this.withManagedAccount(showVacation)})
