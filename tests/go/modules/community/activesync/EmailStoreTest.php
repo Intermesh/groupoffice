@@ -630,21 +630,43 @@ class EmailStoreTest extends TestCase
 	}
 
 	/**
-	 * A folder is deleted with its subfolders and messages
+	 * A folder is moved into the trash with its subfolders and messages, with a number when the trash has one with its
+	 * name
 	 */
-	public function testDeleteFolder(): void
+	public function testDeleteFolderMovesItToTheTrash(): void
 	{
 		$projects = $this->addMailbox('Projects', null);
 		$year = $this->addMailbox('2026', null, $projects, 'Projects/2026');
-		$this->serve(fn() => array_merge(
-			$this->command('UNSUBSCRIBE "Projects/2026"'),
-			$this->command('DELETE "Projects/2026"'),
-			$this->command('UNSUBSCRIBE "Projects"'),
-			$this->command('DELETE "Projects"'),
-		));
+		$this->addMailbox('Projects', null, $this->trashId, 'Trash/Projects');
+		$this->serve(fn() => $this->command('RENAME "Projects" "Trash/Projects (2)"'));
 		$this->actAs('user');
 		$store = $this->store();
 		$this->assertTrue($store->DeleteFolder((string) $projects, '0'));
+		$this->assertReplayComplete();
+
+		$folder = $store->GetFolder($projects);
+		$this->assertSame((string) $this->trashId, $folder->parentid);
+		$this->assertSame('Projects (2)', $folder->displayname);
+		$this->assertSame((string) $projects, $store->GetFolder($year)->parentid);
+		$this->assertSame('Trash/Projects (2)/2026', go()->getDbConnection()->selectSingleValue('imapName')->from('email_mailbox')->where(['id' => $year])->single());
+	}
+
+	/**
+	 * A folder in the trash is deleted with its subfolders and messages
+	 */
+	public function testDeleteFolderInTheTrash(): void
+	{
+		$projects = $this->addMailbox('Projects', null, $this->trashId, 'Trash/Projects');
+		$year = $this->addMailbox('2026', null, $projects, 'Trash/Projects/2026');
+		$this->serve(fn() => array_merge(
+			$this->command('UNSUBSCRIBE "Trash/Projects/2026"'),
+			$this->command('DELETE "Trash/Projects/2026"'),
+			$this->command('UNSUBSCRIBE "Trash/Projects"'),
+			$this->command('DELETE "Trash/Projects"'),
+		));
+		$this->actAs('user');
+		$store = $this->store();
+		$this->assertTrue($store->DeleteFolder((string) $projects, (string) $this->trashId));
 		$this->assertReplayComplete();
 		$this->assertNull($store->mailbox($projects));
 		$this->assertNull($store->mailbox($year));

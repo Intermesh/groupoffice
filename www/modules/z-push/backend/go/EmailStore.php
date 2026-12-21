@@ -296,7 +296,11 @@ class EmailStore extends Store implements ISearchProvider
 	}
 
 	/**
-	 * Delete a folder from the phone, with its subfolders and messages, with Mailbox/set like the web client
+	 * Delete a folder from the phone: it's moved into the trash, with its subfolders and messages, with Mailbox/set like
+	 * the web client
+	 *
+	 * A folder in the trash, or of an account without one, is deleted with its subfolders and messages. When the trash
+	 * has a folder with the same name, the moved folder gets a number, like "Projects (2)".
 	 *
 	 * @throws StatusException
 	 */
@@ -306,14 +310,55 @@ class EmailStore extends Store implements ISearchProvider
 		if (!$mailbox) {
 			throw new StatusException("EmailStore: folder " . $id . " not found", SYNC_FSSTATUS_FOLDERDOESNOTEXIST);
 		}
+		$trashId = $this->mailboxIdWithRole('trash');
+		$controller = new MailboxController();
+
+		if (isset($trashId) && $mailbox->getRole() === null && !$this->isInMailbox((int) $mailbox->id, $trashId)) {
+			$name = $mailbox->name;
+			for ($i = 2; $this->siblingExists((string) $trashId, $name, $mailbox->id); $i++) {
+				$name = $mailbox->name . ' (' . $i . ')';
+			}
+			$patch = ['parentId' => (string) $trashId];
+			if ($name !== $mailbox->name) {
+				$patch['name'] = $name;
+			}
+			$result = $controller->set(['update' => [$mailbox->id => $patch]]);
+			$error = $result['notUpdated'][$mailbox->id] ?? null;
+			if ($error) {
+				throw new StatusException("EmailStore: the folder could not be moved to the trash: " . ($error->description ?? $error->type), self::folderStatus($error));
+			}
+			return true;
+		}
+
 		// the deepest first: a mailbox with mailboxes in it can't be deleted
 		$ids = array_reverse($this->descendantIds((int) $mailbox->id));
 		$ids[] = $mailbox->id;
-		$result = (new MailboxController())->set(['destroy' => array_map('strval', $ids), 'onDestroyRemoveEmails' => true]);
+		$result = $controller->set(['destroy' => array_map('strval', $ids), 'onDestroyRemoveEmails' => true]);
 		foreach ($result['notDestroyed'] ?? [] as $error) {
 			throw new StatusException("EmailStore: the folder could not be deleted: " . ($error->description ?? $error->type), self::folderStatus($error));
 		}
 		return true;
+	}
+
+	/**
+	 * Whether a mailbox is in another one, at any level
+	 */
+	private function isInMailbox(int $mailboxId, int $ancestorId): bool
+	{
+		$seen = [];
+		$id = $mailboxId;
+		while ($id && !isset($seen[$id])) {
+			$seen[$id] = true;
+			$id = (int) (new Query())
+				->selectSingleValue('parentId')
+				->from('email_mailbox')
+				->where(['id' => $id, 'emailAccountId' => $this->account()->id])
+				->single();
+			if ($id === $ancestorId) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/**
