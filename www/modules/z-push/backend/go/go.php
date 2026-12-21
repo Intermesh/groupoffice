@@ -227,10 +227,11 @@ class BackendGO extends Backend implements IBackend, ISearchProvider {
 	 * @param string        $requestid      id of the object containing the request
 	 * @param string        $folderid       id of the parent folder of $requestid
 	 * @param string        $response
+	 * @param string|null   $instanceId     the occurrence of a recurring event. Optional: Z-Push 2.8 doesn't pass it.
 	 * @return string       id of the created/updated calendar obj
 	 * @throws StatusException
 	 */
-	public function MeetingResponse($requestid, $folderid, $response, $instanceId) {
+	public function MeetingResponse($requestid, $folderid, $response, $instanceId = null) {
 		ZLog::Write(LOGLEVEL_DEBUG, "Combined->MeetingResponse($requestid , $folderid , $response, $instanceId)");
 		$backend = $this->GetBackend($folderid);
 		if ($backend === false)
