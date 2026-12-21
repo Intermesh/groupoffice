@@ -58,6 +58,27 @@ class UserSettingsTest extends TestCase
 		$this->assertSame(UserSettings::CLIENT_EMAIL, $this->mailClient('chosen'));
 	}
 
+	/**
+	 * Threads are collapsed by default, and turning it off, as the e-mail client does with only this property, keeps the
+	 * other settings
+	 */
+	public function testCollapseThreads(): void
+	{
+		$this->assertTrue(User::findById($this->users['chosen']->id)->mailSettings->collapseThreads);
+
+		$user = User::findById($this->users['chosen']->id);
+		$user->setValues(['mailSettings' => ['mailClient' => UserSettings::CLIENT_EMAIL]]);
+		$this->assertTrue($user->save(), $user->getValidationErrorsAsString());
+
+		$user = User::findById($this->users['chosen']->id);
+		$user->setValues(['mailSettings' => ['collapseThreads' => false]]);
+		$this->assertTrue($user->save(), $user->getValidationErrorsAsString());
+
+		$settings = User::findById($this->users['chosen']->id)->mailSettings;
+		$this->assertFalse($settings->collapseThreads);
+		$this->assertSame(UserSettings::CLIENT_EMAIL, $settings->mailClient);
+	}
+
 	public function testUnknownClient(): void
 	{
 		$user = User::findById($this->users['chosen']->id);

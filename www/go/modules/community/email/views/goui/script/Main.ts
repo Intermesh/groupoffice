@@ -1,5 +1,5 @@
-import {btn, Button, comp, Component, EntityID, Menu, menu, menucolumn, router, searchbtn, t, tbar, Tree, tree, treecolumn, TreeRecord, Window} from "@intermesh/goui";
-import {AclLevel, client, emptystate, MainThreeColumnPanel, modules, tabletitle} from "@intermesh/groupoffice-core";
+import {btn, Button, checkbox, comp, Component, EntityID, Menu, menu, menucolumn, router, searchbtn, t, tbar, Tree, tree, treecolumn, TreeRecord, Window} from "@intermesh/goui";
+import {AclLevel, client, emptystate, MainThreeColumnPanel, modules, TableTitle, tabletitle, userDS} from "@intermesh/groupoffice-core";
 import {EmailGrid} from "./EmailGrid.js";
 import {EmailDetail} from "./EmailDetail.js";
 import {Email, EmailAccount, emailAccountDS, emailDS, Mailbox, mailboxDS} from "./Index.js";
@@ -45,6 +45,8 @@ const ROLE_ICONS: Record<string, string> = {
 export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail> {
 	private mailboxTree!: Tree;
 	private emailGrid!: EmailGrid;
+	/** The number of messages */
+	private tableTitle!: TableTitle;
 	private reloadTimeout?: any;
 	private favoriteButton!: Button;
 	private renameFavoriteButton!: Button;
@@ -73,6 +75,7 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 		super("mail");
 
 		this.setup(this.createCenter(), this.createWest(), this.createEast());
+		this.applyCollapseThreads(this.collapseThreads());
 
 		this.on("render", async () => {
 			await this.mailboxTree.store.load();
@@ -629,9 +632,8 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 				},
 				this.showWestButton(),
 				this.openWestButton(),
-				tabletitle({
-					store: this.emailGrid.store,
-					countEntityText: t("threads")
+				this.tableTitle = tabletitle({
+					store: this.emailGrid.store
 				}),
 				"->",
 				searchbtn({
@@ -641,6 +643,19 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 							void this.emailGrid.store.load();
 						}
 					}
+				}),
+				btn({
+					icon: "more_vert",
+					title: t("More options"),
+					menu: menu({},
+						checkbox({
+							label: t("Group by conversation"),
+							value: this.collapseThreads(),
+							listeners: {
+								change: ({newValue}) => void this.setCollapseThreads(!!newValue)
+							}
+						})
+					)
 				})
 			),
 			comp({
@@ -656,6 +671,36 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 		const detail = new EmailDetail();
 		detail.toolbar.items.add(this.hideEastButton(), this.closeEastButton());
 		return detail;
+	}
+
+	/**
+	 * Whether the user sees a thread as one row with its messages in the detail, see the user setting collapseThreads
+	 */
+	private collapseThreads(): boolean {
+		return (client.user as any).mailSettings?.collapseThreads ?? true;
+	}
+
+	private applyCollapseThreads(collapse: boolean) {
+		(this.emailGrid.store.queryParams as any).collapseThreads = collapse;
+		this.tableTitle.countEntityText = collapse ? t("conversations") : t("messages");
+		const column = this.emailGrid.findColumnById("thread");
+		if (column) {
+			column.hidden = !collapse;
+		}
+		this.east.showThread = collapse;
+	}
+
+	/**
+	 * Group the list by conversation or not, and save it as a setting of the user
+	 */
+	private async setCollapseThreads(collapse: boolean) {
+		this.applyCollapseThreads(collapse);
+		void this.emailGrid.store.load();
+		try {
+			await userDS.update(client.user.id, {mailSettings: {collapseThreads: collapse}} as any);
+		} catch (e: any) {
+			void Window.error(e.description ?? e);
+		}
 	}
 
 	public showEmail(id: EntityID) {

@@ -33,6 +33,12 @@ class UserSettings extends Property
 	 */
 	public ?string $defaultTemplateId = null;
 
+	/**
+	 * The list of messages shows a thread as one row, and the detail shows its messages under each other (JMAP Mail's
+	 * collapseThreads). False lists every message on its own.
+	 */
+	public bool $collapseThreads = true;
+
 	protected static function defineMapping(): Mapping
 	{
 		return parent::defineMapping()->addTable('email_user_settings', 'eus');

@@ -115,6 +115,14 @@ describe("EmailDetail", () => {
 		expect(bodies).to.deep.equal(["11"], "The body is loaded once");
 	});
 
+	it("Shows only the opened message without threads, and doesn't collapse it", async () => {
+		detail.showThread = false;
+		await detail.load("11");
+		expect(senders()).to.deep.equal(["Sender 11"]);
+		cards()[0].querySelector<HTMLElement>(".email-message-summary")!.click();
+		expect(expanded()).to.deep.equal([true]);
+	});
+
 	it("Shows the messages in the trash when the opened message is there", async () => {
 		await detail.load("12");
 		expect(senders()).to.deep.equal(["Sender 10", "Sender 11", "Sender 12", "Sender 13"]);

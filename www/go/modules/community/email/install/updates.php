@@ -235,3 +235,5 @@ $updates['202612211600'][] = "CREATE TABLE IF NOT EXISTS `email_vacation_respons
   PRIMARY KEY (`id`),
   CONSTRAINT `email_vacation_response_account` FOREIGN KEY (`id`) REFERENCES `em_accounts` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci";
+
+$updates['202612211800'][] = "ALTER TABLE `email_user_settings` ADD COLUMN `collapseThreads` tinyint(1) NOT NULL DEFAULT 1";

@@ -63,6 +63,8 @@ export class EmailDetail extends Component {
 	private readonly editButton: Button;
 	private readonly moreMenu: Menu;
 	private readonly moreButton: Button;
+	/** Show the other messages of the thread too, see the user setting collapseThreads */
+	public showThread = true;
 	/** The message that the toolbar acts on */
 	private email?: Email;
 	/** The messages of the thread that are shown, oldest first */
@@ -107,7 +109,7 @@ export class EmailDetail extends Component {
 			mailboxDS.query({filter: {emailAccountId: email.emailAccountId}} as any)
 		]);
 		const accountMailboxes = (await mailboxDS.get(accountMailboxIds.ids)).list;
-		const emails = thread.emailIds.length > 1 ? (await emailDS.get(thread.emailIds)).list : [email];
+		const emails = this.showThread && thread.emailIds.length > 1 ? (await emailDS.get(thread.emailIds)).list : [email];
 		if (this.loadingId !== id) {
 			return;
 		}

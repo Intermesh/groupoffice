@@ -235,6 +235,7 @@ CREATE TABLE IF NOT EXISTS `email_user_settings` (
   `userId` int(11) NOT NULL,
   `mailClient` enum('legacy','email','desktop') CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT 'legacy',
   `defaultTemplateId` int(11) DEFAULT NULL,
+  `collapseThreads` tinyint(1) NOT NULL DEFAULT 1,
   PRIMARY KEY (`userId`),
   KEY `defaultTemplateId` (`defaultTemplateId`),
   CONSTRAINT `email_user_settings_user` FOREIGN KEY (`userId`) REFERENCES `core_user` (`id`) ON DELETE CASCADE,
