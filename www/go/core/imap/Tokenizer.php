@@ -67,6 +67,36 @@ final class Tokenizer
 	}
 
 	/**
+	 * Read the next response as tokens only, without a tag, for protocols with IMAP's strings, literals and lists but
+	 * untagged responses, like ManageSieve (RFC 5804)
+	 *
+	 * ```
+	 * // NO (QUOTA/MAXSIZE) "Script too large"
+	 * ["NO", ["QUOTA/MAXSIZE"], "Script too large"]
+	 * ```
+	 *
+	 * An empty line is skipped. Literals are kept in memory.
+	 *
+	 * @param string|null $firstLine Set to the first line of the response, without its line ending: the tokens don't
+	 *   tell an atom like OK from the quoted string "OK"
+	 * @return array<int, mixed> The tokens: strings, null for NIL and arrays for lists
+	 * @throws ConnectionLostException|TimeLimitException|ParseException
+	 */
+	public function readTokens(?string &$firstLine = null): array
+	{
+		try {
+			do {
+				$this->nextLine();
+			} while ($this->length === 0);
+			$firstLine = $this->line;
+			return $this->parseTokens(0, false)[0];
+		} catch (ParseException $e) {
+			$this->reader->close();
+			throw $e;
+		}
+	}
+
+	/**
 	 * @throws ConnectionLostException|TimeLimitException|ParseException
 	 */
 	private function parseResponse(): Response
@@ -303,7 +333,7 @@ final class Tokenizer
 		$line = $this->reader->readLine();
 		if ($line === false || $line === '') {
 			$this->reader->close();
-			throw new ConnectionLostException("The connection to the IMAP server broke off");
+			throw new ConnectionLostException("The connection to the server broke off");
 		}
 		if (!str_ends_with($line, "\n")) {
 			$this->reader->close();

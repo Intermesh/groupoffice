@@ -196,6 +196,21 @@ class TokenizerTest extends TestCase
 	}
 
 	/**
+	 * Untagged protocols like ManageSieve read tokens only: a response code is a list, and a literal ends the response
+	 */
+	public function testReadTokens(): void
+	{
+		$tokenizer = $this->tokenizer("\"SASL\" \"PLAIN\"\r\n\"OK\" ACTIVE\r\nNO (QUOTA/MAXSIZE) \"Too large\"\r\n{6}\r\nkeep;\n\r\nOK\r\n");
+		$this->assertSame(['SASL', 'PLAIN'], $tokenizer->readTokens($line));
+		$this->assertSame('"SASL" "PLAIN"', $line);
+		$this->assertSame(['OK', 'ACTIVE'], $tokenizer->readTokens($line));
+		$this->assertSame('"OK" ACTIVE', $line, 'the line tells the quoted string from the atom OK');
+		$this->assertSame(['NO', ['QUOTA/MAXSIZE'], 'Too large'], $tokenizer->readTokens());
+		$this->assertSame(["keep;\n"], $tokenizer->readTokens());
+		$this->assertSame(['OK'], $tokenizer->readTokens());
+	}
+
+	/**
 	 * A response that ends with a literal and has no open list is complete: the next line is the next response
 	 */
 	public function testLiteralAtTheEndOfAResponse(): void
