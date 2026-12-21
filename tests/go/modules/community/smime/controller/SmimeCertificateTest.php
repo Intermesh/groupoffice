@@ -121,6 +121,44 @@ class SmimeCertificateTest extends TestCase
 		$this->assertSame([$id], $this->set(['destroy' => [$id]])['destroyed']);
 	}
 
+	/**
+	 * The PKCS#12 file with the private key: only who may change the certificates of the account downloads it, and it's
+	 * never a property of the API
+	 */
+	public function testDownload(): void
+	{
+		$id = (string) $this->addOwnerCertificate()->id;
+		$download = function () use ($id): string {
+			ob_start();
+			try {
+				\go\modules\community\smime\Module::get()->downloadCertificate($id);
+			} finally {
+				$output = (string) ob_get_clean();
+			}
+			return $output;
+		};
+		foreach (['writer', 'owner'] as $role) {
+			$this->actAs($role);
+			$this->assertSame(SmimeTestCertificates::for('owner@example.com')['p12'], $download(), $role);
+		}
+		foreach (['delegate', 'user', 'reader', 'stranger'] as $role) {
+			$this->actAs($role);
+			$this->assertSame("Not found", $download(), $role);
+		}
+		$this->assertSame("Not found", (function () {
+			ob_start();
+			\go\modules\community\smime\Module::get()->downloadCertificate('1 OR 1');
+			return ob_get_clean();
+		})());
+
+		$this->actAs('reader');
+		$certificate = (new SmimeCertificate())->get(['ids' => [$id]])['list'][0];
+		$json = json_encode($certificate);
+		$this->assertStringNotContainsString(base64_encode(substr(SmimeTestCertificates::for('owner@example.com')['p12'], 0, 30)), $json);
+		$this->assertArrayNotHasKey('pkcs12File', (array) json_decode($json, true));
+		$this->assertArrayNotHasKey('cert', (array) json_decode($json, true));
+	}
+
 	public function testUnlock(): void
 	{
 		$controller = new SmimeCertificate();

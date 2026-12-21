@@ -64,6 +64,15 @@ export class CertificateWindow extends Window {
 					hidden: !mayWrite,
 					menu: menu({},
 						btn({
+							icon: "download",
+							text: t("Download"),
+							title: t("Download the certificate with its private key, protected by its password, like for a desktop mail program"),
+							handler: (button) => {
+								const record = this.certificates.store.get(button.parent!.dataSet.rowIndex)!;
+								void client.downloadBlobId("community-smime-certificate-" + record.id, "certificate.p12");
+							}
+						}),
+						btn({
 							icon: "delete",
 							text: t("Delete"),
 							handler: async (button) => {

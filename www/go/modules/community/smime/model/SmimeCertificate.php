@@ -123,6 +123,15 @@ class SmimeCertificate extends AclItemEntity
 	}
 
 	/**
+	 * The PKCS#12 file with the private key, protected by its password. Not a getter, so not a property of the API: it's downloaded with
+	 * {@see \go\modules\community\smime\Module::downloadCertificate()}.
+	 */
+	public function pkcs12File(): string
+	{
+		return (string) $this->cert;
+	}
+
+	/**
 	 * The serial number of the certificate, as its authority gave it
 	 */
 	public function getSerialNumber(): string

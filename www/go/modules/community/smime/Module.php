@@ -5,6 +5,8 @@ namespace go\modules\community\smime;
 use go\core;
 use go\core\fs\Blob;
 use go\core\http\Request;
+use go\core\http\Response;
+use go\core\model\Acl;
 use go\core\model\Group;
 use go\core\model\Module as ModuleModel;
 use go\core\model\Permission;
@@ -131,6 +133,36 @@ class Module extends core\Module
 		$type = $part->getContentType();
 		$blob->type = strlen($type) > 127 ? 'application/octet-stream' : $type;
 		return $blob->save() ? $blob : null;
+	}
+
+	/**
+	 * Download the certificate of an account with its private key: the PKCS#12 file as it was uploaded, protected by its
+	 * password, like to use it in a desktop mail program
+	 *
+	 * The blob ID is "community-smime-certificate-<id>".
+	 *
+	 * @apiPermission Write permission on the e-mail account of the certificate, like adding and deleting its
+	 *   certificates: who may only read the account uses the certificate on the server but may not take it.
+	 */
+	public function downloadCertificate(string $id = ''): void
+	{
+		$certificate = ctype_digit($id) ? model\SmimeCertificate::findById($id) : null;
+		if (!$certificate || !$certificate->hasPermissionLevel(Acl::LEVEL_WRITE)) {
+			if (!headers_sent()) {
+				http_response_code(404);
+			}
+			echo "Not found";
+			return;
+		}
+		$account = EmailAccount::findById($certificate->getEmailAccountId());
+		$name = ($account?->getUsername() ?: 'certificate') . '.p12';
+		if (!headers_sent()) {
+			header('Content-Type: application/x-pkcs12');
+			header('Content-Disposition: ' . Response::contentDisposition('attachment', $name));
+			header('X-Content-Type-Options: nosniff');
+			header('Cache-Control: no-store');
+		}
+		echo $certificate->pkcs12File();
 	}
 
 	/**
