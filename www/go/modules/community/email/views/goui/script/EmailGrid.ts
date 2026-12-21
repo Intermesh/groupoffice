@@ -53,7 +53,8 @@ export class EmailGrid extends Table<DataSourceStore> {
 				column({
 					id: "status",
 					header: "",
-					width: 64,
+					width: 48,
+					cls: "email-status",
 					htmlEncode: false,
 					// only fixed markup: the values of the message are never put in HTML
 					renderer: (v, record: Email) => {
@@ -126,7 +127,10 @@ export class EmailGrid extends Table<DataSourceStore> {
 					header: t("Messages"),
 					width: 90,
 					align: "right",
-					renderer: (thread) => thread && thread.emailIds.length > 1 ? thread.emailIds.length + "" : ""
+					cls: "email-thread-count",
+					// the column is hidden when the list isn't grouped by conversation, but a compact row has it in a line
+					renderer: (thread) => !this.findColumnById("thread")?.hidden && thread && thread.emailIds.length > 1
+						? thread.emailIds.length + "" : ""
 				}),
 				column({
 					id: "receivedAt",
@@ -169,7 +173,7 @@ export class EmailGrid extends Table<DataSourceStore> {
 	public set view(view: ListView) {
 		this._view = view;
 		this.compact = {
-			lines: [["from", "receivedAt"], ["subject", "labels", "status"], "preview"],
+			lines: [["from", "receivedAt"], ["subject", "labels", "status", "thread"], "preview"],
 			// a table becomes compact on a phone only
 			media: view === "compact" ? "all" : undefined
 		};

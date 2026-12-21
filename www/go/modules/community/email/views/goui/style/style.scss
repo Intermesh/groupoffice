@@ -162,3 +162,17 @@
 		font-size: 0.85em;
 	}
 }
+
+// the icons of unread, flagged, answered and attachments at half the size of other icons
+#mail .email-status i.icon {
+	font-size: dp(12);
+	margin-right: dp(2);
+}
+
+// the number of messages of a conversation in a compact row
+#mail .compact-value.email-thread-count:not(:empty) {
+	padding: 0 dp(6);
+	border: 1px solid $colorBorder;
+	border-radius: dp(8);
+	line-height: dp(16);
+}

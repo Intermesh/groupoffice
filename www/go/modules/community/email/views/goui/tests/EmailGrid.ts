@@ -69,6 +69,18 @@ describe("EmailGrid", () => {
 		expect(headings()).to.deep.equal(["Today", "Yesterday"], "The table is grouped too");
 	});
 
+	it("Shows the number of messages of a conversation in a compact row", async () => {
+		(threadDS as any).single = async (id: string) => ({id, emailIds: id == "1" ? ["1", "7", "8"] : [id]});
+		await grid.store.load();
+		const counts = () => Array.from(grid.el.querySelectorAll<HTMLElement>(".compact-cell .email-thread-count")).map(e => e.innerText ?? "");
+		expect(counts()).to.deep.equal(["3", "", ""]);
+
+		// a list that isn't grouped by conversation
+		grid.findColumnById("thread")!.hidden = true;
+		await grid.store.load();
+		expect(counts().every(c => !c)).to.equal(true);
+	});
+
 	it("Isn't grouped when it's sorted by something else than the date", async () => {
 		grid.store.sort = [{property: "subject", isAscending: true}];
 		await grid.store.load();
