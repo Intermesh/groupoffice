@@ -1,5 +1,6 @@
 import {btn, comp, Component, EntityID, Format, t, tbar, textfield, Window} from "@intermesh/goui";
 import {client} from "@intermesh/groupoffice-core";
+import {addPublicCertificate, untrustedWarning} from "./publicCertificates.js";
 
 /**
  * A part of an Email, as far as it's used here
@@ -27,6 +28,12 @@ export interface Signature {
 	isIntact: boolean,
 	/** The certificate has the address of the sender */
 	signerIsSender: boolean,
+	/** The sender's address when the certificate has it */
+	senderEmail: string | null,
+	/** The authority that issued the certificate revoked it */
+	isRevoked: boolean,
+	/** The signer's certificate in PEM format */
+	certificate: string | null,
 	emailAddresses: string[],
 	name: string | null,
 	issuer: string | null,
@@ -197,6 +204,10 @@ export function banner(result: OpenResult, unlock: (password: string) => void): 
 			if (signature.error) {
 				lines.push(comp({cls: "smime-details", text: signature.error}));
 			}
+			const keep = keepButton(signature);
+			if (keep) {
+				lines.push(tbar({}, keep));
+			}
 		} else if (!signature.signerIsSender) {
 			lines.push(line("gpp_maybe", t("Signed by {signer}, who is not the sender").replace("{signer}", signer)));
 		} else {
@@ -212,6 +223,32 @@ export function banner(result: OpenResult, unlock: (password: string) => void): 
 	}
 	const valid = !signature || signature.isValid && signature.signerIsSender;
 	return comp({cls: "smime-banner " + (valid ? "smime-valid" : "smime-invalid")}, ...lines);
+}
+
+/**
+ * A button to keep the certificate of a signer that isn't trusted, so the user can encrypt messages to the sender. Only
+ * for an intact signature of the sender with a certificate that wasn't revoked.
+ */
+export function keepButton(signature: Signature): Component | undefined {
+	const certificate = signature.certificate, email = signature.senderEmail;
+	if (signature.isValid || !signature.isIntact || signature.isRevoked || !certificate || !email) {
+		return undefined;
+	}
+	const button = btn({
+		icon: "person_add",
+		text: t("Keep certificate"),
+		title: t("Keep the certificate of the sender, to encrypt messages to them"),
+		handler: async () => {
+			const question = untrustedWarning(email, signature.error ?? "") + "<p>" + t("Keep it?").htmlEncode() + "</p>";
+			if (!await Window.confirm(question, t("Keep certificate"))) {
+				return;
+			}
+			if (await addPublicCertificate({certificate}, email, false)) {
+				button.hidden = true;
+			}
+		}
+	});
+	return button;
 }
 
 function line(icon: string, text: string): Component {

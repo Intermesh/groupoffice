@@ -140,8 +140,16 @@ final class SmimeReader
 	 */
 	public function signerIsSender(): bool
 	{
+		return $this->senderAddress() !== null;
+	}
+
+	/**
+	 * The sender's address when the signer's certificate has it, in lower case
+	 */
+	public function senderAddress(): ?string
+	{
 		$from = $this->email->getFrom()[0]['email'] ?? null;
-		return isset($from, $this->signature) && in_array(strtolower($from), $this->signature->getEmailAddresses(), true);
+		return isset($from, $this->signature) && in_array(strtolower($from), $this->signature->getEmailAddresses(), true) ? strtolower($from) : null;
 	}
 
 	/**

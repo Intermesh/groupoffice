@@ -226,6 +226,10 @@ class SmimeReaderTest extends TestCase
 		$this->assertFalse($result['signature']['isValid']);
 		$this->assertTrue($result['signature']['isIntact']);
 		$this->assertSame("Its owner made the certificate themselves, so no authority vouches for who they are.", $result['signature']['error']);
+		// to keep it anyway
+		$this->assertSame('bob@example.com', $result['signature']['senderEmail']);
+		$this->assertFalse($result['signature']['isRevoked']);
+		$this->assertSame(trim($mallory['cert']), trim($result['signature']['certificate']));
 		$this->assertSame([], SmimePublicCertificate::findCertificates(['bob@example.com']));
 	}
 

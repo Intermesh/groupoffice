@@ -21,11 +21,8 @@ import {
 } from "@intermesh/goui";
 import {AclLevel, client, jmapds} from "@intermesh/groupoffice-core";
 
-/**
- * The codes of validation errors of the server, see go\core\validate\ErrorCode
- */
-const ErrorCode = {REQUIRED: 1, UNIQUE: 11};
 import {askPassword, SmimeAccount} from "./signing.js";
+import {addPublicCertificate} from "./publicCertificates.js";
 
 /**
  * The certificates of an e-mail account, and the certificates of other people that the user encrypts messages with
@@ -234,8 +231,7 @@ export class CertificateWindow extends Window {
 	}
 
 	/**
-	 * Add the certificate file of someone else. It's for the address in the certificate; without one the user enters
-	 * it. When there is a certificate for the address already, the user may replace it.
+	 * Add the certificate file of someone else, see {@link addPublicCertificate}
 	 */
 	private async importPublicCertificate() {
 		const [file] = await browser.pickLocalFiles(false, false, ".pem,.crt,.cer,.der,application/x-x509-ca-cert,application/pkix-cert");
@@ -245,77 +241,14 @@ export class CertificateWindow extends Window {
 		this.mask();
 		try {
 			const blob = await client.upload(file);
-			let email: string | undefined;
-			let response: any;
-			for (;;) {
-				response = await client.jmap("SmimePublicCertificate/set", {create: {c: email ? {blobId: blob.id, email} : {blobId: blob.id}}});
-				const error = response.notCreated?.c;
-				if (!error) {
-					break;
-				}
-				const emailError = error.validationErrors?.email;
-				if (emailError?.code === ErrorCode.REQUIRED) {
-					email = await Window.prompt({title: t("Add certificate"), inputLabel: t("E-mail"), text: emailError.description.htmlEncode()});
-					if (!email) {
-						return;
-					}
-					continue;
-				}
-				if (emailError?.code === ErrorCode.UNIQUE) {
-					await this.replacePublicCertificate(blob.id, emailError.id, emailError.email);
-					return;
-				}
-				const description = Object.values(error.validationErrors ?? {}).map((e: any) => e.description).join("\n");
-				void Window.error(description || error.description || error.type);
-				return;
+			if (await addPublicCertificate({blobId: blob.id})) {
+				await this.publicCertificates.store.reload();
 			}
-			Notifier.success(t("The certificate is added."));
-			await this.publicCertificates.store.reload();
-			await this.warnIfUntrusted(response.created.c.id);
 		} catch (e: any) {
 			void Window.error(e.description ?? e.message ?? e);
 		} finally {
 			this.unmask();
 		}
-	}
-
-	/**
-	 * Replace the certificate of an address with an uploaded file, when the user agrees
-	 *
-	 * @param id The certificate there is for the address
-	 */
-	private async replacePublicCertificate(blobId: string, id: string, email: string) {
-		if (!await Window.confirm(t("There is a certificate for {email} already. Replace it?").replace("{email}", email.htmlEncode()))) {
-			return;
-		}
-		const response = await client.jmap("SmimePublicCertificate/set", {update: {[id]: {blobId}}});
-		const error = response.notUpdated?.[id];
-		if (error) {
-			void Window.error(error.validationErrors?.blobId?.description ?? error.description ?? error.type);
-			return;
-		}
-		Notifier.success(t("The certificate is replaced."));
-		await this.publicCertificates.store.reload();
-		await this.warnIfUntrusted(id);
-	}
-
-	/**
-	 * Warn when an imported certificate expired or no trusted authority vouches for it: messages are encrypted to it
-	 * anyway, so the user should know whose it is
-	 */
-	private async warnIfUntrusted(id: string) {
-		const certificate = (await client.jmap("SmimePublicCertificate/get", {ids: [id], properties: ["email", "problem"]})).list[0];
-		if (!certificate?.problem) {
-			return;
-		}
-		await Window.alert(
-			[
-				t("The certificate of {email} can't be trusted:").replace("{email}", certificate.email),
-				certificate.problem,
-				t("Messages to this address are encrypted with it. Only keep it when you know it's theirs, like when they gave it to you themselves.")
-			].map(line => "<p>" + line.htmlEncode() + "</p>").join(""),
-			t("Certificate not trusted")
-		);
 	}
 
 	private async setAlwaysSign(alwaysSign: boolean) {

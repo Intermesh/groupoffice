@@ -1,5 +1,7 @@
 import {expect} from "chai";
-import {banner, isEncrypted, isSigned, OpenResult, Signature} from "../script/reader.js";
+import {Window} from "@intermesh/goui";
+import {client} from "@intermesh/groupoffice-core";
+import {banner, isEncrypted, isSigned, keepButton, OpenResult, Signature} from "../script/reader.js";
 
 describe("reader", () => {
 	const part = (type: string) => ({type});
@@ -24,7 +26,8 @@ describe("reader", () => {
 
 	describe("banner", () => {
 		const signature: Signature = {
-			isValid: true, isIntact: true, signerIsSender: true, emailAddresses: ["bob@example.com"], name: "Bob",
+			isValid: true, isIntact: true, signerIsSender: true, senderEmail: "bob@example.com", isRevoked: false,
+			certificate: "-----BEGIN CERTIFICATE-----", emailAddresses: ["bob@example.com"], name: "Bob",
 			issuer: "Test <b>authority</b>", validFrom: null, validUntil: null, error: null
 		};
 		const result = (changes: Partial<OpenResult>): OpenResult => ({isEncrypted: false, signature: null, email: {}, error: null, ...changes});
@@ -58,6 +61,44 @@ describe("reader", () => {
 			expect(text(el)).to.contain("The signature can't be trusted");
 			expect(text(el)).to.contain("The certificate of the signer expired on 1-1-2026.");
 			expect(text(render(result({signature: {...signature, isValid: false, isIntact: false}})))).to.contain("The signature isn't valid");
+		});
+
+		describe("keepButton", () => {
+			const untrusted = {...signature, isValid: false, error: "Its owner made the certificate themselves"};
+			const jmap = client.jmap, confirm = Window.confirm;
+
+			afterEach(() => {
+				(client as any).jmap = jmap;
+				(Window as any).confirm = confirm;
+			});
+
+			it("Is only there for an intact signature of the sender that isn't trusted or revoked", () => {
+				expect(keepButton(untrusted)).to.not.equal(undefined);
+				expect(text(render(result({signature: untrusted})))).to.contain("Keep certificate");
+				expect(keepButton(signature)).to.equal(undefined, "Valid: kept already");
+				expect(keepButton({...untrusted, isIntact: false})).to.equal(undefined);
+				expect(keepButton({...untrusted, isRevoked: true})).to.equal(undefined);
+				expect(keepButton({...untrusted, signerIsSender: false, senderEmail: null})).to.equal(undefined);
+			});
+
+			it("Keeps the certificate for the sender's address after asking", async () => {
+				const calls: any[] = [];
+				let question = "";
+				(Window as any).confirm = async (text: string) => {
+					question = text;
+					return true;
+				};
+				(client as any).jmap = async (method: string, params: any) => {
+					calls.push({method, params});
+					return {created: {c: {id: "5"}}};
+				};
+				const button = keepButton({...untrusted, senderEmail: "<i>bob</i>@example.com"})!;
+				button.render(document.body);
+				await (button as any).handler(button, new MouseEvent("click"));
+				expect(question).to.contain("&lt;i&gt;bob&lt;/i&gt;@example.com");
+				expect(calls).to.deep.equal([{method: "SmimePublicCertificate/set", params: {create: {c: {certificate: "-----BEGIN CERTIFICATE-----", email: "<i>bob</i>@example.com"}}}}]);
+				expect(button.hidden).to.equal(true);
+			});
 		});
 
 		it("Asks for the password", () => {
