@@ -1255,6 +1255,14 @@ class MailStore extends Store implements ISearchProvider {
 			return;
 		}
 
+		self::applyInvitation($message, $vcalendar);
+	}
+
+	/**
+	 * Show a message with an invitation as a meeting request on the phone. Also used by {@see EmailStore}.
+	 */
+	public static function applyInvitation(SyncMail $message, \Sabre\VObject\Component\VCalendar $vcalendar): void
+	{
 		$message->meetingrequest = new SyncMeetingRequest();
 		$method = $vcalendar->method ? strtolower($vcalendar->method->getValue()) : "request";
 		$vevent = $vcalendar->vevent[0];
