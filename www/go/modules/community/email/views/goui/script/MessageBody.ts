@@ -83,9 +83,10 @@ export interface MessageReader {
 	 * Read a message in a blob, like a linked e-mail, as Email/parse gives it. Without this method the message is shown
 	 * as it is.
 	 *
+	 * @param reload Shows the message again, like after the user entered a password
 	 * @return As {@link read}
 	 */
-	readParsed?(blobId: string, email: BodyOf): Promise<{email?: BodyOf, banner?: Component}>
+	readParsed?(blobId: string, reload: () => void, email: BodyOf): Promise<{email?: BodyOf, banner?: Component}>
 }
 
 /**
@@ -211,7 +212,7 @@ export class MessageBody extends Component {
 				return email;
 			}
 			const key = this.loading;
-			return {...email, ...this.showRead(await reader.readParsed!(blobId, email), key)};
+			return {...email, ...this.showRead(await reader.readParsed!(blobId, () => void this.loadParsed(blobId), email), key)};
 		});
 	}
 
