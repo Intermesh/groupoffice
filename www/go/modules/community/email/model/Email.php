@@ -4,6 +4,11 @@ namespace go\modules\community\email\model;
 
 use go\core\acl\model\AclItemEntity;
 use go\core\db\Criteria;
+use go\core\imap\Mailbox as ImapMailbox;
+use go\core\imap\TimeLimitException;
+use go\core\imap\Utils;
+use go\core\jmap\exception\InvalidArguments;
+use go\core\model\Acl;
 use go\core\jmap\exception\UnsupportedFilter;
 use go\core\orm\Filters;
 use go\core\orm\Mapping;
@@ -159,6 +164,9 @@ class Email extends AclItemEntity
 			->addText('bcc', function (Criteria $criteria, $comparator, $value) {
 				$criteria->where('email_email.id', 'IN', self::withAddress([EmailIndex::ADDRESS_BCC], $comparator, $value));
 			})
+			->add('body', function (Criteria $criteria, $value, Query $query, array $filter) {
+				$criteria->where('email_email.id', 'IN', self::withBody($filter['inMailbox'] ?? null, $value));
+			})
 			// the subject and the addresses: the bodies aren't in the index
 			->addText('text', function (Criteria $criteria, $comparator, $value) {
 				$criteria->where((new Criteria())
@@ -187,6 +195,68 @@ class Email extends AclItemEntity
 			$query->andWhere('messageId', '=', trim((string) $value[1], " <>"));
 		}
 		return $query;
+	}
+
+	/**
+	 * Seconds that the IMAP server may take for a search in the bodies
+	 */
+	const BODY_SEARCH_TIME_LIMIT = 20;
+
+	/**
+	 * The body filter of RFC 8621: messages with the text in one of their body parts
+	 *
+	 * The bodies aren't in the index, so the IMAP server searches them, in one mailbox: the filter needs "inMailbox" in
+	 * the same condition. A search can take long in a big mailbox, so the server gets {@see BODY_SEARCH_TIME_LIMIT}.
+	 *
+	 * @param mixed $mailboxId The inMailbox of the condition
+	 * @param mixed $text The text to find
+	 * @return int[] The IDs of the messages, [0] for none
+	 * @throws UnsupportedFilter without inMailbox
+	 * @throws InvalidArguments for a text that isn't one line
+	 * @throws \Exception when the search failed or took too long
+	 */
+	private static function withBody(mixed $mailboxId, mixed $text): array
+	{
+		if (!is_scalar($mailboxId) || $mailboxId === '') {
+			throw new UnsupportedFilter(self::entityType()->getName(), 'body without inMailbox');
+		}
+		if (!is_string($text) || $text === '' || strlen($text) > 200 || preg_match('/[\x00-\x1F\x7F]/', $text)) {
+			throw new InvalidArguments('The body filter must be one line of text of at most 200 bytes');
+		}
+		$mailbox = Mailbox::findById($mailboxId);
+		if (!$mailbox || !$mailbox->hasPermissionLevel(Acl::LEVEL_READ)) {
+			return [0];
+		}
+
+		$connection = EmailAccount::findById($mailbox->emailAccountId)->connectImap();
+		$connection->setResponseTimeLimit(self::BODY_SEARCH_TIME_LIMIT);
+		try {
+			$uids = ImapMailbox::forName($connection, $mailbox->getImapName())->search('BODY "' . Utils::escape($text) . '"');
+		} catch (TimeLimitException $e) {
+			throw new \Exception('The search in the bodies of mailbox "' . $mailbox->name . '" took longer than '
+				. self::BODY_SEARCH_TIME_LIMIT . ' seconds');
+		} finally {
+			try {
+				$connection->disconnect();
+			} catch (\Throwable $e) {
+				// the connection may be gone already, like after the time limit
+			}
+		}
+		if ($uids === false) {
+			throw new \Exception('The IMAP server could not search mailbox "' . $mailbox->name . '"');
+		}
+		if (empty($uids)) {
+			return [0];
+		}
+
+		$ids = [];
+		foreach (array_chunk(array_map('intval', $uids), 1000) as $chunk) {
+			$ids = array_merge($ids, go()->getDbConnection()->selectSingleValue('emailId')->from('email_map')
+				->where('mailboxId', '=', $mailbox->id)
+				->andWhere('uid', 'IN', $chunk)
+				->all());
+		}
+		return $ids ?: [0];
 	}
 
 	private static function withKeyword(string $keyword): Query
