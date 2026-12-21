@@ -199,3 +199,11 @@ $updates['202612191200'][] = function () {
 	// clients keep mailboxes without the new properties
 	\go\modules\community\email\model\Mailbox::entityType()->resetSyncState();
 };
+
+// The mailboxes of the start page portlet per user, which replaces the portlet of the old e-mail module
+$updates['202612211200'][] = "ALTER TABLE `email_mailbox_user` ADD COLUMN `showOnStartPage` tinyint(1) NOT NULL DEFAULT 0 AFTER `favoriteName`";
+$updates['202612211200'][] = function () {
+	\go\modules\community\email\install\CopyLegacyPortletFolders::run();
+	// clients keep mailboxes without the new property
+	\go\modules\community\email\model\Mailbox::entityType()->resetSyncState();
+};

@@ -81,12 +81,12 @@ class Mailbox extends EntityController
 	 * parent may be a mailbox created earlier in the same call ("#clientId"). The argument onDestroyRemoveEmails is
 	 * supported.
 	 *
-	 * The properties of the user, isFavorite and favoriteName, are saved without the mail server, and need read permission
-	 * only when nothing else changes.
+	 * The properties of the user, isFavorite, favoriteName and showOnStartPage, are saved without the mail server, and need
+	 * read permission only when nothing else changes.
 	 *
 	 * @apiPermission "Use account" on the e-mail account of the mailbox, checked in canCreate(), canUpdate() and
-	 *   canDestroy(); read permission for a change of only the properties of the user (isFavorite, favoriteName); without
-	 *   read permission a mailbox or account is unknown.
+	 *   canDestroy(); read permission for a change of only the properties of the user (isFavorite, favoriteName,
+	 *   showOnStartPage); without read permission a mailbox or account is unknown.
 	 * @throws InvalidArguments
 	 * @throws StateMismatch
 	 * @see https://www.rfc-editor.org/rfc/rfc8621.html#section-2.5

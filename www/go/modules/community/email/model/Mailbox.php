@@ -84,11 +84,16 @@ class Mailbox extends AclItemEntity
 	 */
 	public ?string $favoriteName = null;
 
+	/**
+	 * Null when the user has no record in email_mailbox_user, see {@see getShowOnStartPage()}
+	 */
+	protected ?bool $showOnStartPage = null;
+
 	protected static function defineMapping(): Mapping
 	{
 		return parent::defineMapping()
 			->addTable('email_mailbox')
-			->addUserTable('email_mailbox_user', 'mu', ['id' => 'mailboxId'], ['isFavorite', 'favoriteName']);
+			->addUserTable('email_mailbox_user', 'mu', ['id' => 'mailboxId'], ['isFavorite', 'favoriteName', 'showOnStartPage']);
 	}
 
 	protected static function aclEntityClass(): string
@@ -118,6 +123,13 @@ class Mailbox extends AclItemEntity
 			})
 			->add('isSubscribed', function (Criteria $criteria, $value) {
 				$criteria->where('email_mailbox.isSubscribed', '=', (bool) $value);
+			})
+			->add('showOnStartPage', function (Criteria $criteria, $value) {
+				if ($value) {
+					$criteria->where('mu.showOnStartPage', '=', true);
+				} else {
+					$criteria->where('(mu.showOnStartPage IS NULL OR mu.showOnStartPage = 0)');
+				}
 			});
 	}
 
@@ -166,6 +178,20 @@ class Mailbox extends AclItemEntity
 	public function setIsFavorite(bool $isFavorite): void
 	{
 		$this->isFavorite = $isFavorite;
+	}
+
+	/**
+	 * Whether the start page shows the newest messages of the mailbox to the user. GroupOffice extension, per user: a
+	 * user who may read the mailbox may change it.
+	 */
+	public function getShowOnStartPage(): bool
+	{
+		return (bool) $this->showOnStartPage;
+	}
+
+	public function setShowOnStartPage(bool $showOnStartPage): void
+	{
+		$this->showOnStartPage = $showOnStartPage;
 	}
 
 	/**

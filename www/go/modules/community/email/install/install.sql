@@ -185,6 +185,7 @@ CREATE TABLE IF NOT EXISTS `email_mailbox_user` (
   `userId` int(11) NOT NULL,
   `isFavorite` tinyint(1) NOT NULL DEFAULT 0,
   `favoriteName` varchar(255) DEFAULT NULL,
+  `showOnStartPage` tinyint(1) NOT NULL DEFAULT 0,
   `modSeq` int(11) NOT NULL DEFAULT 0,
   PRIMARY KEY (`mailboxId`, `userId`),
   KEY `userId` (`userId`),

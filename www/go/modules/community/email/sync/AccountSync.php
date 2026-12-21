@@ -18,6 +18,7 @@ use go\core\orm\exception\SaveException;
 use go\core\util\DateTime;
 use go\core\util\Lock;
 use go\modules\community\email\install\CopyLegacyFavorites;
+use go\modules\community\email\install\CopyLegacyPortletFolders;
 use go\modules\community\email\model\EmailAccount;
 use Throwable;
 
@@ -384,6 +385,7 @@ final class AccountSync
 		$idByName = [];
 		$result = [];
 		$copyFavorites = null;
+		$copyPortletFolders = null;
 
 		foreach ($list as $imap) {
 			$name = (string) $imap->getName();
@@ -427,6 +429,11 @@ final class AccountSync
 				$copyFavorites ??= CopyLegacyFavorites::isAvailable();
 				if ($copyFavorites) {
 					CopyLegacyFavorites::run($id);
+				}
+				// and the folders of its start page portlet, after the favourites, which would skip a record of the user
+				$copyPortletFolders ??= CopyLegacyPortletFolders::isAvailable();
+				if ($copyPortletFolders) {
+					CopyLegacyPortletFolders::run($id);
 				}
 				$row = $values + ['id' => $id, 'emailAccountId' => $this->accountId, 'uidValidity' => null, 'uidNext' => null,
 						'highestModSeq' => null, 'fillUid' => null, 'syncedAt' => null, 'totalEmails' => 0, 'unreadEmails' => 0];
