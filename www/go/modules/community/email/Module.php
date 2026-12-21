@@ -10,6 +10,7 @@ use go\core\http\Request;
 use go\core\http\Response;
 use go\core\imap\SinglePart;
 use go\core\imap\Streamer;
+use go\core\Installer;
 use go\core\model\Acl;
 use go\core\model\CronJobSchedule;
 use go\core\model\Group;
@@ -127,6 +128,7 @@ class Module extends core\Module
 	public function defineListeners()
 	{
 		User::on(Property::EVENT_MAPPING, static::class, 'onMap');
+		go()->getInstaller()->on(Installer::EVENT_UPGRADE, static::class, 'onUpgrade');
 
 		// E-mail tools for AI assistants, only when the MCP server module is available
 		if (\go\modules\community\mcp\Module::get()->isAvailable()) {
@@ -162,8 +164,36 @@ class Module extends core\Module
 	{
 		self::createSyncCronJob($model->id);
 		model\UserSettings::copyLegacyChoice();
-		install\MigrateLegacyTemplates::run();
+		// An upgrade from an older version installs this module in an update of the old e-mail module, before the core
+		// update that lets e-mail templates have permissions: then the templates are copied after the upgrade.
+		if (self::templatesHaveAcl()) {
+			install\MigrateLegacyTemplates::run();
+		}
 		return parent::afterInstall($model);
+	}
+
+	/**
+	 * Copy the templates of the old module after an upgrade that installed this module, see {@see afterInstall()}
+	 *
+	 * Only while nothing was copied, so a default template that a user changed later isn't set again on every upgrade.
+	 *
+	 * @throws SaveException
+	 */
+	public static function onUpgrade(): void
+	{
+		if (!self::templatesHaveAcl() || !go()->getDatabase()->hasTable('email_legacy_template')
+			|| go()->getDbConnection()->selectSingleValue('legacyTemplateId')->from('email_legacy_template')->single() !== null) {
+			return;
+		}
+		$count = install\MigrateLegacyTemplates::run();
+		if ($count) {
+			echo "Copied " . $count . " e-mail templates of the old e-mail module\n";
+		}
+	}
+
+	private static function templatesHaveAcl(): bool
+	{
+		return go()->getDatabase()->getTable('core_email_template')->hasColumn('aclId');
 	}
 
 	/**
