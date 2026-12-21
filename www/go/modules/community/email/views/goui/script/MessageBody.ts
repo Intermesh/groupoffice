@@ -78,6 +78,14 @@ export interface MessageReader {
 	 * @return The body with the properties of {@link BodyOf} and textBody, or undefined when it can't be read
 	 */
 	readBody?(emailId: EntityID, email: BodyOf): Promise<BodyOf | undefined>
+
+	/**
+	 * Read a message in a blob, like a linked e-mail, as Email/parse gives it. Without this method the message is shown
+	 * as it is.
+	 *
+	 * @return As {@link read}
+	 */
+	readParsed?(blobId: string, email: BodyOf): Promise<{email?: BodyOf, banner?: Component}>
 }
 
 /**
@@ -167,7 +175,13 @@ export class MessageBody extends Component {
 			return email;
 		}
 		const key = this.loading;
-		const result = await reader.read(emailId, () => void this.load(emailId), email);
+		return this.showRead(await reader.read(emailId, () => void this.load(emailId), email), key);
+	}
+
+	/**
+	 * Show the banner of a reader, and the body that it read
+	 */
+	private showRead(result: {email?: BodyOf, banner?: Component}, key: string | undefined): BodyOf {
 		if (this.loading === key && result.banner) {
 			this.banner.items.add(result.banner);
 			this.banner.hidden = false;
@@ -188,7 +202,16 @@ export class MessageBody extends Component {
 				fetchHTMLBodyValues: true,
 				maxBodyValueBytes: MAX_BODY_BYTES
 			});
-			return response.parsed[blobId];
+			const email: ParsedEmail | undefined = response.parsed[blobId];
+			if (!email) {
+				return email;
+			}
+			const reader = modules.getExtensions<MessageReader>(MESSAGE_READERS).find(r => r.readParsed && r.handles(email));
+			if (!reader) {
+				return email;
+			}
+			const key = this.loading;
+			return {...email, ...this.showRead(await reader.readParsed!(blobId, email), key)};
 		});
 	}
 
