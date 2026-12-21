@@ -20,7 +20,8 @@ require_once __DIR__ . '/../fixtures/AccountFixtureTrait.php';
 require_once __DIR__ . '/../fixtures/ImapReplayTrait.php';
 
 /**
- * The body filter of Email/query: the IMAP server searches the bodies of one mailbox
+ * The body filter of Email/query: the IMAP server searches the bodies of one mailbox, or of all mailboxes of an
+ * account
  */
 class EmailBodyFilterTest extends TestCase
 {
@@ -109,6 +110,29 @@ class EmailBodyFilterTest extends TestCase
 		$this->assertSame([(string) $this->emails[6]], $ids);
 	}
 
+	/**
+	 * The search field of the web client: the subject and addresses in the index, or the bodies on the server
+	 */
+	public function testTextOrBody(): void
+	{
+		$this->serve(fn() => array_merge(
+			$this->select('INBOX'),
+			$this->command('UID SEARCH BODY "Message 6"', "* SEARCH 5\r\n"),
+		));
+
+		$this->actAs('reader');
+		$ids = $this->query(['operator' => 'AND', 'conditions' => [
+			['inMailbox' => $this->inboxId],
+			['operator' => 'OR', 'conditions' => [
+				['text' => 'Message 6'],
+				['inMailbox' => $this->inboxId, 'body' => 'Message 6'],
+			]],
+		]]);
+		$this->assertReplayComplete();
+
+		$this->assertEqualsCanonicalizing([(string) $this->emails[5], (string) $this->emails[6]], $ids);
+	}
+
 	public function testNothingFound(): void
 	{
 		$this->serve(fn() => array_merge(
@@ -127,11 +151,90 @@ class EmailBodyFilterTest extends TestCase
 	 * The bodies aren't in the index, so the server must know which mailbox to search. Nothing connects: the account
 	 * points to a closed port.
 	 */
-	public function testNeedsInMailbox(): void
+	public function testNeedsInMailboxOrEmailAccountId(): void
 	{
 		$this->actAs('reader');
 		$this->expectException(UnsupportedFilter::class);
-		$this->query(['emailAccountId' => $this->account->id, 'body' => 'invoice']);
+		$this->query(['body' => 'invoice']);
+	}
+
+	/**
+	 * Adds the mailbox Sent with a message of UID 3, and a mailbox that only holds others
+	 *
+	 * @return int The ID of the message in Sent
+	 */
+	private function addSent(): int
+	{
+		$db = go()->getDbConnection();
+		$db->insert('email_mailbox', [
+			'emailAccountId' => $this->account->id, 'name' => 'Projects', 'imapName' => 'Projects', 'noSelect' => true,
+		])->execute();
+		$db->insert('email_mailbox', [
+			'emailAccountId' => $this->account->id, 'name' => 'Sent', 'imapName' => 'Sent', 'role' => 'sent',
+		])->execute();
+		$sentId = (int) $db->getPDO()->lastInsertId();
+
+		$index = new EmailIndex((int) $this->account->id, (int) $this->account->getAclId());
+		$message = new Message(ImapMailbox::forName(new Connection(), 'Sent'), 3);
+		$message->flags = [];
+		$message->internaldate = new DateTime('2026-12-02 10:00:00');
+		$message->size = 100;
+		$message->subject = 'Sent message';
+		$message->from = new Address('owner@example.com');
+		$message->setBodyStructure(['TEXT', 'PLAIN', ['CHARSET', 'utf-8'], null, null, '7BIT', '10', '1']);
+		$id = $index->addMessage($sentId, $message);
+		$index->flush();
+		return $id;
+	}
+
+	/**
+	 * Without inMailbox the server searches every mailbox of the account that can hold messages, on one connection
+	 */
+	public function testSearchesAllMailboxesOfTheAccount(): void
+	{
+		$sent = $this->addSent();
+		$this->serve(fn() => array_merge(
+			$this->select('INBOX'),
+			$this->command('UID SEARCH BODY "invoice"', "* SEARCH 6\r\n"),
+			// not Projects, which only holds other mailboxes
+			$this->select('Sent', 1),
+			$this->command('UID SEARCH BODY "invoice"', "* SEARCH 3\r\n"),
+		));
+
+		$this->actAs('reader');
+		$ids = $this->query(['emailAccountId' => $this->account->id, 'body' => 'invoice']);
+		$this->assertReplayComplete();
+
+		$this->assertSame([(string) $sent, (string) $this->emails[6]], $ids);
+	}
+
+	/**
+	 * A mailbox can be gone on the server since the last sync: the search goes on with the others
+	 */
+	public function testLeavesOutAMailboxTheServerCanNotSearch(): void
+	{
+		$sent = $this->addSent();
+		$this->serve(fn() => array_merge(
+			$this->command('SELECT "INBOX"', '', 'NO Mailbox doesn\'t exist'),
+			$this->select('Sent', 1),
+			$this->command('UID SEARCH BODY "invoice"', "* SEARCH 3\r\n"),
+		));
+
+		$this->actAs('reader');
+		$ids = $this->query(['emailAccountId' => $this->account->id, 'body' => 'invoice']);
+		$this->assertReplayComplete();
+
+		$this->assertSame([(string) $sent], $ids);
+	}
+
+	/**
+	 * A user without access to the account doesn't make the server search any mailbox: nothing connects
+	 */
+	public function testStrangerDoesNotSearchTheAccount(): void
+	{
+		$this->addSent();
+		$this->actAs('stranger');
+		$this->assertSame([], $this->query(['emailAccountId' => $this->account->id, 'body' => 'invoice']));
 	}
 
 	/**

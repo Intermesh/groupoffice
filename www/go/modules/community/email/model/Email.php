@@ -165,7 +165,9 @@ class Email extends AclItemEntity
 				$criteria->where('email_email.id', 'IN', self::withAddress([EmailIndex::ADDRESS_BCC], $comparator, $value));
 			})
 			->add('body', function (Criteria $criteria, $value, Query $query, array $filter) {
-				$criteria->where('email_email.id', 'IN', self::withBody($filter['inMailbox'] ?? null, $value));
+				$criteria->where('email_email.id', 'IN', isset($filter['inMailbox'])
+					? self::withBody($filter['inMailbox'], $value)
+					: self::withBodyInAccount($filter['emailAccountId'] ?? null, $value));
 			})
 			// the subject and the addresses: the bodies aren't in the index
 			->addText('text', function (Criteria $criteria, $comparator, $value) {
@@ -198,32 +200,26 @@ class Email extends AclItemEntity
 	}
 
 	/**
-	 * Seconds that the IMAP server may take for a search in the bodies
+	 * Seconds that the IMAP server may take for a search in the bodies, of one mailbox or of all mailboxes of an account
 	 */
 	const BODY_SEARCH_TIME_LIMIT = 20;
 
 	/**
-	 * The body filter of RFC 8621: messages with the text in one of their body parts
+	 * The body filter of RFC 8621 in one mailbox: messages with the text in one of their body parts
 	 *
-	 * The bodies aren't in the index, so the IMAP server searches them, in one mailbox: the filter needs "inMailbox" in
-	 * the same condition. A search can take long in a big mailbox, so the server gets {@see BODY_SEARCH_TIME_LIMIT}.
+	 * The bodies aren't in the index, so the IMAP server searches them. A search can take long in a big mailbox on a
+	 * server without a full-text index, so the server gets {@see BODY_SEARCH_TIME_LIMIT}.
 	 *
 	 * @param mixed $mailboxId The inMailbox of the condition
 	 * @param mixed $text The text to find
 	 * @return int[] The IDs of the messages, [0] for none
-	 * @throws UnsupportedFilter without inMailbox
 	 * @throws InvalidArguments for a text that isn't one line
 	 * @throws \Exception when the search failed or took too long
 	 */
 	private static function withBody(mixed $mailboxId, mixed $text): array
 	{
-		if (!is_scalar($mailboxId) || $mailboxId === '') {
-			throw new UnsupportedFilter(self::entityType()->getName(), 'body without inMailbox');
-		}
-		if (!is_string($text) || $text === '' || strlen($text) > 200 || preg_match('/[\x00-\x1F\x7F]/', $text)) {
-			throw new InvalidArguments('The body filter must be one line of text of at most 200 bytes');
-		}
-		$mailbox = Mailbox::findById($mailboxId);
+		self::checkBodyText($text);
+		$mailbox = is_scalar($mailboxId) && $mailboxId !== '' ? Mailbox::findById($mailboxId) : null;
 		if (!$mailbox || !$mailbox->hasPermissionLevel(Acl::LEVEL_READ)) {
 			return [0];
 		}
@@ -236,27 +232,108 @@ class Email extends AclItemEntity
 			throw new \Exception('The search in the bodies of mailbox "' . $mailbox->name . '" took longer than '
 				. self::BODY_SEARCH_TIME_LIMIT . ' seconds');
 		} finally {
-			try {
-				$connection->disconnect();
-			} catch (\Throwable $e) {
-				// the connection may be gone already, like after the time limit
-			}
+			self::disconnect($connection);
 		}
 		if ($uids === false) {
 			throw new \Exception('The IMAP server could not search mailbox "' . $mailbox->name . '"');
 		}
-		if (empty($uids)) {
+		return self::emailIdsOf($mailbox->id, $uids) ?: [0];
+	}
+
+	/**
+	 * The body filter of RFC 8621 in all mailboxes of an account, for a condition with emailAccountId instead of
+	 * inMailbox
+	 *
+	 * IMAP searches one mailbox at a time, so the server searches them one after the other on one connection, the
+	 * inbox and the other mailboxes with a role first. All of them together get {@see BODY_SEARCH_TIME_LIMIT}. A mailbox
+	 * that the server can't search, like one deleted since the last sync, is left out.
+	 *
+	 * @param mixed $accountId The emailAccountId of the condition
+	 * @param mixed $text The text to find
+	 * @return int[] The IDs of the messages, [0] for none
+	 * @throws UnsupportedFilter without inMailbox and emailAccountId
+	 * @throws InvalidArguments for a text that isn't one line
+	 * @throws \Exception when the search took too long
+	 */
+	private static function withBodyInAccount(mixed $accountId, mixed $text): array
+	{
+		if (!is_scalar($accountId) || $accountId === '') {
+			// all accounts of the user could be a lot of servers
+			throw new UnsupportedFilter(self::entityType()->getName(), 'body without inMailbox or emailAccountId');
+		}
+		self::checkBodyText($text);
+		$account = EmailAccount::findById($accountId);
+		if (!$account || !$account->hasPermissionLevel(Acl::LEVEL_READ)) {
+			return [0];
+		}
+		$mailboxes = go()->getDbConnection()->select('id, name, imapName')->from('email_mailbox')
+			->where('emailAccountId', '=', $account->id)
+			->andWhere('noSelect', '=', false)
+			->orderBy(['sortOrder' => 'ASC', 'name' => 'ASC'])
+			->all();
+		if (empty($mailboxes)) {
 			return [0];
 		}
 
+		$connection = $account->connectImap();
+		$deadline = microtime(true) + self::BODY_SEARCH_TIME_LIMIT;
+		$ids = [];
+		try {
+			foreach ($mailboxes as $mailbox) {
+				$left = $deadline - microtime(true);
+				if ($left <= 0) {
+					throw new TimeLimitException('No time left');
+				}
+				$connection->setResponseTimeLimit($left);
+				$uids = ImapMailbox::forName($connection, $mailbox['imapName'])->search('BODY "' . Utils::escape($text) . '"');
+				if ($uids) {
+					$ids = array_merge($ids, self::emailIdsOf((int) $mailbox['id'], $uids));
+				}
+			}
+		} catch (TimeLimitException $e) {
+			throw new \Exception('The search in the bodies of the mailboxes of account "' . $account->title()
+				. '" took longer than ' . self::BODY_SEARCH_TIME_LIMIT . ' seconds');
+		} finally {
+			self::disconnect($connection);
+		}
+		return $ids ?: [0];
+	}
+
+	/**
+	 * @throws InvalidArguments for a text that isn't one line, which would end the IMAP command and start another
+	 */
+	private static function checkBodyText(mixed $text): void
+	{
+		if (!is_string($text) || $text === '' || strlen($text) > 200 || preg_match('/[\x00-\x1F\x7F]/', $text)) {
+			throw new InvalidArguments('The body filter must be one line of text of at most 200 bytes');
+		}
+	}
+
+	private static function disconnect(\go\core\imap\Connection $connection): void
+	{
+		try {
+			$connection->disconnect();
+		} catch (\Throwable $e) {
+			// the connection may be gone already, like after the time limit
+		}
+	}
+
+	/**
+	 * The IDs of the messages in a mailbox with these UIDs. UIDs that aren't in the index yet are left out.
+	 *
+	 * @param string[] $uids
+	 * @return int[]
+	 */
+	private static function emailIdsOf(int $mailboxId, array $uids): array
+	{
 		$ids = [];
 		foreach (array_chunk(array_map('intval', $uids), 1000) as $chunk) {
 			$ids = array_merge($ids, go()->getDbConnection()->selectSingleValue('emailId')->from('email_map')
-				->where('mailboxId', '=', $mailbox->id)
+				->where('mailboxId', '=', $mailboxId)
 				->andWhere('uid', 'IN', $chunk)
 				->all());
 		}
-		return $ids ?: [0];
+		return $ids;
 	}
 
 	private static function withKeyword(string $keyword): Query
