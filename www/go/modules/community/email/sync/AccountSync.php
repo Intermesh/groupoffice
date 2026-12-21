@@ -218,14 +218,22 @@ final class AccountSync
 	 */
 	public static function requestSync(EmailAccount $account, int $minSeconds = 30, float $timeLimit = 25): void
 	{
+		if (self::isWanted($account, $minSeconds)) {
+			PostResponseProcessor::get()->addTask(fn() => (new self($account))->run($timeLimit));
+		}
+	}
+
+	/**
+	 * Whether a sync of the account on request should run: it's due ({@see isDue()}) and didn't sync in the last
+	 * $minSeconds
+	 */
+	public static function isWanted(EmailAccount $account, int $minSeconds): bool
+	{
 		$state = self::findState((int) $account->id);
 		if (!self::isDue($state, $account)) {
-			return;
+			return false;
 		}
-		if (isset($state['lastSyncAt']) && strtotime($state['lastSyncAt'] . ' UTC') > time() - $minSeconds) {
-			return;
-		}
-		PostResponseProcessor::get()->addTask(fn() => (new self($account))->run($timeLimit));
+		return !isset($state['lastSyncAt']) || strtotime($state['lastSyncAt'] . ' UTC') <= time() - $minSeconds;
 	}
 
 	/**
