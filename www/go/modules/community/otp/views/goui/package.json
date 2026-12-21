@@ -3,10 +3,10 @@
   "name": "otp",
   "devDependencies": {
     "@types/qrcode": "^1.5.6",
-    "concurrently": "latest",
+    "concurrently": "^10.1.0",
     "esbuild": "^0.28.2",
-    "sass": "latest",
-    "typescript": "5.9.*"
+    "sass": "^2.2.0",
+    "typescript": "^7.1.2"
   },
   "scripts": {
     "start otp": "concurrently --kill-others \"npm run start:ts\" ",

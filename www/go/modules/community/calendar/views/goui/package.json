@@ -7,25 +7,22 @@
       "default": "./dist/Index.js"
     }
   },
-
   "devDependencies": {
-    "concurrently": "latest",
-    "esbuild": "latest",
-    "sass": "latest",
-    "typescript": "5.9.*"
+    "concurrently": "^10.1.0",
+    "esbuild": "^0.28.2",
+    "sass": "^2.2.0",
+    "typescript": "^7.1.2"
   },
   "scripts": {
     "start": "concurrently --kill-others \"npm run start:ts\" \"npm run start:sass\"",
     "start:ts": "node ../../../../../../views/goui/esbuild-module.mjs watch",
     "start:sass": "npx sass --load-path=$(npm root) --watch style:dist",
     "start:dts": "npx tsc --declaration --emitDeclarationOnly --watch",
-
     "build": "npm run build:sass && npm run build:ts",
     "build:clean": "rm -rf ./dist/*",
     "build:ts": "node ../../../../../../views/goui/esbuild-module.mjs",
     "build:sass": "npx sass --update --load-path=$(npm root) --style=compressed style:dist",
     "build:dts": "npx tsc -b --declaration --emitDeclarationOnly",
-
     "test": "npx tsc --noEmit",
     "prepare": "npm run build"
   }

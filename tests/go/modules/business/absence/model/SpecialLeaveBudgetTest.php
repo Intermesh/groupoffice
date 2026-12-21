@@ -7,6 +7,7 @@ use go\core\model\User;
 use go\modules\business\business\model\Activity;
 use go\modules\business\ModuleRightsTrait;
 use go\modules\business\ModuleTablesTrait;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 require_once __DIR__ . '/../../fixtures/ModuleTablesTrait.php';
@@ -234,6 +235,66 @@ class SpecialLeaveBudgetTest extends TestCase
 			$this->assertTrue($budget->save(), $budget->getValidationErrorsAsString());
 		} finally {
 			go()->getDbConnection()->update('business_absence_special_leave_budget', ['status' => 1], ['id' => self::$budgetId])->execute();
+		}
+	}
+
+	/**
+	 * Call a protected permission check of the SpecialLeaveBudget controller
+	 */
+	private function controllerAllows(string $method, SpecialLeaveBudget $budget): bool
+	{
+		$controller = (new \ReflectionClass(\go\modules\business\absence\controller\SpecialLeaveBudget::class))->newInstanceWithoutConstructor();
+		return (new \ReflectionMethod($controller, $method))->invoke($controller, $budget);
+	}
+
+	/**
+	 * @return array [stored status, may the employee change and delete it]
+	 */
+	public static function budgetStatuses(): array
+	{
+		return [
+			'open' => [0, true],
+			'approved' => [1, false],
+			'declined' => [2, false],
+		];
+	}
+
+	/**
+	 * Once a manager approved or declined a budget, the employee may no longer raise the units, change the dates or
+	 * delete it. Reopening it in the same update doesn't unlock it.
+	 */
+	#[DataProvider('budgetStatuses')]
+	public function testEmployeeMayOnlyChangeOpenBudget(int $status, bool $allowed): void
+	{
+		$db = go()->getDbConnection();
+		$db->update('business_absence_special_leave_budget', ['status' => $status], ['id' => self::$budgetId])->execute();
+		try {
+			go()->setAuthState(new TemporaryState(self::$employee->id));
+			$budget = SpecialLeaveBudget::findById(self::$budgetId);
+			$this->assertSame(!$allowed, $budget->isLockedForCurrentUser());
+			$this->assertSame($allowed, $this->controllerAllows('canDestroy', $budget));
+
+			$budget->setValues(['units' => 4800, 'endDate' => new \DateTime('2026-12-31'), 'status' => 0]);
+			$this->assertSame($allowed, $this->controllerAllows('canUpdate', $budget));
+		} finally {
+			$db->update('business_absence_special_leave_budget', ['status' => 1], ['id' => self::$budgetId])->execute();
+		}
+	}
+
+	public function testLeaveManagerMayChangeApprovedBudget(): void
+	{
+		go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
+		self::grantModuleRights('business', 'absence', self::$otherEmployee, ['mayManageLeave']);
+		try {
+			go()->setAuthState(new TemporaryState(self::$otherEmployee->id));
+			$budget = SpecialLeaveBudget::findById(self::$budgetId);
+			$budget->units = 960;
+
+			$this->assertFalse($budget->isLockedForCurrentUser());
+			$this->assertTrue($this->controllerAllows('canUpdate', $budget));
+		} finally {
+			go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
+			self::revokeModuleRights('business', 'absence', self::$otherEmployee);
 		}
 	}
 
