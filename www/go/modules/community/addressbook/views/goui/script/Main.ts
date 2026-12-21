@@ -430,11 +430,10 @@ export class Main extends MainThreeColumnPanel {
 					}
 				}),
 				this.addButton = btn({
-					text: t("Add"),
+					title: t("Add"),
+					icon: "add",
 					cls: "primary filled",
-					menu: menu({
-							isDropdown: true
-						},
+					menu: menu({},
 						btn({
 							icon: "person",
 							text: t("Contact"),
