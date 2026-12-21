@@ -48,7 +48,7 @@ export class EmailListMenu {
 		});
 
 		grid.swipeActionsConfig = {
-			start: (record: Email) => this.rights()?.maySetSeen ? [{
+			start: (record: Email) => this.rights([record])?.maySetSeen ? [{
 				icon: record.keywords["$seen"] ? "mark_email_unread" : "mark_email_read",
 				cls: "primary",
 				text: record.keywords["$seen"] ? t("Mark as unread") : t("Mark as read"),
@@ -58,7 +58,7 @@ export class EmailListMenu {
 				}
 			}] : [],
 			end: (record: Email) => [
-				...(this.rights()?.mayRemoveItems ? [{
+				...(this.rights([record])?.mayRemoveItems ? [{
 					icon: "delete" as const,
 					cls: "danger",
 					text: t("Delete"),
@@ -72,8 +72,31 @@ export class EmailListMenu {
 		};
 	}
 
-	private rights() {
-		return this.context.mailbox()?.myRights;
+	/**
+	 * The rights on the rows: those of the mailbox of the list, or of all mailboxes that the rows are in when the list
+	 * shows a search in all mailboxes
+	 *
+	 * @param rows The rows, by default those of the menu
+	 */
+	private rights(rows: Email[] = this.rows): Mailbox["myRights"] | undefined {
+		const listed = this.context.mailbox();
+		if (listed) {
+			return listed.myRights;
+		}
+		if (!rows.length) {
+			return undefined;
+		}
+		const mailboxes = this.context.mailboxes(rows[0].emailAccountId);
+		const all = rows.flatMap(r => Object.keys(r.mailboxIds).map(id => mailboxes.find(m => m.id == id)));
+		if (!all.length || all.some(m => !m)) {
+			// a mailbox that the tree doesn't know
+			return undefined;
+		}
+		const rights = {...all[0]!.myRights};
+		for (const key of Object.keys(rights) as (keyof Mailbox["myRights"])[]) {
+			rights[key] = all.every(m => m!.myRights[key]);
+		}
+		return rights;
 	}
 
 	private selectedRows(): Email[] {
@@ -94,7 +117,7 @@ export class EmailListMenu {
 		this.rows = selected.some(r => r.id == row.id) ? selected : [row];
 
 		const rows = this.rows;
-		const rights = this.rights();
+		const rights = this.rights(rows);
 		const all = (keyword: string) => rows.every(r => r.keywords[keyword]);
 		const seen = all("$seen"), flagged = all("$flagged");
 		const account = this.context.account(row.emailAccountId);

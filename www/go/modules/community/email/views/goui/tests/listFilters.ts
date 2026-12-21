@@ -1,0 +1,48 @@
+import {expect} from "chai";
+import {listFilters, ListState} from "../script/listFilters.js";
+
+describe("listFilters", () => {
+	const state = (changes: Partial<ListState> = {}): ListState =>
+		({mailboxId: "7", accountId: "1", allMailboxes: false, unread: false, flagged: false, ...changes});
+
+	it("Lists the opened mailbox", () => {
+		expect(listFilters(state())).to.deep.equal(
+			{mailbox: {inMailbox: "7"}, search: undefined, label: undefined, unread: undefined, flagged: undefined});
+	});
+
+	it("Searches the index or the bodies of the opened mailbox", () => {
+		expect(listFilters(state({search: {text: "invoice"}})).search).to.deep.equal({operator: "OR", conditions: [
+			{text: "invoice"},
+			{inMailbox: "7", body: "invoice"}
+		]});
+	});
+
+	it("Searches all mailboxes of the account", () => {
+		const filters = listFilters(state({search: {text: "invoice"}, allMailboxes: true}));
+		expect(filters.mailbox).to.deep.equal({emailAccountId: "1"});
+		expect(filters.search.conditions[1]).to.deep.equal({emailAccountId: "1", body: "invoice"});
+	});
+
+	it("Lists the opened mailbox again without a search, also with all mailboxes on", () => {
+		expect(listFilters(state({allMailboxes: true})).mailbox).to.deep.equal({inMailbox: "7"});
+	});
+
+	it("Searches only the index without bodies, like after a body search failed", () => {
+		expect(listFilters(state({search: {text: "invoice"}}), false).search).to.deep.equal({text: "invoice"});
+	});
+
+	it("Searches the messages from a sender in the index", () => {
+		expect(listFilters(state({search: {from: "anne@example.com"}, allMailboxes: true}))).to.deep.include({
+			mailbox: {emailAccountId: "1"},
+			search: {from: "anne@example.com"}
+		});
+	});
+
+	it("Filters unread, flagged and a label together", () => {
+		expect(listFilters(state({unread: true, flagged: true, label: "$label1"}))).to.deep.include({
+			label: {hasKeyword: "$label1"},
+			unread: {notKeyword: "$seen"},
+			flagged: {hasKeyword: "$flagged"}
+		});
+	});
+});

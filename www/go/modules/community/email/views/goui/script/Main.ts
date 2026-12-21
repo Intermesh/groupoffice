@@ -3,6 +3,7 @@ import {AclLevel, client, emptystate, MainThreeColumnPanel, modules, TableTitle,
 import {EmailGrid, ListView} from "./EmailGrid.js";
 import {EmailListMenu} from "./EmailListMenu.js";
 import {labelColor} from "./emailActions.js";
+import {listFilters, ListState} from "./listFilters.js";
 import {EmailDetail} from "./EmailDetail.js";
 import {Email, EmailAccount, emailAccountDS, emailDS, Mailbox, mailboxDS} from "./Index.js";
 import {showFilters} from "./FilterWindow.js";
@@ -52,7 +53,11 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 	/** The name of the mailbox above the number of messages */
 	private tableTitle!: TableTitle;
 	private searchButton!: SearchButton;
-	private labelButton!: Button;
+	private filterButton!: Button;
+	/** What the list shows */
+	private listState: ListState = {allMailboxes: false, unread: false, flagged: false};
+	/** Counts the loads of the list, see {@link loadList} */
+	private listRun = 0;
 	private reloadTimeout?: any;
 	private favoriteButton!: Button;
 	private renameFavoriteButton!: Button;
@@ -445,63 +450,108 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 	}
 
 	private listMailbox(mailboxId: EntityID) {
-		const mailbox = this.mailboxes[mailboxId];
-		this.tableTitle.title = mailbox ? (mailbox.isFavorite && mailbox.favoriteName) || mailbox.name : "";
-		if (this.emailGrid.store.getFilter("mailbox")?.inMailbox == mailboxId) {
+		if (this.listState.mailboxId == mailboxId) {
+			// the name may have changed
+			this.updateTitle();
 			return;
 		}
+		const mailbox = this.mailboxes[mailboxId];
 		const labels = mailbox ? this.accounts[mailbox.emailAccountId]?.labels ?? [] : [];
 		this.emailGrid.labels = labels;
-		this.labelButton.hidden = !labels.length;
 		// a label of another account
-		const label = this.emailGrid.store.getFilter("label")?.hasKeyword;
-		if (label && !labels.some(l => l.keyword == label)) {
-			this.filterLabel(undefined);
+		if (this.listState.label && !labels.some(l => l.keyword == this.listState.label)) {
+			this.listState.label = undefined;
 		}
-		this.emailGrid.store.setFilter("mailbox", {inMailbox: mailboxId});
-		void this.emailGrid.store.load();
+		this.listState.mailboxId = mailboxId;
+		this.listState.accountId = mailbox?.emailAccountId;
+		void this.loadList();
 	}
 
 	/**
-	 * The mailbox of the list
+	 * Load the list with the filters of {@link listState}
+	 *
+	 * A search in the bodies can fail, like when it takes the mail server too long. The list shows the error, and then
+	 * what the search finds in the subjects and addresses.
+	 */
+	private async loadList() {
+		const run = ++this.listRun;
+		this.setListFilters(listFilters(this.listState));
+		this.updateTitle();
+		this.updateFilterButton();
+		try {
+			await this.emailGrid.store.load();
+		} catch (e) {
+			const search = this.listState.search;
+			if (run == this.listRun && search && "text" in search) {
+				this.setListFilters(listFilters(this.listState, false));
+				void this.emailGrid.store.load();
+			}
+		}
+	}
+
+	private setListFilters(filters: Record<string, any>) {
+		for (const [key, filter] of Object.entries(filters)) {
+			this.emailGrid.store.setFilter(key, filter);
+		}
+	}
+
+	private updateTitle() {
+		const mailbox = this.mailboxes[this.listState.mailboxId ?? ""];
+		this.tableTitle.title = this.listState.search && this.listState.allMailboxes
+			? t("All folders")
+			: mailbox ? (mailbox.isFavorite && mailbox.favoriteName) || mailbox.name : "";
+	}
+
+	/**
+	 * The mailbox of the list, or undefined while it shows the search in all mailboxes of the account
 	 */
 	private listedMailbox(): Mailbox | undefined {
 		return this.mailboxes[this.emailGrid.store.getFilter("mailbox")?.inMailbox ?? ""];
 	}
 
-	/**
-	 * Show only the messages with a label, or all with undefined
-	 */
-	private filterLabel(keyword: string | undefined) {
-		this.emailGrid.store.setFilter("label", keyword ? {hasKeyword: keyword} : undefined);
-		this.labelButton.el.classList.toggle("accent", !!keyword);
-		this.labelButton.el.classList.toggle("filled", !!keyword);
+	private updateFilterButton() {
+		const active = this.listState.unread || this.listState.flagged || !!this.listState.label;
+		this.filterButton.el.classList.toggle("accent", active);
+		this.filterButton.el.classList.toggle("filled", active);
 	}
 
 	/**
-	 * The menu of the label filter, with the labels of the account of the list
+	 * The filter menu: unread, flagged and the labels of the account of the list
 	 */
-	private updateLabelMenu(labelMenu: Menu) {
-		const current = this.emailGrid.store.getFilter("label")?.hasKeyword;
-		const choose = (keyword: string | undefined) => {
-			this.filterLabel(keyword);
-			void this.emailGrid.store.load();
+	private updateFilterMenu(filterMenu: Menu) {
+		const state = this.listState;
+		const change = (changes: Partial<ListState>) => {
+			Object.assign(state, changes);
+			void this.loadList();
 		};
-		labelMenu.items.clear();
-		labelMenu.items.add(btn({icon: current ? "label_off" : "check", text: t("All messages"), handler: () => choose(undefined)}));
+		filterMenu.items.clear();
+		filterMenu.items.add(
+			btn({icon: state.unread ? "check" : "mark_email_unread", text: t("Unread"), handler: () => change({unread: !state.unread})}),
+			btn({icon: state.flagged ? "check" : "flag", text: t("Flagged"), handler: () => change({flagged: !state.flagged})})
+		);
+		if (this.emailGrid.labels.length) {
+			filterMenu.items.add(comp({tagName: "hr"}));
+		}
 		for (const label of this.emailGrid.labels) {
 			const button = btn({
-				icon: label.keyword == current ? "check" : "label",
+				icon: label.keyword == state.label ? "check" : "label",
 				cls: "email-label",
 				text: label.name,
-				handler: () => choose(label.keyword)
+				// one label at a time, like the old module
+				handler: () => change({label: label.keyword == state.label ? undefined : label.keyword})
 			});
 			const color = labelColor(label.color);
 			if (color) {
 				// the colour comes from the data, it can't be a class
 				button.el.style.setProperty("--email-label-color", color);
 			}
-			labelMenu.items.add(button);
+			filterMenu.items.add(button);
+		}
+		if (state.unread || state.flagged || state.label) {
+			filterMenu.items.add(
+				comp({tagName: "hr"}),
+				btn({icon: "filter_list_off", text: t("All messages"), handler: () => change({unread: false, flagged: false, label: undefined})})
+			);
 		}
 	}
 
@@ -512,8 +562,8 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 		this.searchButton.searchField.value = email;
 		this.searchButton.text = email;
 		this.searchButton.el.classList.add("accent", "filled");
-		this.emailGrid.store.setFilter("search", {from: email});
-		void this.emailGrid.store.load();
+		this.listState.search = {from: email};
+		void this.loadList();
 	}
 
 	/**
@@ -762,21 +812,20 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 					store: this.emailGrid.store
 				}),
 				"->",
-				this.labelButton = btn({
-					icon: "label",
-					title: t("Labels"),
-					hidden: true,
+				this.filterButton = btn({
+					icon: "filter_list",
+					title: t("Filter"),
 					menu: menu({
 						listeners: {
-							beforeshow: ({target}) => this.updateLabelMenu(target)
+							beforeshow: ({target}) => this.updateFilterMenu(target)
 						}
 					})
 				}),
 				this.searchButton = searchbtn({
 					listeners: {
 						input: ({text}) => {
-							this.emailGrid.store.setFilter("search", text ? {text} : undefined);
-							void this.emailGrid.store.load();
+							this.listState.search = text ? {text} : undefined;
+							void this.loadList();
 						}
 					}
 				}),
@@ -784,6 +833,19 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 					icon: "more_vert",
 					title: t("More options"),
 					menu: menu({},
+						checkbox({
+							type: "switch",
+							label: t("Search all folders"),
+							value: this.listState.allMailboxes,
+							listeners: {
+								change: ({newValue}) => {
+									this.listState.allMailboxes = !!newValue;
+									if (this.listState.search) {
+										void this.loadList();
+									}
+								}
+							}
+						}),
 						checkbox({
 							type: "switch",
 							label: t("Compact list"),

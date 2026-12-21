@@ -30,6 +30,8 @@ describe("EmailListMenu", () => {
 	} as Email);
 
 	let inbox: Mailbox, trash: Mailbox, archive: Mailbox;
+	/** The mailbox of the list, undefined for a search in all mailboxes */
+	let listed: Mailbox | undefined;
 	let emails: Email[];
 
 	beforeEach(() => {
@@ -38,6 +40,7 @@ describe("EmailListMenu", () => {
 		archive = mailbox("12", null, "Archive");
 		rights = allRights();
 		inbox.myRights = rights;
+		listed = inbox;
 		emails = [message("1", {"$seen": true}), message("2", {}), message("3", {"$seen": true, "$label1": true})];
 		updates = [];
 		destroyed = [];
@@ -56,7 +59,7 @@ describe("EmailListMenu", () => {
 
 		const account = {id: "1", labels: [{keyword: "$label1", name: "Important", color: "FF5959"}, {keyword: "$label2", name: "Later", color: "bad;color"}]} as unknown as EmailAccount;
 		const context: EmailListContext = {
-			mailbox: () => inbox,
+			mailbox: () => listed,
 			mailboxes: () => [inbox, trash, archive],
 			account: () => account,
 			collapseThreads: () => collapse,
@@ -85,6 +88,24 @@ describe("EmailListMenu", () => {
 	const click = async (button: Button) => {
 		await (button.handler as any)(button, new MouseEvent("click"));
 	};
+
+	it("Has the rights of the mailboxes of the rows in a search of all mailboxes", () => {
+		listed = undefined;
+		emails[1].mailboxIds = {"12": true};
+		grid.store.loadData(emails.map(e => ({...e})), false);
+		archive.myRights = {...allRights(), maySetSeen: false};
+
+		open(0);
+		expect(item("Mark as unread").disabled).to.equal(false, "in the inbox");
+		open(1);
+		expect(item("Mark as read").disabled).to.equal(true, "in the archive");
+		expect(item("Delete").disabled).to.equal(false);
+
+		grid.rowSelection!.add(grid.store.get(0)!);
+		grid.rowSelection!.add(grid.store.get(1)!);
+		open(0);
+		expect(item("Mark as read").disabled).to.equal(true, "not in all of them");
+	});
 
 	it("Acts on the row of the menu when it isn't selected", async () => {
 		grid.rowSelection!.add(grid.store.get(0)!);
