@@ -2,7 +2,7 @@ import {btn, Button, checkbox, comp, Component, EntityID, Menu, menu, menucolumn
 import {AclLevel, client, emptystate, MainThreeColumnPanel, modules, TableTitle, tabletitle, userDS} from "@intermesh/groupoffice-core";
 import {EmailGrid, ListView} from "./EmailGrid.js";
 import {EmailListMenu} from "./EmailListMenu.js";
-import {labelColor} from "./emailActions.js";
+import {labelItem} from "./emailActions.js";
 import {listFilters, ListState} from "./listFilters.js";
 import {EmailDetail} from "./EmailDetail.js";
 import {Email, EmailAccount, emailAccountDS, emailDS, Mailbox, mailboxDS} from "./Index.js";
@@ -533,19 +533,9 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 			filterMenu.items.add(comp({tagName: "hr"}));
 		}
 		for (const label of this.emailGrid.labels) {
-			const button = btn({
-				icon: label.keyword == state.label ? "check" : "label",
-				cls: "email-label",
-				text: label.name,
-				// one label at a time, like the old module
-				handler: () => change({label: label.keyword == state.label ? undefined : label.keyword})
-			});
-			const color = labelColor(label.color);
-			if (color) {
-				// the colour comes from the data, it can't be a class
-				button.el.style.setProperty("--email-label-color", color);
-			}
-			filterMenu.items.add(button);
+			// one label at a time, like the old module
+			filterMenu.items.add(labelItem(label, label.keyword == state.label,
+				() => change({label: label.keyword == state.label ? undefined : label.keyword})));
 		}
 		if (state.unread || state.flagged || state.label) {
 			filterMenu.items.add(

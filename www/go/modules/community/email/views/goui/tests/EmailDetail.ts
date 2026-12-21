@@ -1,8 +1,8 @@
 import {expect} from "chai";
-import {root} from "@intermesh/goui";
+import {Button, Menu, root} from "@intermesh/goui";
 import {activeItem, client, modules} from "@intermesh/groupoffice-core";
 import {EmailDetail} from "../script/EmailDetail.js";
-import {emailDS, mailboxDS, threadDS} from "../script/Index.js";
+import {emailAccountDS, emailDS, mailboxDS, threadDS} from "../script/Index.js";
 
 describe("EmailDetail", () => {
 	const rights = {mayReadItems: true, mayAddItems: true, mayRemoveItems: true, maySetSeen: true, maySetKeywords: true, mayCreateChild: true, mayRename: true, mayDelete: true, maySubmit: true};
@@ -37,8 +37,9 @@ describe("EmailDetail", () => {
 			emailSingle: emailDS.single, emailGet: emailDS.get, emailUpdate: emailDS.update, threadSingle: threadDS.single,
 			mailboxQuery: mailboxDS.query, mailboxGet: mailboxDS.get, jmap: client.jmap, getExtensions: modules.getExtensions,
 			set: activeItem.set, raf: (globalThis as any).requestAnimationFrame, scroll: (Element.prototype as any).scrollIntoView,
-			parser: (globalThis as any).DOMParser
+			parser: (globalThis as any).DOMParser, accountSingle: emailAccountDS.single
 		});
+		(emailAccountDS as any).single = async () => ({id: "1", labels: [{keyword: "$label1", name: "Important", color: "FF5959"}]});
 		(emailDS as any).single = async (id: string) => emails[id];
 		(emailDS as any).get = async (ids: string[]) => ({list: ids.map(id => emails[id])});
 		(emailDS as any).update = async (id: string, patch: any) => {
@@ -73,6 +74,7 @@ describe("EmailDetail", () => {
 		(globalThis as any).requestAnimationFrame = saved.raf;
 		(Element.prototype as any).scrollIntoView = saved.scroll;
 		(globalThis as any).DOMParser = saved.parser;
+		(emailAccountDS as any).single = saved.accountSingle;
 	});
 
 	const cards = () => Array.from(detail.el.querySelectorAll<HTMLElement>(".email-message"));
@@ -95,6 +97,27 @@ describe("EmailDetail", () => {
 		expect(cards()[0].classList.contains("active")).to.equal(true);
 		expect(cards()[1].classList.contains("active")).to.equal(false);
 		expect(bodies).to.deep.equal(["11", "10"]);
+	});
+
+	it("Flags and labels the message from one menu", async () => {
+		await detail.load("11");
+		const button = (detail as any).labelButton as Button;
+		expect(button.disabled).to.equal(false);
+		expect(button.icon).to.equal("label");
+
+		const labelMenu = button.menu as Menu;
+		(detail as any).updateLabelMenu(labelMenu);
+		const items = labelMenu.items.getArray().filter(i => i instanceof Button) as Button[];
+		expect(items.map(i => i.text)).to.deep.equal(["Flag", "Important"]);
+
+		await (items[0].handler as any)(items[0], new MouseEvent("click"));
+		await (items[1].handler as any)(items[1], new MouseEvent("click"));
+		expect(updates).to.deep.equal([["11", {"keywords/$flagged": true}], ["11", {"keywords/$label1": true}]]);
+		expect(button.icon).to.equal("flag", "a flagged message shows the flag");
+
+		(detail as any).updateLabelMenu(labelMenu);
+		const again = labelMenu.items.getArray().filter(i => i instanceof Button) as Button[];
+		expect(again.map(i => [i.text, i.icon])).to.deep.equal([["Remove flag", "flag"], ["Important", "check"]]);
 	});
 
 	it("Marks an unread message as read when it's expanded", async () => {

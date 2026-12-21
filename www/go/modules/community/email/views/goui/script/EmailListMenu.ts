@@ -1,6 +1,6 @@
 import {btn, Button, comp, EntityID, menu, Menu, t, Window} from "@intermesh/goui";
 import {Email, EmailAccount, EmailLabel, Mailbox} from "./Index.js";
-import {deleteEmails, emailsOfRows, labelColor, mailboxPath, moveTo, setKeyword} from "./emailActions.js";
+import {deleteEmails, emailsOfRows, labelItem, mailboxPath, moveTo, setKeyword} from "./emailActions.js";
 import {EmailGrid} from "./EmailGrid.js";
 
 /**
@@ -181,18 +181,7 @@ export class EmailListMenu {
 	}
 
 	private labelButton(label: EmailLabel, on: boolean): Button {
-		const button = btn({
-			icon: on ? "check" : "label",
-			cls: "email-label",
-			text: label.name,
-			handler: () => this.keyword(label.keyword, !on)
-		});
-		const color = labelColor(label.color);
-		if (color) {
-			// the colour comes from the data, it can't be a class
-			button.el.style.setProperty("--email-label-color", color);
-		}
-		return button;
+		return labelItem(label, on, () => this.keyword(label.keyword, !on));
 	}
 
 	/**

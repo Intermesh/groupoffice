@@ -1,5 +1,5 @@
-import {EntityID} from "@intermesh/goui";
-import {Email, emailDS, Mailbox, threadDS} from "./Index.js";
+import {btn, Button, EntityID} from "@intermesh/goui";
+import {Email, EmailLabel, emailDS, Mailbox, threadDS} from "./Index.js";
 
 /**
  * The messages that an action on rows of the list applies to
@@ -87,4 +87,22 @@ export function mailboxPath(mailbox: Mailbox, mailboxes: Mailbox[]): string {
  */
 export function labelColor(color: string | null | undefined): string | undefined {
 	return color && /^[0-9a-f]{6}$/i.test(color) ? "#" + color : undefined;
+}
+
+/**
+ * An item of a menu for a label, in the colour of the label, with a check when it's on
+ */
+export function labelItem(label: EmailLabel, on: boolean, handler: () => void): Button {
+	const button = btn({
+		icon: on ? "check" : "label",
+		cls: "email-label",
+		text: label.name,
+		handler
+	});
+	const color = labelColor(label.color);
+	if (color) {
+		// the colour comes from the data, it can't be a class
+		button.el.style.setProperty("--email-label-color", color);
+	}
+	return button;
 }

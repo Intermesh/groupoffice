@@ -1,7 +1,7 @@
 import {btn, Button, comp, Component, dl, E, EntityID, Format, h3, menu, Menu, t, tbar, Toolbar} from "@intermesh/goui";
-import {Email, EmailAddress, emailDS, formatAddress, formatNames, Mailbox, mailboxDS, threadDS} from "./Index.js";
+import {Email, EmailAddress, emailAccountDS, emailDS, EmailLabel, formatAddress, formatNames, Mailbox, mailboxDS, threadDS} from "./Index.js";
 import {MessageBody} from "./MessageBody.js";
-import {mailboxPath} from "./emailActions.js";
+import {labelItem, mailboxPath} from "./emailActions.js";
 import {composeForward, composeReply, editDraft} from "./composeActions.js";
 import {activeItem, client, modules} from "@intermesh/groupoffice-core";
 import {EmailContent, loadContent} from "./content.js";
@@ -54,7 +54,8 @@ export class EmailDetail extends Component {
 	public readonly toolbar: Toolbar;
 	private readonly content: Component;
 	private readonly seenButton: Button;
-	private readonly flagButton: Button;
+	/** Flag and the labels of the account */
+	private readonly labelButton: Button;
 	private readonly moveMenu: Menu;
 	private readonly moveButton: Button;
 	private readonly deleteButton: Button;
@@ -81,6 +82,7 @@ export class EmailDetail extends Component {
 	private loadingId?: EntityID;
 	/** The mailboxes of the account of the message, for moving it */
 	private accountMailboxes: Mailbox[] = [];
+	private labels: EmailLabel[] = [];
 
 	constructor() {
 		super();
@@ -95,7 +97,12 @@ export class EmailDetail extends Component {
 				this.replyAllButton = btn({icon: "reply_all", title: t("Reply all"), disabled: true, handler: () => this.email && void composeReply(this.email, true)}),
 				this.forwardButton = btn({icon: "forward", title: t("Forward"), disabled: true, handler: () => this.email && void composeForward(this.email)}),
 				this.seenButton = btn({icon: "mark_email_unread", disabled: true, handler: () => this.toggleKeyword("$seen")}),
-				this.flagButton = btn({icon: "flag", disabled: true, handler: () => this.toggleKeyword("$flagged")}),
+				this.labelButton = btn({
+					icon: "label",
+					title: t("Flag and labels"),
+					disabled: true,
+					menu: menu({listeners: {beforeshow: ({target}) => this.updateLabelMenu(target)}})
+				}),
 				this.moveButton = btn({icon: "drive_file_move", title: t("Move to"), disabled: true, menu: this.moveMenu = menu()}),
 				this.deleteButton = btn({icon: "delete", title: t("Delete"), disabled: true, handler: () => this.delete()}),
 				this.moreButton = btn({icon: "more_vert", title: t("More"), hidden: true, menu: this.moreMenu = menu()})
@@ -110,9 +117,11 @@ export class EmailDetail extends Component {
 	public async load(id: EntityID) {
 		this.loadingId = id;
 		const email = await emailDS.single(id);
-		const [thread, accountMailboxIds] = await Promise.all([
+		const [thread, accountMailboxIds, account] = await Promise.all([
 			threadDS.single(email.threadId),
-			mailboxDS.query({filter: {emailAccountId: email.emailAccountId}} as any)
+			mailboxDS.query({filter: {emailAccountId: email.emailAccountId}} as any),
+			// the labels; a user who may read the messages may read the account
+			emailAccountDS.single(email.emailAccountId).catch(() => undefined)
 		]);
 		const accountMailboxes = (await mailboxDS.get(accountMailboxIds.ids)).list;
 		const emails = this.showThread && thread.emailIds.length > 1 ? (await emailDS.get(thread.emailIds)).list : [email];
@@ -120,6 +129,7 @@ export class EmailDetail extends Component {
 			return;
 		}
 		this.accountMailboxes = accountMailboxes;
+		this.labels = account?.labels ?? [];
 
 		const hidden = new Set(accountMailboxes.filter(m => HIDDEN_ROLES.includes(m.role ?? "")).map(m => String(m.id)));
 		const isHidden = (e: Email) => Object.keys(e.mailboxIds).every(id => hidden.has(id));
@@ -193,7 +203,7 @@ export class EmailDetail extends Component {
 	private updateActions(mailboxes: Mailbox[]) {
 		const rights = mailboxes[0]?.myRights;
 		this.seenButton.disabled = !rights?.maySetSeen;
-		this.flagButton.disabled = !rights?.maySetKeywords;
+		this.labelButton.disabled = !rights?.maySetKeywords;
 		this.deleteButton.disabled = !rights?.mayRemoveItems;
 		this.moveButton.disabled = !rights?.mayRemoveItems;
 		for (const button of [this.replyButton, this.replyAllButton, this.forwardButton]) {
@@ -250,8 +260,9 @@ export class EmailDetail extends Component {
 		const keywords = this.email?.keywords ?? {};
 		this.seenButton.icon = keywords["$seen"] ? "mark_email_unread" : "mark_email_read";
 		this.seenButton.title = keywords["$seen"] ? t("Mark as unread") : t("Mark as read");
-		this.flagButton.title = keywords["$flagged"] ? t("Remove flag") : t("Flag");
-		this.flagButton.el.classList.toggle("email-flagged", !!keywords["$flagged"]);
+		// a flagged message shows the flag, like the list
+		this.labelButton.icon = keywords["$flagged"] ? "flag" : "label";
+		this.labelButton.el.classList.toggle("email-flagged", !!keywords["$flagged"]);
 	}
 
 	private setKeyword(keyword: string, value: boolean) {
@@ -267,6 +278,26 @@ export class EmailDetail extends Component {
 		this.email.keywords = keywords;
 		this.showKeywords();
 		this.cards[this.email.id]?.showKeywords();
+	}
+
+	/**
+	 * The menu of the label button: flag and the labels of the account
+	 */
+	private updateLabelMenu(labelMenu: Menu) {
+		const keywords = this.email?.keywords ?? {};
+		labelMenu.items.clear();
+		labelMenu.items.add(btn({
+			icon: "flag",
+			cls: keywords["$flagged"] ? "email-flagged" : "",
+			text: keywords["$flagged"] ? t("Remove flag") : t("Flag"),
+			handler: () => this.toggleKeyword("$flagged")
+		}));
+		if (this.labels.length) {
+			labelMenu.items.add(comp({tagName: "hr"}));
+		}
+		for (const label of this.labels) {
+			labelMenu.items.add(labelItem(label, !!keywords[label.keyword], () => this.toggleKeyword(label.keyword)));
+		}
 	}
 
 	private async toggleKeyword(keyword: string) {
@@ -326,7 +357,7 @@ export class EmailDetail extends Component {
 		this.threadEmails = [];
 		this.cards = {};
 		this.content.items.clear();
-		for (const button of [this.seenButton, this.flagButton, this.moveButton, this.deleteButton, this.replyButton, this.replyAllButton, this.forwardButton]) {
+		for (const button of [this.seenButton, this.labelButton, this.moveButton, this.deleteButton, this.replyButton, this.replyAllButton, this.forwardButton]) {
 			button.disabled = true;
 		}
 		this.editButton.hidden = true;
