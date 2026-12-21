@@ -1,6 +1,6 @@
 import {btn, Button, checkbox, comp, Component, EntityID, Menu, menu, menucolumn, router, searchbtn, t, tbar, Tree, tree, treecolumn, TreeRecord, Window} from "@intermesh/goui";
 import {AclLevel, client, emptystate, MainThreeColumnPanel, modules, TableTitle, tabletitle, userDS} from "@intermesh/groupoffice-core";
-import {EmailGrid} from "./EmailGrid.js";
+import {EmailGrid, ListView} from "./EmailGrid.js";
 import {EmailDetail} from "./EmailDetail.js";
 import {Email, EmailAccount, emailAccountDS, emailDS, Mailbox, mailboxDS} from "./Index.js";
 import {showFilters} from "./FilterWindow.js";
@@ -76,6 +76,7 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 
 		this.setup(this.createCenter(), this.createWest(), this.createEast());
 		this.applyCollapseThreads(this.collapseThreads());
+		this.emailGrid.view = this.listView();
 
 		this.on("render", async () => {
 			await this.mailboxTree.store.load();
@@ -651,6 +652,15 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 					title: t("More options"),
 					menu: menu({},
 						checkbox({
+							type: "switch",
+							label: t("Compact list"),
+							value: this.listView() === "compact",
+							listeners: {
+								change: ({newValue}) => void this.setListView(newValue ? "compact" : "table")
+							}
+						}),
+						checkbox({
+							type: "switch",
 							label: t("Group by conversation"),
 							value: this.collapseThreads(),
 							listeners: {
@@ -690,6 +700,25 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 			column.hidden = !collapse;
 		}
 		this.east.showThread = collapse;
+	}
+
+	/**
+	 * Compact rows or a table, see the user setting listView
+	 */
+	private listView(): ListView {
+		return (client.user as any).mailSettings?.listView === "table" ? "table" : "compact";
+	}
+
+	/**
+	 * Show the list as compact rows or a table, and save it as a setting of the user
+	 */
+	private async setListView(view: ListView) {
+		this.emailGrid.view = view;
+		try {
+			await userDS.update(client.user.id, {mailSettings: {listView: view}} as any);
+		} catch (e: any) {
+			void Window.error(e.description ?? e);
+		}
 	}
 
 	/**

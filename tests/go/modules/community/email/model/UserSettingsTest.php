@@ -79,6 +79,20 @@ class UserSettingsTest extends TestCase
 		$this->assertSame(UserSettings::CLIENT_EMAIL, $settings->mailClient);
 	}
 
+	public function testListView(): void
+	{
+		$this->assertSame(UserSettings::VIEW_COMPACT, User::findById($this->users['chosen']->id)->mailSettings->listView);
+
+		$user = User::findById($this->users['chosen']->id);
+		$user->setValues(['mailSettings' => ['listView' => UserSettings::VIEW_TABLE]]);
+		$this->assertTrue($user->save(), $user->getValidationErrorsAsString());
+		$this->assertSame(UserSettings::VIEW_TABLE, User::findById($this->users['chosen']->id)->mailSettings->listView);
+
+		$user = User::findById($this->users['chosen']->id);
+		$user->setValues(['mailSettings' => ['listView' => 'cards']]);
+		$this->assertFalse($user->save());
+	}
+
 	public function testUnknownClient(): void
 	{
 		$user = User::findById($this->users['chosen']->id);

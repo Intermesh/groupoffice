@@ -237,3 +237,5 @@ $updates['202612211600'][] = "CREATE TABLE IF NOT EXISTS `email_vacation_respons
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci";
 
 $updates['202612211800'][] = "ALTER TABLE `email_user_settings` ADD COLUMN `collapseThreads` tinyint(1) NOT NULL DEFAULT 1";
+
+$updates['202612211900'][] = "ALTER TABLE `email_user_settings` ADD COLUMN `listView` enum('compact','table') CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT 'compact'";

@@ -39,6 +39,18 @@ class UserSettings extends Property
 	 */
 	public bool $collapseThreads = true;
 
+	/**
+	 * Values of {@see $listView}
+	 */
+	const VIEW_COMPACT = 'compact';
+	const VIEW_TABLE = 'table';
+
+	/**
+	 * How the list of messages looks: compact rows of a few lines grouped by day (compact), or a table with columns
+	 * (table). On a phone it's always compact.
+	 */
+	public string $listView = self::VIEW_COMPACT;
+
 	protected static function defineMapping(): Mapping
 	{
 		return parent::defineMapping()->addTable('email_user_settings', 'eus');
@@ -48,6 +60,10 @@ class UserSettings extends Property
 	{
 		if (!in_array($this->mailClient, [self::CLIENT_LEGACY, self::CLIENT_EMAIL, self::CLIENT_DESKTOP], true)) {
 			$this->setValidationError('mailClient', ErrorCode::INVALID_INPUT, "mailClient must be legacy, email or desktop");
+		}
+
+		if (!in_array($this->listView, [self::VIEW_COMPACT, self::VIEW_TABLE], true)) {
+			$this->setValidationError('listView', ErrorCode::INVALID_INPUT, "listView must be compact or table");
 		}
 
 		if (isset($this->defaultTemplateId) && $this->isModified('defaultTemplateId')
