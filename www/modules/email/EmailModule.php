@@ -73,20 +73,6 @@ class EmailModule extends \GO\Base\Module{
 
 		EmailAccount::on(EmailAccount::EVENT_BEFORE_DELETE, static::class, 'onEmailAccountBeforeDelete');
 
-		// E-mail tools for AI assistants, only when the MCP server module is available
-		if (\go\modules\community\mcp\Module::get()->isAvailable()) {
-			\go\modules\community\mcp\Server::on(\go\modules\community\mcp\Server::EVENT_TOOL_PROVIDERS, static::class, 'onMcpToolProviders');
-		}
-	}
-
-	/**
-	 * Add the e-mail tools to the MCP server
-	 *
-	 * @param \go\core\util\ArrayObject $providers
-	 */
-	public static function onMcpToolProviders(\go\core\util\ArrayObject $providers): void
-	{
-		$providers[] = new \GO\Email\Mcp\EmailToolProvider();
 	}
 
 	/**

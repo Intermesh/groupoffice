@@ -127,6 +127,19 @@ class Module extends core\Module
 	public function defineListeners()
 	{
 		User::on(Property::EVENT_MAPPING, static::class, 'onMap');
+
+		// E-mail tools for AI assistants, only when the MCP server module is available
+		if (\go\modules\community\mcp\Module::get()->isAvailable()) {
+			\go\modules\community\mcp\Server::on(\go\modules\community\mcp\Server::EVENT_TOOL_PROVIDERS, static::class, 'onMcpToolProviders');
+		}
+	}
+
+	/**
+	 * Add the e-mail tools to the MCP server
+	 */
+	public static function onMcpToolProviders(\go\core\util\ArrayObject $providers): void
+	{
+		$providers[] = new mcp\EmailToolProvider();
 	}
 
 	/**
