@@ -27,6 +27,8 @@ use go\modules\community\email\write\MailboxWriter;
  */
 class Mailbox extends EntityController
 {
+	use ManagedAccountTrait;
+
 	protected function entityClass(): string
 	{
 		return model\Mailbox::class;
@@ -388,5 +390,117 @@ class Mailbox extends EntityController
 	public function changes(array $params): ArrayObject
 	{
 		return $this->defaultChanges($params);
+	}
+
+	/**
+	 * The rights of RFC 4314 that the IMAP ACL methods take: l lookup, r read, s keep seen, w write flags, i insert,
+	 * p post, k create mailboxes, x delete the mailbox, t delete messages, e expunge, a administer
+	 */
+	const IMAP_RIGHT_LETTERS = 'lrswipkxtea';
+
+	/**
+	 * Who the IMAP server shares a mailbox with, and their rights (GETACL, RFC 4314)
+	 *
+	 * Arguments: mailboxId. Returns mailboxId and acl: a list of {identifier, rights}, like
+	 * [{"identifier": "anne@example.com", "rights": "lrswipkxtea"}]. The identifiers are logins of the mail server, not
+	 * users of GroupOffice.
+	 *
+	 * @apiPermission Checked in Mailbox::managedMailbox(): manage permission on the e-mail account of the mailbox. The
+	 *   mail server checks the right "a" of the IMAP user on the mailbox.
+	 * @apiReadOnly
+	 * @throws InvalidArguments When the mailbox isn't found or the user may not manage its account
+	 * @throws \Exception When the server can't be reached or refuses it
+	 */
+	public function getImapAcl(array $params): ArrayObject
+	{
+		[$mailbox, $account] = $this->managedMailbox($params);
+		$imap = self::imapMailbox($mailbox, $account);
+		try {
+			$acl = $imap->getAcl();
+		} finally {
+			$imap->getConnection()->disconnect();
+		}
+		if ($acl === false) {
+			throw new \Exception("The mail server doesn't share this mailbox: it has no ACL or the right to administer it is missing");
+		}
+		return new ArrayObject([
+			'accountId' => $params['accountId'] ?? null,
+			'mailboxId' => (string) $mailbox->id,
+			'acl' => array_map(fn(array $entry) => ['identifier' => $entry['identifier'], 'rights' => $entry['permissions']], $acl),
+		]);
+	}
+
+	/**
+	 * Share a mailbox with a user of the mail server, change their rights or stop sharing (SETACL and DELETEACL)
+	 *
+	 * Arguments: mailboxId, identifier (a login of the mail server) and rights: letters of {@see IMAP_RIGHT_LETTERS},
+	 * or "" to stop sharing. The rights of the account's own login can't be changed, so the account can't lock itself
+	 * out. Returns the new acl, as {@see getImapAcl()}.
+	 *
+	 * @apiPermission Checked in Mailbox::managedMailbox(): manage permission on the e-mail account of the mailbox. The
+	 *   mail server checks the right "a" of the IMAP user on the mailbox.
+	 * @throws InvalidArguments For an invalid identifier or rights, or when the mailbox isn't found or the user may not
+	 *   manage its account
+	 * @throws \Exception When the server can't be reached or refuses it
+	 */
+	public function setImapAcl(array $params): ArrayObject
+	{
+		$identifier = $params['identifier'] ?? null;
+		$rights = $params['rights'] ?? null;
+		if (!is_string($identifier) || trim($identifier) === '' || strlen($identifier) > 255 || preg_match('/[\x00-\x1f\x7f]/', $identifier)) {
+			throw new InvalidArguments("identifier must be a login of the mail server");
+		}
+		if (!is_string($rights) || strspn($rights, self::IMAP_RIGHT_LETTERS) !== strlen($rights)) {
+			throw new InvalidArguments("rights must be letters of " . self::IMAP_RIGHT_LETTERS);
+		}
+
+		[$mailbox, $account] = $this->managedMailbox($params);
+		if (strcasecmp(trim($identifier), (string) $account->getUsername()) === 0) {
+			throw new InvalidArguments("The rights of the account itself can't be changed");
+		}
+		$imap = self::imapMailbox($mailbox, $account);
+		try {
+			// each letter once, in the order of the RFC
+			$rights = implode('', array_filter(str_split(self::IMAP_RIGHT_LETTERS), fn(string $l) => str_contains($rights, $l)));
+			$ok = $rights === '' ? $imap->deleteAcl($identifier) : $imap->setAcl($identifier, $rights);
+			if (!$ok) {
+				throw new \Exception("The mail server refused to change the rights of " . $identifier);
+			}
+			$acl = $imap->getAcl();
+		} finally {
+			$imap->getConnection()->disconnect();
+		}
+		return new ArrayObject([
+			'accountId' => $params['accountId'] ?? null,
+			'mailboxId' => (string) $mailbox->id,
+			'acl' => $acl === false ? [] : array_map(fn(array $entry) => ['identifier' => $entry['identifier'], 'rights' => $entry['permissions']], $acl),
+		]);
+	}
+
+	/**
+	 * The mailbox of the argument mailboxId with its account, when the user may manage the account
+	 *
+	 * @return array{0: model\Mailbox, 1: model\EmailAccount}
+	 * @throws InvalidArguments When the mailbox isn't found or the user may not manage its account
+	 */
+	private function managedMailbox(array $params): array
+	{
+		$id = $params['mailboxId'] ?? null;
+		$mailbox = is_scalar($id) && ctype_digit((string) $id) ? model\Mailbox::findById($id) : null;
+		// a mailbox the user may not read is unknown
+		if (!$mailbox || !$mailbox->hasPermissionLevel(Acl::LEVEL_READ)) {
+			throw new InvalidArguments("mailboxId must be the ID of a mailbox");
+		}
+		return [$mailbox, self::account($mailbox->emailAccountId)];
+	}
+
+	/**
+	 * The mailbox on the IMAP server, connected
+	 *
+	 * @throws \Exception When the server can't be reached
+	 */
+	private static function imapMailbox(model\Mailbox $mailbox, model\EmailAccount $account): \go\core\imap\Mailbox
+	{
+		return \go\core\imap\Mailbox::forName($account->connectImap(), $mailbox->getImapName());
 	}
 }

@@ -293,6 +293,44 @@ class AccountSyncTest extends TestCase
 	}
 
 	/**
+	 * On a server with ACL the rights of the IMAP user are read for a mailbox without them, and for all every hour
+	 */
+	public function testRightsOfTheImapUser(): void
+	{
+		$this->assertTrue($this->firstDovecotSync());
+		$this->assertNull($this->mailbox('INBOX')['imapRights'], 'without ACL the user may do everything');
+
+		$list = fn() => array_merge(
+			$this->command('ENABLE QRESYNC CONDSTORE', "* ENABLED QRESYNC CONDSTORE\r\n"),
+			// nothing changed since the first sync
+			$this->command(self::DOVECOT_LIST, self::dovecotList("MESSAGES 2 UNSEEN 1 UIDNEXT 3 UIDVALIDITY 100 HIGHESTMODSEQ 10")),
+		);
+		$rights = fn(string $trash) => array_merge(
+			$this->command('MYRIGHTS "INBOX"', "* MYRIGHTS INBOX lrswipkxtea\r\n"),
+			$this->command('MYRIGHTS "Trash"', $trash === '' ? '' : "* MYRIGHTS Trash $trash\r\n", $trash === '' ? 'NO Failed' : 'OK Completed'),
+		);
+		$capabilities = self::DOVECOT_CAPABILITIES . ' ACL';
+
+		$modSeq = Mailbox::entityType()->getHighestModSeq();
+		$this->assertTrue($this->sync(fn() => array_merge($list(), $rights('lr')), $capabilities));
+		$this->assertSame('lrswipkxtea', $this->mailbox('INBOX')['imapRights']);
+		$this->assertSame('lr', $this->mailbox('Trash')['imapRights']);
+		$changed = (new Query())->selectSingleValue('entityId')->from('core_change')
+			->where('entityTypeId', '=', Mailbox::entityType()->getId())->andWhere('modSeq', '>', $modSeq)->all();
+		$this->assertCount(2, array_unique($changed), 'the clients see the new rights');
+
+		// within the hour the rights aren't read again
+		$this->assertTrue($this->sync($list, $capabilities));
+
+		// a failure is read again in the next sync
+		go()->getDbConnection()->update('email_account_sync', ['rightsCheckedAt' => new DateTime('-2 hours')], ['emailAccountId' => $this->account->id])->execute();
+		$this->assertTrue($this->sync(fn() => array_merge($list(), $rights('')), $capabilities));
+		$this->assertNull($this->mailbox('Trash')['imapRights']);
+		$this->assertTrue($this->sync(fn() => array_merge($list(), $this->command('MYRIGHTS "Trash"', "* MYRIGHTS Trash lrs\r\n")), $capabilities));
+		$this->assertSame('lrs', $this->mailbox('Trash')['imapRights']);
+	}
+
+	/**
 	 * After the UID validity changed, the UIDs of the index belong to other messages: the mailbox is read again
 	 */
 	public function testUidValidityChanged(): void

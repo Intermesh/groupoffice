@@ -139,11 +139,27 @@ class Mailbox extends AclItemEntity
 	}
 
 	/**
-	 * What the user may do in the mailbox (RFC 8621), from the permission on the e-mail account
+	 * The rights of RFC 8621 and the letters of RFC 4314 that the IMAP user needs for them, see
+	 * {@see getMyRights()}. A right needs all its letters.
+	 */
+	const IMAP_RIGHTS = [
+		'mayReadItems' => 'lr',
+		'mayAddItems' => 'i',
+		'mayRemoveItems' => 'te',
+		'maySetSeen' => 's',
+		'maySetKeywords' => 'w',
+		'mayCreateChild' => 'k',
+		'mayRename' => 'x',
+		'mayDelete' => 'x',
+	];
+
+	/**
+	 * What the user may do in the mailbox (RFC 8621), from the permission on the e-mail account and the rights of the
+	 * IMAP user on the mailbox
 	 *
 	 * Read permission only allows reading, "Delegated" also setting keywords and marking as read, "Use account" the rest,
-	 * as in the old e-mail module ({@see EmailAccount::LEVEL_USE}). The rights of the IMAP user on a shared folder aren't
-	 * taken into account yet.
+	 * as in the old e-mail module ({@see EmailAccount::LEVEL_USE}). On a server with ACL (RFC 4314), like for a folder
+	 * that another user shares, the IMAP user needs the rights of {@see IMAP_RIGHTS} too.
 	 *
 	 * @return array<string, bool>
 	 */
@@ -152,7 +168,7 @@ class Mailbox extends AclItemEntity
 		$level = $this->getPermissionLevel();
 		$use = $level >= EmailAccount::LEVEL_USE;
 		$delegated = $level >= EmailAccount::LEVEL_DELEGATED;
-		return [
+		$rights = [
 			'mayReadItems' => !$this->noSelect,
 			'mayAddItems' => $use && !$this->noSelect,
 			'mayRemoveItems' => $use && !$this->noSelect,
@@ -164,6 +180,37 @@ class Mailbox extends AclItemEntity
 			'mayDelete' => $use && $this->role === null,
 			'maySubmit' => $use,
 		];
+		foreach (self::IMAP_RIGHTS as $right => $letters) {
+			$rights[$right] = $rights[$right] && $this->hasImapRights($letters);
+		}
+		return $rights;
+	}
+
+	/**
+	 * Whether the IMAP user has all the rights (RFC 4314 letters) on the mailbox. Without ACL on the server, it has all.
+	 */
+	private function hasImapRights(string $letters): bool
+	{
+		if ($this->imapRights === null) {
+			return true;
+		}
+		foreach (str_split($letters) as $letter) {
+			if (!str_contains($this->imapRights, $letter)) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/**
+	 * Whether the user may share the mailbox with other users of the mail server, with Mailbox/getImapAcl and
+	 * Mailbox/setImapAcl: on a server with ACL, by who may manage the account when the IMAP user may administer the
+	 * mailbox ("a"). GroupOffice extension.
+	 */
+	public function getMayShare(): bool
+	{
+		return $this->imapRights !== null && str_contains($this->imapRights, 'a')
+			&& $this->getPermissionLevel() >= Acl::LEVEL_MANAGE;
 	}
 
 	/**

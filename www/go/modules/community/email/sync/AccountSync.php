@@ -297,6 +297,7 @@ final class AccountSync
 		}
 
 		$rows = $this->updateMailboxes($list);
+		$this->updateRights($rows);
 		$this->index->flush();
 
 		$complete = true;
@@ -329,6 +330,51 @@ final class AccountSync
 		}
 
 		return $complete;
+	}
+
+	/**
+	 * How often the rights of the user on the mailboxes are read again, in seconds. A new mailbox gets its rights
+	 * right away.
+	 */
+	const RIGHTS_INTERVAL = 3600;
+
+	/**
+	 * Store the rights of the IMAP user on the mailboxes (MYRIGHTS, RFC 4314), which {@see Mailbox::getMyRights()}
+	 * combines with the permissions in GroupOffice
+	 *
+	 * Without the capability ACL they stay null: the user may do everything. They're read for a mailbox without rights,
+	 * like a new one, and for all of them every {@see RIGHTS_INTERVAL} seconds: one command per mailbox.
+	 *
+	 * @param array<int, array{row: array, imap: ImapMailbox}> $rows Of {@see updateMailboxes()}
+	 * @throws Exception
+	 */
+	private function updateRights(array $rows): void
+	{
+		if (!$this->connection->hasCapability('ACL')) {
+			return;
+		}
+		$db = go()->getDbConnection();
+		$checkedAt = $db->selectSingleValue('rightsCheckedAt')->from('email_account_sync')
+			->where('emailAccountId', '=', $this->accountId)->single();
+		$due = !$checkedAt || strtotime($checkedAt . ' UTC') < time() - self::RIGHTS_INTERVAL;
+
+		foreach ($rows as $id => ['row' => $row, 'imap' => $imap]) {
+			$current = $row['imapRights'] ?? null;
+			if (!$due && $current !== null) {
+				continue;
+			}
+			$rights = $imap->getMyRights();
+			// false when the command failed: read it again in the next sync
+			$rights = $rights === false ? null : substr($rights, 0, 30);
+			if ($rights !== $current) {
+				$db->update('email_mailbox', ['imapRights' => $rights], ['id' => $id])->execute();
+				$this->index->mailboxChanged($id);
+			}
+		}
+		if ($due) {
+			// stored in UTC, like the other times
+			$db->update('email_account_sync', ['rightsCheckedAt' => new DateTime()], ['emailAccountId' => $this->accountId])->execute();
+		}
 	}
 
 	/**
