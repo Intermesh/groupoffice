@@ -1459,6 +1459,51 @@ class Mailbox extends Model {
 	}
 
 	/**
+	 * The first bytes of the same body part of several messages, without setting \Seen
+	 *
+	 * For a preview, which needs the start of the text only: the data is still encoded with the Content-Transfer-Encoding
+	 * of the part, and may end in the middle of an encoded character.
+	 *
+	 * @param int[] $uids
+	 * @param string $partNumber eg. "1" or "1.2"
+	 * @param int $bytes The most bytes of the part to return
+	 * @return array<int, string>|false The data by UID, without the messages the server didn't return. False when the
+	 *   command failed.
+	 * @throws Exception
+	 */
+	public function fetchPartialParts(array $uids, string $partNumber, int $bytes): array|false {
+		if (!preg_match('/^[1-9][0-9]*(\.[1-9][0-9]*)*$/', $partNumber) || $bytes < 1) {
+			throw new Exception("Invalid part number or size");
+		}
+		if (empty($uids)) {
+			return [];
+		}
+		if (!$this->select()) {
+			return false;
+		}
+		$sequence = $this->parseUidSequence(array_map('intval', $uids));
+		$result = $this->connection->execute('UID FETCH ' . $sequence . ' (BODY.PEEK[' . $partNumber . ']<0.' . $bytes . '>)');
+		if (!$result->isOk()) {
+			return false;
+		}
+
+		$data = [];
+		foreach ($result->find('FETCH') as $response) {
+			$items = $response->getFetchItems();
+			if (!isset($items['UID'])) {
+				continue;
+			}
+			foreach ($items as $name => $value) {
+				// eg. BODY[1]<0>
+				if (str_starts_with($name, 'BODY[')) {
+					$data[(int) $items['UID']] = is_string($value) ? $value : '';
+				}
+			}
+		}
+		return $data;
+	}
+
+	/**
 	 * Quote an ACL identifier, like an email address with an @
 	 *
 	 * @throws Exception When the identifier would break the command
