@@ -25,6 +25,7 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 	private mailboxMenuButton!: Button;
 	private favoriteButton!: Button;
 	private renameFavoriteButton!: Button;
+	private startPageButton!: Button;
 	/** The mailboxes in the tree, by ID */
 	private mailboxes: Record<string, Mailbox> = {};
 
@@ -109,6 +110,22 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 	}
 
 	/**
+	 * Show the newest messages of the selected mailbox on the start page of the user, or stop. Read permission on the
+	 * account is enough.
+	 */
+	private async toggleStartPage() {
+		const {mailbox} = this.selectedNode();
+		if (!mailbox) {
+			return;
+		}
+		try {
+			await mailboxDS.update(mailbox.id, {showOnStartPage: !mailbox.showOnStartPage});
+		} catch (e: any) {
+			void Window.error(e.description ?? e);
+		}
+	}
+
+	/**
 	 * The name of the selected mailbox in the favourites of the user, without renaming the mailbox
 	 */
 	private async renameFavorite() {
@@ -138,6 +155,8 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 		this.favoriteButton.text = mailbox?.isFavorite ? t("Remove from favorites") : t("Add to favorites");
 		this.favoriteButton.icon = mailbox?.isFavorite ? "star_border" : "star";
 		this.renameFavoriteButton.hidden = !mailbox?.isFavorite;
+		this.startPageButton.hidden = !mailbox;
+		this.startPageButton.text = mailbox?.showOnStartPage ? t("Remove from start page") : t("Show on start page");
 	}
 
 	private mailboxNodes(mailboxes: Mailbox[], parentId: EntityID | null): TreeRecord[] {
@@ -288,7 +307,8 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 						btn({icon: "delete", text: t("Delete"), handler: () => this.deleteMailbox()}),
 						"-",
 						this.favoriteButton = btn({icon: "star", text: t("Add to favorites"), handler: () => this.toggleFavorite()}),
-						this.renameFavoriteButton = btn({icon: "edit", text: t("Name in favorites"), hidden: true, handler: () => this.renameFavorite()})
+						this.renameFavoriteButton = btn({icon: "edit", text: t("Name in favorites"), hidden: true, handler: () => this.renameFavorite()}),
+						this.startPageButton = btn({icon: "dashboard", text: t("Show on start page"), handler: () => this.toggleStartPage()})
 					)
 				}),
 				this.hideWestButton(),

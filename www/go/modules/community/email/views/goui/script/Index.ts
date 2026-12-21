@@ -81,6 +81,8 @@ export interface Mailbox extends AclItemEntity {
 	isFavorite: boolean,
 	/** The name in the favourites of the user, or null for the name */
 	favoriteName: string | null,
+	/** The start page shows its newest messages to the user. GroupOffice extension, per user. */
+	showOnStartPage: boolean,
 	myRights: {
 		mayReadItems: boolean,
 		mayAddItems: boolean,

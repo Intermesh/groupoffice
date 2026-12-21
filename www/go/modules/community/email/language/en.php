@@ -74,4 +74,7 @@ return [
 	'Favorites' => 'Favorites',
 	'Remove from favorites' => 'Remove from favorites',
 	'Name in favorites' => 'Name in favorites',
+	'Show on start page' => 'Show on start page',
+	'Remove from start page' => 'Remove from start page',
+	'Choose "Show on start page" in the menu of a mailbox in Mail.' => 'Choose "Show on start page" in the menu of a mailbox in Mail.',
 ];
