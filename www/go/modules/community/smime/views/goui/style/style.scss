@@ -6,17 +6,21 @@
 	padding: dp(8) dp(12);
 	margin-bottom: dp(8);
 	border-radius: dp(8);
+	// the text color of each background as in GOUI's alerts: the success colors are the same in the dark theme
 	background-color: $colorSuccessBg;
 	border: 1px solid $colorSuccessBorder;
+	color: $colorSuccess;
 
 	&.smime-locked {
 		background-color: $surfaceMid;
 		border-color: $colorBorder;
+		color: $colorText;
 	}
 
 	&.smime-invalid {
 		background-color: $colorErrorBg;
 		border-color: $colorErrorBorder;
+		color: $colorError;
 	}
 
 	p {
