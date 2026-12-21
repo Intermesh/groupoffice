@@ -10,6 +10,8 @@ require(__DIR__ . "/CalendarConvertor.php");
 require(__DIR__ . "/ContactConvertor.php");
 require(__DIR__ . "/ContactStore.php");
 require(__DIR__ . "/MailStore.php");
+require(__DIR__ . "/EmailChanges.php");
+require(__DIR__ . "/EmailStore.php");
 require(__DIR__ . "/NoteStore.php");
 require(__DIR__ . "/TaskStore.php");
 require(__DIR__ . "/go.php");

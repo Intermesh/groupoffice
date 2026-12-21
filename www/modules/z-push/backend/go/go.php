@@ -53,6 +53,13 @@ class BackendGO extends Backend implements IBackend, ISearchProvider {
 		go()->getDebugger()->setRequestId("ActiveSync");
 	}
 
+	/**
+	 * The key of the mail backend: "m" for {@see MailStore} and {@see StubStore}, "e" for {@see EmailStore}
+	 */
+	private function mailKey(): string {
+		return isset($this->backends[EmailStore::BACKEND_KEY]) ? EmailStore::BACKEND_KEY : 'm';
+	}
+
 	public function GetBackend($folderid) {
 //		ZLog::Write(LOGLEVEL_DEBUG, "BackendGO->GetBackend($folderid)");
 		$root = strtok($folderid, '/');
@@ -140,6 +147,13 @@ class BackendGO extends Backend implements IBackend, ISearchProvider {
 			$this->config['backends'] = [
 				'm' => 'StubStore'
 			];
+		} else if (EmailStore::isChosen()) {
+			// The mail of the e-mail module, under its own key: a phone that still syncs a folder of MailStore ("m/...")
+			// after the user switched is told to sync its folder list again, as that backend doesn't exist now.
+			ZLog::Write(LOGLEVEL_INFO, 'Using the mail of the e-mail module');
+			unset($this->config['backends']['m']);
+			$this->config['backends'][EmailStore::BACKEND_KEY] = 'EmailStore';
+			$this->config['rootcreatefolderbackend'] = EmailStore::BACKEND_KEY;
 		}
 
 		foreach ($this->config['backends'] as $i => $b) {
@@ -270,7 +284,7 @@ class BackendGO extends Backend implements IBackend, ISearchProvider {
 	public function GetAttachmentData($attname) {
 		ZLog::Write(LOGLEVEL_DEBUG, sprintf("Combined->GetAttachmentData('%s')", $attname));
 		
-		$attachment = $this->backends['m']->GetAttachmentData($attname);
+		$attachment = $this->backends[$this->mailKey()]->GetAttachmentData($attname);
 		if ($attachment instanceof SyncItemOperationsAttachment)
 			return $attachment;
 		else
@@ -289,7 +303,7 @@ class BackendGO extends Backend implements IBackend, ISearchProvider {
 		if (isset($sm->source->folderid)) {
 			$sm->source->folderid = $this->GetBackendFolder($sm->source->folderid);
 		}
-		if ($this->backends['m']->SendMail($sm) == true)
+		if ($this->backends[$this->mailKey()]->SendMail($sm) == true)
 			return true;
 		return false;
 	}
@@ -340,7 +354,11 @@ class BackendGO extends Backend implements IBackend, ISearchProvider {
 					if ($h[$j]->parentid != '0') {
 						$h[$j]->parentid = $i . '/' . $h[$j]->parentid;
 					}
-					if (isset(self::FolderProviders[$h[$j]->type]) && self::FolderProviders[$h[$j]->type] != $i) {
+					$provider = self::FolderProviders[$h[$j]->type] ?? null;
+					if ($provider === 'm') {
+						$provider = $this->mailKey();
+					}
+					if (isset($provider) && $provider != $i) {
 						$h[$j]->type = SYNC_FOLDER_TYPE_OTHER;
 					}
 				}
