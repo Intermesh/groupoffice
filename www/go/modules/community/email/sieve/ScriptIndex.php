@@ -126,6 +126,9 @@ class ScriptIndex
 			if (!$blob->save()) {
 				throw new \Exception("Could not store Sieve script " . $name . ": " . $blob->getValidationErrorsAsString());
 			}
+		} else {
+			// the same content of another user, like a default script: the index of this user may refer to it
+			$blob->grantCurrentUser();
 		}
 		return $blob->id;
 	}
