@@ -12,6 +12,12 @@ use go\modules\community\files\model;
 use go\modules\community\files\navigation\Navigation;
 use go\modules\community\files\service\FileExists;
 use go\modules\community\files\service\FileLocked;
+use go\modules\community\files\service\FileNodeFilesService;
+use go\modules\community\files\service\FilesService;
+use go\core\exception\Forbidden;
+use go\core\exception\NotFound;
+use go\core\orm\EntityType;
+use GO\Base\Db\ActiveRecord;
 
 
 /**
@@ -181,6 +187,54 @@ class FileNode extends EntityController
 			throw new \go\core\exception\NotFound();
 		}
 		return new ArrayObject(['list' => $list]);
+	}
+
+	/**
+	 * The folder of an entity, like a project or a contact, as GroupOffice extension of JMAP FileNode
+	 *
+	 * Takes "entity", the name of the entity type as in FileNode/navigation, "entityId" and "create", default true.
+	 * Returns "folderId", null when the entity has no folder and "create" is false. An entity that the user may not read
+	 * gives "notFound"; creating the folder needs write permission on the entity, otherwise it gives "forbidden".
+	 *
+	 * @apiParam string entity Required. The name of the entity type, like "Project3"
+	 * @apiParam string entityId Required. The ID of the entity
+	 * @apiParam bool create Make the folder when the entity has none. Default true.
+	 * @apiResponse {folderId: string|null} The ID of the folder
+	 * @apiPermission Checked in FileNodeFilesService::entityFolder(): read permission on the entity, and write permission to create the folder
+	 */
+	public function entityFolder(array $params): ArrayObject
+	{
+		$service = FilesService::get();
+		if (!$service instanceof FileNodeFilesService) {
+			throw new \LogicException("The new files module isn't in use yet");
+		}
+		if (empty($params['entity']) || !isset($params['entityId'])) {
+			throw new InvalidArguments("entity and entityId are required");
+		}
+		// the classes of a module that isn't available may not load
+		$type = EntityType::existsByName((string) $params['entity']) ? EntityType::findByName((string) $params['entity']) : null;
+		$cls = $type && $type->getModule()->isAvailable() ? $type->getClassName() : null;
+		if ($cls !== null && is_a($cls, Entity::class, true) && $cls::getMapping()->getColumn('filesFolderId')) {
+			$entity = $cls::findById($params['entityId']);
+		} else if ($cls !== null && is_a($cls, ActiveRecord::class, true) && $cls::model()->hasFiles()) {
+			$entity = $cls::model()->findByPk($params['entityId'], false, true);
+		} else {
+			throw new InvalidArguments("The entity " . $params['entity'] . " has no folders");
+		}
+		if (!$entity) {
+			throw new NotFound();
+		}
+
+		try {
+			$folder = $service->entityFolder($entity, false);
+		} catch (Forbidden) {
+			// only who may read the entity learns that it's there
+			throw new NotFound();
+		}
+		if (!$folder && ($params['create'] ?? true)) {
+			$folder = $service->entityFolder($entity);
+		}
+		return new ArrayObject(['folderId' => $folder ? (string) $folder->id : null]);
 	}
 
 	/**
