@@ -531,6 +531,13 @@ class EmailStore extends Store implements ISearchProvider
 		$message->to = self::addressList($email->getTo());
 		$message->cc = self::addressList($email->getCc());
 		$message->reply_to = self::addressList($email->getReplyTo());
+		if (Request::GetProtocolVersion() >= 16.0) {
+			// a draft can be changed and sent from the phone, see saveDraft()
+			$message->isdraft = isset($keywords['$draft']) ? 1 : 0;
+			if ($message->isdraft) {
+				$message->bcc = self::addressList($email->getBcc());
+			}
+		}
 		$message->displayto = $email->getTo()[0]['name'] ?? $email->getTo()[0]['email'] ?? null;
 		$message->importance = 1;
 		$message->messageclass = "IPM.Note";
@@ -995,7 +1002,18 @@ class EmailStore extends Store implements ISearchProvider
 		} else {
 			$source = self::withFrom($source, $identity);
 		}
+		$this->submit($account, $source, $identity, $original, $forward);
+		return true;
+	}
 
+	/**
+	 * Send a message: put it in the sent folder and submit it with EmailSubmission/set
+	 *
+	 * @param Email|null $original The message it replies to or forwards, marked as answered or forwarded
+	 * @throws StatusException
+	 */
+	private function submit(EmailAccount $account, string $source, Identity $identity, ?Email $original, bool $forward): void
+	{
 		$mailboxId = $this->mailboxIdWithRole('sent') ?? $this->mailboxIdWithRole('drafts');
 		if (!isset($mailboxId)) {
 			throw new StatusException("EmailStore: e-mail account " . $account->id . " has no sent or drafts folder", SYNC_COMMONSTATUS_MAILSUBMISSIONFAILED);
@@ -1023,7 +1041,6 @@ class EmailStore extends Store implements ISearchProvider
 				ZLog::Write(LOGLEVEL_WARN, "EmailStore: the original message couldn't be marked as answered or forwarded: " . $e->getMessage());
 			}
 		}
-		return true;
 	}
 
 	/**
@@ -1031,19 +1048,19 @@ class EmailStore extends Store implements ISearchProvider
 	 *
 	 * @throws StatusException
 	 */
-	private function addMessage(EmailAccount $account, string $source, int $mailboxId): int
+	private function addMessage(EmailAccount $account, string $source, int $mailboxId, array $keywords = ['$seen'], int $status = SYNC_COMMONSTATUS_MAILSUBMISSIONFAILED): int
 	{
 		$blob = Blob::fromString($source);
 		$blob->name = 'message.eml';
 		$blob->type = 'message/rfc822';
 		if (!$blob->save()) {
-			throw new StatusException("EmailStore: the message could not be stored", SYNC_COMMONSTATUS_MAILSUBMISSIONFAILED);
+			throw new StatusException("EmailStore: the message could not be stored", $status);
 		}
 		$emailId = null;
-		$this->write($account, function (EmailWriter $writer) use ($blob, $mailboxId, $source, &$emailId) {
-			$emailId = $writer->import($blob, [$mailboxId], ['$seen'], self::sentAt($source));
+		$this->write($account, function (EmailWriter $writer) use ($blob, $mailboxId, $source, $keywords, &$emailId) {
+			$emailId = $writer->import($blob, [$mailboxId], $keywords, self::sentAt($source));
 			return $emailId instanceof SetError ? [0 => $emailId] : [];
-		}, SYNC_COMMONSTATUS_MAILSUBMISSIONFAILED);
+		}, $status);
 		return $emailId;
 	}
 
@@ -1227,6 +1244,230 @@ class EmailStore extends Store implements ISearchProvider
 			ErrorHandler::logException($e, "EmailStore: building a reply or forward failed");
 			throw new StatusException("EmailStore: the reply or forward could not be made", SYNC_COMMONSTATUS_MAILSUBMISSIONFAILED);
 		}
+	}
+
+	/*------------------------------------------------------------------------------------------------------------------
+	 * Drafts from the phone (ActiveSync 16)
+	 *----------------------------------------------------------------------------------------------------------------*/
+
+	/**
+	 * Save a draft from the phone, and send it when the phone asks so
+	 *
+	 * A message on the IMAP server can't be changed, so a change replaces the draft with a new message, like in the web
+	 * client: the next sync removes the old draft from the phone and adds the new one. What a change leaves out, like the
+	 * body or the recipients, is kept from the old draft, and so are its attachments, except the ones the phone deletes.
+	 * A draft with "send" is sent instead, through {@see submit()}, and the old draft is deleted.
+	 *
+	 * @param string|false $id The draft to change, false for a new one
+	 * @return SyncMailResponse With the ID of a new draft, and the file references of the attachments the phone added
+	 * @throws StatusException
+	 */
+	public function saveDraft(string $folderid, $id, SyncMail $message): SyncMailResponse
+	{
+		$account = $this->accountWithLevel(EmailAccount::LEVEL_USE, SYNC_STATUS_SYNCCANNOTBECOMPLETED);
+		$draftsId = $this->mailboxIdWithRole('drafts');
+		if (!isset($draftsId) || (string) $draftsId !== $folderid) {
+			throw new StatusException("EmailStore: messages are only created in the drafts folder", SYNC_STATUS_SYNCCANNOTBECOMPLETED);
+		}
+		$old = null;
+		if ($id) {
+			$old = $this->email($folderid, $id);
+			if (!$old) {
+				throw new StatusException("EmailStore: draft " . $id . " not found", SYNC_STATUS_OBJECTNOTFOUND);
+			}
+		}
+		$identity = $this->identity($account, null);
+		if (!$identity) {
+			throw new StatusException("EmailStore: e-mail account " . $account->id . " has no sender address", SYNC_STATUS_SYNCCANNOTBECOMPLETED);
+		}
+
+		$added = [];
+		if (isset($message->asbody->type, $message->asbody->data) && (int) $message->asbody->type === SYNC_BODYPREFERENCE_MIME) {
+			// iOS sends the whole message
+			$source = self::withFrom(preg_replace("/\r?\n/", "\r\n", self::streamData($message->asbody->data)), $identity);
+		} else {
+			try {
+				[$draft, $added] = $this->draftValues($message, $old, $identity);
+				$blob = DraftBuilder::build($draft, (int) $account->id);
+				$source = file_get_contents($blob->path());
+			} catch (StatusException $e) {
+				throw $e;
+			} catch (Throwable $e) {
+				ErrorHandler::logException($e, "EmailStore: building a draft failed");
+				throw new StatusException("EmailStore: the draft could not be made", SYNC_STATUS_SYNCCANNOTBECOMPLETED);
+			}
+		}
+
+		$response = new SyncMailResponse();
+		if (!empty($message->send)) {
+			$this->submit($account, $source, $identity, null, false);
+			if ($old) {
+				$this->deleteQuietly($account, (int) $old->id);
+			}
+			return $response;
+		}
+
+		$emailId = $this->addMessage($account, $source, $draftsId, ['$seen', '$draft'], SYNC_STATUS_SYNCCANNOTBECOMPLETED);
+		if ($old) {
+			$this->deleteQuietly($account, (int) $old->id);
+		}
+		if (!$id) {
+			$response->serverid = (string) $emailId;
+		}
+		if ($added && isset($blob)) {
+			$response->asattachments = self::addedAttachments($blob, $added, $emailId);
+			$response->hasResponse = true;
+		}
+		return $response;
+	}
+
+	/**
+	 * The Email properties of a draft for {@see DraftBuilder::build()}: those of the phone, and of the old draft for what
+	 * the phone leaves out
+	 *
+	 * @return array{0: array<string, mixed>, 1: array<string, array{name: string, cid: ?string}>} The properties, and the
+	 *   attachments that the phone added by client ID
+	 * @throws StatusException
+	 */
+	private function draftValues(SyncMail $message, ?Email $old, Identity $identity): array
+	{
+		$oldValues = [];
+		if ($old) {
+			$imapMessage = $this->reader()->findMessage($old);
+			$parts = $imapMessage ? BodyParts::fromMessage($imapMessage) : null;
+			$oldValues = $parts ? EmailBodyReader::readParts($parts,
+				fn(SinglePart $part) => EmailBodyReader::partBlobId((string) $old->id, $part->partNumber),
+				['htmlBody', 'textBody', 'attachments', 'bodyValues'],
+				['fetchTextBodyValues' => true, 'fetchHTMLBodyValues' => true]) : [];
+		}
+
+		$draft = [
+			'from' => [['name' => $identity->getName(), 'email' => $identity->getEmail()]],
+			'to' => isset($message->to) ? self::parseAddresses($message->to) : ($old?->getTo() ?? []),
+			'cc' => isset($message->cc) ? self::parseAddresses($message->cc) : ($old?->getCc() ?? []),
+			'bcc' => isset($message->bcc) ? self::parseAddresses($message->bcc) : ($old?->getBcc() ?? []),
+			'subject' => (string) ($message->subject ?? $old?->subject ?? ''),
+		];
+		if ($old?->getInReplyTo()) {
+			$draft['inReplyTo'] = $old->getInReplyTo();
+			$draft['references'] = $old->getReferences() ?? $old->getInReplyTo();
+		}
+
+		if (isset($message->asbody->data)) {
+			$body = self::streamData($message->asbody->data);
+			$html = (int) ($message->asbody->type ?? SYNC_BODYPREFERENCE_PLAIN) === SYNC_BODYPREFERENCE_HTML;
+		} else {
+			$body = self::body($oldValues, true);
+			$html = true;
+		}
+		if ($html) {
+			$draft['htmlBody'] = [['partId' => 'html', 'type' => 'text/html']];
+			$draft['bodyValues'] = ['html' => ['value' => $body]];
+		} else {
+			$draft['textBody'] = [['partId' => 'text', 'type' => 'text/plain']];
+			$draft['bodyValues'] = ['text' => ['value' => $body]];
+		}
+
+		// the attachments of the old draft, without the ones the phone deleted ("<emailId>:<section>", see attachments())
+		$deleted = [];
+		foreach ((array) ($message->asattachments ?? []) as $attachment) {
+			if ($attachment instanceof SyncBaseAttachmentDelete && isset($old)) {
+				[$emailId, $section] = array_pad(explode(':', (string) $attachment->filereference, 2), 2, null);
+				if ($emailId === (string) $old->id && isset($section)) {
+					$deleted[$section] = true;
+				}
+			}
+		}
+		$attachments = [];
+		foreach ($oldValues['attachments'] ?? [] as $part) {
+			$section = EmailBodyReader::sectionOf((string) $part['partId']);
+			if (isset($section, $deleted[$section])) {
+				continue;
+			}
+			$attachments[] = self::draftAttachment($part['blobId'], $part['type'], $part['name'], $part['disposition'] === 'inline' ? $part['cid'] : null);
+		}
+
+		$added = [];
+		foreach ((array) ($message->asattachments ?? []) as $attachment) {
+			if (!$attachment instanceof SyncBaseAttachmentAdd || !isset($attachment->content)) {
+				continue;
+			}
+			$name = (string) ($attachment->displayname ?? 'attachment');
+			$blob = Blob::fromString(self::streamData($attachment->content));
+			$blob->name = $name;
+			$blob->type = !empty($attachment->contenttype) ? (string) $attachment->contenttype : 'application/octet-stream';
+			if (!$blob->save()) {
+				throw new StatusException("EmailStore: an attachment could not be stored", SYNC_STATUS_SYNCCANNOTBECOMPLETED);
+			}
+			$cid = !empty($attachment->contentid) ? trim((string) $attachment->contentid, '<>') : null;
+			$attachments[] = self::draftAttachment($blob->id, $blob->type, $name, $cid);
+			if (isset($attachment->clientid)) {
+				$added[(string) $attachment->clientid] = ['name' => $name, 'cid' => $cid];
+			}
+		}
+		$draft['attachments'] = $attachments;
+		return [$draft, $added];
+	}
+
+	private static function draftAttachment(string $blobId, ?string $type, ?string $name, ?string $cid): array
+	{
+		return array_filter([
+			'blobId' => $blobId,
+			'type' => $type,
+			'name' => $name,
+			'disposition' => !empty($cid) ? 'inline' : 'attachment',
+			'cid' => !empty($cid) ? $cid : null,
+		], fn($v) => $v !== null);
+	}
+
+	/**
+	 * The file references of the attachments the phone added to a draft, by client ID
+	 *
+	 * They're found in the new message by name and content ID, in their order.
+	 *
+	 * @param array<string, array{name: string, cid: ?string}> $added
+	 * @return SyncBaseAttachment[]
+	 */
+	private static function addedAttachments(Blob $blob, array $added, int $emailId): array
+	{
+		$parts = EmailParser::parse(['blobIds' => [$blob->id], 'properties' => ['attachments']])['parsed'][$blob->id]['attachments'] ?? [];
+		$result = [];
+		foreach ($added as $clientId => $attachment) {
+			foreach ($parts as $i => $part) {
+				if ($part['name'] === $attachment['name'] && ($part['cid'] ?? null) === $attachment['cid']) {
+					unset($parts[$i]);
+					$section = EmailBodyReader::sectionOf((string) $part['partId']);
+					if (isset($section)) {
+						$reference = new SyncBaseAttachment();
+						$reference->clientid = $clientId;
+						$reference->filereference = $emailId . ':' . $section;
+						$result[] = $reference;
+					}
+					break;
+				}
+			}
+		}
+		return $result;
+	}
+
+	/**
+	 * Addresses of the phone, which Z-Push splits at ", "
+	 *
+	 * @param string|string[] $value
+	 * @return array{name: ?string, email: string}[]
+	 */
+	private static function parseAddresses(string|array $value): array
+	{
+		$list = new AddressList(is_array($value) ? implode(', ', $value) : $value);
+		return array_map(fn($address) => ['name' => $address->getName(), 'email' => $address->getEmail()], $list->toArray());
+	}
+
+	/**
+	 * @param resource|string $data
+	 */
+	private static function streamData($data): string
+	{
+		return is_resource($data) ? (string) stream_get_contents($data) : (string) $data;
 	}
 
 	/*------------------------------------------------------------------------------------------------------------------

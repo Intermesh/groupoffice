@@ -919,6 +919,157 @@ class EmailStoreTest extends TestCase
 	}
 
 	/**
+	 * A draft of iOS, the whole message, is put in the drafts folder with the address of the identity
+	 */
+	public function testSaveDraftFromMime(): void
+	{
+		$draftsId = $this->addMailbox('Drafts', 'drafts');
+		$time = time() - 60;
+		$phone = "From: Someone <phone@example.com>\r\nTo: bob@example.com\r\nSubject: Draft\r\n" .
+			"Date: " . gmdate('D, d M Y H:i:s', $time) . " +0000\r\nMessage-ID: <draft@example.com>\r\n\r\nHello Bob\r\n";
+		$saved = str_replace("From: Someone <phone@example.com>", 'From: "Owner" <owner@example.com>', $phone);
+		$date = gmdate('d-M-Y H:i:s', $time) . ' +0000';
+		$headers = "Subject: Draft\r\nFrom: owner@example.com\r\nTo: bob@example.com\r\nMessage-ID: <draft@example.com>\r\n\r\n";
+		$this->serve(fn() => array_merge(
+			$this->select('Drafts'),
+			[['C', "A3 APPEND \"Drafts\" (\\Seen \\Draft) \"$date\" {" . strlen($saved) . "}\r\n"], ['S', "+ Ready for literal data\r\n"],
+				['C', $saved . "\r\n"], ['S', "A3 OK [APPENDUID 1 9] Append completed.\r\n"]],
+			$this->tagged(3, fn() => $this->command('UID FETCH 9 (FLAGS INTERNALDATE RFC822.SIZE BODYSTRUCTURE BODY.PEEK[HEADER.FIELDS (SUBJECT FROM DATE TO CC BCC REPLY-TO MESSAGE-ID REFERENCES IN-REPLY-TO X-FORWARDED-MESSAGE-ID)])',
+				"* 1 FETCH (UID 9 FLAGS (\\Seen \\Draft) INTERNALDATE \"$date\" RFC822.SIZE " . strlen($saved) .
+				" BODYSTRUCTURE (\"TEXT\" \"PLAIN\" (\"CHARSET\" \"utf-8\") NIL NIL \"7BIT\" 11 1 NIL NIL NIL NIL)" .
+				" BODY[HEADER.FIELDS (SUBJECT FROM DATE TO CC BCC REPLY-TO MESSAGE-ID REFERENCES IN-REPLY-TO X-FORWARDED-MESSAGE-ID)] " . self::literal($headers) . ")\r\n")),
+		));
+
+		$message = new SyncMail();
+		$message->asbody = new \SyncBaseBody();
+		$message->asbody->type = SYNC_BODYPREFERENCE_MIME;
+		$message->asbody->data = $phone;
+		$this->actAs('user');
+		$store = new EmailStore();
+		$response = $store->saveDraft((string) $draftsId, false, $message);
+		$store->Logoff();
+		$this->assertReplayComplete();
+
+		$email = Email::findById($response->serverid);
+		$this->assertSame([(string) $draftsId => true], $email->getMailboxIds());
+		$this->assertTrue(isset(((array) $email->getKeywords())['$draft']));
+		$this->assertEmpty($response->hasResponse);
+	}
+
+	/**
+	 * Commands with tags from a number on
+	 */
+	private function tagged(int $tag, \Closure $commands): array
+	{
+		$this->tag = $tag;
+		return $commands();
+	}
+
+	/**
+	 * The draft of the phone as Email properties: its recipients, also Bcc, body and attachments
+	 */
+	public function testDraftValues(): void
+	{
+		$message = new SyncMail();
+		$message->to = ['"Bob, the builder" <bob@example.com>'];
+		$message->bcc = ['carol@example.com'];
+		$message->subject = 'Plan';
+		$message->asbody = new \SyncBaseBody();
+		$message->asbody->type = SYNC_BODYPREFERENCE_HTML;
+		$message->asbody->data = '<p>Hello</p>';
+		$attachment = new \SyncBaseAttachmentAdd();
+		$attachment->clientid = 'c1';
+		$attachment->displayname = 'notes.txt';
+		$attachment->contenttype = 'text/plain';
+		$attachment->content = 'Some notes';
+		$message->asattachments = [$attachment];
+
+		$this->actAs('user');
+		$store = new EmailStore();
+		[$draft, $added] = (new \ReflectionMethod(EmailStore::class, 'draftValues'))->invoke($store, $message, null, $this->identity);
+
+		$this->assertSame([['name' => 'Owner', 'email' => 'owner@example.com']], $draft['from']);
+		$this->assertSame([['name' => 'Bob, the builder', 'email' => 'bob@example.com']], $draft['to']);
+		$this->assertSame('carol@example.com', $draft['bcc'][0]['email']);
+		$this->assertSame('Plan', $draft['subject']);
+		$this->assertSame(['html' => ['value' => '<p>Hello</p>']], $draft['bodyValues']);
+		$this->assertSame(['c1' => ['name' => 'notes.txt', 'cid' => null]], $added);
+
+		$blob = \go\modules\community\email\write\DraftBuilder::build($draft, (int) $this->account->id);
+		$source = file_get_contents($blob->path());
+		$this->assertStringContainsString('Bcc: carol@example.com', $source);
+		$this->assertStringContainsString('notes.txt', $source);
+
+		$references = (new \ReflectionMethod(EmailStore::class, 'addedAttachments'))->invoke(null, $blob, $added, 42);
+		$this->assertCount(1, $references);
+		$this->assertSame('c1', $references[0]->clientid);
+		$this->assertSame('42:2', $references[0]->filereference);
+	}
+
+	/**
+	 * A draft is only saved in the drafts folder, and needs "Use account"
+	 */
+	public function testSaveDraftRefused(): void
+	{
+		$draftsId = $this->addMailbox('Drafts', 'drafts');
+		$message = new SyncMail();
+		$message->subject = 'Plan';
+
+		$this->actAs('delegate');
+		$this->assertDraftRefused(fn() => (new EmailStore())->saveDraft((string) $draftsId, false, $message), 'may not change');
+
+		$this->actAs('user');
+		$this->assertDraftRefused(fn() => (new EmailStore())->saveDraft((string) $this->inboxId, false, $message), 'drafts folder');
+		$this->assertDraftRefused(fn() => (new EmailStore())->saveDraft((string) $draftsId, '999999999', $message), 'not found');
+	}
+
+	private function assertDraftRefused(\Closure $save, string $message): void
+	{
+		try {
+			$save();
+			$this->fail('The draft should be refused');
+		} catch (StatusException $e) {
+			$this->assertStringContainsString($message, $e->getMessage());
+		}
+	}
+
+	/**
+	 * A new message and a change of the content of a message go to saveDraft(), a change of a flag doesn't. The new
+	 * draft is known to be on the phone.
+	 */
+	public function testDraftsGoToSaveDraft(): void
+	{
+		$this->actAs('user');
+		$store = new class extends EmailStore {
+			public array $drafts = [];
+			public int $newId = 0;
+			public function saveDraft(string $folderid, $id, SyncMail $message): \SyncMailResponse
+			{
+				$this->drafts[] = [$folderid, $id];
+				$response = new \SyncMailResponse();
+				$response->serverid = $id ? null : (string) $this->newId;
+				return $response;
+			}
+		};
+		$store->newId = $this->emails['new'];
+		$changes = new EmailChanges($store, (string) $this->inboxId);
+		$changes->Config(false);
+		$changes->ConfigContentParameters($this->contentParameters());
+
+		$new = new SyncMail();
+		$new->subject = 'New';
+		$this->assertSame((string) $this->emails['new'], $changes->ImportMessageChange(false, $new)->serverid);
+		$this->assertArrayHasKey($this->emails['new'], $changes->GetState()['items']);
+
+		$changed = new SyncMail();
+		$changed->asbody = new \SyncBaseBody();
+		$changed->asbody->data = 'Changed';
+		$this->assertSame((string) $this->emails['old'], $changes->ImportMessageChange((string) $this->emails['old'], $changed));
+
+		$this->assertSame([[(string) $this->inboxId, false], [(string) $this->inboxId, (string) $this->emails['old']]], $store->drafts);
+	}
+
+	/**
 	 * The push connection notices a change in a folder, not one in another folder
 	 */
 	public function testNotification(): void

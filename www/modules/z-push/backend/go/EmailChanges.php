@@ -372,8 +372,17 @@ class EmailChanges implements IExportChanges, IImportChanges
 
 	public function ImportMessageChange($id, $message)
 	{
-		if (!$id) {
-			throw new StatusException("EmailChanges: messages can't be created from the phone", SYNC_STATUS_SYNCCANNOTBECOMPLETED);
+		// a draft of ActiveSync 16: a new one, or a change of its content and not only of a flag
+		if ($message instanceof SyncMail && (!$id || isset($message->asbody) || !empty($message->send))) {
+			$response = $this->store->saveDraft($this->folderId, $id, $message);
+			if (!$id && isset($response->serverid)) {
+				// the phone has it already. A changed draft gets a new ID: the next sync replaces the old one.
+				$stat = $this->store->StatMessage($this->folderId, $response->serverid);
+				if ($stat) {
+					$this->state['items'][(int) $response->serverid] = $stat['bits'];
+				}
+			}
+			return $id ? ($response->hasResponse ? $response : $id) : $response;
 		}
 		$stat = $this->store->ChangeMessage($this->folderId, $id, $message, $this->contentParameters);
 		if (!$stat) {
