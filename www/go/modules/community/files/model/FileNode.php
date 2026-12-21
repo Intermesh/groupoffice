@@ -53,6 +53,11 @@ class FileNode extends AclOwnerEntity
 	const ROLE_TRASH = 'trash';
 
 	/**
+	 * The role of the home folder of a user, at the user's home directory, like users/john
+	 */
+	const ROLE_HOME = 'home';
+
+	/**
 	 * The longest name in bytes, as in the old files module
 	 */
 	const MAX_NAME_BYTES = 255;

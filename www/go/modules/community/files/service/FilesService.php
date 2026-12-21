@@ -441,4 +441,44 @@ abstract class FilesService
 	 * @param string $newHomeDir Like "users/john.doe"
 	 */
 	abstract public function moveHomeFolder(string $oldHomeDir, string $newHomeDir): void;
+
+	/**
+	 * Only the user or an admin may ask for the home folder of a user, except the system
+	 *
+	 * @throws Forbidden
+	 */
+	protected function checkHomeFolderAccess(int $userId): void
+	{
+		if ($this->checkPermissions && (int) go()->getUserId() !== $userId && !go()->getAuthState()?->isAdmin()) {
+			throw new Forbidden();
+		}
+	}
+
+	/**
+	 * The home folder of a user, at the user's home directory, created when it's missing. As the current user, only that
+	 * user or an admin may ask for it.
+	 *
+	 * @param int $userId
+	 * @return FolderInfo
+	 */
+	abstract public function homeFolder(int $userId): FolderInfo;
+
+	/**
+	 * A user was created. The old module makes the home folder when it's first used, the new module makes it now.
+	 *
+	 * @param int $userId
+	 */
+	public function userCreated(int $userId): void
+	{
+	}
+
+	/**
+	 * A user is about to be deleted. The new module deletes the home folder with everything in it; the old module keeps
+	 * it until the files cleanup.
+	 *
+	 * @param int $userId
+	 */
+	public function userDeleted(int $userId): void
+	{
+	}
 }

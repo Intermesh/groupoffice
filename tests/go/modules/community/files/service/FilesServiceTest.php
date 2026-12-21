@@ -137,7 +137,7 @@ class FilesServiceTest extends TestCase
 		}
 	}
 
-	private static function newUser(): User
+	protected static function newUser(): User
 	{
 		$name = uniqid('filesservice');
 		$user = new User();
@@ -192,6 +192,40 @@ class FilesServiceTest extends TestCase
 	protected function contentOf(FilesService $service, int $fileId): string
 	{
 		return $service->blob($fileId)->getFile()->getContents();
+	}
+
+	/**
+	 * The home folder is at the home directory of the user. Only the user and admins may ask for it.
+	 */
+	public function testHomeFolder(): void
+	{
+		// a user of its own, as the test deletes the home folder
+		$user = self::newUser();
+		$home = null;
+		try {
+			self::actAs($user->id);
+			$home = FilesService::get()->homeFolder($user->id);
+			$this->assertSame(User::findById($user->id, ['homeDir'])->homeDir, FilesService::get()->folderPath($home->id));
+			$this->assertSame($home->id, FilesService::get()->homeFolder($user->id)->id, 'it is made once');
+
+			self::actAs(self::$reader->id);
+			try {
+				FilesService::get()->homeFolder($user->id);
+				$this->fail("Another user may not ask for the home folder");
+			} catch (Forbidden) {
+			}
+
+			self::actAs(User::ID_SUPER_ADMIN);
+			$this->assertSame($home->id, FilesService::get()->homeFolder($user->id)->id);
+			$this->assertSame($home->id, FilesService::system()->homeFolder($user->id)->id);
+		} finally {
+			self::actAs(User::ID_SUPER_ADMIN);
+			if ($home) {
+				// the old module keeps home folders of deleted users
+				FilesService::system()->deleteFolders([$home->id]);
+			}
+			User::delete(['id' => $user->id]);
+		}
 	}
 
 	public function testEntityFolderIsCreatedAndStored(): void

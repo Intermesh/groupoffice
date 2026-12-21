@@ -31,6 +31,97 @@ class FileNodeFilesServiceTest extends FilesServiceTest
 	}
 
 	/**
+	 * A new user gets a home folder that only the user may use, that counts for the user's quota and that users can't
+	 * rename, move or destroy
+	 */
+	public function testANewUserGetsAPrivateHomeFolder(): void
+	{
+		$home = self::homeNode(self::$owner->id);
+		$this->assertNotNull($home, 'made when the user was created');
+		$this->assertSame(FileNode::ROLE_HOME, $home->getRole());
+		$this->assertTrue($home->isProtected());
+		$this->assertSame((int) self::$owner->id, $home->getQuotaUserId());
+		$this->assertTrue($home->getHasOwnAcl());
+
+		self::actAs(self::$owner->id);
+		$this->assertSame(Acl::LEVEL_MANAGE, FilesService::get()->folderPermissionLevel((int) $home->id));
+		self::actAs(self::$reader->id);
+		$this->assertSame(0, FilesService::get()->folderPermissionLevel((int) $home->id), 'other users have no access');
+
+		self::actAs(User::ID_SUPER_ADMIN);
+		FilesService::system()->homeFolder(self::$owner->id);
+		$this->assertSame($home->findAclId(), FileNode::findById($home->id)->findAclId(), 'a home folder keeps its own ACL, like a migrated one');
+	}
+
+	private static function homeNode(int $userId): ?FileNode
+	{
+		$homeDir = User::findById($userId, ['homeDir'])->homeDir;
+		self::actAs(User::ID_SUPER_ADMIN);
+		$node = null;
+		foreach (explode('/', $homeDir) as $name) {
+			$node = FileNode::find()->where('node.name', '=', $name)
+				->andWhere('node.parentId', $node === null ? 'IS' : '=', $node?->id)->single();
+			if (!$node) {
+				return null;
+			}
+		}
+		return $node;
+	}
+
+	/**
+	 * A folder at the home directory that isn't a home folder yet, like one that a module made, becomes the private home
+	 * folder
+	 */
+	public function testAFolderAtTheHomeDirectoryBecomesTheHomeFolder(): void
+	{
+		self::actAs(User::ID_SUPER_ADMIN);
+		FileNode::delete(['id' => self::homeNode(self::$reader->id)->id]);
+		$homeDir = User::findById(self::$reader->id, ['homeDir'])->homeDir;
+		$folder = FilesService::system()->ensureFolder($homeDir);
+		$this->assertFalse(FileNode::findById((string) $folder->id)->getHasOwnAcl());
+
+		$this->assertSame($folder->id, FilesService::system()->homeFolder(self::$reader->id)->id);
+		$home = FileNode::findById((string) $folder->id);
+		$this->assertSame(FileNode::ROLE_HOME, $home->getRole());
+		$this->assertTrue($home->getHasOwnAcl());
+		$this->assertSame((int) self::$reader->id, $home->getQuotaUserId());
+		self::actAs(self::$reader->id);
+		$this->assertSame(Acl::LEVEL_MANAGE, FilesService::get()->folderPermissionLevel($folder->id));
+		self::actAs(self::$stranger->id);
+		$this->assertSame(0, FilesService::get()->folderPermissionLevel($folder->id));
+	}
+
+	public function testTheHomeFolderMovesWithTheHomeDirectory(): void
+	{
+		$id = self::homeNode(self::$stranger->id)->id;
+		self::actAs(User::ID_SUPER_ADMIN);
+		$user = User::findById(self::$stranger->id);
+		$user->homeDir = 'users/' . uniqid('moved');
+		$this->assertTrue($user->save(), $user->getValidationErrorsAsString());
+
+		$this->assertSame($id, self::homeNode(self::$stranger->id)?->id);
+		$this->assertSame(FileNode::ROLE_HOME, FileNode::findById($id)->getRole());
+	}
+
+	/**
+	 * The home folder goes with the user, also with what's in it
+	 */
+	public function testDeletingAUserDeletesTheHomeFolder(): void
+	{
+		$user = self::newUser();
+		try {
+			$home = self::homeNode($user->id);
+			self::actAs(User::ID_SUPER_ADMIN);
+			$fileId = FilesService::system()->add((int) $home->id, 'content', 'file.txt')->id;
+		} finally {
+			self::actAs(User::ID_SUPER_ADMIN);
+			User::delete(['id' => $user->id]);
+		}
+		$this->assertNull(FileNode::findById($home->id));
+		$this->assertNull(FileNode::findById((string) $fileId));
+	}
+
+	/**
 	 * The folder uses the ACL of the entity itself, so a change of the entity's permissions applies at once
 	 */
 	public function testTheEntityFolderSharesTheAclOfTheEntity(): void

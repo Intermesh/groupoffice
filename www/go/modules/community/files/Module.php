@@ -59,6 +59,29 @@ class Module extends core\Module
 	public function defineListeners()
 	{
 		core\model\Quota::on(core\model\Quota::EVENT_REFRESH, static::class, 'onQuotaRefresh');
+		core\model\User::on(core\model\User::EVENT_SAVE, static::class, 'onUserSave');
+		core\model\User::on(core\model\User::EVENT_BEFORE_DELETE, static::class, 'onUserBeforeDelete');
+	}
+
+	/**
+	 * A new user gets a home folder, see {@see service\FilesService::userCreated()}
+	 */
+	public static function onUserSave(core\model\User $user): void
+	{
+		if ($user->isNew()) {
+			service\FilesService::system()->userCreated((int) $user->id);
+		}
+	}
+
+	/**
+	 * The home folders of users that are deleted, see {@see service\FilesService::userDeleted()}
+	 */
+	public static function onUserBeforeDelete(core\orm\Query $query): void
+	{
+		$ids = clone $query;
+		foreach ($ids->selectSingleValue($query->getTableAlias() . '.id')->all() as $userId) {
+			service\FilesService::system()->userDeleted((int) $userId);
+		}
 	}
 
 	/**

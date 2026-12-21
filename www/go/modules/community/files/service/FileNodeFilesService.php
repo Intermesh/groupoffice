@@ -808,4 +808,78 @@ class FileNodeFilesService extends FilesService
 			self::save($folder);
 		});
 	}
+
+	/**
+	 * The home directory of a user as names, null when the user doesn't exist
+	 *
+	 * @return string[]|null
+	 */
+	private static function homeParts(int $userId): ?array
+	{
+		$homeDir = go()->getDbConnection()->selectSingleValue('homeDir')->from('core_user')->where('id', '=', $userId)->single();
+		if ($homeDir === null || $homeDir === false) {
+			return null;
+		}
+		$parts = self::pathParts((string) $homeDir);
+		if ($parts === null || count($parts) < 2) {
+			throw new \InvalidArgumentException("Invalid home directory " . $homeDir . ". It must be in a parent directory like users/username");
+		}
+		return $parts;
+	}
+
+	/**
+	 * The home folder of a user is private: it has its own ACL, owned by the user, and counts for the user's quota. A
+	 * folder that's already there, like one that was migrated, keeps its own ACL.
+	 */
+	public function homeFolder(int $userId): FolderInfo
+	{
+		$this->checkHomeFolderAccess($userId);
+		$parts = self::homeParts($userId);
+		if ($parts === null) {
+			throw new NotFound("User " . $userId . " not found");
+		}
+		$name = array_pop($parts);
+		$parent = self::ensureFolderSystem($parts);
+		$folder = self::findChild($parent->id, $name, FileNode::TYPE_DIRECTORY);
+
+		self::asAdmin(function () use (&$folder, $parent, $name, $userId) {
+			if (!$folder) {
+				$folder = new FileNode();
+				$folder->setValues(['@type' => FileNode::TYPE_DIRECTORY, 'name' => $name, 'parentId' => $parent->id]);
+			}
+			if (!$folder->getHasOwnAcl()) {
+				$acl = new Acl();
+				$acl->usedIn = 'files_node.aclId';
+				$acl->entityTypeId = FileNode::entityType()->getId();
+				// the owner gets manage permission
+				$acl->ownedBy = $userId;
+				if (!$acl->save()) {
+					throw new SaveException($acl);
+				}
+				$folder->setAclIdInternal($acl->id);
+			}
+			$folder->setRoleInternal(FileNode::ROLE_HOME);
+			$folder->setQuotaUserIdInternal($userId);
+			if ($folder->isNew() || $folder->isModified()) {
+				self::save($folder);
+			}
+		});
+		return self::folderInfo($folder);
+	}
+
+	public function userCreated(int $userId): void
+	{
+		$this->homeFolder($userId);
+	}
+
+	public function userDeleted(int $userId): void
+	{
+		$parts = self::homeParts($userId);
+		$folder = $parts === null ? null : self::findFolderByParts($parts);
+		if (!$folder) {
+			return;
+		}
+		// for good, also what other users locked in it
+		self::asAdmin(fn() => FileNode::delete(['id' => $folder->id]));
+	}
 }

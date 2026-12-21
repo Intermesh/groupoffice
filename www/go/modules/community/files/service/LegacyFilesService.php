@@ -707,6 +707,16 @@ class LegacyFilesService extends FilesService
 		return true;
 	}
 
+	public function homeFolder(int $userId): FolderInfo
+	{
+		$this->checkHomeFolderAccess($userId);
+		$user = \GO\Base\Model\User::model()->findByPk($userId, false, true);
+		if (!$user) {
+			throw new NotFound("User " . $userId . " not found");
+		}
+		return self::folderInfo(self::withoutAcl(fn() => LegacyFolder::model()->findHomeFolder($user)));
+	}
+
 	public function moveHomeFolder(string $oldHomeDir, string $newHomeDir): void
 	{
 		self::withoutAcl(function() use ($oldHomeDir, $newHomeDir) {
