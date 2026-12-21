@@ -1,5 +1,6 @@
 import {btn, Button, EntityID, t, Window} from "@intermesh/goui";
 import {client} from "@intermesh/groupoffice-core";
+import {originals} from "./reader.js";
 
 /**
  * The identity of the composer of the e-mail module, as far as it's used here
@@ -103,6 +104,8 @@ export class SigningPlugin {
 	private accountId?: EntityID;
 	/** The untrusted certificates the user agreed to, so they aren't asked again when the message is sent again */
 	private accepted = "";
+	/** The message that this one answers or forwards was encrypted or signed, see {@link setOriginal} */
+	private original?: {encrypted: boolean, signed: boolean};
 
 	constructor() {
 		this.items = [
@@ -123,6 +126,13 @@ export class SigningPlugin {
 		];
 	}
 
+	/**
+	 * An answer to an encrypted message is encrypted and one to a signed message signed, as far as the account can
+	 */
+	public setOriginal(emailId: EntityID) {
+		this.original = originals.get(String(emailId));
+	}
+
 	public setIdentity(identity: Identity, account: SmimeAccount | undefined) {
 		if (this.accountId === identity.emailAccountId) {
 			return;
@@ -136,7 +146,7 @@ export class SigningPlugin {
 					return;
 				}
 				this.show(true);
-				this.setOptions(!!account?.smime?.alwaysSign, false);
+				this.setOptions(!!account?.smime?.alwaysSign || !!this.original?.signed, !!this.original?.encrypted);
 			})
 			.catch(e => console.error(e));
 	}

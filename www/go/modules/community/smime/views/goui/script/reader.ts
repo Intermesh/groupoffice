@@ -1,4 +1,4 @@
-import {btn, comp, Component, EntityID, Format, t, tbar, textfield} from "@intermesh/goui";
+import {btn, comp, Component, EntityID, Format, t, tbar, textfield, Window} from "@intermesh/goui";
 import {client} from "@intermesh/groupoffice-core";
 
 /**
@@ -72,6 +72,27 @@ export function isSigned(email: Body): boolean {
 const passwords = new Map<string, string>();
 
 /**
+ * Whether the messages that were read to answer or forward them were encrypted or signed, so the answer is too, see
+ * {@link SigningPlugin.setOriginal}
+ */
+export const originals = new Map<string, {encrypted: boolean, signed: boolean}>();
+
+async function open(emailId: EntityID, password?: string): Promise<OpenResult> {
+	try {
+		return await client.jmap("SmimeCertificate/openEmail", {
+			emailId,
+			password,
+			fetchHTMLBodyValues: true,
+			fetchTextBodyValues: true,
+			maxBodyValueBytes: MAX_BODY_BYTES
+		});
+	} catch (e: any) {
+		console.error(e);
+		return {isEncrypted: null, signature: null, email: null, error: {type: "serverFail", description: e.message ?? String(e)}};
+	}
+}
+
+/**
  * Reads signed and encrypted messages for the e-mail module, see its extension point "community/email/messageReaders"
  *
  * The server decrypts the message on every read, and keeps the password in the session when it's right.
@@ -84,18 +105,7 @@ export const smimeReader = {
 	async read(emailId: EntityID, reload: () => void, email: Body): Promise<{email?: Body, banner?: Component}> {
 		const password = passwords.get(String(emailId));
 		passwords.delete(String(emailId));
-		let result: OpenResult;
-		try {
-			result = await client.jmap("SmimeCertificate/openEmail", {
-				emailId,
-				password,
-				fetchHTMLBodyValues: true,
-				maxBodyValueBytes: MAX_BODY_BYTES
-			});
-		} catch (e: any) {
-			console.error(e);
-			result = {isEncrypted: null, signature: null, email: null, error: {type: "serverFail", description: e.message ?? String(e)}};
-		}
+		const result = await open(emailId, password);
 		return {
 			// a signed message is shown as it is when its signature can't be read
 			email: result.email ?? (isEncrypted(email) ? undefined : email),
@@ -104,6 +114,39 @@ export const smimeReader = {
 				reload();
 			})
 		};
+	},
+
+	/**
+	 * The decrypted body to quote, forward or save. Asks for the password of the certificate when it isn't in the
+	 * session. A signed message whose signature can't be read is used as it is.
+	 */
+	async readBody(emailId: EntityID, email: Body): Promise<Body | undefined> {
+		let password: string | undefined;
+		for (;;) {
+			const result = await open(emailId, password);
+			if (result.email) {
+				originals.set(String(emailId), {encrypted: !!result.isEncrypted, signed: !!result.signature});
+				return result.email;
+			}
+			const error = result.error;
+			if (error?.type === "smimePasswordRequired" || error?.type === "smimeWrongPassword") {
+				password = await Window.prompt({
+					title: t("Password of your certificate"),
+					inputLabel: t("Password"),
+					fieldType: "password",
+					text: error.description.htmlEncode()
+				});
+				if (password === undefined) {
+					return undefined;
+				}
+				continue;
+			}
+			if (!isEncrypted(email)) {
+				return email;
+			}
+			void Window.error(error?.description ?? t("The message can't be decrypted"));
+			return undefined;
+		}
 	}
 };
 
