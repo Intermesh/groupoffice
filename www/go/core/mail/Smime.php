@@ -192,6 +192,38 @@ final class Smime
 	}
 
 	/**
+	 * The serial numbers of the certificates that an encrypted message was encrypted for, as openssl_x509_parse() gives
+	 * "serialNumber": decimal, or hexadecimal with "0x" for a large one
+	 *
+	 * Reading them needs no private key, so the certificate to decrypt with can be found before asking for its password.
+	 *
+	 * @param string $message The message with all its headers
+	 * @return string[] Lower case
+	 */
+	public static function recipientSerials(string $message): array
+	{
+		$in = File::tempFile('eml');
+		try {
+			$in->putContents($message);
+			exec("openssl cms -cmsout -print -inform SMIME -in " . escapeshellarg($in->getPath()) . " 2>/dev/null", $output, $ret);
+		} finally {
+			if ($in->exists()) {
+				$in->delete();
+			}
+		}
+		if ($ret !== 0) {
+			return [];
+		}
+		$serials = [];
+		foreach ($output as $line) {
+			if (preg_match('/^\s*serialNumber:\s*(\S+)\s*$/', $line, $match)) {
+				$serials[] = strtolower($match[1]);
+			}
+		}
+		return array_values(array_unique($serials));
+	}
+
+	/**
 	 * Verify a signed message: multipart/signed or application/pkcs7-mime with signed-data
 	 *
 	 * @param string $message The message with all its headers

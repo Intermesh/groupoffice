@@ -200,4 +200,17 @@ class SmimeTest extends TestCase
 		$encrypt->invoke($mail);
 		return $mail->getSentMIMEMessage();
 	}
+
+	public function testRecipientSerials(): void
+	{
+		$owner = SmimeTestCertificates::for('owner@example.com')['cert'];
+		$bob = SmimeTestCertificates::for('bob@example.com')['cert'];
+		$encrypted = Smime::encrypt("From: bob@example.com\r\nSubject: Plans\r\n\r\nSecret\r\n", [$owner, $bob]);
+		$expected = [strtolower((string) openssl_x509_parse($owner)['serialNumber']), strtolower((string) openssl_x509_parse($bob)['serialNumber'])];
+		$serials = Smime::recipientSerials($encrypted);
+		sort($serials);
+		sort($expected);
+		$this->assertSame($expected, $serials);
+		$this->assertSame([], Smime::recipientSerials("Subject: plain\r\n\r\nHello\r\n"));
+	}
 }
