@@ -123,6 +123,18 @@ describe("EmailDetail", () => {
 		expect(expanded()).to.deep.equal([true]);
 	});
 
+	it("Searches the messages from the sender of the active message", async () => {
+		const searched: string[] = [];
+		const more = () => (detail as any).moreMenu.items.find((i: any) => i.text == "Messages from this sender");
+		await detail.load("11");
+		expect(more(), "not without a search").to.equal(undefined);
+
+		detail.searchSender = (email) => searched.push(email);
+		await detail.load("11");
+		more().handler(more(), new MouseEvent("click"));
+		expect(searched).to.deep.equal(["11@example.com"]);
+	});
+
 	it("Shows the messages in the trash when the opened message is there", async () => {
 		await detail.load("12");
 		expect(senders()).to.deep.equal(["Sender 10", "Sender 11", "Sender 12", "Sender 13"]);

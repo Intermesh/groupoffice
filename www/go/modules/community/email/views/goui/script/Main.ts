@@ -767,6 +767,7 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 
 	protected createEast() {
 		const detail = new EmailDetail();
+		detail.searchSender = (email) => this.searchSender(email);
 		detail.toolbar.items.add(this.hideEastButton(), this.closeEastButton());
 		return detail;
 	}

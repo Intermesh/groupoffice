@@ -66,6 +66,11 @@ export class EmailDetail extends Component {
 	private readonly moreButton: Button;
 	/** Show the other messages of the thread too, see the user setting collapseThreads */
 	public showThread = true;
+
+	/**
+	 * Searches the messages from an address in the list. Without it, the menu has no "Messages from this sender".
+	 */
+	public searchSender?: (email: string) => void;
 	/** The message that the toolbar acts on */
 	private email?: Email;
 	/** The messages of the thread that are shown, oldest first */
@@ -200,6 +205,11 @@ export class EmailDetail extends Component {
 		this.moreMenu.items.clear();
 		const email = this.email!;
 		this.moreMenu.items.add(btn({icon: "download", text: t("Download"), handler: () => void client.downloadBlobId(email.blobId, (email.subject || "message") + ".eml")}));
+		const sender = email.from?.[0]?.email;
+		if (sender && this.searchSender) {
+			const search = this.searchSender;
+			this.moreMenu.items.add(btn({icon: "person_search", text: t("Messages from this sender"), handler: () => search(sender)}));
+		}
 		for (const action of modules.getExtensions<EmailAction>(EMAIL_ACTIONS)) {
 			// a submenu without items, like "Save as" without modules to save in
 			if (!action.items || action.items.length) {
