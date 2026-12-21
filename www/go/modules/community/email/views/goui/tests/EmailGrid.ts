@@ -75,6 +75,16 @@ describe("EmailGrid", () => {
 		expect(headings()).to.deep.equal([]);
 	});
 
+	it("Shows the labels of the account on the messages", async () => {
+		grid.labels = [{keyword: "$label1", name: "Important", color: "FF5959"}, {keyword: "$label2", name: "<b>Later</b>", color: "x"}];
+		grid.view = "table";
+		const record = grid.store.get(0)!;
+		grid.store.loadData([{...record, keywords: {"$seen": true, "$label1": true, "$label2": true}}], false);
+		const chips = Array.from(grid.el.querySelectorAll<HTMLElement>(".email-label-chip"));
+		expect(chips.map(c => c.innerText)).to.deep.equal(["Important", "<b>Later</b>"], "as text");
+		expect(chips.map(c => c.style.getPropertyValue("--email-label-color"))).to.deep.equal(["#FF5959", ""]);
+	});
+
 	it("Takes the day in the time zone of the user", () => {
 		expect(dayOf(daysAgo(0, 0))).to.equal(new DateTime().toTimezone(Format.timezone).format("Y-m-d"));
 	});

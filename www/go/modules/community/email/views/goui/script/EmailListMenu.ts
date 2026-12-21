@@ -1,0 +1,207 @@
+import {btn, Button, comp, EntityID, menu, Menu, t, Window} from "@intermesh/goui";
+import {Email, EmailAccount, EmailLabel, Mailbox} from "./Index.js";
+import {deleteEmails, emailsOfRows, labelColor, mailboxPath, moveTo, setKeyword} from "./emailActions.js";
+import {EmailGrid} from "./EmailGrid.js";
+
+/**
+ * What the menu of the list needs to know of the e-mail client
+ */
+export interface EmailListContext {
+	/** The mailbox of the list */
+	mailbox(): Mailbox | undefined,
+	/** The mailboxes of an account */
+	mailboxes(accountId: EntityID): Mailbox[],
+	account(accountId: EntityID): EmailAccount | undefined,
+	/** Whether a row is a thread, see the user setting collapseThreads */
+	collapseThreads(): boolean,
+	/** Search the messages from an address */
+	searchSender(email: string): void
+}
+
+/**
+ * The actions on the messages of rows of the list: the menu of a row, its context menu and the "More" swipe action
+ *
+ * An action applies to the selected rows when the row of the menu is one of them, otherwise to that row.
+ */
+export class EmailListMenu {
+	public readonly menu: Menu;
+	private rows: Email[] = [];
+
+	constructor(private readonly grid: EmailGrid, private readonly context: EmailListContext) {
+		this.menu = menu({
+			listeners: {
+				beforeshow: ({target}) => this.update(target.dataSet.rowIndex)
+			}
+		});
+
+		grid.on("rowcontextmenu", ({storeIndex, ev}) => {
+			ev.preventDefault();
+			this.menu.dataSet.table = grid;
+			this.menu.dataSet.rowIndex = storeIndex;
+			this.menu.showAt(ev);
+		});
+
+		// the delete key
+		grid.on("delete", () => {
+			this.rows = this.selectedRows();
+			void this.delete();
+		});
+
+		grid.swipeActionsConfig = {
+			start: (record: Email) => this.rights()?.maySetSeen ? [{
+				icon: record.keywords["$seen"] ? "mark_email_unread" : "mark_email_read",
+				cls: "primary",
+				text: record.keywords["$seen"] ? t("Mark as unread") : t("Mark as read"),
+				handler: (record: Email) => {
+					this.rows = [record];
+					void this.keyword("$seen", !record.keywords["$seen"]);
+				}
+			}] : [],
+			end: (record: Email) => [
+				...(this.rights()?.mayRemoveItems ? [{
+					icon: "delete" as const,
+					cls: "danger",
+					text: t("Delete"),
+					handler: (record: Email) => {
+						this.rows = [record];
+						void this.delete();
+					}
+				}] : []),
+				{icon: "more_vert", text: t("More"), menu: "row" as const}
+			]
+		};
+	}
+
+	private rights() {
+		return this.context.mailbox()?.myRights;
+	}
+
+	private selectedRows(): Email[] {
+		return this.grid.rowSelection?.getSelected().map(row => row.record as Email) ?? [];
+	}
+
+	/**
+	 * The rows of the actions, and the items of the menu for them
+	 *
+	 * @return false when there is no row, so the menu doesn't show
+	 */
+	private update(rowIndex: number): boolean {
+		const row = this.grid.store.get(rowIndex) as Email | undefined;
+		if (!row) {
+			return false;
+		}
+		const selected = this.selectedRows();
+		this.rows = selected.some(r => r.id == row.id) ? selected : [row];
+
+		const rows = this.rows;
+		const rights = this.rights();
+		const all = (keyword: string) => rows.every(r => r.keywords[keyword]);
+		const seen = all("$seen"), flagged = all("$flagged");
+		const account = this.context.account(row.emailAccountId);
+		const mailboxes = this.context.mailboxes(row.emailAccountId);
+		const current = this.context.mailbox();
+
+		this.menu.items.clear();
+		this.menu.items.add(
+			btn({
+				icon: seen ? "mark_email_unread" : "mark_email_read",
+				text: seen ? t("Mark as unread") : t("Mark as read"),
+				disabled: !rights?.maySetSeen,
+				handler: () => this.keyword("$seen", !seen)
+			}),
+			btn({
+				icon: "flag",
+				text: flagged ? t("Remove flag") : t("Flag"),
+				disabled: !rights?.maySetKeywords,
+				handler: () => this.keyword("$flagged", !flagged)
+			})
+		);
+
+		if (account?.labels.length) {
+			this.menu.items.add(btn({
+				icon: "label",
+				text: t("Labels"),
+				disabled: !rights?.maySetKeywords,
+				menu: menu({}, ...account.labels.map(label => this.labelButton(label, all(label.keyword))))
+			}));
+		}
+
+		this.menu.items.add(
+			btn({
+				icon: "drive_file_move",
+				text: t("Move to"),
+				disabled: !rights?.mayRemoveItems,
+				menu: menu({}, ...mailboxes
+					.filter(m => m.myRights.mayAddItems && m.id != current?.id)
+					.map(m => btn({text: mailboxPath(m, mailboxes), handler: () => this.moveTo(m.id)})))
+			}),
+			btn({
+				icon: "delete",
+				text: t("Delete"),
+				disabled: !rights?.mayRemoveItems,
+				handler: () => this.delete()
+			})
+		);
+
+		const sender = row.from?.[0]?.email;
+		if (sender && rows.length == 1) {
+			this.menu.items.add(
+				comp({tagName: "hr"}),
+				btn({
+					icon: "person_search",
+					text: t("Messages from this sender"),
+					handler: () => this.context.searchSender(sender)
+				})
+			);
+		}
+		return true;
+	}
+
+	private labelButton(label: EmailLabel, on: boolean): Button {
+		const button = btn({
+			icon: on ? "check" : "label",
+			cls: "email-label",
+			text: label.name,
+			handler: () => this.keyword(label.keyword, !on)
+		});
+		const color = labelColor(label.color);
+		if (color) {
+			// the colour comes from the data, it can't be a class
+			button.el.style.setProperty("--email-label-color", color);
+		}
+		return button;
+	}
+
+	/**
+	 * The messages of the rows: of the threads in the mailbox when a row is a thread
+	 */
+	private emails(): Promise<Email[]> {
+		return emailsOfRows(this.rows, this.context.mailbox()?.id, this.context.collapseThreads());
+	}
+
+	private async keyword(keyword: string, value: boolean) {
+		await this.run(async () => setKeyword(await this.emails(), keyword, value));
+	}
+
+	private async moveTo(mailboxId: EntityID) {
+		await this.run(async () => moveTo(await this.emails(), mailboxId));
+	}
+
+	private async delete() {
+		const rows = this.rows;
+		if (!rows.length || !this.rights()?.mayRemoveItems) {
+			return;
+		}
+		await this.run(async () => {
+			await deleteEmails(await this.emails(), this.context.mailboxes(rows[0].emailAccountId));
+		});
+	}
+
+	private async run(action: () => Promise<unknown>) {
+		try {
+			await action();
+		} catch (e: any) {
+			void Window.error(e.description ?? e.message ?? e);
+		}
+	}
+}

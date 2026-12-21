@@ -1,6 +1,7 @@
 import {btn, Button, comp, Component, dl, E, EntityID, Format, h3, menu, Menu, t, tbar, Toolbar} from "@intermesh/goui";
 import {Email, EmailAddress, emailDS, formatAddress, formatNames, Mailbox, mailboxDS, threadDS} from "./Index.js";
 import {MessageBody} from "./MessageBody.js";
+import {mailboxPath} from "./emailActions.js";
 import {composeForward, composeReply, editDraft} from "./composeActions.js";
 import {activeItem, client, modules} from "@intermesh/groupoffice-core";
 import {EmailContent, loadContent} from "./content.js";
@@ -232,8 +233,7 @@ export class EmailDetail extends Component {
 	 * The name of a mailbox with the names of its parents, eg. "Projects / 2026"
 	 */
 	private path(mailbox: Mailbox): string {
-		const parent = mailbox.parentId ? this.accountMailboxes.find(m => m.id == mailbox.parentId) : undefined;
-		return parent ? this.path(parent) + " / " + mailbox.name : mailbox.name;
+		return mailboxPath(mailbox, this.accountMailboxes);
 	}
 
 	private showKeywords() {

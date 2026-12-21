@@ -1,0 +1,90 @@
+import {EntityID} from "@intermesh/goui";
+import {Email, emailDS, Mailbox, threadDS} from "./Index.js";
+
+/**
+ * The messages that an action on rows of the list applies to
+ *
+ * A row of a list grouped by conversation is the newest message of a thread: the action applies to the messages of
+ * the thread in the mailbox of the list, like moving the whole conversation.
+ *
+ * @param rows The messages of the rows
+ * @param mailboxId The mailbox of the list
+ * @param collapseThreads Whether a row is a thread, see the user setting collapseThreads
+ */
+export async function emailsOfRows(rows: Email[], mailboxId: EntityID | undefined, collapseThreads: boolean): Promise<Email[]> {
+	if (!collapseThreads || mailboxId === undefined) {
+		return rows;
+	}
+	const threads = await Promise.all(rows.map(row => threadDS.single(row.threadId)));
+	const ids = new Set<EntityID>();
+	threads.forEach((thread, i) => (thread?.emailIds ?? [rows[i].id]).forEach(id => ids.add(id)));
+	const emails = (await emailDS.get([...ids])).list;
+	const inMailbox = emails.filter(e => e.mailboxIds[mailboxId]);
+	// a row is always included, also when the index changed in the meantime
+	for (const row of rows) {
+		if (!inMailbox.some(e => e.id == row.id)) {
+			inMailbox.push(row);
+		}
+	}
+	return inMailbox;
+}
+
+/**
+ * Set or remove a keyword, like $seen or $flagged, on messages
+ */
+export async function setKeyword(emails: Email[], keyword: string, value: boolean): Promise<void> {
+	await Promise.all(emails
+		.filter(e => !!e.keywords[keyword] !== value)
+		.map(e => emailDS.update(e.id, {["keywords/" + keyword]: value ? true : null})));
+}
+
+/**
+ * Move messages to a mailbox, out of all the mailboxes they're in
+ */
+export async function moveTo(emails: Email[], mailboxId: EntityID): Promise<void> {
+	await Promise.all(emails
+		.filter(e => !e.mailboxIds[mailboxId] || Object.keys(e.mailboxIds).length > 1)
+		.map(e => emailDS.update(e.id, {mailboxIds: {[mailboxId]: true}})));
+}
+
+/**
+ * Move messages to the trash of their account, or delete them for good when they're in the trash already or there is
+ * no trash, after the user confirmed it
+ *
+ * @param emails The messages, of one account
+ * @param mailboxes The mailboxes of the account, to find the trash
+ * @return False when the user didn't confirm
+ */
+export async function deleteEmails(emails: Email[], mailboxes: Mailbox[]): Promise<boolean> {
+	if (!emails.length) {
+		return true;
+	}
+	const trash = mailboxes.find(m => m.role === "trash");
+	const toTrash = trash ? emails.filter(e => !e.mailboxIds[trash.id]) : [];
+	const forGood = emails.filter(e => !toTrash.includes(e));
+	if (toTrash.length) {
+		await moveTo(toTrash, trash!.id);
+	}
+	if (forGood.length) {
+		return await emailDS.confirmDestroy(forGood.map(e => e.id)) !== false;
+	}
+	return true;
+}
+
+/**
+ * The name of a mailbox with the names of its parents, eg. "Projects / 2026"
+ *
+ * @param mailbox The mailbox
+ * @param mailboxes The mailboxes of its account
+ */
+export function mailboxPath(mailbox: Mailbox, mailboxes: Mailbox[]): string {
+	const parent = mailbox.parentId ? mailboxes.find(m => m.id == mailbox.parentId) : undefined;
+	return parent ? mailboxPath(parent, mailboxes) + " / " + mailbox.name : mailbox.name;
+}
+
+/**
+ * The colour of a label as a CSS colour, or undefined for a colour that isn't six hexadecimal digits
+ */
+export function labelColor(color: string | null | undefined): string | undefined {
+	return color && /^[0-9a-f]{6}$/i.test(color) ? "#" + color : undefined;
+}

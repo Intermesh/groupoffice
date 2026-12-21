@@ -69,7 +69,20 @@ export interface EmailAccount extends AclItemEntity {
 	/** The signature goes below the quoted message instead of above it */
 	signatureBelowReply: boolean,
 	/** The e-mail template of new messages: null for the default of the user, a null templateId for none */
-	template: {templateId: EntityID | null} | null
+	template: {templateId: EntityID | null} | null,
+	/** The labels of the account, sorted by name: keywords of messages with a name and a colour. Read-only. */
+	labels: EmailLabel[]
+}
+
+/**
+ * A label of an account, see EmailAccount.labels
+ */
+export interface EmailLabel {
+	/** The keyword on the messages, in lower case */
+	keyword: string,
+	name: string,
+	/** Six hexadecimal digits, without # */
+	color: string
 }
 
 export interface Identity extends AclItemEntity {

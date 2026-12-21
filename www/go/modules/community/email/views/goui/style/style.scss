@@ -122,3 +122,23 @@
 .email-vacation-message textarea {
 	min-height: dp(160);
 }
+
+// a label of messages, with the colour of the label in --email-label-color. Outside #mail: menus are in the body.
+.email-label .icon {
+	color: var(--email-label-color, inherit);
+}
+
+.email-labels {
+	display: flex;
+	gap: dp(4);
+	overflow: hidden;
+}
+
+.email-label-chip {
+	border-radius: dp(8);
+	padding: 0 dp(6);
+	font-size: 0.85em;
+	white-space: nowrap;
+	color: #fff;
+	background-color: var(--email-label-color, $colorTextSecondary);
+}

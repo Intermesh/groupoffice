@@ -1,6 +1,8 @@
-import {btn, Button, checkbox, comp, Component, EntityID, Menu, menu, menucolumn, router, searchbtn, t, tbar, Tree, tree, treecolumn, TreeRecord, Window} from "@intermesh/goui";
+import {btn, Button, checkbox, comp, Component, EntityID, Menu, menu, menucolumn, router, SearchButton, searchbtn, t, tbar, Tree, tree, treecolumn, TreeRecord, Window} from "@intermesh/goui";
 import {AclLevel, client, emptystate, MainThreeColumnPanel, modules, TableTitle, tabletitle, userDS} from "@intermesh/groupoffice-core";
 import {EmailGrid, ListView} from "./EmailGrid.js";
+import {EmailListMenu} from "./EmailListMenu.js";
+import {labelColor} from "./emailActions.js";
 import {EmailDetail} from "./EmailDetail.js";
 import {Email, EmailAccount, emailAccountDS, emailDS, Mailbox, mailboxDS} from "./Index.js";
 import {showFilters} from "./FilterWindow.js";
@@ -47,6 +49,8 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 	private emailGrid!: EmailGrid;
 	/** The name of the mailbox above the number of messages */
 	private tableTitle!: TableTitle;
+	private searchButton!: SearchButton;
+	private labelButton!: Button;
 	private reloadTimeout?: any;
 	private favoriteButton!: Button;
 	private renameFavoriteButton!: Button;
@@ -402,7 +406,69 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 		if (this.emailGrid.store.getFilter("mailbox")?.inMailbox == mailboxId) {
 			return;
 		}
+		const labels = mailbox ? this.accounts[mailbox.emailAccountId]?.labels ?? [] : [];
+		this.emailGrid.labels = labels;
+		this.labelButton.hidden = !labels.length;
+		// a label of another account
+		const label = this.emailGrid.store.getFilter("label")?.hasKeyword;
+		if (label && !labels.some(l => l.keyword == label)) {
+			this.filterLabel(undefined);
+		}
 		this.emailGrid.store.setFilter("mailbox", {inMailbox: mailboxId});
+		void this.emailGrid.store.load();
+	}
+
+	/**
+	 * The mailbox of the list
+	 */
+	private listedMailbox(): Mailbox | undefined {
+		return this.mailboxes[this.emailGrid.store.getFilter("mailbox")?.inMailbox ?? ""];
+	}
+
+	/**
+	 * Show only the messages with a label, or all with undefined
+	 */
+	private filterLabel(keyword: string | undefined) {
+		this.emailGrid.store.setFilter("label", keyword ? {hasKeyword: keyword} : undefined);
+		this.labelButton.el.classList.toggle("accent", !!keyword);
+		this.labelButton.el.classList.toggle("filled", !!keyword);
+	}
+
+	/**
+	 * The menu of the label filter, with the labels of the account of the list
+	 */
+	private updateLabelMenu(labelMenu: Menu) {
+		const current = this.emailGrid.store.getFilter("label")?.hasKeyword;
+		const choose = (keyword: string | undefined) => {
+			this.filterLabel(keyword);
+			void this.emailGrid.store.load();
+		};
+		labelMenu.items.clear();
+		labelMenu.items.add(btn({icon: current ? "label_off" : "check", text: t("All messages"), handler: () => choose(undefined)}));
+		for (const label of this.emailGrid.labels) {
+			const button = btn({
+				icon: label.keyword == current ? "check" : "label",
+				cls: "email-label",
+				text: label.name,
+				handler: () => choose(label.keyword)
+			});
+			const color = labelColor(label.color);
+			if (color) {
+				// the colour comes from the data, it can't be a class
+				button.el.style.setProperty("--email-label-color", color);
+			}
+			labelMenu.items.add(button);
+		}
+	}
+
+	/**
+	 * Search the messages from an address, in the search field like a search of the user
+	 */
+	private searchSender(email: string) {
+		this.searchButton.searchField.value = email;
+		this.searchButton.text = email;
+		this.searchButton.el.classList.add("accent", "filled");
+		this.emailGrid.store.setFilter("search", {from: email});
 		void this.emailGrid.store.load();
 	}
 
@@ -609,17 +675,27 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 		this.emailGrid.sortableGroup = DRAG_GROUP;
 		this.emailGrid.draggableRows = true;
 		this.emailGrid.rowSelectionConfig = {
-			multiSelect: false,
+			multiSelect: true,
 			listeners: {
 				selectionchange: ({selected}) => {
-					const id = selected[0]?.record.id;
-					const mailbox = this.mailboxes[this.emailGrid.store.getFilter("mailbox")?.inMailbox ?? ""];
+					// several selected rows are for the actions of the menu of the list
+					const id = selected.length == 1 ? selected[0].record.id : undefined;
+					const mailbox = this.listedMailbox();
 					if (id) {
 						void router.goto(mailbox ? this.mailboxRoute(mailbox) + "/" + id : "mail/email/" + id);
 					}
 				}
 			}
 		};
+		const listMenu = new EmailListMenu(this.emailGrid, {
+			mailbox: () => this.listedMailbox(),
+			mailboxes: (accountId) => Object.values(this.mailboxes).filter(m => m.emailAccountId == accountId),
+			account: (accountId) => this.accounts[accountId],
+			collapseThreads: () => this.collapseThreads(),
+			searchSender: (email) => this.searchSender(email)
+		});
+		this.emailGrid.addRowMenu(listMenu.menu);
+
 		this.emailGrid.emptyState = emptystate({
 			store: this.emailGrid.store,
 			icon: "mail",
@@ -639,7 +715,17 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 					store: this.emailGrid.store
 				}),
 				"->",
-				searchbtn({
+				this.labelButton = btn({
+					icon: "label",
+					title: t("Labels"),
+					hidden: true,
+					menu: menu({
+						listeners: {
+							beforeshow: ({target}) => this.updateLabelMenu(target)
+						}
+					})
+				}),
+				this.searchButton = searchbtn({
 					listeners: {
 						input: ({text}) => {
 							this.emailGrid.store.setFilter("search", text ? {text} : undefined);

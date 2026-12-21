@@ -1,5 +1,6 @@
-import {column, datasourcestore, DataSourceStore, DateTime, Format, t, Table} from "@intermesh/goui";
-import {Email, emailDS, formatNames, threadDS} from "./Index.js";
+import {column, comp, datasourcestore, DataSourceStore, DateTime, Format, Menu, menucolumn, t, Table} from "@intermesh/goui";
+import {Email, EmailLabel, emailDS, formatNames, threadDS} from "./Index.js";
+import {labelColor} from "./emailActions.js";
 
 /**
  * How the list looks, see the user setting listView
@@ -27,6 +28,11 @@ export type EmailRow = Email & {receivedDay: string};
  */
 export class EmailGrid extends Table<DataSourceStore> {
 	private _view: ListView = "compact";
+
+	/**
+	 * The labels of the account of the list, to show them on the messages
+	 */
+	public labels: EmailLabel[] = [];
 
 	constructor() {
 		super(
@@ -88,6 +94,27 @@ export class EmailGrid extends Table<DataSourceStore> {
 					}
 				}),
 				column({
+					id: "labels",
+					header: t("Labels"),
+					width: 140,
+					resizable: true,
+					renderer: (v, record: Email) => {
+						const labels = this.labels.filter(l => record.keywords?.[l.keyword]);
+						if (!labels.length) {
+							return "";
+						}
+						return comp({cls: "email-labels"}, ...labels.map(label => {
+							const chip = comp({tagName: "span", cls: "email-label-chip", text: label.name});
+							const color = labelColor(label.color);
+							if (color) {
+								// the colour comes from the data, it can't be a class
+								chip.el.style.setProperty("--email-label-color", color);
+							}
+							return chip;
+						}));
+					}
+				}),
+				column({
 					id: "preview",
 					header: t("Preview"),
 					hidden: true,
@@ -142,10 +169,17 @@ export class EmailGrid extends Table<DataSourceStore> {
 	public set view(view: ListView) {
 		this._view = view;
 		this.compact = {
-			lines: [["from", "receivedAt"], ["subject", "status"], "preview"],
+			lines: [["from", "receivedAt"], ["subject", "labels", "status"], "preview"],
 			// a table becomes compact on a phone only
 			media: view === "compact" ? "all" : undefined
 		};
+	}
+
+	/**
+	 * Add the menu of the rows, on a button at the end of each row
+	 */
+	public addRowMenu(menu: Menu) {
+		this.columns = [...this.columns, menucolumn({menu})];
 	}
 
 	public get view(): ListView {
