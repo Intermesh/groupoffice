@@ -42,7 +42,13 @@ GO.email.UnknownRecipientsDialog = Ext.extend(go.Window, {
 				if(tldi)
 				{
 					var tld = email.substring(tldi+1, email.length).toUpperCase();
-					if(t("countries")[tld])
+					// the country code of the United Kingdom is GB
+					if(tld == "UK") {
+						tld = "GB";
+					}
+					// country codes that are used as generic domains, like .io and .co. Google treats these as generic too.
+					const generic = ["AD", "AI", "AS", "BZ", "CC", "CD", "CO", "DJ", "FM", "IO", "LA", "ME", "MS", "NU", "SC", "SR", "SU", "TK", "TV", "WS"];
+					if(t("countries")[tld] && !generic.includes(tld))
 					{
 						record.data.country=tld;
 					}
@@ -50,46 +56,21 @@ GO.email.UnknownRecipientsDialog = Ext.extend(go.Window, {
 	
 				if(action == 'btn-add')
 				{
-					this.addContactToAddresslistAtSaveContactEvent = true;
-					const dialog = new go.modules.community.addressbook.ContactDialog();
-					dialog.show();
-
-					dialog.setValues({
+					// the GOUI contact dialog
+					go.modules.community.addressbook.createContact({
 						firstName: record.data.first_name,
 						middleName: record.data.middle_name,
-						lastName: record.data.last_name,
-						emailAddresses: [{
-							type: "work",
-							email: record.data.email
-						}]
-					});
+						lastName: record.data.last_name
+					}, record.data.email, record.data.country);
 				}else
 				{
-					this.email = record.data.email;
-
-					var me = this;
-					var select = new go.util.SelectDialog({
-							entities: ['Contact'],
-							query: me.personal,
-							mode: 'id',
-							singleSelect: true,
-							selectMultiple: function (ids) {
-									var dlg = new go.modules.community.addressbook.ContactDialog();
-									dlg.on("load", function() {
-
-											var a = dlg.formPanel.entity.emailAddresses;
-											a.push({
-													type: "work",
-													email: me.email
-											});
-											dlg.setValues({
-													emailAddresses: a
-											});
-									});
-									dlg.load(ids[0]).show();
-							}
+					// the GOUI recipient picker, with the recipient's name as search, and the GOUI contact dialog
+					const email = record.data.email;
+					go.modules.community.addressbook.selectContact(record.data.name).then(id => {
+						if(id) {
+							return go.modules.community.addressbook.addEmailToContact(id, email);
+						}
 					});
-					select.show();
 
 					// if(!GO.email.findContactDialog)
 					// {

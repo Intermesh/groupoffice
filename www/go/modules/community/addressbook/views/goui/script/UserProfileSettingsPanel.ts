@@ -68,6 +68,8 @@ export class UserProfileSettingsPanel extends AppSettingsPanel {
 							{text: t("Unknown"), value: null},
 							{text: t("Male"), value: 'M'},
 							{text: t("Female"), value: 'F'},
+							{text: t("Non-binary"), value: 'N'},
+							{text: t("Won't say"), value: 'P'},
 						]
 					}),
 					organizationchips({

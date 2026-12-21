@@ -9,7 +9,7 @@ return array (
   'Job title' => 'Functie',
   'Gender' => 'Geslacht',
   'Organizations' => 'Organisaties',
-  'Communication' => 'Communiceren',
+  'Communication' => 'Communicatie',
   'Add e-mail address' => 'E-mail adres toevoegen',
   'Add phone number' => 'Telefoonnummer toevoegen',
   'Street addresses' => 'Adressen',
@@ -180,4 +180,8 @@ return array (
   'You do not have create permissions for this address book' => 'U hebt geen rechten om items aan te maken in dit adresboek',
   'Organization not found' => 'Organisatie niet gevonden',
   'Press Enter or click the button to create it.' => 'Druk op Enter of klik op de knop om de organisatie aan te maken.',
+  'Make address book available in CardDAV' => 'Adresboek beschikbaar maken via CardDAV',
+  'Organization or contact' => 'Organisatie of contactpersoon',
+  'Unstar' => 'Geen favoriet meer',
+  'vCard (Virtual Contact File)' => 'vCard (virtuele contactkaart)',
 );
