@@ -77,6 +77,13 @@ export interface ComposerPlugin {
 	submissionProperties?(): Record<string, any>,
 
 	/**
+	 * Check the message before it's sent, like by asking the user to confirm something
+	 *
+	 * @return False to not send it
+	 */
+	beforeSend?(recipients: {to: EmailAddress[], cc: EmailAddress[], bcc: EmailAddress[]}, identity: Identity): Promise<boolean>,
+
+	/**
 	 * Resolve an error of the submission, like by asking the user for a password
 	 *
 	 * @return True to send the message again, false when the plugin handled the error (like when the user cancelled),
@@ -668,6 +675,11 @@ export class Composer extends Window {
 		}
 		if (!draft.subject.trim() && !await Window.confirm(t("Send the message without a subject?"))) {
 			return;
+		}
+		for (const plugin of this.plugins) {
+			if (plugin.beforeSend && !await plugin.beforeSend({to: draft.to, cc: draft.cc, bcc: draft.bcc}, this.identity())) {
+				return;
+			}
 		}
 
 		const identity = this.identity();
