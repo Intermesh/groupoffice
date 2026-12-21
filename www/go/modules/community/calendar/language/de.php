@@ -283,4 +283,7 @@ return array (
   'Only events from the first day of last month onward are published' => 'Es werden nur Termine ab dem ersten Tag des letzten Monats veröffentlicht',
   'Public URL' => 'Öffentliche URL',
   'Excluded' => 'Entfernt',
+  'Starts {diff} ({startTime})' => 'Beginnt {diff} ({startTime})',
+  'Started {diff} ({startTime})' => 'Begonnen {diff} ({startTime})',
+  'Started: {date}' => 'Begonnen: {date}',
 );

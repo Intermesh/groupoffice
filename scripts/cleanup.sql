@@ -38,6 +38,19 @@ DROP TABLE IF EXISTS cf_em_accounts;
 -- FreeBusy permissions
 DELETE FROM fb_acl WHERE user_id NOT IN (SELECT id FROM core_user);
 
+-- pm_*
+DROP TABLE IF EXISTS 'pm_fees';
+DROP TABLE IF EXISTS 'pm_income_types';
+DROP TABLE IF EXISTS 'pm_incomes';
+DROP TABLE IF EXISTS 'pm_order_special_items';
+DROP TABLE IF EXISTS 'pm_portlet_settings';
+DROP TABLE IF EXISTS 'pm_settings';
+DROP TABLE IF EXISTS 'pm_template_events';
+DROP TABLE IF EXISTS 'pm_template_tabs';
+DROP TABLE IF EXISTS 'pm_template_tabs_cf';
+DROP TABLE IF EXISTS 'pm_user_fees';
+DROP TABLE IF EXISTS 'pm_weeks';
+
 -- Files
 DELETE FROM fs_bookmarks WHERE user_id NOT IN (SELECT id FROM core_user);
 DELETE FROM fs_bookmarks WHERE folder_id NOT IN (SELECT id FROM fs_folders);

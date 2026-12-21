@@ -4,7 +4,8 @@ import {
 	CheckboxField, checkboxselectcolumn, column,
 	comp, datasourcestore,
 	List, menu,
-	select, table,
+	select, selectallcheckboxfield, table,
+	tbar,
 	textfield,
 	SelectOption
 } from "@intermesh/goui";
@@ -12,7 +13,7 @@ import {t} from "./Index.js";
 
 const allCalendarStore = datasourcestore({
 	dataSource:jmapds('Calendar'),
-	sort: [{property:'sortOrder'},{property:'name'}]
+	sort: [{property:'name'}]
 });
 
 export class ViewWindow extends FormWindow {
@@ -48,6 +49,49 @@ export class ViewWindow extends FormWindow {
 		});
 
 
+		this.calendarIdList = table({
+			tagName: 'div',
+			headers: false,
+			store: allCalendarStore,
+			cls: 'check-list',
+			rowSelectionConfig: {
+				multiSelect: true,
+				// a click on the row toggles the calendar like the checkbox, instead of deselecting the others
+				clickToAdd: true
+			},
+			listeners: {'render': ({target}) => {
+					target.store.load()
+				}
+			},
+			columns: [
+				checkboxselectcolumn({id:'checkbox', listeners: {
+					'change': ({checked, record}) => {this.calandarIds[record.id] = checked},
+					'render': ({td,result,record,storeIndex}) => {
+						(result as CheckboxField).color = record.color ? '#' + record.color : record.color;
+							td.addEventListener("mousedown", (ev) => {
+								ev.stopPropagation(); // stop lists row selector event
+							});
+							td.addEventListener('contextmenu', (ev) => {
+								ev.preventDefault();
+								const m = menu({isDropdown: true},
+									btn({text: t('Select all'), handler: () => {
+											this.calendarIdList.rowSelection!.selectAll()
+										}}),
+									btn({text: t('Select none'), handler: () => {
+											this.calendarIdList.rowSelection!.clear()
+										}}),
+									btn({text: t('Deselect others'), handler: () => {
+											this.calendarIdList.rowSelection!.selectIndex(storeIndex)
+										}})
+								);
+								m.showAt(ev);
+							})
+						}
+				}}),
+				column({id: 'name'})
+			]
+		});
+
 		this.generalTab.items.add(
 			comp({cls: 'flow pad'},
 				textfield({name: 'name', label: t('Name'), required: true, flex: 1}),
@@ -61,46 +105,11 @@ export class ViewWindow extends FormWindow {
 					{value:'month',name:  t('Month')},
 					{value:'split-5',name:  t('Split')},
 				],...ViewWindow.customViews]}),
-				this.calendarIdList = table({
-					tagName: 'div',
-					headers: false,
-					store: allCalendarStore,
-					cls: 'check-list',
-					rowSelectionConfig: {
-						multiSelect: true
-					},
-					listeners: {'render': ({target}) => {
-							target.store.load()
-						}
-					},
-					columns: [
-						checkboxselectcolumn({id:'checkbox', listeners: {
-							'change': ({checked, record}) => {this.calandarIds[record.id] = checked},
-							'render': ({td,result,record,storeIndex}) => {
-								(result as CheckboxField).color = record.color ? '#' + record.color : record.color;
-									td.addEventListener("mousedown", (ev) => {
-										ev.stopPropagation(); // stop lists row selector event
-									});
-									td.addEventListener('contextmenu', (ev) => {
-										ev.preventDefault();
-										const m = menu({isDropdown: true},
-											btn({text: t('Select all'), handler: () => {
-													this.calendarIdList.rowSelection!.selectAll()
-												}}),
-											btn({text: t('Select none'), handler: () => {
-													this.calendarIdList.rowSelection!.clear()
-												}}),
-											btn({text: t('Deselect others'), handler: () => {
-													this.calendarIdList.rowSelection!.selectIndex(storeIndex)
-												}})
-										);
-										m.showAt(ev);
-									})
-								}
-						}}),
-						column({id: 'name'})
-					]
-				})
+				tbar({cls: 'compact', flex: '1 100%'},
+					selectallcheckboxfield({list: this.calendarIdList}),
+					comp({tagName: 'h4', html: t('Calendars')})
+				),
+				this.calendarIdList
 			)
 		);
 

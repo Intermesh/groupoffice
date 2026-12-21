@@ -174,4 +174,116 @@ class RegistrationTest extends TestCase
 			go()->getDbConnection()->delete('business_registration_registration', ['id' => $id])->execute();
 		}
 	}
+
+	/**
+	 * @return array [who approves, rights, is their own manager, allowed]
+	 */
+	public static function approvers(): array
+	{
+		return [
+			'employee' => ['employee', [], false, false],
+			'employee with mayManage' => ['employee', ['mayManage'], false, false],
+			'employee who is their own manager' => ['employee', [], true, true],
+			'mayManageRegistrations' => ['employee', ['mayManageRegistrations'], false, true],
+			'administrator' => ['admin', [], false, true],
+		];
+	}
+
+	/**
+	 * Only a manager of the employee, a user with the "mayManageRegistrations" right or an administrator may change the
+	 * status of a registration from open to approved.
+	 */
+	#[DataProvider('approvers')]
+	public function testApproveOpenRegistration(string $who, array $rights, bool $ownManager, bool $allowed): void
+	{
+		self::grantModuleRights('business', 'registration', self::$user, $rights);
+
+		$db = go()->getDbConnection();
+		$db->insert('business_registration_registration', [
+			'employeeId' => self::$user->id,
+			'activityId' => self::$leaveActivityId,
+			'status' => Registration::STATUS_OPEN,
+			'startDate' => '2024-01-02',
+			'endDate' => '2024-01-02',
+			'bookedMinutes' => 60,
+			'hourlyCosts' => 0,
+			'hourlyRevenue' => 0,
+			'modifiedAt' => '2024-01-02 00:00:00',
+			'comment' => ''
+		])->execute();
+		$id = (int) $db->getPDO()->lastInsertId();
+
+		if ($ownManager) {
+			// The manager link needs employee records with a business. Only the link itself is checked.
+			$oldFKchecks = $db->foreignKeyChecks(false);
+			$db->insert('business_manager', ['subjectId' => self::$user->id, 'managerId' => self::$user->id])->execute();
+			if ($oldFKchecks) {
+				$db->foreignKeyChecks(true);
+			}
+		}
+
+		try {
+			go()->setAuthState(new TemporaryState($who === 'admin' ? User::ID_SUPER_ADMIN : self::$user->id));
+			$registration = Registration::findById($id);
+			$registration->status = Registration::STATUS_APPROVED;
+
+			$this->assertSame($allowed, $registration->save(), $registration->getValidationErrorsAsString());
+			if (!$allowed) {
+				$this->assertArrayHasKey('status', $registration->getValidationErrors());
+			}
+		} finally {
+			$db->delete('business_manager', ['subjectId' => self::$user->id, 'managerId' => self::$user->id])->execute();
+			$db->delete('business_registration_registration', ['id' => $id])->execute();
+		}
+	}
+
+	/**
+	 * @return array [who creates, activity type, expected status]
+	 */
+	public static function creators(): array
+	{
+		return [
+			'employee requests leave' => ['employee', Activity::TYPE_LEAVE, Registration::STATUS_OPEN],
+			'employee requests special leave' => ['employee', Activity::TYPE_SPECIAL_LEAVE, Registration::STATUS_OPEN],
+			'employee registers work' => ['employee', Activity::TYPE_WORK, Registration::STATUS_APPROVED],
+			'administrator registers leave' => ['admin', Activity::TYPE_LEAVE, Registration::STATUS_APPROVED],
+		];
+	}
+
+	/**
+	 * A new leave registration of an employee is always open, also when the client sends "approved". Work and the
+	 * registrations of managers keep their status.
+	 */
+	#[DataProvider('creators')]
+	public function testNewLeaveRegistrationIsOpen(string $who, int $activityType, int $expectedStatus): void
+	{
+		self::grantModuleRights('business', 'registration', self::$user, []);
+
+		$db = go()->getDbConnection();
+		$db->insert('business_activity', ['type' => $activityType, 'code' => 'T' . substr(uniqid(), -9), 'name' => 'Test activity', 'units' => 1])->execute();
+		$activityId = (int) $db->getPDO()->lastInsertId();
+
+		$registration = new Registration();
+		try {
+			go()->setAuthState(new TemporaryState($who === 'admin' ? User::ID_SUPER_ADMIN : self::$user->id));
+			$registration->setValues([
+				'employeeId' => (string) self::$user->id,
+				'activityId' => (string) $activityId,
+				'status' => Registration::STATUS_APPROVED,
+				'startDate' => new \DateTime('2024-01-03'),
+				'bookedMinutes' => 60,
+				'hourlyCosts' => 0,
+				'hourlyRevenue' => 0,
+				'comment' => 'Test'
+			]);
+
+			$this->assertTrue($registration->save(), $registration->getValidationErrorsAsString());
+			$this->assertSame($expectedStatus, $registration->status);
+		} finally {
+			if (isset($registration->id)) {
+				$db->delete('business_registration_registration', ['id' => $registration->id])->execute();
+			}
+			$db->delete('business_activity', ['id' => $activityId])->execute();
+		}
+	}
 }

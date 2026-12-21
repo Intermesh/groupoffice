@@ -46,18 +46,6 @@ class QueryBuilder {
 	 */
 	private $buildBindParameters = [];
 
-//	/**
-//	 * To generate unique param tags for binding
-//	 *
-//	 * @var int
-//	 */
-//	private static $paramCount = 0;
-//
-//	/**
-//	 * Prefix of the bind parameter tag
-//	 * @var string
-//	 */
-//	private static $paramPrefix = ':go';
 
 	/**
 	 * Key value array with [tableAlias => Table()]
@@ -89,24 +77,11 @@ class QueryBuilder {
    *
    * @param string $tableName The table to operate on
    */
-	public function setTableName(string $tableName) {
+	public function setTableName(string $tableName)
+	{
 		
-//		if(!isset($tableName)) {
-//			throw new Exception("No from() table set for the select query");
-//
-//		}
 		$this->tableName = $tableName;
 	}
-
-//	/**
-//	 * Used when building sub queries for when aliases of the main query are used
-//	 * in the subquery.
-//	 *
-//	 * @param array $aliasMap
-//	 */
-//	public function mergeAliasMap(array $aliasMap) {
-//		$this->aliasMap = array_merge($this->aliasMap, $aliasMap);
-//	}
 
 	/**
 	 * Get the query parameters
@@ -117,16 +92,6 @@ class QueryBuilder {
 	{
 		return $this->query;
 	}
-
-//	/**
-//	 * Get the name of the record this query builder is for.
-//	 *
-//	 * @return string
-//	 */
-//	public function getTableName(): string
-//	{
-//		return $this->tableName;
-//	}
 
   /**
    * @param $tableName

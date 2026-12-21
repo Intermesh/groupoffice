@@ -633,11 +633,23 @@ $timeMargin: dp(72);
 .cal.split {
 	display: flex;
 	flex-direction: column;
+	overflow-y: auto;
 	ol {
 		border-bottom: 1px solid $colorLine;
+		// fixed height for 5 events and the "+ x more" row, set in SplitView.renderView()
+		flex: 0 0 auto;
+		height: calc(var(--split-row-height) * var(--split-rows) + #{dp(4)} + 2px);
 	}
 	ul {
 		@extend %weekhead;
+		flex: 0 0 auto;
+		// the view scrolls as a whole, so the header needs no own scrollbar gutter
+		overflow-y: visible;
+		scrollbar-gutter: auto;
+		position: sticky;
+		top: 0;
+		z-index: 2;
+		background-color: $surfaceLowest;
 	}
 	li {
 		flex: 5 0 0;

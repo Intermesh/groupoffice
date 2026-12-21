@@ -465,4 +465,91 @@ class CalendarEventAlertsTest extends TestCase
 			Calendar::delete(['id' => $calendar->id]);
 		}
 	}
+
+	/**
+	 * The expiry times of a user's alerts for an event in UTC. The client hides an alert after it, and the garbage
+	 * collection deletes it.
+	 *
+	 * @return array<string|null>
+	 */
+	private function staleAts(CalendarEvent $event, string $userKey): array
+	{
+		return go()->getDbConnection()
+			->select('staleAt')
+			->from('core_alert')
+			->where([
+				'entityTypeId' => CalendarEvent::entityType()->getId(),
+				'entityId' => $event->id,
+				'userId' => self::$users[$userKey]->id
+			])
+			->orderBy(['triggerAt' => 'ASC'])
+			->fetchMode(\PDO::FETCH_COLUMN, 0)
+			->all();
+	}
+
+	private function createEventWithFixedAlert(\DateTimeInterface $start, string $whenModify): CalendarEvent
+	{
+		$event = $this->createEvent('creator', $start, null);
+		// A string, like the API sends it
+		$when = (new \DateTime($start->format('c')))->modify($whenModify)->format('c');
+		$event->setValues(['alerts' => ['1' => ['trigger' => ['when' => $when]]]]);
+		$this->assertTrue($event->save(), json_encode($event->getValidationErrors()));
+		return $event;
+	}
+
+	public function testAlertBeforeStartExpiresAtEnd(): void
+	{
+		$start = self::start('+2 days');
+		$event = $this->createEvent('creator', $start, '-PT1H');
+
+		$this->assertEquals([self::utc($start, '+1 hour')], $this->staleAts($event, 'creator'));
+	}
+
+	public function testFixedTimeAlertExpiresAtEnd(): void
+	{
+		$start = self::start('+2 days');
+		$event = $this->createEventWithFixedAlert($start, '-1 hour');
+
+		$this->assertEquals([self::utc($start, '-1 hour')], $this->triggers($event, 'creator'));
+		$this->assertEquals([self::utc($start, '+1 hour')], $this->staleAts($event, 'creator'));
+	}
+
+	public function testFixedTimeAlertAfterEventDoesNotExpire(): void
+	{
+		$start = self::start('+2 days');
+		$event = $this->createEventWithFixedAlert($start, '+2 hours');
+
+		$this->assertEquals([self::utc($start, '+2 hours')], $this->triggers($event, 'creator'));
+		$this->assertEquals([null], $this->staleAts($event, 'creator'));
+	}
+
+	/**
+	 * The database column is "relativeTo". Under another property name an alert relative to the end was saved as relative
+	 * to the start.
+	 */
+	public function testAlertRelativeToEndIsSaved(): void
+	{
+		$start = self::start('+2 days');
+		$event = $this->createEvent('creator', $start, null);
+		$event->setValues(['alerts' => ['1' => ['trigger' => ['offset' => '-PT15M', 'relativeTo' => 'end']]]]);
+		$this->assertTrue($event->save(), json_encode($event->getValidationErrors()));
+
+		$event = CalendarEvent::findById($event->id);
+		$this->assertSame('end', $event->alerts()[1]->getTrigger()['relativeTo']);
+		// 15 minutes before the end of the event of an hour
+		$this->assertEquals([self::utc($start, '+45 minutes')], $this->triggers($event, 'creator'));
+	}
+
+	/**
+	 * The server returned the property as "relatedTo" before, so a client may send that back
+	 */
+	public function testAlertAcceptsRelatedTo(): void
+	{
+		$start = self::start('+2 days');
+		$event = $this->createEvent('creator', $start, null);
+		$event->setValues(['alerts' => ['1' => ['trigger' => ['offset' => '-PT15M', 'relatedTo' => 'end']]]]);
+		$this->assertTrue($event->save(), json_encode($event->getValidationErrors()));
+
+		$this->assertEquals([self::utc($start, '+45 minutes')], $this->triggers($event, 'creator'));
+	}
 }

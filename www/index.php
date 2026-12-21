@@ -127,9 +127,10 @@ $textDirection = go()->getLanguage()->getTextDirection();
     <link rel="mask-icon" href="<?= $faviconUrl ?>safari-pinned-tab.svg" color="#888888">
 <?php endif; ?>
 
-    <link rel="stylesheet" media="print,screen" href="views/Extjs3/themes/Paper/style.css">
-    <link rel="stylesheet" href="node_modules/@intermesh/groupoffice-core/dist/groupoffice.css">
-    <link rel="stylesheet" href="views/Extjs3/css.php">
+    <!-- The versions are in the URLs, because the browser caches the stylesheets for a month (css.php for a year) -->
+    <link rel="stylesheet" media="print,screen" href="views/Extjs3/themes/Paper/style.css?v=<?= filemtime(__DIR__ . '/views/Extjs3/themes/Paper/style.css'); ?>">
+    <link rel="stylesheet" href="node_modules/@intermesh/groupoffice-core/dist/groupoffice.css?v=<?= filemtime(__DIR__ . '/node_modules/@intermesh/groupoffice-core/dist/groupoffice.css'); ?>">
+    <link rel="stylesheet" href="views/Extjs3/css.php?v=<?= \go\core\webclient\Extjs3::get()->getCSSFile()->getModifiedAt()->format("U") ?>">
 <?php if(!empty(go()->getConfig()['custom_css_url'])): ?>
     <link rel="stylesheet" href="<?= htmlspecialchars(go()->getConfig()['custom_css_url']) ?>">
 <?php endif; ?>
