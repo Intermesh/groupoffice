@@ -34,7 +34,9 @@ modules.register({
 		{name: "Email", title: t("E-mail")},
 		{name: "Thread", title: t("Thread")},
 		{name: "Identity", title: t("Identity")},
-		{name: "EmailSubmission", title: t("Sent message")}
+		{name: "EmailSubmission", title: t("Sent message")},
+		{name: "SieveScript", title: t("Filters")},
+		{name: "VacationResponse", title: t("Automatic reply")}
 	]
 });
 
@@ -71,6 +73,8 @@ export interface Mailbox extends AclItemEntity {
 	emailAccountId: EntityID,
 	parentId: EntityID | null,
 	name: string,
+	/** The full name on the IMAP server, which filters use */
+	imapName: string,
 	role: string | null,
 	sortOrder: number,
 	totalEmails: number,
@@ -125,6 +129,24 @@ export const mailboxDS = new JmapDataSource<Mailbox>("Mailbox");
 export const emailDS = new JmapDataSource<Email>("Email");
 export const threadDS = new JmapDataSource<Thread>("Thread");
 export const identityDS = new JmapDataSource<Identity>("Identity");
+
+/**
+ * The automatic reply of an e-mail account (RFC 8621), with the id of the account. Only for accounts the user may
+ * manage.
+ */
+export interface VacationResponse {
+	id: EntityID,
+	isEnabled: boolean,
+	/** The start of the first day in UTC, or null */
+	fromDate: string | null,
+	/** The end of the last day in UTC, or null */
+	toDate: string | null,
+	subject: string | null,
+	textBody: string | null,
+	htmlBody: null
+}
+
+export const vacationResponseDS = new JmapDataSource<VacationResponse>("VacationResponse");
 
 /**
  * "Name <email>", or the address alone

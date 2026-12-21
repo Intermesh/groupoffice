@@ -1,8 +1,10 @@
 import {btn, Button, comp, Component, EntityID, menu, router, searchbtn, t, tbar, Tree, tree, TreeRecord, Window} from "@intermesh/goui";
-import {client, emptystate, MainThreeColumnPanel, tabletitle} from "@intermesh/groupoffice-core";
+import {AclLevel, client, emptystate, MainThreeColumnPanel, tabletitle} from "@intermesh/groupoffice-core";
 import {EmailGrid} from "./EmailGrid.js";
 import {EmailDetail} from "./EmailDetail.js";
-import {emailAccountDS, Mailbox, mailboxDS} from "./Index.js";
+import {EmailAccount, emailAccountDS, Mailbox, mailboxDS} from "./Index.js";
+import {showFilters} from "./FilterWindow.js";
+import {showVacation} from "./VacationWindow.js";
 import {composeNew} from "./composeActions.js";
 
 const ROLE_ICONS: Record<string, string> = {
@@ -28,6 +30,10 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 	private startPageButton!: Button;
 	/** The mailboxes in the tree, by ID */
 	private mailboxes: Record<string, Mailbox> = {};
+	private accounts: Record<string, EmailAccount> = {};
+	private filtersSeparator!: Component;
+	private filtersButton!: Button;
+	private vacationButton!: Button;
 
 	constructor() {
 		super("mail");
@@ -54,7 +60,9 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 		const nodes: TreeRecord[] = [];
 		const favorites: Mailbox[] = [];
 		this.mailboxes = {};
+		this.accounts = {};
 		for (const account of accounts.list) {
+			this.accounts[account.id] = account;
 			const mailboxes = await mailboxDS.get((await mailboxDS.query({filter: {emailAccountId: account.id}} as any)).ids);
 			for (const mailbox of mailboxes.list) {
 				this.mailboxes[mailbox.id] = mailbox;
@@ -157,6 +165,24 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 		this.renameFavoriteButton.hidden = !mailbox?.isFavorite;
 		this.startPageButton.hidden = !mailbox;
 		this.startPageButton.text = mailbox?.showOnStartPage ? t("Remove from start page") : t("Show on start page");
+		// the filters are on the ManageSieve server of the account, for who may manage it
+		const managed = this.managedAccount() !== undefined;
+		this.filtersSeparator.hidden = this.filtersButton.hidden = this.vacationButton.hidden = !managed;
+	}
+
+	/**
+	 * The account of the selected node when the user may manage it
+	 */
+	private managedAccount(): EmailAccount | undefined {
+		const account = this.accounts[this.selectedNode().accountId ?? ""];
+		return account && account.permissionLevel >= AclLevel.MANAGE ? account : undefined;
+	}
+
+	private withManagedAccount(open: (account: EmailAccount) => unknown) {
+		const account = this.managedAccount();
+		if (account) {
+			open(account);
+		}
 	}
 
 	private mailboxNodes(mailboxes: Mailbox[], parentId: EntityID | null): TreeRecord[] {
@@ -308,7 +334,10 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 						"-",
 						this.favoriteButton = btn({icon: "star", text: t("Add to favorites"), handler: () => this.toggleFavorite()}),
 						this.renameFavoriteButton = btn({icon: "edit", text: t("Name in favorites"), hidden: true, handler: () => this.renameFavorite()}),
-						this.startPageButton = btn({icon: "dashboard", text: t("Show on start page"), handler: () => this.toggleStartPage()})
+						this.startPageButton = btn({icon: "dashboard", text: t("Show on start page"), handler: () => this.toggleStartPage()}),
+						this.filtersSeparator = comp({tagName: "hr"}),
+						this.filtersButton = btn({icon: "filter_list", text: t("Filters"), handler: () => this.withManagedAccount(showFilters)}),
+						this.vacationButton = btn({icon: "beach_access", text: t("Automatic reply"), handler: () => this.withManagedAccount(showVacation)})
 					)
 				}),
 				this.hideWestButton(),

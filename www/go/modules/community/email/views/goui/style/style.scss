@@ -83,3 +83,13 @@
 .go-email-portlet-empty {
 	padding: dp(16);
 }
+
+// the filters and the automatic reply are windows, outside the panel
+.email-sieve-raw textarea {
+	font-family: monospace;
+	white-space: pre;
+}
+
+.email-vacation-message textarea {
+	min-height: dp(160);
+}
