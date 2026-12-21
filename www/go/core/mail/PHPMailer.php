@@ -182,49 +182,26 @@ class PHPMailer extends \PHPMailer\PHPMailer\PHPMailer {
 	}
 
 	private function doSmimeSign() {
-		$file = tempnam(sys_get_temp_dir(), 'srcsign');
-		$signed = tempnam(sys_get_temp_dir(), 'mailsign');
-		file_put_contents($file, $this->MIMEHeader . static::$LE . static::$LE . $this->MIMEBody);
-
-		//Workaround for PHP bug https://bugs.php.net/bug.php?id=69197
-		if (empty($this->smimeExtraCertsFile)) {
-			$sign = @openssl_pkcs7_sign(
-				$file,
-				$signed,
+		try {
+			$body = Smime::signEntity(
+				$this->MIMEHeader . static::$LE . static::$LE . $this->MIMEBody,
 				$this->smimeCertificate,
-				[$this->smimePrivateKey, $this->smimePassword],
-				$this->smimeHeaders()
-			);
-		} else {
-			$sign = @openssl_pkcs7_sign(
-				$file,
-				$signed,
-				$this->smimeCertificate,
-				[$this->smimePrivateKey, $this->smimePassword],
+				$this->smimePrivateKey,
+				(string) $this->smimePassword,
 				$this->smimeHeaders(),
-				PKCS7_DETACHED,
-				$this->smimeExtraCertsFile
+				empty($this->smimeExtraCertsFile) ? null : $this->smimeExtraCertsFile
 			);
+		} catch (SmimeException $e) {
+			throw new Exception($this->lang('signing') . $e->getMessage(), 0, $e);
 		}
 
-		unlink($file);
-		if ($sign) {
-			$body = file_get_contents($signed);
-			unlink($signed);
+		$body = StringUtil::normalizeCrlf($body, static::$LE);
 
-			$body = StringUtil::normalizeCrlf($body, static::$LE);
+		//The message returned by openssl contains both headers and body, so need to split them up
+		$parts = explode(static::$LE . static::$LE, $body, 2);
 
-			//The message returned by openssl contains both headers and body, so need to split them up
-			$parts = explode(static::$LE . static::$LE, $body, 2);
-
-			$this->MIMEHeader = $parts[0]. static::$LE;
-			$this->MIMEBody = $parts[1];
-		} else {
-			if(file_exists($signed)) {
-				unlink($signed);
-			}
-			throw new Exception($this->lang('signing') . openssl_error_string());
-		}
+		$this->MIMEHeader = $parts[0]. static::$LE;
+		$this->MIMEBody = $parts[1];
 	}
 
 
@@ -247,37 +224,23 @@ class PHPMailer extends \PHPMailer\PHPMailer\PHPMailer {
 
 
 	private function doSmimeEncrypt() {
-		$file = tempnam(sys_get_temp_dir(), 'srcencrypt');
-		$encrypted = tempnam(sys_get_temp_dir(), 'srcencrypt');
-		file_put_contents($file, $this->MIMEHeader . static::$LE . static::$LE . $this->MIMEBody);
-
-		$encrypt = openssl_pkcs7_encrypt(
-			$file,
-			$encrypted,
-			$this->smimeEncryptRecipientCertificates,
-			$this->smimeHeaders(),
-			0,
-			OPENSSL_CIPHER_AES_256_CBC);
-
-		unlink($file);
-		if ($encrypt) {
-			$body = file_get_contents($encrypted);
-			unlink($encrypted);
-
-			$body = StringUtil::normalizeCrlf($body, static::$LE);
-
-			//The message returned by openssl contains both headers and body, so need to split them up
-			$parts = explode(static::$LE.static::$LE, $body, 2);
-			//fix header name bug in php
-			$this->MIMEHeader = str_replace('application/x-pkcs7','application/pkcs7', $parts[0]);
-			$this->MIMEBody = $parts[1];
-
-		} else {
-			if(file_exists($encrypted)) {
-				unlink($encrypted);
-			}
-			throw new Exception($this->lang('signing') . openssl_error_string());
+		try {
+			// Smime gives application/pkcs7-mime instead of the x-pkcs7-mime of PHP
+			$body = Smime::encryptEntity(
+				$this->MIMEHeader . static::$LE . static::$LE . $this->MIMEBody,
+				$this->smimeEncryptRecipientCertificates,
+				$this->smimeHeaders()
+			);
+		} catch (SmimeException $e) {
+			throw new Exception($this->lang('signing') . $e->getMessage(), 0, $e);
 		}
+
+		$body = StringUtil::normalizeCrlf($body, static::$LE);
+
+		//The message returned by openssl contains both headers and body, so need to split them up
+		$parts = explode(static::$LE.static::$LE, $body, 2);
+		$this->MIMEHeader = $parts[0];
+		$this->MIMEBody = $parts[1];
 	}
 
 	/**
