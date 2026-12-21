@@ -128,6 +128,29 @@ class FileLockTest extends FileNodeTestCase
 		$this->assertNull($this->node($id)->activeLock());
 	}
 
+	/**
+	 * The lock that a replace reads again is in UTC, also when PHP runs in another time zone
+	 */
+	public function testTheLockOfAnEditorHoldsInAnyTimeZone(): void
+	{
+		$id = $this->file('zone.txt', $this->root->id);
+		$two = $this->blobId('two', self::$manager->id);
+		self::actAs(self::$writer->id);
+		$this->node($id)->lock('editor-1');
+
+		self::actAs(self::$manager->id);
+		$timeZone = date_default_timezone_get();
+		// east of UTC, so a lock of 30 minutes read as local time looks expired
+		date_default_timezone_set('Asia/Tokyo');
+		try {
+			$this->node($id)->replaceContent($two);
+			$this->fail('Replaced without the lock ID');
+		} catch (FileLocked) {
+		} finally {
+			date_default_timezone_set($timeZone);
+		}
+	}
+
 	public function testEditorsShareALockByItsId(): void
 	{
 		$id = $this->file('a.txt', $this->root->id);

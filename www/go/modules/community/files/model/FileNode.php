@@ -1767,7 +1767,7 @@ class FileNode extends AclOwnerEntity
 			// the lock as it is now, not as it was when the node was loaded
 			$this->lockId = $current['lockId'];
 			$this->lockedBy = $current['lockedBy'] === null ? null : (int) $current['lockedBy'];
-			$this->lockExpiresAt = $current['lockExpiresAt'] === null ? null : new DateTime($current['lockExpiresAt']);
+			$this->lockExpiresAt = $current['lockExpiresAt'] === null ? null : new DateTime($current['lockExpiresAt'], new \DateTimeZone('UTC'));
 			if ($this->isLockedFor($lockId)) {
 				$db->rollBack();
 				throw new FileLocked($this->name);
