@@ -27,7 +27,20 @@ final class DraftBuilder
 	 * The properties of the message itself. The caller handles mailboxIds, keywords and receivedAt.
 	 */
 	const PROPERTIES = ['from', 'sender', 'to', 'cc', 'bcc', 'replyTo', 'subject', 'sentAt', 'messageId', 'inReplyTo',
-		'references', 'textBody', 'htmlBody', 'attachments', 'bodyValues', self::FORWARDED_MESSAGE_ID, 'autoLinks'];
+		'references', 'textBody', 'htmlBody', 'attachments', 'bodyValues', self::FORWARDED_MESSAGE_ID, 'autoLinks',
+		self::PRIORITY, self::READ_NOTIFICATION];
+
+	/**
+	 * The priority, "1" for high, "3" for normal or "5" for low, in the header X-Priority. Exactly this form of the
+	 * property is taken.
+	 */
+	const PRIORITY = 'header:X-Priority:asText';
+
+	/**
+	 * The address that a read notification goes to (RFC 8098). Only the from address of the message: a recipient's
+	 * client sends the notification to it.
+	 */
+	const READ_NOTIFICATION = 'header:Disposition-Notification-To:asAddresses';
 
 	/**
 	 * The message that a forward forwards, as Thunderbird writes it, so that a draft of a forward still knows it.
@@ -114,6 +127,24 @@ final class DraftBuilder
 		}
 		if ($forwarded) {
 			$message->setHeader('X-Forwarded-Message-Id', '<' . $forwarded[0] . '>');
+		}
+
+		if (isset($email[self::PRIORITY])) {
+			if (!in_array($email[self::PRIORITY], ['1', '3', '5'], true)) {
+				throw new InvalidPatch("The priority is \"1\", \"3\" or \"5\"", [self::PRIORITY]);
+			}
+			// normal is the default, without the header
+			if ($email[self::PRIORITY] !== '3') {
+				$message->setPriority((int) $email[self::PRIORITY]);
+			}
+		}
+
+		$notify = self::addresses($email, self::READ_NOTIFICATION);
+		if ($notify) {
+			if (count($notify) !== 1 || strcasecmp($notify[0]->getEmail(), $from[0]->getEmail()) !== 0) {
+				throw new InvalidPatch("A read notification goes to the from address", [self::READ_NOTIFICATION]);
+			}
+			$message->setReadReceiptTo($notify[0]);
 		}
 
 		self::setBody($message, $email, self::autoLinks($email, $accountId), $accountId ?? 0);

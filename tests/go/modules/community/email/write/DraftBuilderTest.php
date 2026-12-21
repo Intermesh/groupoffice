@@ -174,6 +174,29 @@ class DraftBuilderTest extends TestCase
 	}
 
 	/**
+	 * The priority and a read notification to the sender
+	 */
+	public function testPriorityAndReadNotification(): void
+	{
+		$email = [
+			'from' => [['name' => 'Alice', 'email' => 'alice@example.com']],
+			'textBody' => [['partId' => 't']],
+			'bodyValues' => ['t' => ['value' => 'Hello']],
+		];
+		$header = self::header($this->build($email + [
+			DraftBuilder::PRIORITY => '1',
+			DraftBuilder::READ_NOTIFICATION => [['name' => 'Alice', 'email' => 'Alice@example.com']],
+		]));
+		$this->assertMatchesRegularExpression('/^X-Priority: 1\b/m', $header);
+		$this->assertMatchesRegularExpression('/^Disposition-Notification-To: <?Alice@example\.com>?\r?$/m', $header);
+
+		// normal is without the header
+		$header = self::header($this->build($email + [DraftBuilder::PRIORITY => '3']));
+		$this->assertStringNotContainsString('X-Priority', $header);
+		$this->assertStringNotContainsString('Disposition-Notification-To', $header);
+	}
+
+	/**
 	 * Line breaks in a subject or name can't add a header, like a Bcc that sends the message to someone else
 	 */
 	public function testNoHeaderInjection(): void
@@ -289,6 +312,10 @@ class DraftBuilderTest extends TestCase
 			'two forwarded messages' => [$from + [DraftBuilder::FORWARDED_MESSAGE_ID => ['a@example.com', 'b@example.com']], DraftBuilder::FORWARDED_MESSAGE_ID],
 			'forwarded message with a header' => [$from + [DraftBuilder::FORWARDED_MESSAGE_ID => ["a@example.com>\r\nBcc: evil@example.com"]], DraftBuilder::FORWARDED_MESSAGE_ID],
 			'body structure' => [$from + ['bodyStructure' => []], 'bodyStructure'],
+			'unknown priority' => [$from + [DraftBuilder::PRIORITY => '2'], DraftBuilder::PRIORITY],
+			'priority as a number' => [$from + [DraftBuilder::PRIORITY => 1], DraftBuilder::PRIORITY],
+			'read notification to someone else' => [$from + [DraftBuilder::READ_NOTIFICATION => [['email' => 'mallory@example.com']]], DraftBuilder::READ_NOTIFICATION],
+			'two read notifications' => [$from + [DraftBuilder::READ_NOTIFICATION => [['email' => 'alice@example.com'], ['email' => 'alice@example.com']]], DraftBuilder::READ_NOTIFICATION],
 			'autoLinks not a list' => [$from + ['autoLinks' => ['entity' => 'Contact', 'entityId' => '1']], 'autoLinks'],
 			'autoLink without entity' => [$from + ['autoLinks' => [['entityId' => '1']]], 'autoLinks'],
 			'autoLink with an object as ID' => [$from + ['autoLinks' => [['entity' => 'Contact', 'entityId' => ['1']]]], 'autoLinks'],
