@@ -305,9 +305,16 @@ class FileNode extends AclOwnerEntity
 			})
 			->add('role', function (Criteria $criteria, $value) {
 				$criteria->where('node.role', '=', $value);
+				if ($value === self::ROLE_HOME) {
+					$criteria->andWhere('node.quotaUserId', '=', (int) go()->getUserId());
+				}
 			})
 			->add('hasAnyRole', function (Criteria $criteria, $value) {
-				$criteria->where('node.role', $value ? 'IS NOT' : 'IS', null);
+				// the home folder of another user has no role for this user, see roleFor()
+				$hasRole = (new Criteria())->where('node.role', 'IS NOT', null)
+					->andWhere((new Criteria())->where('node.role', '!=', self::ROLE_HOME)
+						->orWhere('node.quotaUserId', '=', (int) go()->getUserId()));
+				$value ? $criteria->where($hasRole) : $criteria->andWhereNot($hasRole);
 			})
 			->add('name', function (Criteria $criteria, $value) {
 				$criteria->where('node.name', '=', $value);
@@ -431,7 +438,22 @@ class FileNode extends AclOwnerEntity
 		foreach ($this->isDirectory() ? self::FILE_PROPERTIES : self::DIRECTORY_PROPERTIES as $name) {
 			unset($arr[$name]);
 		}
+		if (array_key_exists('role', $arr)) {
+			$arr['role'] = $this->roleFor((int) go()->getUserId());
+		}
 		return $arr;
+	}
+
+	/**
+	 * The role as a user sees it. GroupOffice has one JMAP account for everyone, and the draft allows one folder per
+	 * role in an account, so "home" is only the user's own home folder. Others, like an administrator, see no role.
+	 */
+	public function roleFor(int $userId): ?string
+	{
+		if ($this->role === self::ROLE_HOME && $this->quotaUserId !== $userId) {
+			return null;
+		}
+		return $this->role;
 	}
 
 	public function setValue(string $propName, mixed $value, bool $checkAPIRights = true): \go\core\data\Model
