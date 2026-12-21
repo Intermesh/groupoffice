@@ -879,11 +879,11 @@ class EmailStore extends Store implements ISearchProvider
 	 * @param string $requestid The Email ID of the invitation
 	 * @param string $folderid Its folder
 	 * @param int $response 1 accepted, 2 tentative, 3 declined
-	 * @param string|null $instanceId The occurrence of a series
+	 * @param string|null $instanceId The occurrence of a series. Optional: Z-Push 2.8 doesn't pass it.
 	 * @return string The ID of the event in the calendar
 	 * @throws StatusException
 	 */
-	public function MeetingResponse($requestid, $folderid, $response, $instanceId)
+	public function MeetingResponse($requestid, $folderid, $response, $instanceId = null)
 	{
 		if (!\go\core\model\Module::isAvailableFor('community', 'calendar')) {
 			throw new StatusException("EmailStore: the calendar module isn't available", SYNC_MEETRESPSTATUS_SERVERERROR);
