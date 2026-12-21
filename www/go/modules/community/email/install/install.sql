@@ -261,3 +261,16 @@ CREATE TABLE IF NOT EXISTS `email_account_template` (
   CONSTRAINT `email_account_template_account` FOREIGN KEY (`accountId`) REFERENCES `em_accounts` (`id`) ON DELETE CASCADE,
   CONSTRAINT `email_account_template_template` FOREIGN KEY (`templateId`) REFERENCES `core_email_template` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `email_sieve_script` (
+  `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
+  `emailAccountId` int(11) NOT NULL,
+  `name` varchar(512) NOT NULL,
+  `blobId` binary(40) NOT NULL,
+  `isActive` tinyint(1) NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `emailAccountId_name` (`emailAccountId`, `name`),
+  KEY `blobId` (`blobId`),
+  CONSTRAINT `email_sieve_script_account` FOREIGN KEY (`emailAccountId`) REFERENCES `em_accounts` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `email_sieve_script_blob` FOREIGN KEY (`blobId`) REFERENCES `core_blob` (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;

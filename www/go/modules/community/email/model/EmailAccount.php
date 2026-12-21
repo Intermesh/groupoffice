@@ -808,4 +808,32 @@ class EmailAccount extends AclOwnerEntity implements SendingAccount
 	{
 		return $this->getImapConnectionSettings()->connect();
 	}
+
+	/**
+	 * Connect and log in to the ManageSieve server of this account, which manages the filters
+	 *
+	 * It's the IMAP host with the Sieve port, the login of the IMAP server and its setting for invalid certificates.
+	 * With "Use TLS" off the password is sent unencrypted, like in the old module.
+	 *
+	 * @param int $timeout Seconds to wait for the connection
+	 * @throws \go\core\imap\LoginRefusedException When the server refuses the login
+	 * @throws \go\core\sieve\SieveException When the server doesn't offer STARTTLS or the login method
+	 * @throws Exception When the server can't be reached or doesn't speak ManageSieve, like Gmail
+	 */
+	public function connectSieve(int $timeout = 10): \go\core\sieve\Connection
+	{
+		$settings = $this->getImapConnectionSettings();
+		$connection = new \go\core\sieve\Connection();
+		if (!$connection->connect($settings->host, $this->sieve_port, $this->sieve_usetls, $timeout, $settings->ignoreInvalidCertificates)) {
+			throw new Exception("Could not connect to the filters (ManageSieve) of " . $settings->host . ":" . $this->sieve_port . ". " . $connection->connectError);
+		}
+		try {
+			$connection->authenticate($settings->username, $settings->getSecret(),
+				$settings->authMethod === ConnectionSettings::AUTH_XOAUTH2 ? \go\core\sieve\Connection::AUTH_XOAUTH2 : \go\core\sieve\Connection::AUTH_PLAIN);
+		} catch (\Throwable $e) {
+			$connection->close();
+			throw $e;
+		}
+		return $connection;
+	}
 }
