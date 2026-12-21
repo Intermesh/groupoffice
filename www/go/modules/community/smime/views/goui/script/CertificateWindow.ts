@@ -90,6 +90,19 @@ export class CertificateWindow extends Window {
 				column({id: "email", header: t("E-mail"), resizable: true, width: 220}),
 				column({id: "issuer", header: t("Issued by"), resizable: true, width: 200}),
 				datecolumn({id: "validUntil", header: t("Valid until")}),
+				column({
+					id: "problem",
+					header: t("Trusted"),
+					resizable: true,
+					width: 220,
+					// from the certificate, so as text
+					renderer: (problem: string | null) => problem ?
+						comp({cls: "hbox smime-problem", title: problem},
+							comp({tagName: "i", cls: "icon", text: "warning"}),
+							comp({text: problem})
+						) :
+						comp({text: t("Yes")})
+				}),
 				menucolumn({
 					menu: menu({},
 						btn({
@@ -233,8 +246,9 @@ export class CertificateWindow extends Window {
 		try {
 			const blob = await client.upload(file);
 			let email: string | undefined;
+			let response: any;
 			for (;;) {
-				const response = await client.jmap("SmimePublicCertificate/set", {create: {c: email ? {blobId: blob.id, email} : {blobId: blob.id}}});
+				response = await client.jmap("SmimePublicCertificate/set", {create: {c: email ? {blobId: blob.id, email} : {blobId: blob.id}}});
 				const error = response.notCreated?.c;
 				if (!error) {
 					break;
@@ -257,6 +271,7 @@ export class CertificateWindow extends Window {
 			}
 			Notifier.success(t("The certificate is added."));
 			await this.publicCertificates.store.reload();
+			await this.warnIfUntrusted(response.created.c.id);
 		} catch (e: any) {
 			void Window.error(e.description ?? e.message ?? e);
 		} finally {
@@ -281,6 +296,26 @@ export class CertificateWindow extends Window {
 		}
 		Notifier.success(t("The certificate is replaced."));
 		await this.publicCertificates.store.reload();
+		await this.warnIfUntrusted(id);
+	}
+
+	/**
+	 * Warn when an imported certificate expired or no trusted authority vouches for it: messages are encrypted to it
+	 * anyway, so the user should know whose it is
+	 */
+	private async warnIfUntrusted(id: string) {
+		const certificate = (await client.jmap("SmimePublicCertificate/get", {ids: [id], properties: ["email", "problem"]})).list[0];
+		if (!certificate?.problem) {
+			return;
+		}
+		await Window.alert(
+			[
+				t("The certificate of {email} can't be trusted:").replace("{email}", certificate.email),
+				certificate.problem,
+				t("Messages to this address are encrypted with it. Only keep it when you know it's theirs, like when they gave it to you themselves.")
+			].map(line => "<p>" + line.htmlEncode() + "</p>").join(""),
+			t("Certificate not trusted")
+		);
 	}
 
 	private async setAlwaysSign(alwaysSign: boolean) {

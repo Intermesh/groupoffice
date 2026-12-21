@@ -121,6 +121,38 @@ class SmimePublicCertificateTest extends TestCase
 		$this->assertNull($result['notCreated'], var_export($result['notCreated'], true));
 	}
 
+	/**
+	 * An imported certificate isn't checked, so it tells why it can't be trusted
+	 */
+	public function testProblem(): void
+	{
+		$this->actAs('owner');
+		$result = $this->set(['create' => [
+			'ca' => ['email' => 'bob@example.com', 'certificate' => SmimeTestCertificates::for('bob@example.com')['cert']],
+			'self' => ['email' => 'mallory@example.com', 'certificate' => SmimeTestCertificates::for('mallory@example.com', true)['cert']],
+		]]);
+		$this->assertNull($result['notCreated'], var_export($result['notCreated'], true));
+		$ids = [$result['created']['ca']['id'], $result['created']['self']['id']];
+		$problems = fn() => array_column((new SmimePublicCertificate())->get(['ids' => $ids, 'properties' => ['problem']])['list'], 'problem');
+
+		$this->assertSame([
+			"The certificate was issued by GroupOffice test authority, which isn't a trusted authority on this server.",
+			"Its owner made the certificate themselves, so no authority vouches for who they are."
+		], $problems());
+
+		// trusted like an administrator does with the setting of the old smime module
+		$authorityFile = SmimeTestCertificates::authorityFile();
+		$property = new \ReflectionProperty(go(), 'config');
+		$config = $property->getValue(go());
+		$property->setValue(go(), array_merge(go()->getConfig(), ['smime_root_cert_location' => $authorityFile]));
+		try {
+			$this->assertSame([null, "Its owner made the certificate themselves, so no authority vouches for who they are."], $problems());
+		} finally {
+			$property->setValue(go(), $config);
+			unlink($authorityFile);
+		}
+	}
+
 	public function testInvalidCertificates(): void
 	{
 		$this->actAs('owner');

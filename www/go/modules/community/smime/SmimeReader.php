@@ -97,7 +97,7 @@ final class SmimeReader
 
 		if (Smime::isSigned($type, $params)) {
 			try {
-				$reader->signature = Smime::verify($source, self::rootCertificates());
+				$reader->signature = Smime::verify($source, CertificateCheck::rootCertificates());
 			} catch (SmimeException $e) {
 				throw new SmimeReadException(self::INVALID, go()->t("The signature can't be read"), $e);
 			}
@@ -131,8 +131,7 @@ final class SmimeReader
 	/**
 	 * Why the signature isn't valid, for the user, or null when it is
 	 *
-	 * OpenSSL only tells that the certificate couldn't be verified, so the reason is looked up in the certificate of the
-	 * signer. Its error goes to the debug log.
+	 * See {@see CertificateCheck::untrustedReason()}. The error of OpenSSL goes to the debug log.
 	 */
 	public function signatureProblem(): ?string
 	{
@@ -144,32 +143,7 @@ final class SmimeReader
 		if (!$signature->intact) {
 			return go()->t("The message was changed after it was signed, or the signature is damaged.");
 		}
-		$certificate = $signature->certificate ? openssl_x509_parse($signature->certificate) : false;
-		if (!$certificate) {
-			return go()->t("The certificate of the signer can't be read.");
-		}
-		$now = time();
-		if (isset($certificate['validTo_time_t']) && $certificate['validTo_time_t'] < $now) {
-			return str_replace('{date}', self::userDate($certificate['validTo_time_t']),
-				go()->t("The certificate of the signer expired on {date}."));
-		}
-		if (isset($certificate['validFrom_time_t']) && $certificate['validFrom_time_t'] > $now) {
-			return str_replace('{date}', self::userDate($certificate['validFrom_time_t']),
-				go()->t("The certificate of the signer is only valid from {date}."));
-		}
-		$issuer = $certificate['issuer'] ?? [];
-		if ($issuer == ($certificate['subject'] ?? null)) {
-			return go()->t("The signer made the certificate themselves, so no authority vouches for who they are.");
-		}
-		$issuerName = $issuer['CN'] ?? $issuer['O'] ?? null;
-		$issuerName = is_array($issuerName) ? implode(', ', $issuerName) : $issuerName;
-		return str_replace('{issuer}', $issuerName ?? go()->t("Unknown"),
-			go()->t("The certificate of the signer was issued by {issuer}, which isn't a trusted authority on this server."));
-	}
-
-	private static function userDate(int $timestamp): string
-	{
-		return (new \go\core\util\DateTime('@' . $timestamp))->toUserFormat();
+		return CertificateCheck::untrustedReason($signature->certificate);
 	}
 
 	/**
@@ -287,18 +261,6 @@ final class SmimeReader
 			return $decrypted;
 		}
 		throw new SmimeReadException(self::NOT_FOR_CERTIFICATE, go()->t("This message wasn't encrypted for a certificate of this account"));
-	}
-
-	/**
-	 * The certificates of the authorities to trust besides the ones of the system, from the setting
-	 * "smime_root_cert_location" of the old smime module
-	 *
-	 * @return string[] PEM files or folders
-	 */
-	private static function rootCertificates(): array
-	{
-		$location = go()->getConfig()['smime_root_cert_location'] ?? null;
-		return is_string($location) && $location !== '' && file_exists($location) ? [$location] : [];
 	}
 
 	/**

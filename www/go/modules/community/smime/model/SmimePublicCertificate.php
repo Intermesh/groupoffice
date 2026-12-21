@@ -14,6 +14,7 @@ use go\core\orm\Mapping;
 use go\core\orm\Query;
 use go\core\util\DateTime;
 use go\core\validate\ErrorCode;
+use go\modules\community\smime\CertificateCheck;
 
 /**
  * The public certificate of someone the user writes to, to encrypt messages for them
@@ -203,6 +204,15 @@ class SmimePublicCertificate extends Entity
 	{
 		$time = $this->details()['validTo_time_t'] ?? null;
 		return isset($time) ? new DateTime('@' . $time) : null;
+	}
+
+	/**
+	 * Why the certificate can't be trusted to encrypt messages, like when it expired or an authority that isn't trusted
+	 * issued it, or null when it can. Imported files aren't checked, so the user sees this instead.
+	 */
+	public function getProblem(): ?string
+	{
+		return $this->cert === '' ? null : CertificateCheck::problem($this->cert);
 	}
 
 	/**

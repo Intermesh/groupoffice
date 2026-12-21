@@ -41,3 +41,10 @@
 .smime-certificates {
 	min-height: dp(160);
 }
+
+// a certificate of someone else that can't be trusted
+.smime-problem {
+	gap: dp(4);
+	align-items: center;
+	color: $colorWarning;
+}
