@@ -24,6 +24,7 @@ use go\modules\community\email\model\UserSettings;
 use go\modules\community\email\sync\AccountSync;
 use go\modules\community\email\write\DraftBuilder;
 use go\modules\community\email\write\EmailWriter;
+use go\modules\community\calendar\model\Scheduler;
 use Sabre\VObject\Component\VCalendar;
 
 /**
@@ -580,7 +581,7 @@ class EmailStore extends Store implements ISearchProvider
 		}
 
 		if (!$this->isSentFolder($folderid)) {
-			$this->applyInvitation($message, $parts, $values['attachments'] ?? []);
+			$this->applyInvitation($message, $parts);
 		}
 
 		return $message;
@@ -650,33 +651,29 @@ class EmailStore extends Store implements ISearchProvider
 	/**
 	 * Show an invitation as a meeting request, see {@see MailStore::applyInvitation()}
 	 */
-	private function applyInvitation(SyncMail $message, ?BodyParts $parts, array $attachments): void
+	private function applyInvitation(SyncMail $message, ?BodyParts $parts): void
 	{
-		foreach ($attachments as $part) {
-			if ($part['type'] !== 'text/calendar' || !$parts) {
-				continue;
+		try {
+			$vcalendar = self::invitation($parts);
+			if ($vcalendar) {
+				MailStore::applyInvitation($message, $vcalendar);
 			}
-			try {
-				$data = self::partData($parts, (string) $part['partId']);
-				if (isset($data)) {
-					$vcalendar = \Sabre\VObject\Reader::read($data, \Sabre\VObject\Reader::OPTION_FORGIVING);
-					if ($vcalendar instanceof VCalendar && isset($vcalendar->vevent)) {
-						MailStore::applyInvitation($message, $vcalendar);
-					}
-				}
-			} catch (Throwable $e) {
-				ZLog::Write(LOGLEVEL_WARN, 'EmailStore: the invitation of "' . $message->subject . '" could not be read: ' . $e->getMessage());
-			}
-			return;
+		} catch (Throwable $e) {
+			ZLog::Write(LOGLEVEL_WARN, 'EmailStore: the invitation of "' . $message->subject . '" could not be read: ' . $e->getMessage());
 		}
 	}
 
-	private static function partData(BodyParts $parts, string $partId): ?string
+	/**
+	 * The VCALENDAR of the first text/calendar attachment of a message
+	 */
+	private static function invitation(?BodyParts $parts): ?VCalendar
 	{
-		foreach ($parts->attachments as $part) {
-			if ($part->partNumber === $partId) {
-				return $part->getDataDecoded();
+		foreach ($parts?->attachments ?? [] as $part) {
+			if (strtolower($part->getContentType()) !== 'text/calendar') {
+				continue;
 			}
+			$vcalendar = \Sabre\VObject\Reader::read($part->getDataDecoded(), \Sabre\VObject\Reader::OPTION_FORGIVING);
+			return $vcalendar instanceof VCalendar && isset($vcalendar->vevent) ? $vcalendar : null;
 		}
 		return null;
 	}
@@ -780,6 +777,64 @@ class EmailStore extends Store implements ISearchProvider
 			$error = reset($errors);
 			throw new StatusException("EmailStore: " . ($error->description ?? $error->type), $status);
 		}
+	}
+
+	/**
+	 * Accept, tentatively accept or decline the invitation of a message, from the phone's inbox
+	 *
+	 * The event is looked up in the user's calendars by the UID of the invitation, and added to the personal calendar
+	 * when it isn't there yet ({@see Scheduler::eventOfInvitation()}). The response is saved and sent to the organizer by
+	 * {@see CalendarStore::MeetingResponse()}, as for a response from the phone's calendar. Then the message is moved to
+	 * the trash, like Exchange does.
+	 *
+	 * @param string $requestid The Email ID of the invitation
+	 * @param string $folderid Its folder
+	 * @param int $response 1 accepted, 2 tentative, 3 declined
+	 * @param string|null $instanceId The occurrence of a series
+	 * @return string The ID of the event in the calendar
+	 * @throws StatusException
+	 */
+	public function MeetingResponse($requestid, $folderid, $response, $instanceId)
+	{
+		if (!\go\core\model\Module::isAvailableFor('community', 'calendar')) {
+			throw new StatusException("EmailStore: the calendar module isn't available", SYNC_MEETRESPSTATUS_SERVERERROR);
+		}
+		$email = $this->email($folderid, $requestid);
+		if (!$email) {
+			throw new StatusException("EmailStore: message " . $requestid . " not found", SYNC_MEETRESPSTATUS_INVALIDMEETREQ);
+		}
+		try {
+			$imapMessage = $this->reader()->findMessage($email);
+			$vcalendar = $imapMessage ? self::invitation(BodyParts::fromMessage($imapMessage)) : null;
+		} catch (Throwable $e) {
+			ErrorHandler::logException($e, "EmailStore: reading the invitation of e-mail " . $email->id . " failed");
+			throw new StatusException("EmailStore: the invitation could not be read", SYNC_MEETRESPSTATUS_MAILBOXERROR);
+		}
+		// the move to the trash below connects itself
+		$this->Logoff();
+		if (!$vcalendar) {
+			throw new StatusException("EmailStore: message " . $requestid . " has no invitation", SYNC_MEETRESPSTATUS_INVALIDMEETREQ);
+		}
+
+		$from = $email->getFrom()[0] ?? ['email' => '', 'name' => null];
+		try {
+			$event = Scheduler::eventOfInvitation($vcalendar, go()->getUserId(), (object) ['email' => $from['email'], 'name' => $from['name'] ?? null]);
+		} catch (Throwable $e) {
+			ErrorHandler::logException($e, "EmailStore: the invitation of e-mail " . $email->id . " could not be put in the calendar");
+			throw new StatusException("EmailStore: the invitation could not be put in the calendar", SYNC_MEETRESPSTATUS_SERVERERROR);
+		}
+		if (!$event) {
+			throw new StatusException("EmailStore: message " . $requestid . " is no invitation for the user", SYNC_MEETRESPSTATUS_INVALIDMEETREQ);
+		}
+
+		$eventId = (string) (new CalendarStore())->MeetingResponse($event->id, $event->calendarId, $response, $instanceId);
+
+		try {
+			$this->DeleteMessage($folderid, $requestid, null);
+		} catch (StatusException $e) {
+			ZLog::Write(LOGLEVEL_WARN, "EmailStore: the invitation " . $requestid . " stays in its folder: " . $e->getMessage());
+		}
+		return $eventId;
 	}
 
 	/**

@@ -11,6 +11,8 @@
  * - S:      send the data
  * - C:      check that the client sends exactly the data
  * - C~:     check that the next line the client sends matches the data, a regular expression, like a line with the time
+ * - C.:     read the lines the client sends up to a line with a dot only, the end of an SMTP DATA, and check that they
+ *           contain the data, for a mail with times and boundaries in it
  * - close:  close the connection
  * - wait:   send nothing more, and check that the client sends the data and then closes the connection
  * - accept: wait for the client to connect again
@@ -150,6 +152,20 @@ foreach ($transcript as $i => [$action, $data]) {
 			$received = (string) fgets($client);
 			if (!preg_match($data, $received)) {
 				fail("transcript entry $i, the client sent a line that doesn't match\nexpected: " . $data . "\nreceived: " . show($received));
+			}
+			break;
+
+		case 'C.':
+			stream_set_timeout($client, 10);
+			$received = '';
+			while (($line = fgets($client)) !== false) {
+				$received .= $line;
+				if ($line === ".\r\n") {
+					break;
+				}
+			}
+			if (!str_ends_with($received, "\r\n.\r\n") || !str_contains($received, $data)) {
+				fail("transcript entry $i, the client sent data without " . show($data) . "\nreceived: " . show($received));
 			}
 			break;
 

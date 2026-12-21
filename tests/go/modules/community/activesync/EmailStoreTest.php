@@ -799,6 +799,88 @@ class EmailStoreTest extends TestCase
 	}
 
 	/**
+	 * Accepting the invitation of a message in the inbox puts the event in the calendar with the response, sends the
+	 * response to the organizer and moves the message to the trash
+	 */
+	public function testMeetingResponse(): void
+	{
+		$user = self::$users['user'];
+		$uid = uniqid('emailstore-invite');
+		$ics = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Test//EN\r\nMETHOD:REQUEST\r\nBEGIN:VEVENT\r\nUID:$uid\r\n" .
+			"DTSTAMP:20261201T100000Z\r\nDTSTART:20271001T100000Z\r\nDTEND:20271001T110000Z\r\nSUMMARY:Planning\r\n" .
+			"ORGANIZER;CN=Alice:mailto:alice@example.com\r\n" .
+			"ATTENDEE;CN=User;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:" . $user->email . "\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+		$this->serveConnections(fn() => array_merge(
+			$this->select('INBOX'),
+			$this->command('UID FETCH 6 (BODYSTRUCTURE)', "* 2 FETCH (UID 6 BODYSTRUCTURE ((\"TEXT\" \"PLAIN\" (\"CHARSET\" \"utf-8\") NIL NIL \"7BIT\" 10 1 NIL NIL NIL NIL)" .
+				"(\"TEXT\" \"CALENDAR\" (\"CHARSET\" \"utf-8\" \"METHOD\" \"REQUEST\") NIL NIL \"7BIT\" " . strlen($ics) . " 9 NIL NIL NIL NIL) \"MIXED\" (\"BOUNDARY\" \"b\") NIL NIL NIL))\r\n"),
+			$this->command('UID FETCH 6 BODY.PEEK[2]', "* 2 FETCH (UID 6 BODY[2] " . self::literal($ics) . ")\r\n"),
+		), fn() => array_merge(
+			$this->select('INBOX'),
+			$this->command('UID STORE 6 +FLAGS.SILENT (\Seen)'),
+			$this->command('UID MOVE 6 "Trash"', "* OK [COPYUID 1 6 30] Moved\r\n* 2 EXPUNGE\r\n"),
+		));
+
+		// the response to the organizer, from the system mail server
+		$settings = go()->getSettings();
+		$smtpSettings = [$settings->smtpHost, $settings->smtpPort, $settings->smtpUsername, $settings->smtpEncryption];
+		$smtp = \go\base\mail\imap\ReplayServer::forTranscript([
+			['S', "220 smtp.example.com ESMTP test\r\n"],
+			['C~', '/^EHLO /'], ['S', "250 smtp.example.com\r\n"],
+			['C~', '/^MAIL FROM:/'], ['S', "250 2.1.0 Ok\r\n"],
+			['C', "RCPT TO:<alice@example.com>\r\n"], ['S', "250 2.1.5 Ok\r\n"],
+			['C', "DATA\r\n"], ['S', "354 End data with <CR><LF>.<CR><LF>\r\n"],
+			['C.', "PARTSTAT=ACCEPTED"], ['S', "250 2.0.0 Ok: queued\r\n"],
+			['C', "RSET\r\n"], ['S', "250 2.0.0 Ok\r\n"],
+			['C', "QUIT\r\n"], ['S', "221 2.0.0 Bye\r\n"],
+			['wait', ''],
+		]);
+		$settings->smtpHost = '127.0.0.1';
+		$settings->smtpPort = $smtp->port;
+		$settings->smtpUsername = null;
+		$settings->smtpEncryption = null;
+
+		go()->setAuthState(new \go\core\auth\TemporaryState(\go\core\model\User::ID_SUPER_ADMIN));
+		self::grantModuleRights('community', 'calendar', $user, []);
+		try {
+			$this->actAs('user');
+			$eventId = (new EmailStore())->MeetingResponse((string) $this->emails['new'], (string) $this->inboxId, 1, null);
+			$this->assertReplayComplete();
+			$log = $smtp->finish();
+			$this->assertStringContainsString('replay complete', $log, $log);
+
+			$event = \go\modules\community\calendar\model\CalendarEvent::findById($eventId);
+			$this->assertSame($uid, $event->uid);
+			$this->assertSame(\go\modules\community\calendar\model\Participant::Accepted, $event->calendarParticipant()->participationStatus);
+			$this->assertSame([(string) $this->trashId => true], Email::findById($this->emails['new'])->getMailboxIds());
+
+			// a message without invitation
+			$this->assertMeetingResponseFails(SYNC_MEETRESPSTATUS_INVALIDMEETREQ, '999999999');
+		} finally {
+			$smtp->stop();
+			[$settings->smtpHost, $settings->smtpPort, $settings->smtpUsername, $settings->smtpEncryption] = $smtpSettings;
+			\go\modules\community\calendar\model\CalendarEvent::$sendSchedulingMessages = false;
+			go()->setAuthState(new \go\core\auth\TemporaryState(\go\core\model\User::ID_SUPER_ADMIN));
+			$calendarIds = go()->getDbConnection()->selectSingleValue('id')->from('calendar_calendar')->where('ownerId', '=', $user->id)->all();
+			if ($calendarIds) {
+				\go\modules\community\calendar\model\Calendar::delete(['id' => $calendarIds]);
+			}
+			\go\modules\community\calendar\Module::onGarbageCollection();
+			self::revokeModuleRights('community', 'calendar', $user);
+		}
+	}
+
+	private function assertMeetingResponseFails(int $status, string $emailId): void
+	{
+		try {
+			(new EmailStore())->MeetingResponse($emailId, (string) $this->inboxId, 1, null);
+			$this->fail('The response should fail with status ' . $status);
+		} catch (StatusException $e) {
+			$this->assertSame($status, $e->getCode(), $e->getMessage());
+		}
+	}
+
+	/**
 	 * The push connection notices a change in a folder, not one in another folder
 	 */
 	public function testNotification(): void
