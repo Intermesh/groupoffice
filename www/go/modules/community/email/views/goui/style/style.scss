@@ -163,12 +163,12 @@
 	}
 }
 
-// the icons of unread, flagged, answered and attachments at half the size of other icons
+// the icons of unread, flagged, answered and attachments at 0.7 times the size of other icons
 #mail .email-status i.icon {
-	font-size: dp(12);
-	width: dp(12);
-	height: dp(12);
-	line-height: dp(12);
+	font-size: dp(24 * 0.7);
+	width: dp(24 * 0.7);
+	height: dp(24 * 0.7);
+	line-height: dp(24 * 0.7);
 	margin-right: dp(2);
 }
 
