@@ -100,6 +100,20 @@ class MailboxWriterTest extends TestCase
 	}
 
 	/**
+	 * The commands of a rename: RENAME, then the subscription of the new name of every subscribed mailbox
+	 *
+	 * @param array<string, string> $subscribed The new names by the old names
+	 */
+	private function rename(string $from, string $to, array $subscribed): array
+	{
+		$commands = $this->command('RENAME "' . $from . '" "' . $to . '"');
+		foreach ($subscribed as $old => $new) {
+			$commands = array_merge($commands, $this->command('SUBSCRIBE "' . $new . '"'), $this->command('UNSUBSCRIBE "' . $old . '"'));
+		}
+		return $commands;
+	}
+
+	/**
 	 * The commands of {@see Connection::createMailbox()}
 	 *
 	 * @param string $name The UTF-7 name
@@ -205,7 +219,7 @@ class MailboxWriterTest extends TestCase
 	 */
 	public function testRenameRenamesTheChildren(): void
 	{
-		$this->serve(fn() => $this->command('RENAME "Projects" "Work"'));
+		$this->serve(fn() => $this->rename('Projects', 'Work', ['Projects' => 'Work', 'Projects/2026' => 'Work/2026']));
 
 		$this->actAs('writer');
 		$result = $this->set(['update' => [$this->mailboxes['Projects'] => ['name' => 'Work']]]);
@@ -238,7 +252,7 @@ class MailboxWriterTest extends TestCase
 		$script->applyServerState((int) $this->account->id, 'filters', ScriptIndex::storeContent($filters, 'filters'), true);
 		$this->assertTrue($script->save());
 
-		$this->serve(fn() => $this->command('RENAME "Projects" "Work"'));
+		$this->serve(fn() => $this->rename('Projects', 'Work', ['Projects' => 'Work', 'Projects/2026' => 'Work/2026']));
 		$this->serveSieve(
 			self::sieveCommand('LISTSCRIPTS', "\"filters\" ACTIVE\r\nOK\r\n"),
 			self::sieveCommand('GETSCRIPT "filters"', '{' . strlen($filters) . "}\r\n" . $filters . "\r\nOK\r\n"),
@@ -281,9 +295,31 @@ class MailboxWriterTest extends TestCase
 		return [['C', $command . "\r\n"], ['S', $response]];
 	}
 
+	/**
+	 * RENAME doesn't move the subscription on most servers: the subscribed mailboxes are subscribed under their new name,
+	 * the others stay unsubscribed, and a server that refuses to unsubscribe the old name doesn't stop the rename
+	 */
+	public function testRenameKeepsTheSubscriptions(): void
+	{
+		go()->getDbConnection()->update('email_mailbox', ['isSubscribed' => 0], ['id' => $this->mailboxes['Projects/2026']])->execute();
+		$this->serve(fn() => array_merge(
+			$this->command('RENAME "Projects" "Work"'),
+			$this->command('SUBSCRIBE "Work"'),
+			$this->command('UNSUBSCRIBE "Projects"', '', 'NO Mailbox doesn\'t exist'),
+		));
+
+		$this->actAs('writer');
+		$result = $this->set(['update' => [$this->mailboxes['Projects'] => ['name' => 'Work']]]);
+		$this->assertReplayComplete();
+
+		$this->assertArrayHasKey($this->mailboxes['Projects'], $result['updated']);
+		$this->assertSame(1, (int) $this->row($this->mailboxes['Projects'])['isSubscribed']);
+		$this->assertSame(0, (int) $this->row($this->mailboxes['Projects/2026'])['isSubscribed']);
+	}
+
 	public function testMoveToAnotherParent(): void
 	{
-		$this->serve(fn() => $this->command('RENAME "Projects/2026" "INBOX/2026"'));
+		$this->serve(fn() => $this->rename('Projects/2026', 'INBOX/2026', ['Projects/2026' => 'INBOX/2026']));
 
 		$this->actAs('writer');
 		$result = $this->set(['update' => [$this->mailboxes['Projects/2026'] => ['parentId' => (string) $this->mailboxes['INBOX']]]]);
@@ -295,7 +331,7 @@ class MailboxWriterTest extends TestCase
 
 	public function testMoveToTheRoot(): void
 	{
-		$this->serve(fn() => $this->command('RENAME "Projects/2026" "2026"'));
+		$this->serve(fn() => $this->rename('Projects/2026', '2026', ['Projects/2026' => '2026']));
 
 		$this->actAs('writer');
 		$result = $this->set(['update' => [$this->mailboxes['Projects/2026'] => ['parentId' => null]]]);

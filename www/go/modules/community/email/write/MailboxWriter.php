@@ -154,7 +154,8 @@ final class MailboxWriter
 				if (!$this->run(fn() => ImapMailbox::forName($this->connection(), $imapName)->setName($newImapName))) {
 					return new SetError('serverFail', "The mail server refused to rename the mailbox");
 				}
-				$this->renameInIndex($row, $newImapName, trim($name ?? $row['name']), $this->parentIdOf($newImapName, $parent));
+				$subscribed = $this->renameInIndex($row, $newImapName, trim($name ?? $row['name']), $this->parentIdOf($newImapName, $parent));
+				$this->moveSubscriptions($subscribed);
 				$this->renameInFilters($imapName, $newImapName, (string) ($row['delimiter'] ?? ''));
 				$imapName = $newImapName;
 			}
@@ -313,28 +314,56 @@ final class MailboxWriter
 	 * Rename a mailbox and the mailboxes in it in the index, as the server renamed them
 	 *
 	 * @param array<string, mixed> $row
+	 * @return array<string, string> The new names of the subscribed mailboxes among them, by their old names
 	 */
-	private function renameInIndex(array $row, string $imapName, string $name, ?int $parentId): void
+	private function renameInIndex(array $row, string $imapName, string $name, ?int $parentId): array
 	{
 		$db = go()->getDbConnection();
 		$old = $row['imapName'];
+		$subscribed = $row['isSubscribed'] ? [$old => $imapName] : [];
 
 		if (isset($row['delimiter']) && $row['delimiter'] !== '') {
 			$prefix = $old . $row['delimiter'];
-			$children = (new Query())->select('id, imapName')->from('email_mailbox')
+			$children = (new Query())->select('id, imapName, isSubscribed')->from('email_mailbox')
 				->where('emailAccountId', '=', $this->account->id)
 				->andWhere('imapName', 'LIKE', addcslashes($prefix, '\\%_') . '%')
-				->fetchMode(\PDO::FETCH_KEY_PAIR)->all();
-			foreach ($children as $id => $childName) {
+				->fetchMode(\PDO::FETCH_ASSOC)->all();
+			foreach ($children as $child) {
 				// LIKE ignores case in some collations, the IMAP name doesn't
-				if (str_starts_with($childName, $prefix)) {
-					$db->update('email_mailbox', ['imapName' => $imapName . substr($childName, strlen($old))], ['id' => $id])->execute();
+				if (str_starts_with($child['imapName'], $prefix)) {
+					$childName = $imapName . substr($child['imapName'], strlen($old));
+					$db->update('email_mailbox', ['imapName' => $childName], ['id' => $child['id']])->execute();
+					if ($child['isSubscribed']) {
+						$subscribed[$child['imapName']] = $childName;
+					}
 				}
 			}
 		}
 
 		$db->update('email_mailbox', ['imapName' => $imapName, 'name' => $name, 'parentId' => $parentId], ['id' => $row['id']])->execute();
 		$this->index->mailboxChanged((int) $row['id']);
+		return $subscribed;
+	}
+
+	/**
+	 * Subscribe the new names of renamed mailboxes that were subscribed: RENAME doesn't move the subscription on most
+	 * servers, like Dovecot, and the mailbox would be gone from the list of a client that shows subscribed mailboxes.
+	 *
+	 * @param array<string, string> $names The new names by the old names
+	 * @throws \Exception When the connection is lost
+	 */
+	private function moveSubscriptions(array $names): void
+	{
+		foreach ($names as $oldName => $newName) {
+			$this->run(fn() => ImapMailbox::forName($this->connection(), $newName)->subscribe());
+			try {
+				// a server that moved the subscription itself may refuse this
+				ImapMailbox::forName($this->connection(), (string) $oldName)->unsubscribe();
+			} catch (ConnectionLostException|ReadTimeoutException $e) {
+				throw $e;
+			} catch (\Exception) {
+			}
+		}
 	}
 
 	/**
