@@ -90,3 +90,12 @@
 		border-left: dp(2) solid $colorBorder;
 	}
 }
+
+// the start page portlet, which is ExtJS (views/extjs3/Portlet.js)
+.go-email-portlet-unread td {
+	font-weight: bold;
+}
+
+.go-email-portlet-empty {
+	padding: dp(16);
+}
