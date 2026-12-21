@@ -178,7 +178,7 @@ class McpKeyTest extends TestCase
 	 */
 	public function testMailEntitiesCanNotBePicked(): void
 	{
-		$names = ['Email', 'Mailbox', 'Thread', 'Identity', 'EmailSubmission', 'SieveScript'];
+		$names = ['Email', 'Mailbox', 'Thread', 'Identity', 'EmailSubmission', 'SieveScript', 'VacationResponse'];
 		foreach ($names as $name) {
 			$this->assertTrue(EntityType::existsByName($name), $name . ' is not installed');
 			$entityType = EntityType::findByName($name);
