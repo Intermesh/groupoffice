@@ -180,27 +180,76 @@ class SmimeCertificate extends EntityController
 		}
 
 		$result['isEncrypted'] = $reader->isEncrypted;
-		if ($reader->signature) {
-			$certificate = $reader->signature->certificate ? new model\SmimePublicCertificate() : null;
-			$certificate?->setCertificate((string) $reader->signature->certificate);
-			$result['signature'] = [
-				'isValid' => $reader->signatureIsValid(),
-				'isIntact' => $reader->signature->intact,
-				'signerIsSender' => $reader->signerIsSender(),
-				'senderEmail' => $reader->senderAddress(),
-				'isRevoked' => $reader->isRevoked,
-				'certificate' => $reader->signature->certificate,
-				'emailAddresses' => $reader->signature->getEmailAddresses(),
-				'name' => $certificate?->getName(),
-				'issuer' => $certificate?->getIssuer(),
-				'validFrom' => $certificate?->getValidFrom(),
-				'validUntil' => $certificate?->getValidUntil(),
-				'error' => $reader->signatureProblem(),
-			];
-		}
+		$result['signature'] = self::signature($reader);
 		$result['email'] = EmailParser::email($reader->message, self::EMAIL_PROPERTIES, $params, null,
 			fn($part) => SmimeReader::partBlobId((string) $email->id, $part->partNumber));
 		return $result;
+	}
+
+	/**
+	 * Verify the signature of a message in a blob, like a linked e-mail
+	 *
+	 * The message itself is read with Email/parse. Returns:
+	 * - blobId;
+	 * - signature: as in openEmail, or null when it can't be verified;
+	 * - error: null, or {type, description}, like when the message isn't signed or is encrypted: an encrypted message
+	 *   can only be read in the mailbox it was sent to.
+	 *
+	 * Like openEmail, a valid signature adds the signer's certificate to the public certificates of the user.
+	 *
+	 * @apiParam string blobId Required. The message
+	 * @apiPermission Checked in EmailParser::findMessage(): read permission on the blob (Blob::findReadable()).
+	 * @throws InvalidArguments
+	 */
+	public function verifyBlob(array $params): ArrayObject
+	{
+		$blobId = $params['blobId'] ?? null;
+		if (!is_string($blobId)) {
+			throw new InvalidArguments("blobId must be the ID of a blob you may read");
+		}
+		$result = new ArrayObject([
+			'accountId' => $params['accountId'] ?? null,
+			'blobId' => $blobId,
+			'signature' => null,
+			'error' => null,
+		]);
+		try {
+			$reader = SmimeReader::verifyBlob($blobId);
+		} catch (SmimeReadException $e) {
+			$result['error'] = ['type' => $e->type, 'description' => $e->getMessage()];
+			return $result;
+		}
+		if (!$reader) {
+			throw new InvalidArguments("blobId must be the ID of a blob you may read");
+		}
+		$result['signature'] = self::signature($reader);
+		return $result;
+	}
+
+	/**
+	 * The signature of a message for the client, see openEmail
+	 */
+	private static function signature(SmimeReader $reader): ?array
+	{
+		if (!$reader->signature) {
+			return null;
+		}
+		$certificate = $reader->signature->certificate ? new model\SmimePublicCertificate() : null;
+		$certificate?->setCertificate((string) $reader->signature->certificate);
+		return [
+			'isValid' => $reader->signatureIsValid(),
+			'isIntact' => $reader->signature->intact,
+			'signerIsSender' => $reader->signerIsSender(),
+			'senderEmail' => $reader->senderAddress(),
+			'isRevoked' => $reader->isRevoked,
+			'certificate' => $reader->signature->certificate,
+			'emailAddresses' => $reader->signature->getEmailAddresses(),
+			'name' => $certificate?->getName(),
+			'issuer' => $certificate?->getIssuer(),
+			'validFrom' => $certificate?->getValidFrom(),
+			'validUntil' => $certificate?->getValidUntil(),
+			'error' => $reader->signatureProblem(),
+		];
 	}
 
 	/**

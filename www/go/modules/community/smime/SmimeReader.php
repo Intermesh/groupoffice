@@ -10,6 +10,8 @@ use go\core\mail\SmimeException;
 use go\core\mail\SmimeSignature;
 use go\core\model\Acl;
 use go\modules\community\email\body\EmailBodyReader;
+use go\modules\community\email\body\EmailParser;
+use go\modules\community\email\body\NotParsable;
 use go\modules\community\email\model\Email;
 use go\modules\community\smime\model\SmimeCertificate;
 use go\modules\community\smime\model\SmimePublicCertificate;
@@ -63,7 +65,11 @@ final class SmimeReader
 	 */
 	public bool $isRevoked = false;
 
-	private function __construct(public readonly Email $email)
+	/**
+	 * @param Email|null $email The message in the mail store, null for one in a blob
+	 * @param string|null $from The sender's address
+	 */
+	private function __construct(public readonly ?Email $email, private readonly ?string $from = null)
 	{
 	}
 
@@ -86,7 +92,7 @@ final class SmimeReader
 	 */
 	public static function open(Email $email, ?string $password = null): self
 	{
-		$reader = new self($email);
+		$reader = new self($email, $email->getFrom()[0]['email'] ?? null);
 		$source = self::readSource($email);
 		if ($source === null) {
 			throw new SmimeReadException(self::INVALID, "The message is no longer on the mail server");
@@ -101,19 +107,9 @@ final class SmimeReader
 		}
 
 		if (Smime::isSigned($type, $params)) {
-			try {
-				$reader->signature = Smime::verify($source, CertificateCheck::rootCertificates());
-			} catch (SmimeException $e) {
-				throw new SmimeReadException(self::INVALID, go()->t("The signature can't be read"), $e);
-			}
+			$reader->verify($source);
 			if (isset($reader->signature->content)) {
 				$source = $outer . $reader->signature->content;
-			}
-			if ($reader->signature->valid && $reader->signature->certificate) {
-				$reader->isRevoked = Revocation::isRevoked($reader->signature->certificate) === true;
-				if (!$reader->isRevoked) {
-					self::storeSignerCertificate($reader->signature);
-				}
 			}
 		} else if (!$reader->isEncrypted) {
 			throw new SmimeReadException(self::INVALID, go()->t("The message isn't signed or encrypted"));
@@ -125,6 +121,62 @@ final class SmimeReader
 			throw new SmimeReadException(self::INVALID, go()->t("The message can't be read"), $e);
 		}
 		return $reader;
+	}
+
+	/**
+	 * Verify the signature of a message in a blob, like a linked e-mail. Its content is shown through Email/parse: only
+	 * the signature is read here. An encrypted message can't be read, as it isn't in a mailbox of the account it was
+	 * encrypted for.
+	 *
+	 * @param string $blobId A blob the user may read, also a routed one
+	 * @return self|null Null when the user may not read it or it doesn't exist
+	 * @throws SmimeReadException When it isn't signed or it's encrypted
+	 */
+	public static function verifyBlob(string $blobId): ?self
+	{
+		try {
+			$found = EmailParser::findMessage($blobId);
+		} catch (NotParsable $e) {
+			throw new SmimeReadException(self::INVALID, go()->t("The message can't be read"), $e);
+		}
+		if (!$found) {
+			return null;
+		}
+		[$blob, $message] = $found;
+		$source = (string) file_get_contents($blob->path());
+		$reader = new self(null, $message->from?->getEmail());
+		[$type, $params] = self::contentType($source);
+		if (Smime::isEncrypted($type, $params)) {
+			$reader->isEncrypted = true;
+			throw new SmimeReadException(self::INVALID, go()->t("This message is encrypted. It can only be read in the mailbox it was sent to."));
+		}
+		if (!Smime::isSigned($type, $params)) {
+			throw new SmimeReadException(self::INVALID, go()->t("The message isn't signed or encrypted"));
+		}
+		$reader->verify($source);
+		$reader->message = $message;
+		return $reader;
+	}
+
+	/**
+	 * Verify the signature and check whether the signer's certificate was revoked. The certificate of a valid
+	 * signature is kept, see {@see storeSignerCertificate()}.
+	 *
+	 * @throws SmimeReadException
+	 */
+	private function verify(string $source): void
+	{
+		try {
+			$this->signature = Smime::verify($source, CertificateCheck::rootCertificates());
+		} catch (SmimeException $e) {
+			throw new SmimeReadException(self::INVALID, go()->t("The signature can't be read"), $e);
+		}
+		if ($this->signature->valid && $this->signature->certificate) {
+			$this->isRevoked = Revocation::isRevoked($this->signature->certificate) === true;
+			if (!$this->isRevoked) {
+				self::storeSignerCertificate($this->signature);
+			}
+		}
 	}
 
 	/**
@@ -148,7 +200,7 @@ final class SmimeReader
 	 */
 	public function senderAddress(): ?string
 	{
-		$from = $this->email->getFrom()[0]['email'] ?? null;
+		$from = $this->from;
 		return isset($from, $this->signature) && in_array(strtolower($from), $this->signature->getEmailAddresses(), true) ? strtolower($from) : null;
 	}
 
@@ -166,7 +218,7 @@ final class SmimeReader
 		if (!$signature || $signature->valid) {
 			return null;
 		}
-		go()->debug("S/MIME signature of e-mail " . $this->email->id . " isn't valid: " . $signature->error);
+		go()->debug("S/MIME signature of e-mail " . ($this->email?->id ?? "in a blob") . " isn't valid: " . $signature->error);
 		if (!$signature->intact) {
 			return go()->t("The message was changed after it was signed, or the signature is damaged.");
 		}

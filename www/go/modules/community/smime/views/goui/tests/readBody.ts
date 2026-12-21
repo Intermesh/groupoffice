@@ -62,3 +62,30 @@ describe("readBody", () => {
 		expect(plugin.submissionProperties()).to.deep.equal({smime: {sign: true, encrypt: true}});
 	});
 });
+
+describe("readParsed", () => {
+	const jmap = client.jmap;
+	afterEach(() => {
+		(client as any).jmap = jmap;
+	});
+
+	it("Shows a signed message with its signature", async () => {
+		const signed = {htmlBody: [{type: "text/plain"}], attachments: [{type: "application/pkcs7-signature"}]};
+		let params: any;
+		(client as any).jmap = async (_method: string, p: any) => {
+			params = p;
+			return {signature: {isValid: true, isIntact: true, signerIsSender: true, senderEmail: "bob@example.com", isRevoked: false, certificate: null, emailAddresses: ["bob@example.com"], name: null, issuer: null, validFrom: null, validUntil: null, error: null}, error: null};
+		};
+		const result = await smimeReader.readParsed("blob1", signed);
+		expect(params).to.deep.equal({blobId: "blob1"});
+		expect(result.email).to.equal(signed);
+		expect(result.banner!.cls).to.contain("smime-valid");
+	});
+
+	it("Shows nothing of an encrypted message but the reason", async () => {
+		(client as any).jmap = async () => ({signature: null, error: {type: "smimeInvalid", description: "This message is encrypted."}});
+		const result = await smimeReader.readParsed("blob2", {htmlBody: [], attachments: [{type: "application/pkcs7-mime"}]});
+		expect(result.email).to.equal(undefined);
+		expect(result.banner!.cls).to.contain("smime-invalid");
+	});
+});

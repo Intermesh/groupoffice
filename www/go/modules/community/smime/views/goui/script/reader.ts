@@ -124,6 +124,25 @@ export const smimeReader = {
 	},
 
 	/**
+	 * A message in a blob, like a linked e-mail: a signed one is shown with its signature, an encrypted one can't be
+	 * read
+	 */
+	async readParsed(blobId: string, email: Body): Promise<{email?: Body, banner?: Component}> {
+		let result: OpenResult;
+		try {
+			const response = await client.jmap("SmimeCertificate/verifyBlob", {blobId});
+			result = {isEncrypted: false, signature: response.signature, email, error: response.error};
+		} catch (e: any) {
+			console.error(e);
+			result = {isEncrypted: null, signature: null, email: null, error: {type: "serverFail", description: e.message ?? String(e)}};
+		}
+		return {
+			email: isEncrypted(email) ? undefined : email,
+			banner: banner(result, () => {})
+		};
+	},
+
+	/**
 	 * The decrypted body to quote, forward or save. Asks for the password of the certificate when it isn't in the
 	 * session. A signed message whose signature can't be read is used as it is.
 	 */

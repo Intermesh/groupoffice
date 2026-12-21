@@ -257,6 +257,51 @@ class SmimeReaderTest extends TestCase
 	}
 
 	/**
+	 * A message in a blob, like a linked e-mail: the signature is verified, an encrypted one can't be read, and a blob of
+	 * someone else isn't found
+	 */
+	public function testVerifyBlob(): void
+	{
+		$this->actAs('user');
+		$verify = fn(string $source) => (new SmimeCertificateController())->verifyBlob(['blobId' => $this->upload($source, 'message.eml')])->getArrayCopy();
+
+		$result = $verify(self::message([]));
+		$this->assertNull($result['error']);
+		$this->assertTrue($result['signature']['isValid']);
+		$this->assertTrue($result['signature']['signerIsSender']);
+		$this->assertSame('bob@example.com', $result['signature']['senderEmail']);
+		$this->assertCount(1, SmimePublicCertificate::findCertificates(['bob@example.com']), "Kept like from the mailbox");
+
+		$mallory = SmimeTestCertificates::for('bob@example.com', true);
+		$result = $verify(Smime::sign("From: bob@example.com\r\nSubject: Plans\r\n\r\nPay Mallory\r\n", $mallory['cert'], $mallory['pkey']));
+		$this->assertFalse($result['signature']['isValid']);
+		$this->assertTrue($result['signature']['isIntact']);
+
+		$result = $verify(self::message());
+		$this->assertNull($result['signature']);
+		$this->assertSame(SmimeReader::INVALID, $result['error']['type']);
+		$this->assertStringContainsString("encrypted", $result['error']['description']);
+		$this->assertStringNotContainsString(self::SECRET, json_encode($result));
+
+		$result = $verify("From: bob@example.com\r\nSubject: Plain\r\n\r\nHello\r\n");
+		$this->assertSame(SmimeReader::INVALID, $result['error']['type']);
+
+		$this->actAs('admin');
+		// other content than the uploads of the user: blob IDs are hashes of the content
+		$blob = Blob::fromString("X-Unique: " . uniqid() . "\r\n" . self::message([]));
+		$blob->name = 'message.eml';
+		$blob->type = 'message/rfc822';
+		$this->assertTrue($blob->save(), $blob->getValidationErrorsAsString());
+		$this->actAs('stranger');
+		try {
+			(new SmimeCertificateController())->verifyBlob(['blobId' => $blob->id]);
+			$this->fail("A blob of someone else");
+		} catch (InvalidArguments) {
+			$this->addToAssertionCount(1);
+		}
+	}
+
+	/**
 	 * Why a signature can't be trusted is told in words, not with the error of OpenSSL
 	 */
 	public function testCertificateOfAnotherAuthority(): void
