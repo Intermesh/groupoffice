@@ -370,6 +370,37 @@ class Scheduler {
 	}
 
 	/**
+	 * The event of an invitation (method REQUEST) that a user received by e-mail, from the user's calendars
+	 *
+	 * Like {@see handleIMIP()} the event is put in the user's calendar when it isn't there yet, or updated when the
+	 * invitation is newer. For a client that has the message only, like a phone that responds to the invitation in its
+	 * inbox.
+	 *
+	 * @param object{email: string, name: ?string} $sender
+	 * @return CalendarEvent|null Null when it isn't an invitation or the user isn't one of its attendees
+	 * @throws SaveException
+	 */
+	public static function eventOfInvitation(VCalendar $vcalendar, int $userId, object $sender): ?CalendarEvent
+	{
+		if(!isset($vcalendar->method) || strtoupper($vcalendar->method->getValue()) !== 'REQUEST' || !isset($vcalendar->VEVENT[0])) {
+			return null;
+		}
+		$aliases = User::findEmailAliases($userId);
+		$invited = false;
+		foreach($vcalendar->VEVENT[0]->attendee ?? [] as $vattendee) {
+			if(in_array(strtolower(str_ireplace('mailto:', '', (string) $vattendee)), $aliases, true)) {
+				$invited = true;
+				break;
+			}
+		}
+		if(!$invited) {
+			return null;
+		}
+		$alreadyProcessed = false;
+		return self::processMessage($vcalendar, $userId, $sender, $alreadyProcessed);
+	}
+
+	/**
 	 * Will save the event to the calendar and return the calendar event.
 	 *
 	 * If it's a series it will return the occurrence where this message is about
