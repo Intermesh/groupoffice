@@ -61,6 +61,11 @@ class MigratorTest extends TestCase
 	}
 	private static int $noteBookFolderId;
 	private static int $notHomeId;
+	private static bool $documentServerInstalled = false;
+	private static int $wopiServiceId;
+	private static int $inviteId;
+	private static int $docAuditId;
+	private static int $missingAuditId;
 
 	public static function setUpBeforeClass(): void
 	{
@@ -72,6 +77,9 @@ class MigratorTest extends TestCase
 		try {
 			self::resetMigration();
 			self::createFixtures();
+			// the listeners of the modules, also of one installed now
+			go()->getCache()->delete('listeners-2');
+			\go\core\event\Listeners::get()->clear();
 			// only for this request
 			Migrator::on(Migrator::EVENT_REFERENCES, self::class, 'onReferences');
 			$migrator = new Migrator();
@@ -102,6 +110,19 @@ class MigratorTest extends TestCase
 			$db = go()->getDbConnection();
 			$db->delete('history_log_entry', ['description' => 'migratortest'])->execute();
 			$db->delete('comments_comment', ['text' => 'migratortest'])->execute();
+			if (isset(self::$wopiServiceId)) {
+				// its tokens and locks go with it
+				$db->delete('wopi_service', ['id' => self::$wopiServiceId])->execute();
+			}
+			if (isset(self::$inviteId)) {
+				$db->delete('documentserver_invite', ['id' => self::$inviteId])->execute();
+				$db->delete('documentserver_audit', ['id' => [self::$docAuditId, self::$missingAuditId]])->execute();
+			}
+			if (self::$documentServerInstalled) {
+				\go\modules\community\documentserver\Module::get()->uninstall();
+				go()->getCache()->delete('listeners-2');
+				\go\core\event\Listeners::get()->clear();
+			}
 			if (isset(self::$noteId)) {
 				$noteTypeId = \go\modules\community\notes\model\Note::entityType()->getId();
 				$db->delete('core_link', (new Query())->where(['fromEntityTypeId' => $noteTypeId, 'fromId' => self::$noteId])
@@ -236,6 +257,27 @@ class MigratorTest extends TestCase
 			'entityTypeId' => $folderTypeId, 'entityId' => self::$ownId, 'text' => 'migratortest'])->execute();
 		if (!$db->selectSingleValue('id')->from('core_search')->where(['entityTypeId' => $fileTypeId, 'entityId' => self::$docId])->single()) {
 			throw new \LogicException("The old module didn't index the file; the test needs a search entry");
+		}
+
+		// the IDs of files in the tables of the document server and WOPI
+		if (!go()->getModule('community', 'documentserver')) {
+			self::assertNotFalse(\go\modules\community\documentserver\Module::get()->install(), 'Could not install the documentserver module');
+			self::$documentServerInstalled = true;
+		}
+		$now = gmdate('Y-m-d H:i:s');
+		$db->insert('documentserver_invite', ['fileId' => self::$docId, 'email' => 'guest@example.com', 'permission' => 'view',
+			'tokenHash' => hash('sha256', uniqid()), 'createdBy' => User::ID_SUPER_ADMIN, 'createdAt' => $now, 'modifiedAt' => $now])->execute();
+		self::$inviteId = (int) $db->getPDO()->lastInsertId();
+		$db->insert('documentserver_audit', ['createdAt' => $now, 'action' => 'migratortest', 'fileId' => self::$docId])->execute();
+		self::$docAuditId = (int) $db->getPDO()->lastInsertId();
+		$db->insert('documentserver_audit', ['createdAt' => $now, 'action' => 'migratortest', 'fileId' => self::$missingId])->execute();
+		self::$missingAuditId = (int) $db->getPDO()->lastInsertId();
+		$db->insert('wopi_service', ['name' => 'migratortest', 'url' => 'https://wopi.example.com', 'aclId' => self::$moduleAclId,
+			'type' => uniqid('migratortest')])->execute();
+		self::$wopiServiceId = (int) $db->getPDO()->lastInsertId();
+		foreach ([self::$docId, self::$missingId] as $fileId) {
+			$db->insert('wopi_token', ['serviceId' => self::$wopiServiceId, 'userId' => User::ID_SUPER_ADMIN, 'fileId' => $fileId,
+				'token' => uniqid('migratortest'), 'expiresAt' => $now])->execute();
 		}
 
 		go()->getDbConnection()->insert('fs_notifications', ['folder_id' => self::$ownId, 'user_id' => User::ID_SUPER_ADMIN])->execute();
@@ -416,6 +458,38 @@ class MigratorTest extends TestCase
 		}
 	}
 
+	private static function wopiTokenFileIds(): array
+	{
+		return array_map('intval', (new Query())->selectSingleValue('fileId')->from('wopi_token')
+			->where('serviceId', '=', self::$wopiServiceId)->orderBy(['fileId' => 'ASC'])->all());
+	}
+
+	private static function referencedTable(string $table, string $column): ?string
+	{
+		$db = go()->getDbConnection();
+		return $db->query("SELECT REFERENCED_TABLE_NAME FROM information_schema.KEY_COLUMN_USAGE WHERE TABLE_SCHEMA = DATABASE()
+			AND TABLE_NAME = " . $db->getPDO()->quote($table) . " AND COLUMN_NAME = " . $db->getPDO()->quote($column) . "
+			AND REFERENCED_TABLE_NAME IS NOT NULL")->fetchColumn() ?: null;
+	}
+
+	public function testTheFilesOfTheDocumentServerAndWopiAreTheNodes(): void
+	{
+		$offset = Migrator::offset();
+		$this->assertSame([self::$docId + $offset], self::wopiTokenFileIds(), 'the token of the missing file is gone');
+		$this->assertSame('files_node', self::referencedTable('wopi_token', 'fileId'));
+		$this->assertSame('files_node', self::referencedTable('wopi_lock', 'fileId'));
+
+		$db = go()->getDbConnection();
+		$this->assertSame(self::$docId + $offset, (int) $db->selectSingleValue('fileId')->from('documentserver_invite')
+			->where('id', '=', self::$inviteId)->single());
+		$this->assertSame('files_node', self::referencedTable('documentserver_invite', 'fileId'));
+		$this->assertSame(self::$docId + $offset, (int) $db->selectSingleValue('fileId')->from('documentserver_audit')
+			->where('id', '=', self::$docAuditId)->single());
+		$this->assertNull($db->selectSingleValue('fileId')->from('documentserver_audit')->where('id', '=', self::$missingAuditId)->single(),
+			'the audit keeps the entry of the missing file, without the file');
+		$this->assertNull(self::referencedTable('documentserver_audit', 'fileId'), 'a column without a foreign key gets none');
+	}
+
 	public function testANameThatIsTooLongIsShortened(): void
 	{
 		$this->assertSame(str_repeat('a', 230) . ' (' . self::$longId . ')', self::node(self::$longId)['name']);
@@ -561,6 +635,11 @@ class MigratorTest extends TestCase
 			'links point to the old module again');
 		$everyone = Acl::findById($trashAclId)->findGroup(Group::ID_EVERYONE);
 		$this->assertSame(self::$trashEveryoneLevel, $everyone->level ?? null, 'the old trash is shared as it was');
+		$this->assertSame([self::$docId], self::wopiTokenFileIds(), 'the tokens are of the old files again');
+		$this->assertSame('fs_files', self::referencedTable('wopi_token', 'fileId'));
+		$this->assertSame('fs_files', self::referencedTable('documentserver_invite', 'fileId'));
+		$this->assertSame(self::$docId, (int) go()->getDbConnection()->selectSingleValue('fileId')->from('documentserver_invite')
+			->where('id', '=', self::$inviteId)->single());
 
 		// a run that stops goes on where it was
 		$migrator = new Migrator();
@@ -571,5 +650,7 @@ class MigratorTest extends TestCase
 		$this->assertSame($nodeTypeId, (int) Acl::findById(self::$ownAclId)->entityTypeId);
 		$this->assertSame(1, (int) (new Query())->selectSingleValue('COUNT(*)')->from('files_trash')
 			->where('nodeId', '=', self::$trashedId + Migrator::offset())->single(), 'nothing is migrated twice');
+		$this->assertSame([self::$docId + Migrator::offset()], self::wopiTokenFileIds());
+		$this->assertSame('files_node', self::referencedTable('wopi_token', 'fileId'));
 	}
 }

@@ -6,6 +6,7 @@ use go\core;
 use go\core\model;
 use go\core\model\Group;
 use go\core\orm\Property;
+use go\modules\community\files\migration\Migrator;
 use go\modules\community\documentserver\controller\BuilderController;
 use go\modules\community\documentserver\controller\CallbackController;
 use go\modules\community\documentserver\controller\EditorController;
@@ -56,6 +57,35 @@ class Module extends core\Module
 		// Document tools for AI assistants, only when the MCP server module is available
 		if (\go\modules\community\mcp\Module::get()->isAvailable()) {
 			\go\modules\community\mcp\Server::on(\go\modules\community\mcp\Server::EVENT_TOOL_PROVIDERS, static::class, 'onMcpToolProviders');
+		}
+		Migrator::on(Migrator::EVENT_REFERENCES, static::class, 'onFilesMigration');
+		Migrator::on(Migrator::EVENT_RESET, static::class, 'onFilesMigrationReset');
+	}
+
+	/** The tables with the IDs of files, in a column fileId */
+	const FILE_TABLES = ['documentserver_session', 'documentserver_version_author', 'documentserver_invite', 'documentserver_audit', 'documentserver_agent_job'];
+
+	/**
+	 * The migration to the new files module: the files are nodes now
+	 *
+	 * @throws \Exception
+	 */
+	public static function onFilesMigration(int $offset): void
+	{
+		foreach (self::FILE_TABLES as $table) {
+			Migrator::moveFileReferences($table, 'fileId');
+		}
+	}
+
+	/**
+	 * The migration to the new files module is undone: the files of the old module again
+	 *
+	 * @throws \Exception
+	 */
+	public static function onFilesMigrationReset(): void
+	{
+		foreach (self::FILE_TABLES as $table) {
+			Migrator::restoreFileReferences($table, 'fileId');
 		}
 	}
 

@@ -45,6 +45,12 @@ final class Migrator
 	 */
 	const EVENT_REFERENCES = 'references';
 
+	/**
+	 * Fired when the migration is undone, before the nodes are deleted. A module that moved references with
+	 * {@see moveFileReferences()} moves them back with {@see restoreFileReferences()}.
+	 */
+	const EVENT_RESET = 'reset';
+
 	/** Tables with an entityTypeId and entityId that aren't references to rewrite */
 	const NOT_REFERENCES = ['core_acl', 'core_acl_modseq', 'core_change', 'core_change_user', 'core_change_user_modseq', 'core_principal'];
 
@@ -709,6 +715,124 @@ final class Migrator
 	}
 
 	/**
+	 * The foreign key of a column to a table: its name and what happens on delete
+	 *
+	 * @return array{name: string, onDelete: string}|null
+	 */
+	private static function foreignKey(string $table, string $column, string $referencedTable): ?array
+	{
+		$row = go()->getDbConnection()->query("SELECT k.CONSTRAINT_NAME AS name, r.DELETE_RULE AS onDelete
+			FROM information_schema.KEY_COLUMN_USAGE k
+			JOIN information_schema.REFERENTIAL_CONSTRAINTS r ON r.CONSTRAINT_SCHEMA = k.CONSTRAINT_SCHEMA AND r.CONSTRAINT_NAME = k.CONSTRAINT_NAME
+			WHERE k.TABLE_SCHEMA = DATABASE() AND k.TABLE_NAME = " . go()->getDbConnection()->getPDO()->quote($table) . "
+			AND k.COLUMN_NAME = " . go()->getDbConnection()->getPDO()->quote($column) . "
+			AND k.REFERENCED_TABLE_NAME = " . go()->getDbConnection()->getPDO()->quote($referencedTable))->fetch(\PDO::FETCH_ASSOC);
+		return $row ?: null;
+	}
+
+	private static function isNullable(string $table, string $column): bool
+	{
+		$db = go()->getDbConnection();
+		return $db->query("SELECT IS_NULLABLE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE()
+			AND TABLE_NAME = " . $db->getPDO()->quote($table) . " AND COLUMN_NAME = " . $db->getPDO()->quote($column))
+			->fetchColumn() === 'YES';
+	}
+
+	/**
+	 * Point a column with the IDs of files of the old module to the nodes, for a module that listens to
+	 * {@see EVENT_REFERENCES}. A foreign key to fs_files becomes one to files_node. A reference to a file that wasn't
+	 * migrated is emptied, or its row deleted when the column can't be empty. It can run again after a failure.
+	 *
+	 * @param string $table The table, which the module owns
+	 * @param string $column A column with file IDs
+	 * @throws Exception
+	 */
+	public static function moveFileReferences(string $table, string $column): void
+	{
+		$db = go()->getDbConnection();
+		$offset = self::offset();
+		$key = 'fileReferences.' . $table . '.' . $column;
+		$state = json_decode(self::state($key) ?? 'null', true);
+		if ($state === null) {
+			$state = ['foreignKey' => self::foreignKey($table, $column, 'fs_files'), 'moved' => false];
+			self::setState($key, json_encode($state));
+		}
+		$foreignKey = $state['foreignKey'];
+		if ($foreignKey && self::foreignKey($table, $column, 'fs_files')) {
+			$db->exec("ALTER TABLE `$table` DROP FOREIGN KEY `{$foreignKey['name']}`");
+		}
+		if (!$state['moved']) {
+			$db->beginTransaction();
+			try {
+				$missing = "`$table` t LEFT JOIN files_node n ON n.id = t.`$column` + $offset AND n.type = 'File'";
+				if (self::isNullable($table, $column)) {
+					$db->exec("UPDATE $missing SET t.`$column` = NULL WHERE t.`$column` IS NOT NULL AND n.id IS NULL");
+				} else {
+					$db->exec("DELETE t FROM $missing WHERE n.id IS NULL");
+				}
+				// the highest first, so a new ID never meets an old one in a unique key
+				$db->exec("UPDATE `$table` SET `$column` = `$column` + $offset WHERE `$column` IS NOT NULL ORDER BY `$column` DESC");
+				$state['moved'] = true;
+				self::setState($key, json_encode($state));
+				$db->commit();
+			} catch (\Throwable $e) {
+				$db->rollBack();
+				throw $e;
+			}
+		}
+		if ($foreignKey && !self::foreignKey($table, $column, 'files_node')) {
+			$db->exec("ALTER TABLE `$table` ADD CONSTRAINT `{$foreignKey['name']}` FOREIGN KEY (`$column`)
+				REFERENCES files_node (id) ON DELETE {$foreignKey['onDelete']}");
+		}
+	}
+
+	/**
+	 * Point a column that {@see moveFileReferences()} moved to the files of the old module again, for a module that
+	 * listens to {@see EVENT_RESET}. What was emptied or deleted stays so.
+	 *
+	 * @throws Exception
+	 */
+	public static function restoreFileReferences(string $table, string $column): void
+	{
+		$db = go()->getDbConnection();
+		$offset = self::offset();
+		$key = 'fileReferences.' . $table . '.' . $column;
+		$state = json_decode(self::state($key) ?? 'null', true);
+		if ($state === null) {
+			return;
+		}
+		$foreignKey = $state['foreignKey'];
+		$nodeKey = self::foreignKey($table, $column, 'files_node');
+		if ($nodeKey) {
+			$db->exec("ALTER TABLE `$table` DROP FOREIGN KEY `{$nodeKey['name']}`");
+		}
+		if ($state['moved']) {
+			$db->beginTransaction();
+			try {
+				// the lowest first, so an old ID never meets a new one in a unique key
+				$db->exec("UPDATE `$table` SET `$column` = `$column` - $offset WHERE `$column` > $offset ORDER BY `$column` ASC");
+				// what was made for a node after the migration has no file in the old module
+				$missing = "`$table` t LEFT JOIN fs_files f ON f.id = t.`$column`";
+				if (self::isNullable($table, $column)) {
+					$db->exec("UPDATE $missing SET t.`$column` = NULL WHERE t.`$column` IS NOT NULL AND f.id IS NULL");
+				} else {
+					$db->exec("DELETE t FROM $missing WHERE f.id IS NULL");
+				}
+				$state['moved'] = false;
+				self::setState($key, json_encode($state));
+				$db->commit();
+			} catch (\Throwable $e) {
+				$db->rollBack();
+				throw $e;
+			}
+		}
+		if ($foreignKey && !self::foreignKey($table, $column, 'fs_files')) {
+			$db->exec("ALTER TABLE `$table` ADD CONSTRAINT `{$foreignKey['name']}` FOREIGN KEY (`$column`)
+				REFERENCES fs_files (id) ON DELETE {$foreignKey['onDelete']}");
+		}
+	}
+
+	/**
 	 * Undo the migration, to start again or to go back to the old module. Only before anyone used the new module: it
 	 * deletes every node.
 	 *
@@ -722,6 +846,11 @@ final class Migrator
 			->where('role', '=', FileNode::ROLE_TRASH)->andWhere('parentId', 'IS', null)->single();
 		$everyoneLevel = self::state('trash.everyone');
 		$offset = self::isStarted() ? self::offset() : null;
+		if ($offset !== null) {
+			// before the nodes go, as the foreign keys to them would delete the rows; and outside the transaction, as
+			// changing a foreign key ends one
+			static::fireEvent(self::EVENT_RESET);
+		}
 
 		$db->beginTransaction();
 		try {

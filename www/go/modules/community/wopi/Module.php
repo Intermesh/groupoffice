@@ -6,6 +6,7 @@ use go\core\model;
 use go\core\model\Group;
 use go\core\cron\GarbageCollection;
 use go\core\model\User;
+use go\modules\community\files\migration\Migrator;
 use go\modules\community\wopi\model\Service;
 use go\modules\community\wopi\model\Token;
 
@@ -54,6 +55,35 @@ class Module extends core\Module {
 	{
 		User::on(User::EVENT_SAVE, static::class, 'onUserSave');
 		GarbageCollection::on(GarbageCollection::EVENT_RUN, static::class, 'onGarbageCollection');
+		Migrator::on(Migrator::EVENT_REFERENCES, static::class, 'onFilesMigration');
+		Migrator::on(Migrator::EVENT_RESET, static::class, 'onFilesMigrationReset');
+	}
+
+	/** The tables with the IDs of files, in a column fileId */
+	const FILE_TABLES = ['wopi_token', 'wopi_lock'];
+
+	/**
+	 * The migration to the new files module: the files are nodes now
+	 *
+	 * @throws \Exception
+	 */
+	public static function onFilesMigration(int $offset): void
+	{
+		foreach (self::FILE_TABLES as $table) {
+			Migrator::moveFileReferences($table, 'fileId');
+		}
+	}
+
+	/**
+	 * The migration to the new files module is undone: the files of the old module again
+	 *
+	 * @throws \Exception
+	 */
+	public static function onFilesMigrationReset(): void
+	{
+		foreach (self::FILE_TABLES as $table) {
+			Migrator::restoreFileReferences($table, 'fileId');
+		}
 	}
 
 	/**
