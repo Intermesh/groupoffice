@@ -80,3 +80,17 @@
 .addressbook-address-row {
   margin-bottom: 20px;
 }
+
+// The sidebar buttons on the "All contacts" row of the type list
+.addressbook-west-types {
+  position: relative;
+
+  > .addressbook-west-tools {
+    position: absolute;
+    top: 0;
+    right: 0;
+    height: 4rem; // a list row: 0.8rem padding around a 2.4rem icon
+    padding: 0 0.8rem;
+    background: none;
+  }
+}

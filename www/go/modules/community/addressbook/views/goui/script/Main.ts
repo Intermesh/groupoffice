@@ -266,36 +266,37 @@ export class Main extends MainThreeColumnPanel {
 				cls: "scroll",
 				width: 300
 			},
-			tbar({},
-				'->',
-				this.hideWestButton(),
-				this.closeWestButton()
-			),
-			radio({
-				flex: 1,
-				type: "list",
-				options: [
-					{value: "allcontacts", text: t("All contacts"), icon: "select_all"},
-					{value: "starred", text: t("Starred"), icon: "star"},
-					{value: "orgs", text: t("Organization"), icon: "business"},
-					{value: "contacts", text: t("Contacts"), icon: "person"}
-				],
-				value: this.startInType(),
-				listeners: {
-					change: ({newValue}) => {
-						this.applyTypeFilter(newValue);
-						void this.contactGrid.store.load();
-					},
-					render: ({target}) => {
-						// a click, not change, because "All contacts" is usually selected already
-						target.el.addEventListener("click", (ev) => {
-							if (ev.target instanceof HTMLInputElement && target.value == "allcontacts") {
-								this.clearAddressBookFilter();
-							}
-						});
+			// the sidebar buttons go on the "All contacts" row to save space
+			comp({cls: "addressbook-west-types"},
+				radio({
+					type: "list",
+					options: [
+						{value: "allcontacts", text: t("All contacts"), icon: "select_all"},
+						{value: "starred", text: t("Starred"), icon: "star"},
+						{value: "orgs", text: t("Organization"), icon: "business"},
+						{value: "contacts", text: t("Contacts"), icon: "person"}
+					],
+					value: this.startInType(),
+					listeners: {
+						change: ({newValue}) => {
+							this.applyTypeFilter(newValue);
+							void this.contactGrid.store.load();
+						},
+						render: ({target}) => {
+							// a click, not change, because "All contacts" is usually selected already
+							target.el.addEventListener("click", (ev) => {
+								if (ev.target instanceof HTMLInputElement && target.value == "allcontacts") {
+									this.clearAddressBookFilter();
+								}
+							});
+						}
 					}
-				}
-			}),
+				}),
+				tbar({cls: "addressbook-west-tools"},
+					this.hideWestButton(),
+					this.closeWestButton()
+				)
+			),
 			tbar({},
 				this.selectAllCheckbox = checkbox({
 					listeners: {
