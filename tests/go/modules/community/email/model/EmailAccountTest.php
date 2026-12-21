@@ -269,6 +269,24 @@ class EmailAccountTest extends TestCase
 	}
 
 	/**
+	 * The labels of the old module, for a user who may read the account
+	 */
+	public function testLabels(): void
+	{
+		$db = go()->getDbConnection();
+		$db->delete('em_labels', ['account_id' => $this->account->id])->execute();
+		$db->insert('em_labels', ['account_id' => $this->account->id, 'name' => 'Urgent', 'flag' => '$Label2', 'color' => 'FF5959', 'default' => 0])->execute();
+		$db->insert('em_labels', ['account_id' => $this->account->id, 'name' => 'Later', 'flag' => '$label1', 'color' => '7A7AFF', 'default' => 0])->execute();
+
+		$this->actAs($this->other->id);
+		$this->assertSame([
+			['keyword' => '$label1', 'name' => 'Later', 'color' => '7A7AFF'],
+			['keyword' => '$label2', 'name' => 'Urgent', 'color' => 'FF5959']
+		], EmailAccount::findById($this->account->id)->toArray()['labels']);
+		$this->assertSame([], (new EmailAccount())->getLabels());
+	}
+
+	/**
 	 * Deleting an account through community/email deletes the identities too
 	 */
 	public function testDeleteRemovesIdentities(): void

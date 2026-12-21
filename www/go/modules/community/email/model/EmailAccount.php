@@ -337,6 +337,29 @@ class EmailAccount extends AclOwnerEntity implements SendingAccount
 	}
 
 	/**
+	 * The labels of the account, sorted by name: a label is a keyword of messages with a name and a colour. They're
+	 * the labels of the old module. GroupOffice extension, read-only.
+	 *
+	 * @return array{keyword: string, name: string, color: string}[]
+	 */
+	public function getLabels(): array
+	{
+		if ($this->isNew()) {
+			return [];
+		}
+		$labels = [];
+		$rows = go()->getDbConnection()->select('flag, name, color')->from('em_labels')
+			->where('account_id', '=', $this->id)
+			->orderBy(['name' => 'ASC'])
+			->all();
+		foreach ($rows as $row) {
+			// keywords are case-insensitive and lower case in JMAP
+			$labels[] = ['keyword' => strtolower($row['flag']), 'name' => $row['name'], 'color' => $row['color']];
+		}
+		return $labels;
+	}
+
+	/**
 	 * The ID of the ACL. Change the permissions with "acl".
 	 */
 	public function getAclId(): ?int
