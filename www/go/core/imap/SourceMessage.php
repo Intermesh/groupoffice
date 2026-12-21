@@ -8,6 +8,9 @@ use stdClass;
 /**
  * A message read from its MIME source instead of from an IMAP server, like a linked copy of a message
  *
+ * The new stack's counterpart of the legacy GO\Email\Model\SavedMessage, which goes when the old e-mail module is
+ * retired.
+ *
  * It has the same body structure and part numbers as the message on an IMAP server, so {@see Structure},
  * {@see BodyParts} and the parts' data work the same. A message/rfc822 part is one part with the attached message as
  * its data, as {@see SinglePart} treats it. The parts are read with {@see MimeDecode}, which splits the multipart types
