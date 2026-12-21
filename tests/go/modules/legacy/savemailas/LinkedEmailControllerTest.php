@@ -106,4 +106,34 @@ class LinkedEmailControllerTest extends TestCase
 			FilesService::system()->deleteFolders([$folder->id]);
 		}
 	}
+
+	/**
+	 * The blob of an .eml file, for the new e-mail module, only for a user who may read the file
+	 */
+	public function testFileBlobNeedsReadPermission(): void
+	{
+		if (!\GO::modules()->isInstalled('savemailas')) {
+			\GO\Base\Model\Module::install('savemailas');
+		}
+		// the guard of the method itself, not the module access of the controller
+		$controller = (new \ReflectionClass(\GO\Savemailas\Controller\LinkedEmail::class))->newInstanceWithoutConstructor();
+		$folder = FilesService::system()->entityFolder($this->contact);
+		try {
+			$content = "Subject: Private " . uniqid() . "\r\n\r\nPrivate";
+			$file = FilesService::system()->add($folder->id, $content, 'private.eml');
+
+			go()->setAuthState(new TemporaryState($this->user->id));
+			\GO::session()->setCurrentUser($this->user->id);
+			$this->assertSame(['blobId' => null], $controller->fileBlob(['fileId' => $file->id]));
+			$this->assertSame(['blobId' => null], $controller->fileBlob(['fileId' => 999999999]));
+
+			go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
+			\GO::session()->setCurrentUser(User::ID_SUPER_ADMIN);
+			$blobId = $controller->fileBlob(['fileId' => (string) $file->id])['blobId'];
+			$this->assertSame($content, \go\core\fs\Blob::findById($blobId)->getFile()->getContents());
+		} finally {
+			go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
+			FilesService::system()->deleteFolders([$folder->id]);
+		}
+	}
 }
