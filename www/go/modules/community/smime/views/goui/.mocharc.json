@@ -1,0 +1,10 @@
+{
+  "extension": ["ts"],
+  "node-option": [
+    "no-warnings",
+    "experimental-specifier-resolution=node",
+    "import=tsx"
+  ],
+  "require": ["jsdom-global/register.js"],
+  "spec": ["tests/**/*.ts"]
+}

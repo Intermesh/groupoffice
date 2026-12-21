@@ -1,0 +1,39 @@
+@use '@intermesh/goui/style/util' as *;
+@use '@intermesh/goui/style/config' as *;
+
+// above a signed or encrypted message in the e-mail module
+.smime-banner {
+	padding: dp(8) dp(12);
+	margin-bottom: dp(8);
+	border-radius: dp(8);
+	background-color: $colorSuccessBg;
+	border: 1px solid $colorSuccessBorder;
+
+	&.smime-locked {
+		background-color: $surfaceMid;
+		border-color: $colorBorder;
+	}
+
+	&.smime-invalid {
+		background-color: $colorErrorBg;
+		border-color: $colorErrorBorder;
+	}
+
+	p {
+		margin: 0 0 dp(8);
+	}
+
+	.smime-line {
+		gap: dp(8);
+		align-items: center;
+	}
+
+	.smime-details {
+		margin-left: dp(32);
+		font-size: .9em;
+	}
+}
+
+.smime-certificates {
+	min-height: dp(160);
+}

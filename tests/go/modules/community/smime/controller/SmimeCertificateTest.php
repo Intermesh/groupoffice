@@ -147,6 +147,24 @@ class SmimeCertificateTest extends TestCase
 	}
 
 	/**
+	 * Signing by default is a setting of the account, which who may write it changes
+	 */
+	public function testAlwaysSign(): void
+	{
+		$controller = new \go\modules\community\email\controller\EmailAccount();
+		$id = (string) $this->account->id;
+		$this->actAs('reader');
+		$result = $controller->set(['update' => [$id => ['smime' => ['alwaysSign' => true]]]])->getArrayCopy();
+		$this->assertArrayHasKey($id, $result['notUpdated'] ?? []);
+
+		$this->actAs('writer');
+		$result = $controller->set(['update' => [$id => ['smime' => ['alwaysSign' => true]]]])->getArrayCopy();
+		$this->assertNull($result['notUpdated'], var_export($result['notUpdated'], true));
+		$this->actAs('reader');
+		$this->assertSame(['alwaysSign' => true], $controller->get(['ids' => [$id], 'properties' => ['smime']])['list'][0]['smime']);
+	}
+
+	/**
 	 * An AI assistant's key can't pick the certificates: the private keys decrypt and sign mail
 	 */
 	public function testNotForAiAssistants(): void
