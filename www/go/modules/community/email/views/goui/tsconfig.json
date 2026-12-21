@@ -1,8 +1,9 @@
 {
   "extends": "../../../../../../views/goui/tsconfig.module.json",
   "compilerOptions": {
-    "baseUrl": ".",
     "outDir": "./dist",
-    "noEmit": true
+    "noEmit": true,
+    // TypeScript 7 no longer includes every @types package: the tests need those of mocha and node
+    "types": ["mocha", "node"]
   }
 }
