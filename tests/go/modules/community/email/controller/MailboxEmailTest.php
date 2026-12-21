@@ -203,21 +203,22 @@ class MailboxEmailTest extends TestCase
 	public static function unsupportedHeaderProperties(): array
 	{
 		return [
-			'another header' => ['header:Subject:asText'],
-			'another form' => ['header:In-Reply-To:asText'],
-			'raw' => ['header:In-Reply-To'],
+			'message IDs of a header not in the index' => ['header:Subject:asMessageIds'],
+			'an unsupported form' => ['header:In-Reply-To:asDate'],
+			'the headers of a list of messages' => ['header:Subject:asText'],
 		];
 	}
 
 	/**
-	 * Only the message ID headers are in the index
+	 * Only the message ID headers are in the index. The other forms and headers are read from the mail server, see
+	 * EmailBodyReaderTest, so only for messages given by ids.
 	 */
 	#[\PHPUnit\Framework\Attributes\DataProvider('unsupportedHeaderProperties')]
 	public function testUnsupportedHeaderProperty(string $property): void
 	{
 		$this->actAs('reader');
 		$this->expectException(\go\core\jmap\exception\InvalidArguments::class);
-		(new Email())->get(['ids' => [$this->emails['reply']], 'properties' => [$property]]);
+		(new Email())->get(['ids' => $property === 'header:Subject:asText' ? null : [$this->emails['reply']], 'properties' => [$property]]);
 	}
 
 	/**
