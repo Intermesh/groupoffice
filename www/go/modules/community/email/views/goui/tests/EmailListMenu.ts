@@ -117,6 +117,20 @@ describe("EmailListMenu", () => {
 		expect((grid.swipeActions as any).end(emails[0]).map((a: any) => a.text)).to.deep.equal(["More"]);
 	});
 
+	it("Opens the menu with a right click, again after it closed", () => {
+		let removed = false;
+		listMenu.menu.on("remove", () => removed = true);
+		for (let i = 0; i < 2; i++) {
+			grid.fire("rowcontextmenu", {storeIndex: 1, ev: new MouseEvent("contextmenu", {clientX: 10, clientY: 10})} as any);
+			expect(listMenu.menu.hidden).to.equal(false);
+			expect(listMenu.menu.isDropdown).to.equal(true);
+			expect(listMenu.menu.items.count()).to.be.greaterThan(0);
+			listMenu.menu.close();
+			expect(listMenu.menu.hidden).to.equal(true);
+			expect(removed).to.equal(false, "hidden, not removed");
+		}
+	});
+
 	it("Acts on the row of the menu when it isn't selected", async () => {
 		grid.rowSelection!.add(grid.store.get(0)!);
 		open(1);

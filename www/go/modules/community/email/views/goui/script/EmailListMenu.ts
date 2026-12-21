@@ -28,11 +28,15 @@ export class EmailListMenu {
 	private rows: Email[] = [];
 
 	constructor(private readonly grid: EmailGrid, private readonly context: EmailListContext) {
+		// shown again and again, like the menu of a menucolumn, which the list doesn't have
 		this.menu = menu({
+			isDropdown: true,
+			removeOnClose: false,
 			listeners: {
 				beforeshow: ({target}) => this.update(target.dataSet.rowIndex)
 			}
 		});
+		grid.on("remove", () => this.menu.remove());
 
 		grid.on("rowcontextmenu", ({storeIndex, ev}) => {
 			ev.preventDefault();
