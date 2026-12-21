@@ -877,7 +877,8 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 	protected createEast() {
 		const detail = new EmailDetail();
 		detail.searchSender = (email) => this.searchSender(email);
-		detail.toolbar.items.add(this.hideEastButton(), this.closeEastButton());
+		// the back button first, like in the notes module: on a phone the buttons don't fit and the last ones move into a menu
+		detail.toolbar.items.insert(0, this.hideEastButton(), this.closeEastButton());
 		return detail;
 	}
 

@@ -88,7 +88,8 @@ export class EmailDetail extends Component {
 		this.width = 500;
 
 		this.items.add(
-			this.toolbar = tbar({cls: "border-bottom"},
+			// on a phone the buttons that don't fit go into a menu
+			this.toolbar = tbar({cls: "border-bottom", overflowMenu: true},
 				this.editButton = btn({icon: "edit", text: t("Edit"), hidden: true, handler: () => this.email && void editDraft(this.email)}),
 				this.replyButton = btn({icon: "reply", title: t("Reply"), disabled: true, handler: () => this.email && void composeReply(this.email, false)}),
 				this.replyAllButton = btn({icon: "reply_all", title: t("Reply all"), disabled: true, handler: () => this.email && void composeReply(this.email, true)}),
@@ -97,8 +98,7 @@ export class EmailDetail extends Component {
 				this.flagButton = btn({icon: "flag", disabled: true, handler: () => this.toggleKeyword("$flagged")}),
 				this.moveButton = btn({icon: "drive_file_move", title: t("Move to"), disabled: true, menu: this.moveMenu = menu()}),
 				this.deleteButton = btn({icon: "delete", title: t("Delete"), disabled: true, handler: () => this.delete()}),
-				this.moreButton = btn({icon: "more_vert", title: t("More"), hidden: true, menu: this.moreMenu = menu()}),
-				"->"
+				this.moreButton = btn({icon: "more_vert", title: t("More"), hidden: true, menu: this.moreMenu = menu()})
 			),
 			this.content = comp({cls: "pad scroll", flex: 1})
 		);
