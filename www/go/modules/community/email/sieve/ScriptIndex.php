@@ -131,6 +131,20 @@ class ScriptIndex
 	}
 
 	/**
+	 * Read the content of a script that {@see sync()} stored
+	 *
+	 * @throws \Exception When the blob is gone
+	 */
+	public static function readStoredContent(string $blobId): string
+	{
+		$blob = Blob::findById($blobId);
+		if (!$blob) {
+			throw new \Exception("The content of a Sieve script is missing: " . $blobId);
+		}
+		return $blob->getFile()->getContents();
+	}
+
+	/**
 	 * Read the content of a script from a blob of the client
 	 *
 	 * @return string|null Null when the user may not read the blob, or it doesn't exist

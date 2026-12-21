@@ -25,6 +25,8 @@ use go\modules\community\email\sieve\ScriptIndex;
  */
 class SieveScript extends EntityController
 {
+	use ManagedAccountTrait;
+
 	protected function entityClass(): string
 	{
 		return model\SieveScript::class;
@@ -382,40 +384,6 @@ class SieveScript extends EntityController
 			$e->responseCode === null => new SetError('invalidSieve', $e->getMessage(), ['blobId']),
 			default => new SetError('forbidden', $e->getMessage()),
 		};
-	}
-
-	/**
-	 * An account the user may manage
-	 *
-	 * @throws InvalidArguments
-	 */
-	private static function account(mixed $accountId): model\EmailAccount
-	{
-		$account = self::findAccount($accountId, $error);
-		if (!$account) {
-			throw new InvalidArguments((string) $error?->description);
-		}
-		return $account;
-	}
-
-	/**
-	 * Find an account the user may manage
-	 *
-	 * @param SetError|null $error Set when it isn't found or may not be managed
-	 */
-	private static function findAccount(mixed $accountId, ?SetError &$error): ?model\EmailAccount
-	{
-		$error = null;
-		$account = is_scalar($accountId) && ctype_digit((string) $accountId) ? model\EmailAccount::findById($accountId) : null;
-		if (!$account || !$account->hasPermissionLevel(\go\core\model\Acl::LEVEL_READ)) {
-			$error = new SetError('invalidProperties', "emailAccountId must be the ID of an e-mail account", ['emailAccountId']);
-			return null;
-		}
-		if (!$account->hasPermissionLevel(model\SieveScript::LEVEL)) {
-			$error = new SetError('forbidden', go()->t("Permission denied"));
-			return null;
-		}
-		return $account;
 	}
 
 	/**

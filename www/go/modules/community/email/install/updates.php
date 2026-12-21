@@ -222,3 +222,16 @@ $updates['202612211400'][] = "CREATE TABLE IF NOT EXISTS `email_sieve_script` (
   CONSTRAINT `email_sieve_script_account` FOREIGN KEY (`emailAccountId`) REFERENCES `em_accounts` (`id`) ON DELETE CASCADE,
   CONSTRAINT `email_sieve_script_blob` FOREIGN KEY (`blobId`) REFERENCES `core_blob` (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin";
+
+// The automatic reply of the accounts as the active Sieve script has it, for VacationResponse (RFC 8621). The ID is
+// the ID of the account.
+$updates['202612211600'][] = "CREATE TABLE IF NOT EXISTS `email_vacation_response` (
+  `id` int(11) NOT NULL,
+  `isEnabled` tinyint(1) NOT NULL DEFAULT 0,
+  `fromDate` datetime DEFAULT NULL,
+  `toDate` datetime DEFAULT NULL,
+  `subject` text DEFAULT NULL,
+  `textBody` mediumtext DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  CONSTRAINT `email_vacation_response_account` FOREIGN KEY (`id`) REFERENCES `em_accounts` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci";
