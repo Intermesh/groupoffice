@@ -11,23 +11,43 @@ use PHPUnit\Framework\TestCase;
 class ConnectionTest extends TestCase
 {
 	private Connection $connection;
-	private $handle;
+
+	/**
+	 * @var resource The end of the server, which reads what the client wrote
+	 */
+	private $server;
 
 	protected function setUp(): void
 	{
 		$this->connection = new Connection();
-		$this->handle = fopen('php://memory', 'w+');
-		(new \ReflectionProperty(Connection::class, 'handle'))->setValue($this->connection, $this->handle);
+		[$client, $this->server] = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, STREAM_IPPROTO_IP);
+		(new \ReflectionMethod(Connection::class, 'attach'))->invoke($this->connection, Socket::fromStream($client, 'test'));
 	}
 
+	protected function tearDown(): void
+	{
+		$this->connection->close();
+		if (is_resource($this->server)) {
+			fclose($this->server);
+		}
+	}
+
+	/**
+	 * Let the server answer nothing: the client reads the end of the connection
+	 */
+	private function serverSendsNothing(): void
+	{
+		stream_socket_shutdown($this->server, STREAM_SHUT_WR);
+	}
+
+	/**
+	 * What the client wrote
+	 */
 	private function written(): string
 	{
-		rewind($this->handle);
-		$data = stream_get_contents($this->handle);
 		// prevent LOGOUT on disconnect
-		(new \ReflectionProperty(Connection::class, 'handle'))->setValue($this->connection, null);
-		fclose($this->handle);
-		return $data;
+		$this->connection->close();
+		return stream_get_contents($this->server);
 	}
 
 	public function testSendsCommand(): void
@@ -62,6 +82,7 @@ class ConnectionTest extends TestCase
 	#[DataProvider('injected')]
 	public function testMailboxNameStaysOneLine(string $name): void
 	{
+		$this->serverSendsNothing();
 		try {
 			$this->connection->selectMailbox($name);
 		} catch (\Exception $e) {
@@ -113,6 +134,7 @@ class ConnectionTest extends TestCase
 		$enabled = $debugger->enabled;
 		$debugger->enable(false);
 		$credentials = base64_encode("user=user\x01auth=Bearer s3cret-token\x01\x01");
+		$this->serverSendsNothing();
 		$before = count($debugger->getEntries());
 		try {
 			$this->connection->authenticateXOAuth2('user', 's3cret-token');
@@ -146,20 +168,10 @@ class ConnectionTest extends TestCase
 
 	public function testGetQuota(): void
 	{
-		[$client, $server] = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, STREAM_IPPROTO_IP);
-		fwrite($server, "* QUOTAROOT \"INBOX\" \"\"\r\n* QUOTA \"\" (STORAGE 10 512)\r\nA1 OK Getquotaroot completed\r\n");
-		(new \ReflectionMethod(Connection::class, 'attach'))->invoke($this->connection, $client);
+		fwrite($this->server, "* QUOTAROOT \"INBOX\" \"\"\r\n* QUOTA \"\" (STORAGE 10 512)\r\nA1 OK Getquotaroot completed\r\n");
 		(new \ReflectionProperty(Connection::class, 'capabilities'))->setValue($this->connection, ['IMAP4REV1', 'QUOTA']);
-		fclose($this->handle);
-		$this->handle = $client;
 
-		try {
-			$this->assertSame(['usage' => 10, 'limit' => 512], $this->connection->getQuota());
-			$this->assertSame("A1 GETQUOTAROOT \"INBOX\"\r\n", fread($server, 1024));
-		} finally {
-			(new \ReflectionProperty(Connection::class, 'handle'))->setValue($this->connection, null);
-			fclose($server);
-			fclose($client);
-		}
+		$this->assertSame(['usage' => 10, 'limit' => 512], $this->connection->getQuota());
+		$this->assertSame("A1 GETQUOTAROOT \"INBOX\"\r\n", $this->written());
 	}
 }

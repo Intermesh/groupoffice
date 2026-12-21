@@ -1,7 +1,6 @@
 <?php
 namespace go\core\imap;
 
-use ErrorException;
 use Exception;
 
 /**
@@ -19,10 +18,8 @@ class Connection {
 
 	/**
 	 * The socket, or null when there is no connection
-	 *
-	 * @var resource|null
 	 */
-	private mixed $handle = null;
+	private ?Socket $socket = null;
 
 	private ?StreamReader $reader = null;
 
@@ -159,36 +156,17 @@ class Connection {
 	 */
 	public function connect(string $server, int $port = 143, bool $ssl = false, int $timeout = 25, bool $ignoreInvalidCertificates = false): Response|false
 	{
-		$contextOptions = [];
-		if ($ignoreInvalidCertificates) {
-			$contextOptions['ssl'] = [
-				"allow_self_signed" => true,
-				"verify_peer" => false,
-				"verify_peer_name" => false
-			];
-		}
-		$streamContext = stream_context_create($contextOptions);
-
 		$this->server = $server;
 		$this->connectArguments = func_get_args();
 		$this->starttls = false;
-		$remote = ($ssl ? 'ssl://' : '') . $server . ":" . $port;
+		$remote = ($ssl ? 'ssl://' : 'tcp://') . $server . ":" . $port;
 
-		go()->debug("Connection to " . $remote);
-
-		$handle = null;
-		try {
-			$handle = stream_socket_client($remote, $this->connectErrorNo, $this->connectError, $timeout, STREAM_CLIENT_CONNECT, $streamContext);
-		} catch (ErrorException $e) {
-			go()->debug($e->getMessage());
-		}
-
-		if (!is_resource($handle)) {
-			go()->debug("Connection to " . $remote . " failed " . $this->connectError);
+		$socket = Socket::open($remote, $timeout, $ignoreInvalidCertificates, $this->readTimeout, $this->connectError, $this->connectErrorNo);
+		if (!$socket) {
 			return false;
 		}
 
-		$this->attach($handle);
+		$this->attach($socket);
 
 		try {
 			$greeting = $this->readGreeting($timeout);
@@ -232,15 +210,13 @@ class Connection {
 
 	/**
 	 * Use a connected socket
-	 *
-	 * @param resource $handle
 	 */
-	private function attach(mixed $handle): void
+	private function attach(Socket $socket): void
 	{
-		$this->handle = $handle;
-		$this->reader = new StreamReader($handle, $this->readTimeout);
+		$this->socket = $socket;
+		$this->reader = $socket->reader;
 		$this->reader->setTap($this->tap);
-		$this->tokenizer = new Tokenizer($this->reader);
+		$this->tokenizer = $socket->tokenizer;
 	}
 
 	/**
@@ -300,11 +276,10 @@ class Connection {
 			return false;
 		}
 
-		if (!stream_socket_enable_crypto($this->handle, true, STREAM_CRYPTO_METHOD_TLS_CLIENT)) {
+		if (!$this->socket?->enableTls()) {
+			$this->closeSocket();
 			return false;
 		}
-
-		go()->debug("TLS Crypto enabled");
 
 		// the server may announce other capabilities on the encrypted connection
 		$this->capabilities = null;
@@ -338,7 +313,7 @@ class Connection {
 	 * Whether there is a connection to the server
 	 */
 	public function isConnected(): bool {
-		return is_resource($this->handle);
+		return $this->socket?->isOpen() ?? false;
 	}
 
 	/**
@@ -724,10 +699,15 @@ class Connection {
 	 * @throws ConnectionLostException When the connection is lost
 	 */
 	public function fputs(string $str): bool {
-		if (!is_resource($this->handle) || !@fputs($this->handle, $str)) {
+		if (!$this->socket) {
+			throw new ConnectionLostException("Not connected to the IMAP server");
+		}
+		try {
+			$this->socket->write($str);
+		} catch (ConnectionLostException $e) {
 			$this->closeSocket();
-			throw new ConnectionLostException("Lost the connection to the IMAP server");
-		}		
+			throw $e;
+		}
 		return true;
 	}
 
@@ -886,11 +866,8 @@ class Connection {
 	 */
 	private function closeSocket(): void
 	{
-		$this->reader?->close();
-		if (is_resource($this->handle)) {
-			@fclose($this->handle);
-		}
-		$this->handle = null;
+		$this->socket?->close();
+		$this->socket = null;
 		$this->reader = null;
 		$this->tokenizer = null;
 		$this->authenticated = false;

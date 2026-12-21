@@ -83,10 +83,7 @@ trait ScriptedConnectionTrait
 		if (!$this->connection) {
 			return;
 		}
-		$handle = (new \ReflectionProperty(Connection::class, 'handle'))->getValue($this->connection);
-		if (is_resource($handle)) {
-			fclose($handle);
-		}
+		$this->connection->close();
 	}
 
 	/**

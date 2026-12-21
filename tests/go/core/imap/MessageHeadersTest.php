@@ -219,7 +219,7 @@ class MessageHeadersTest extends TestCase
 	{
 		$connection = new Connection();
 		$sockets = self::sockets($response);
-		(fn() => $this->attach($sockets[0]))->call($connection);
+		(fn() => $this->attach(Socket::fromStream($sockets[0], 'test')))->call($connection);
 		$connection->setSelectedMailbox('INBOX');
 		// the socket has only the response to the FETCH, so no CAPABILITY command
 		$connection->setCapabilityCheck(fn(string $capability) => false);

@@ -6,7 +6,7 @@ use go\core\imap\ConnectionLostException;
 use go\core\imap\LoginRefusedException;
 use go\core\imap\NoResponseException;
 use go\core\imap\ParseException;
-use go\core\imap\StreamReader;
+use go\core\imap\Socket;
 use go\core\imap\TimeLimitException;
 use go\core\imap\Tokenizer;
 
@@ -46,13 +46,9 @@ class Connection
 	const MAX_NAME_LENGTH = 1024;
 
 	/**
-	 * @var resource|null
+	 * The socket, or null when there is no connection
 	 */
-	private mixed $handle = null;
-
-	private ?StreamReader $reader = null;
-
-	private ?Tokenizer $tokenizer = null;
+	private ?Socket $socket = null;
 
 	/**
 	 * @var array<string, string|null> The capabilities by name in capitals, eg. ["SIEVE" => "fileinto vacation",
@@ -84,33 +80,14 @@ class Connection
 	 */
 	public function connect(string $server, int $port = 4190, bool $startTls = true, int $timeout = 25, bool $ignoreInvalidCertificates = false): bool
 	{
-		$options = [];
-		if ($ignoreInvalidCertificates) {
-			$options['ssl'] = ['allow_self_signed' => true, 'verify_peer' => false, 'verify_peer_name' => false];
-		}
 		$this->server = $server;
-		$this->connectError = null;
 		$this->authenticated = false;
-		$remote = 'tcp://' . $server . ':' . $port;
-
-		$handle = null;
-		$errorNo = 0;
-		$error = '';
-		try {
-			$handle = stream_socket_client($remote, $errorNo, $error, $timeout, STREAM_CLIENT_CONNECT, stream_context_create($options));
-		} catch (\ErrorException $e) {
-			$error = $e->getMessage();
-		}
-		if (!is_resource($handle)) {
-			$this->connectError = $error ?: "Could not connect";
-			go()->debug("ManageSieve connection to " . $remote . " failed: " . $this->connectError);
+		$this->socket = Socket::open('tcp://' . $server . ':' . $port, $timeout, $ignoreInvalidCertificates, $this->readTimeout, $this->connectError);
+		if (!$this->socket) {
 			return false;
 		}
-		$this->handle = $handle;
-		$this->reader = new StreamReader($handle, $this->readTimeout);
-		$this->tokenizer = new Tokenizer($this->reader);
 
-		$this->reader->setDeadline(microtime(true) + $timeout);
+		$this->socket->reader->setDeadline(microtime(true) + $timeout);
 		try {
 			$this->readCapabilities();
 		} catch (ConnectionLostException|TimeLimitException|ParseException|SieveException $e) {
@@ -119,7 +96,7 @@ class Connection
 			$this->close();
 			return false;
 		} finally {
-			$this->reader?->setDeadline(null);
+			$this->socket?->reader->setDeadline(null);
 		}
 
 		if ($startTls) {
@@ -148,12 +125,7 @@ class Connection
 			throw new SieveException("ManageSieve server " . $this->server . " doesn't offer STARTTLS");
 		}
 		$this->execute('STARTTLS');
-		try {
-			$encrypted = stream_socket_enable_crypto($this->handle, true, STREAM_CRYPTO_METHOD_TLS_CLIENT);
-		} catch (\ErrorException $e) {
-			$encrypted = false;
-		}
-		if (!$encrypted) {
+		if (!$this->socket?->enableTls()) {
 			$this->close();
 			throw new SieveException("The TLS handshake with ManageSieve server " . $this->server . " failed");
 		}
@@ -214,7 +186,7 @@ class Connection
 
 	public function isConnected(): bool
 	{
-		return is_resource($this->handle);
+		return $this->socket?->isOpen() ?? false;
 	}
 
 	/**
@@ -410,10 +382,8 @@ class Connection
 	 */
 	public function close(): void
 	{
-		$this->reader?->close();
-		$this->reader = null;
-		$this->tokenizer = null;
-		$this->handle = null;
+		$this->socket?->close();
+		$this->socket = null;
 		$this->authenticated = false;
 	}
 
@@ -458,24 +428,17 @@ class Connection
 	 */
 	private function send(string $command, ?string $debug = null): void
 	{
-		if (!is_resource($this->handle)) {
+		if (!$this->isConnected()) {
 			// also when the tokenizer closed the socket of a broken connection
 			$this->close();
 			throw new ConnectionLostException("Not connected to a ManageSieve server");
 		}
 		go()->debug("ManageSieve > " . ($debug ?? (strlen($command) > 200 ? substr($command, 0, 200) . '...' : $command)));
-		$data = $command . "\r\n";
-		while ($data !== '') {
-			try {
-				$written = fwrite($this->handle, $data);
-			} catch (\ErrorException) {
-				$written = false;
-			}
-			if ($written === false || $written === 0) {
-				$this->close();
-				throw new ConnectionLostException("The connection to ManageSieve server " . $this->server . " broke off");
-			}
-			$data = substr($data, $written);
+		try {
+			$this->socket->write($command . "\r\n");
+		} catch (ConnectionLostException $e) {
+			$this->close();
+			throw $e;
 		}
 	}
 
@@ -489,10 +452,10 @@ class Connection
 	 */
 	private function readResponse(?array &$tokens = null): ?array
 	{
-		if (!isset($this->tokenizer)) {
+		if (!$this->socket) {
 			throw new ConnectionLostException("Not connected to a ManageSieve server");
 		}
-		$tokens = $this->tokenizer->readTokens($line);
+		$tokens = $this->socket->tokenizer->readTokens($line);
 		// an atom, not a quoted string like the name "OK" of a script
 		if (!preg_match('/^(OK|NO|BYE)(?=[ (]|$)/i', $line, $matches)) {
 			return null;
