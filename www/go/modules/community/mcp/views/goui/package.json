@@ -2,10 +2,10 @@
   "type": "module",
   "name": "mcp",
   "devDependencies": {
-    "concurrently": "latest",
-    "esbuild": "latest",
-    "sass": "latest",
-    "typescript": "5.9.x"
+    "concurrently": "^10.1.0",
+    "esbuild": "^0.28.2",
+    "sass": "^2.2.0",
+    "typescript": "^7.1.2"
   },
   "scripts": {
     "start mcp": "npm run build:clean && concurrently --kill-others \"npm run start:ts\" \"npm run start:sass\" \"npm run start:dts\"",

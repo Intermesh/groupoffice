@@ -9,8 +9,6 @@
     "forceConsistentCasingInFileNames": true,
     "isolatedModules": true,
     "outDir": "./dist",
-    //set this in the extended
-    "baseUrl": ".",
     //set this in the extended too,
     "skipLibCheck": true,
     "declaration": true

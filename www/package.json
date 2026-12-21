@@ -14,7 +14,7 @@
     "test": "npm run test --workspaces"
   },
   "dependencies": {
-    "pdfjs-dist": "latest"
+    "pdfjs-dist": "^6.5.438"
   },
   "allowScripts": {
     "esbuild@*": true,

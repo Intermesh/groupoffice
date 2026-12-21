@@ -331,7 +331,7 @@ export class TaskGrid extends Table<DataSourceStore> {
 		this.draggableRows = true;
 	}
 
-	private startDueRenderer(columnValue: string, record: StoreRecord, td: HTMLTableCellElement) {
+	private startDueRenderer(columnValue: string, record: StoreRecord, td: HTMLElement) {
 		const now = new Date();
 
 		const start = record.start ? new Date(record.start) : undefined;
