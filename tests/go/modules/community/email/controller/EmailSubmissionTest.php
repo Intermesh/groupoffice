@@ -20,6 +20,8 @@ use go\modules\community\email\model\EmailSubmission as EmailSubmissionModel;
 use go\modules\community\email\model\Identity;
 use go\modules\community\email\sync\EmailIndex;
 use go\modules\community\email\write\DraftBuilder;
+use go\modules\community\email\write\OutgoingMessage;
+use go\core\jmap\SetError;
 use PHPUnit\Framework\TestCase;
 
 require_once __DIR__ . '/../fixtures/AccountFixtureTrait.php';
@@ -346,6 +348,75 @@ class EmailSubmissionTest extends TestCase
 		$email = Email::findById($emailId);
 		$this->assertSame([(string) $this->sentId => true], (array) $email->getMailboxIds());
 		$this->assertSame(['$seen'], array_keys((array) $email->getKeywords()));
+	}
+
+	/**
+	 * Stamps the message when the submission has "stamp", refuses when it is "refuse"
+	 */
+	public static function onBeforeSend(OutgoingMessage $message): void
+	{
+		$stamp = $message->takeProperty('stamp');
+		if ($stamp === 'refuse') {
+			$message->refuse(new SetError('forbidden', 'Refused by a module'));
+		} else if ($stamp) {
+			$message->setSource("X-Stamp: yes\r\n" . $message->getSource());
+		}
+	}
+
+	/**
+	 * A module changes the message before it's sent, like signing it, with a property of the submission. The message as
+	 * it was sent replaces the draft, so the sent copy is what the recipients got.
+	 */
+	public function testModuleChangesTheMessage(): void
+	{
+		EmailSubmissionModel::on(EmailSubmissionModel::EVENT_BEFORE_SEND, self::class, 'onBeforeSend');
+		$sent = "X-Stamp: yes\r\n" . self::SOURCE;
+		$this->serveSmtp('owner@example.com', ['bob@example.com', 'hidden@example.com'],
+			"X-Stamp: yes\r\nFrom: Owner <owner@example.com>\r\nTo: Bob <bob@example.com>\r\nSubject: Sent\r\nMessage-ID: <sent@example.com>\r\n\r\nHello Bob\r\n");
+		$fetchHeaders = "Subject: Sent\r\nFrom: owner@example.com\r\n\r\n";
+		$this->serveImap(
+			$this->imapConnection(fn() => $this->fetchSource(5, self::SOURCE)),
+			$this->imapConnection(fn() => array_merge(
+				$this->command('SELECT "Drafts"', "* 1 EXISTS\r\n* OK [UIDVALIDITY 1] Ok\r\n", 'OK [READ-WRITE] Select completed'),
+				(function () use ($sent) {
+					$tag = 'A' . ++$this->tag;
+					// the sent copy is received now
+					return [['C~', '/^' . $tag . ' APPEND "Drafts" \(\\\\Draft \\\\Seen\) "[^"]+" \{' . strlen($sent) . '\}\r\n$/'], ['S', "+ Ready for literal data\r\n"],
+						['C', $sent . "\r\n"], ['S', "$tag OK [APPENDUID 1 6] Append completed.\r\n"]];
+				})(),
+				$this->command('UID FETCH 6 (FLAGS INTERNALDATE RFC822.SIZE BODYSTRUCTURE BODY.PEEK[HEADER.FIELDS (SUBJECT FROM DATE TO CC BCC REPLY-TO MESSAGE-ID REFERENCES IN-REPLY-TO X-FORWARDED-MESSAGE-ID)])',
+					"* 2 FETCH (UID 6 FLAGS (\\Draft \\Seen) INTERNALDATE \"01-Dec-2026 10:00:00 +0000\" RFC822.SIZE " . strlen($sent) .
+					" BODYSTRUCTURE (\"TEXT\" \"PLAIN\" (\"CHARSET\" \"utf-8\") NIL NIL \"7BIT\" 9 1 NIL NIL NIL NIL)" .
+					" BODY[HEADER.FIELDS (SUBJECT FROM DATE TO CC BCC REPLY-TO MESSAGE-ID REFERENCES IN-REPLY-TO X-FORWARDED-MESSAGE-ID)] " . self::literal($fetchHeaders) . ")\r\n"),
+				$this->command('UID STORE 5 +FLAGS.SILENT (\Deleted)'),
+				$this->command('UID EXPUNGE 5', "* 1 EXPUNGE\r\n"),
+			)),
+		);
+
+		$this->actAs('user');
+		$result = $this->set(['create' => ['s1' => $this->submission(['stamp' => true])]]);
+		$this->assertReplayComplete($this->imap);
+		$this->assertReplayComplete($this->smtp);
+		$this->assertNull($result['notCreated'], var_export($result['notCreated'], true));
+
+		$this->assertNull(Email::findById($this->draftId), 'The draft is gone');
+		$emailId = EmailSubmissionModel::findById($result['created']['s1']['id'])->getEmailId();
+		$this->assertNotSame($this->draftId, $emailId);
+		$email = Email::findById($emailId);
+		$this->assertSame([(string) $this->draftsId => true], $email->getMailboxIds());
+		$this->assertEqualsCanonicalizing(['$draft', '$seen'], array_keys((array) $email->getKeywords()));
+	}
+
+	/**
+	 * A module can refuse to send, before anything connects
+	 */
+	public function testModuleRefuses(): void
+	{
+		EmailSubmissionModel::on(EmailSubmissionModel::EVENT_BEFORE_SEND, self::class, 'onBeforeSend');
+		$this->actAs('user');
+		$result = $this->set(['create' => ['s1' => $this->submission(['stamp' => 'refuse'])]]);
+		$this->assertSetError($result, 'notCreated', 's1', 'forbidden');
+		$this->assertSame('Refused by a module', $result['notCreated']['s1']->description);
 	}
 
 	/**

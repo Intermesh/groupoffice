@@ -10,6 +10,7 @@
  * Then it plays the transcript entries:
  * - S:      send the data
  * - C:      check that the client sends exactly the data
+ * - C~:     check that the next line the client sends matches the data, a regular expression, like a line with the time
  * - close:  close the connection
  * - wait:   send nothing more, and check that the client sends the data and then closes the connection
  * - accept: wait for the client to connect again
@@ -141,6 +142,14 @@ foreach ($transcript as $i => [$action, $data]) {
 					$received .= (string) fgets($client);
 				}
 				fail("transcript entry $i, the client sent something else\nexpected: " . show($data) . "\nreceived: " . show($received));
+			}
+			break;
+
+		case 'C~':
+			stream_set_timeout($client, 10);
+			$received = (string) fgets($client);
+			if (!preg_match($data, $received)) {
+				fail("transcript entry $i, the client sent a line that doesn't match\nexpected: " . $data . "\nreceived: " . show($received));
 			}
 			break;
 

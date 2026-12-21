@@ -7,6 +7,7 @@ use go\core\db\Criteria;
 use go\core\orm\Filters;
 use go\core\orm\Mapping;
 use go\core\util\DateTime;
+use go\modules\community\email\write\OutgoingMessage;
 
 /**
  * A message that was sent, with EmailSubmission/set (RFC 8621)
@@ -27,6 +28,14 @@ class EmailSubmission extends AclItemEntity
 	 * @param string $source The MIME source as it was sent, with its Bcc header
 	 */
 	const EVENT_SENT = 'sent';
+
+	/**
+	 * Fired before a message is sent, so a module can change it, like signing or encrypting it, or refuse to send it.
+	 * A module can also handle properties of the submission that it adds to JMAP. See {@see OutgoingMessage}.
+	 *
+	 * @param OutgoingMessage $message
+	 */
+	const EVENT_BEFORE_SEND = 'beforesend';
 
 	public ?string $id;
 

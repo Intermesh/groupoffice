@@ -119,7 +119,8 @@ class EmailParser
 				continue;
 			}
 			[$blob, $message] = $found;
-			$result['parsed'][$blobId] = self::email($blob, $message, $properties, $params);
+			$partBlobId = fn(SinglePart $part) => self::partBlobId($blob->id, $part->partNumber);
+			$result['parsed'][$blobId] = self::email($message, $properties, $params, $blob->id, $partBlobId);
 		}
 		if (!$result['parsed']) {
 			$result['parsed'] = new \stdClass();
@@ -127,12 +128,22 @@ class EmailParser
 		return $result;
 	}
 
-	private static function email(Blob $blob, SourceMessage $message, array $properties, array $params): array
+	/**
+	 * A message as an Email of Email/parse, like a decrypted message that another module reads
+	 *
+	 * @param string[] $properties See {@see PROPERTIES}
+	 * @param array<string, mixed> $params bodyProperties, fetchTextBodyValues, fetchHTMLBodyValues, fetchAllBodyValues
+	 *   and maxBodyValueBytes as in Email/get
+	 * @param string|null $blobId The blob of the whole message
+	 * @param \Closure(SinglePart): string $partBlobId The blob ID of a part, which the module serves
+	 * @return array<string, mixed>
+	 */
+	public static function email(SourceMessage $message, array $properties, array $params, ?string $blobId, \Closure $partBlobId): array
 	{
 		$email = [];
 		foreach ($properties as $property) {
 			$email[$property] = match ($property) {
-				'blobId' => $blob->id,
+				'blobId' => $blobId,
 				'size' => $message->size,
 				'messageId' => isset($message->messageId) ? [$message->messageId] : null,
 				'inReplyTo' => isset($message->inReplyTo) ? [$message->inReplyTo] : null,
@@ -153,8 +164,7 @@ class EmailParser
 		$bodyProperties = array_values(array_intersect(EmailBodyReader::BODY_PROPERTIES, $properties));
 		$parts = $bodyProperties ? BodyParts::fromMessage($message) : null;
 		if ($parts) {
-			$blobId = fn(SinglePart $part) => self::partBlobId($blob->id, $part->partNumber);
-			$email = array_merge($email, EmailBodyReader::readParts($parts, $blobId, $bodyProperties, $params));
+			$email = array_merge($email, EmailBodyReader::readParts($parts, $partBlobId, $bodyProperties, $params));
 		}
 		return $email;
 	}

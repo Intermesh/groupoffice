@@ -3,6 +3,7 @@
 namespace go\modules\community\email\controller;
 
 use go\core\ErrorHandler;
+use go\core\fs\Blob;
 use go\core\jmap\EntityController;
 use go\core\jmap\exception\InvalidArguments;
 use go\core\jmap\exception\StateMismatch;
@@ -14,8 +15,12 @@ use go\core\mail\MimeDecode;
 use go\core\model\Acl;
 use go\core\orm\EntityType;
 use go\core\util\ArrayObject;
+use go\core\util\DateTime;
 use go\modules\community\email\body\EmailBodyReader;
 use go\modules\community\email\model;
+use go\modules\community\email\write\EmailWriter;
+use go\modules\community\email\write\OutgoingMessage;
+use go\modules\community\email\write\UnsendableMessage;
 use PHPMailer\PHPMailer\PHPMailer;
 
 /**
@@ -184,10 +189,8 @@ class EmailSubmission extends EntityController
 	 */
 	private function send(array $submission): model\EmailSubmission|SetError
 	{
-		$invalid = array_values(array_diff(array_keys($submission), ['identityId', 'emailId', 'envelope']));
-		if ($invalid) {
-			return new SetError('invalidProperties', "These properties can't be set", $invalid);
-		}
+		// the others may be properties of modules, see model\EmailSubmission::EVENT_BEFORE_SEND
+		$extensions = array_diff_key($submission, array_flip(['identityId', 'emailId', 'envelope']));
 		if (isset($submission['envelope'])) {
 			return new SetError('invalidProperties', "The envelope is made from the message: it must be null", ['envelope']);
 		}
@@ -214,23 +217,25 @@ class EmailSubmission extends EntityController
 			return new SetError('forbiddenToSend', Mailer::$sendingDisabled);
 		}
 
-		$reader = new EmailBodyReader();
+		$outgoing = new OutgoingMessage($account, $identity, $email, fn() => $this->readDraft($email), $extensions);
 		try {
-			$message = $reader->findMessage($email);
-			$source = $message?->getSource();
+			model\EmailSubmission::fireEvent(model\EmailSubmission::EVENT_BEFORE_SEND, $outgoing);
+			if ($outgoing->getError()) {
+				return $outgoing->getError();
+			}
+			if ($outgoing->getUnknownProperties()) {
+				return new SetError('invalidProperties', "These properties can't be set", $outgoing->getUnknownProperties());
+			}
+			$envelope = $this->envelope($outgoing->getDraftSource(), $identity);
+			if ($envelope instanceof SetError) {
+				return $envelope;
+			}
+			$source = $outgoing->getSource();
+		} catch (UnsendableMessage $e) {
+			return $e->error;
 		} catch (\Throwable $e) {
-			ErrorHandler::logException($e, "Reading e-mail " . $email->id . " to send it failed");
-			return new SetError('serverFail', "The mail server couldn't be reached");
-		} finally {
-			$reader->close();
-		}
-		if (!isset($source)) {
-			return new SetError('invalidProperties', "The e-mail is no longer on the mail server", ['emailId']);
-		}
-
-		$envelope = $this->envelope($source, $identity);
-		if ($envelope instanceof SetError) {
-			return $envelope;
+			ErrorHandler::logException($e, "Preparing e-mail " . $email->id . " for sending failed");
+			return new SetError('serverFail', "The message couldn't be prepared for sending");
 		}
 
 		try {
@@ -250,12 +255,76 @@ class EmailSubmission extends EntityController
 			ErrorHandler::logException($e, "E-mail " . $email->id . " was sent, but a listener of the sent event failed");
 		}
 
+		if ($outgoing->isChanged()) {
+			$email = $this->replaceDraft($account, $email, $source);
+		}
+
 		try {
 			return model\EmailSubmission::record($account, $identity, $email, $envelope);
 		} catch (\Throwable $e) {
 			// it was sent: the client mustn't send it again
 			ErrorHandler::logException($e, "E-mail " . $email->id . " was sent, but the submission couldn't be saved");
 			return new SetError('serverFail', "The message was sent, but it couldn't be recorded");
+		}
+	}
+
+	/**
+	 * The source of the draft to send
+	 *
+	 * @throws UnsendableMessage
+	 */
+	private function readDraft(model\Email $email): string
+	{
+		$reader = new EmailBodyReader();
+		try {
+			$message = $reader->findMessage($email);
+			$source = $message?->getSource();
+		} catch (\Throwable $e) {
+			ErrorHandler::logException($e, "Reading e-mail " . $email->id . " to send it failed");
+			throw new UnsendableMessage(new SetError('serverFail', "The mail server couldn't be reached"), $e);
+		} finally {
+			$reader->close();
+		}
+		if (!isset($source)) {
+			throw new UnsendableMessage(new SetError('invalidProperties', "The e-mail is no longer on the mail server", ['emailId']));
+		}
+		return $source;
+	}
+
+	/**
+	 * Put the message as it was sent in the place of the draft, like a signed or encrypted message, so the sent copy is
+	 * what the recipients got and an encrypted message doesn't stay readable on the server
+	 *
+	 * @return model\Email The new message, or the draft when it couldn't be replaced
+	 */
+	private function replaceDraft(model\EmailAccount $account, model\Email $draft, string $source): model\Email
+	{
+		$writer = new EmailWriter($account);
+		try {
+			$blob = Blob::fromString($source);
+			$blob->name = 'message.eml';
+			$blob->type = 'message/rfc822';
+			if (!$blob->save()) {
+				throw new \Exception($blob->getValidationErrorsAsString());
+			}
+			$mailboxIds = array_map('intval', array_keys($draft->getMailboxIds()));
+			$keywords = array_keys((array) $draft->getKeywords());
+			$emailId = $writer->import($blob, $mailboxIds, $keywords, new DateTime());
+			if ($emailId instanceof SetError) {
+				throw new \Exception($emailId->description ?? $emailId->type);
+			}
+			$errors = $writer->destroy([(int) $draft->id]);
+			if ($errors) {
+				ErrorHandler::log("The draft " . $draft->id . " stays next to the message that was sent: " . reset($errors)->description);
+			}
+			EntityType::push();
+			return model\Email::findById($emailId) ?? $draft;
+		} catch (\Throwable $e) {
+			// it was sent: the draft becomes the sent copy
+			ErrorHandler::logException($e, "The sent message couldn't replace draft " . $draft->id);
+			return $draft;
+		} finally {
+			$writer->close();
 		}
 	}
 
