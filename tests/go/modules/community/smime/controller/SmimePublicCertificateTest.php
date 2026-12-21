@@ -61,6 +61,7 @@ class SmimePublicCertificateTest extends TestCase
 
 		$this->actAs('owner');
 		$this->assertSame([$id], (new SmimePublicCertificate())->query(['filter' => ['email' => 'BOB@example.com']])['ids']);
+		$this->assertSame([$id], (new SmimePublicCertificate())->query(['filter' => ['email' => ['nobody@example.com', 'Bob@Example.com']]])['ids']);
 		$this->assertSame([$id], $this->set(['destroy' => [$id]])['destroyed']);
 	}
 

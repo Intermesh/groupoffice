@@ -10,6 +10,50 @@ interface Identity {
 }
 
 /**
+ * An address of the e-mail module
+ */
+interface Address {
+	name?: string | null,
+	email: string
+}
+
+/**
+ * A public certificate of someone else that can't be trusted, see SmimePublicCertificate
+ */
+export interface UntrustedCertificate {
+	email: string,
+	/** Why it can't be trusted, as plain text */
+	problem: string
+}
+
+/**
+ * The certificates of the recipients that can't be trusted, like when they expired
+ *
+ * @param emails The addresses of the recipients; the ones without a certificate are refused by the server when sending
+ */
+export async function findUntrusted(emails: string[]): Promise<UntrustedCertificate[]> {
+	const unique = [...new Set(emails.map(e => e.toLowerCase()))];
+	if (!unique.length) {
+		return [];
+	}
+	const ids = (await client.jmap("SmimePublicCertificate/query", {filter: {email: unique}})).ids;
+	if (!ids.length) {
+		return [];
+	}
+	const list: {email: string, problem: string | null}[] = (await client.jmap("SmimePublicCertificate/get", {ids, properties: ["email", "problem"]})).list;
+	return list.filter(c => c.problem).map(c => ({email: c.email, problem: c.problem!}));
+}
+
+/**
+ * The question whether to encrypt to certificates that can't be trusted, as HTML
+ */
+export function untrustedQuestion(untrusted: UntrustedCertificate[]): string {
+	return "<p>" + t("These certificates can't be trusted:").htmlEncode() + "</p><ul>" +
+		untrusted.map(c => "<li><b>" + c.email.htmlEncode() + "</b>: " + c.problem.htmlEncode() + "</li>").join("") +
+		"</ul><p>" + t("Only send the message encrypted when you know these certificates are theirs. Send it?").htmlEncode() + "</p>";
+}
+
+/**
  * The e-mail account of the e-mail module with the property of this module
  */
 export interface SmimeAccount {
@@ -57,6 +101,8 @@ export class SigningPlugin {
 	private encrypt = false;
 	/** The account whose certificates were looked up last, to ignore an earlier lookup */
 	private accountId?: EntityID;
+	/** The untrusted certificates the user agreed to, so they aren't asked again when the message is sent again */
+	private accepted = "";
 
 	constructor() {
 		this.items = [
@@ -108,6 +154,26 @@ export class SigningPlugin {
 
 	public submissionProperties(): Record<string, any> {
 		return this.sign || this.encrypt ? {smime: {sign: this.sign, encrypt: this.encrypt}} : {};
+	}
+
+	/**
+	 * Ask before encrypting to certificates that can't be trusted
+	 */
+	public async beforeSend(recipients: {to: Address[], cc: Address[], bcc: Address[]}): Promise<boolean> {
+		if (!this.encrypt) {
+			return true;
+		}
+		const emails = [...recipients.to, ...recipients.cc, ...recipients.bcc].map(a => a.email);
+		const untrusted = await findUntrusted(emails);
+		const key = JSON.stringify(untrusted);
+		if (!untrusted.length || key === this.accepted) {
+			return true;
+		}
+		if (!await Window.confirm(untrustedQuestion(untrusted), t("Certificates not trusted"))) {
+			return false;
+		}
+		this.accepted = key;
+		return true;
 	}
 
 	public async onSendError(error: {type: string, description?: string}, identity: Identity): Promise<boolean | undefined> {

@@ -51,8 +51,10 @@ class SmimePublicCertificate extends Entity
 	protected static function defineFilters(): Filters
 	{
 		return parent::defineFilters()
+			// an address or a list of them
 			->add('email', function (Criteria $criteria, $value) {
-				$criteria->where('email', '=', strtolower((string) $value));
+				$emails = array_map(fn($email) => strtolower(trim((string) $email)), (array) $value);
+				$criteria->where(['email' => $emails]);
 			});
 	}
 
