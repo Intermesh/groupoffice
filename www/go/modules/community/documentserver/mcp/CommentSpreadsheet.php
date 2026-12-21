@@ -2,7 +2,7 @@
 
 namespace go\modules\community\documentserver\mcp;
 
-use GO\Base\Model\Acl;
+use go\core\model\Acl;
 use go\modules\community\documentserver\agent\AgentError;
 use go\modules\community\documentserver\agent\AgentService;
 use go\modules\community\documentserver\agent\Operations;
@@ -80,7 +80,7 @@ class CommentSpreadsheet extends DocumentTool
 	public function call(array $arguments): array
 	{
 		$this->checkKey(true);
-		$file = self::document($arguments['fileId'] ?? null, Acl::WRITE_PERMISSION);
+		$file = self::document($arguments['fileId'] ?? null, Acl::LEVEL_WRITE);
 
 		$operations = $arguments['operations'] ?? null;
 		if (!is_array($operations)) {

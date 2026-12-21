@@ -1,6 +1,6 @@
 <?php
 
-namespace GO\Files\Mcp;
+namespace go\modules\community\files\mcp;
 
 use go\modules\community\mcp\tool\ToolError;
 
@@ -41,12 +41,11 @@ class Download extends FilesTool
 		$this->checkKey();
 		$file = self::file($arguments['fileId'] ?? null);
 
-		try {
-			$blob = $file->getBlob();
-		} catch (\Exception $e) {
-			throw new ToolError('Could not read file ' . $file->id . ': ' . $e->getMessage());
+		if (!$file->blobId) {
+			throw new ToolError('Could not read file ' . $file->id);
 		}
 
-		return self::fileToArray($file) + ['blobId' => $blob->id, 'type' => $blob->type];
+		// The user may read the blob with get_blob through the file, see Blob::findReadable()
+		return self::fileToArray($file) + ['blobId' => $file->blobId, 'type' => $file->mediaType ?? 'application/octet-stream'];
 	}
 }

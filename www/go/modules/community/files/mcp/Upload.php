@@ -1,9 +1,11 @@
 <?php
 
-namespace GO\Files\Mcp;
+namespace go\modules\community\files\mcp;
 
-use GO\Base\Model\Acl;
-use GO\Files\Model\File;
+use go\core\model\Acl;
+use go\modules\community\files\model\FileNode;
+use go\modules\community\files\service\FilesService;
+use go\modules\community\files\service\QuotaExceeded;
 use go\core\fs\Blob;
 use go\modules\community\mcp\tool\ToolError;
 
@@ -61,38 +63,23 @@ class Upload extends FilesTool
 	public function call(array $arguments): array
 	{
 		$this->checkKey(true);
-		$folder = self::folder($arguments['folderId'] ?? null, Acl::CREATE_PERMISSION);
+		$folder = self::folder($arguments['folderId'] ?? null, Acl::LEVEL_WRITE);
 
 		$blobId = $arguments['blobId'] ?? null;
 		$blob = Blob::findReadable($blobId);
-		if (!$blob || !is_file($blob->path())) {
+		if (!$blob) {
 			throw new ToolError('Blob "' . (is_string($blobId) ? $blobId : '') . '" wasn\'t found. Upload the content with create_blob.');
 		}
 		$name = self::name($arguments['name'] ?? $blob->name);
 
-		if (!File::checkQuota((int) $blob->size)) {
-			throw new ToolError('There is not enough disk space for this file');
-		}
-
-		// The blob stays: the file gets a copy, because adding a file moves it. The moved file object gets the new path,
-		// so only the temporary path is cleaned up.
-		$tmp = \GO\Base\Fs\File::tempFile('', 'upload');
-		$tmpPath = $tmp->path();
 		try {
-			if (!copy($blob->path(), $tmpPath)) {
-				throw new ToolError('Could not read blob ' . $blob->id);
-			}
-			$file = $folder->addFilesystemFile($tmp, true, $name);
-		} catch (ToolError $e) {
-			throw $e;
+			$file = FilesService::get()->add((int) $folder->id, $blob, $name);
+		} catch (QuotaExceeded) {
+			throw new ToolError('There is not enough disk space for this file');
 		} catch (\Exception $e) {
 			throw new ToolError('Could not save file "' . $name . '": ' . $e->getMessage());
-		} finally {
-			if (is_file($tmpPath)) {
-				unlink($tmpPath);
-			}
 		}
 
-		return ['folderId' => (string) $folder->id] + self::fileToArray($file);
+		return ['folderId' => (string) $folder->id] + self::fileToArray(FileNode::findById((string) $file->id));
 	}
 }

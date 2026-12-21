@@ -1,21 +1,21 @@
 <?php
 
-namespace GO\Files\Mcp;
+namespace go\modules\community\files\mcp;
 
-use GO\Files\Model\Folder;
 use go\core\model\Module;
 use go\core\orm\EntityType;
+use go\modules\community\files\model\FileNode;
 use go\modules\community\mcp\model\McpKey;
 use go\modules\community\mcp\ToolProvider;
 
 /**
- * Files tools for AI assistants, until files have a JMAP API
+ * Files tools for AI assistants
  *
  * The user picks one item, "All files", for a key. The tools then reach every folder and file the user may use, so the
  * permissions of the folders are the only limit. With write access assistants can create folders, upload files and
  * move files and folders. They can't delete.
  *
- * Only used when the MCP module is installed, see {@see \GO\Files\FilesModule::onMcpToolProviders()}.
+ * Only used when the MCP module is installed, see {@see \go\modules\community\files\Module::onMcpToolProviders()}.
  */
 class FilesToolProvider implements ToolProvider
 {
@@ -26,21 +26,21 @@ class FilesToolProvider implements ToolProvider
 
 	public function getEntityType(): EntityType
 	{
-		return Folder::entityType();
+		return FileNode::entityType();
 	}
 
 	public function getPickableItems(): array
 	{
-		if (!Module::isAvailableFor('legacy', 'files')) {
+		if (!Module::isAvailableFor('community', 'files')) {
 			return [];
 		}
-		return [['entityId' => self::ALL, 'name' => go()->t("All files", "legacy", "files")]];
+		return [['entityId' => self::ALL, 'name' => go()->t("All files", "community", "files")]];
 	}
 
 	public function mayPick(string $entityId, bool $mayWrite): bool
 	{
 		// Write access is checked per folder by the tools
-		return $entityId === self::ALL && Module::isAvailableFor('legacy', 'files');
+		return $entityId === self::ALL && Module::isAvailableFor('community', 'files');
 	}
 
 	public function getTools(McpKey $key, array $items): array
@@ -51,9 +51,6 @@ class FilesToolProvider implements ToolProvider
 			new SearchFiles($key),
 			new Download($key)
 		];
-		if (self::hasContentIndex()) {
-			$tools[] = new FileContent($key);
-		}
 		foreach ($items as $item) {
 			if ($item->mayWrite) {
 				$tools[] = new CreateFolder($key);
@@ -63,17 +60,5 @@ class FilesToolProvider implements ToolProvider
 			}
 		}
 		return $tools;
-	}
-
-	/**
-	 * Whether the user may use the content index of the filesearch module, for {@see FileContent}
-	 *
-	 * Module::isAvailable() checks the license with FilesearchModule.php, the only file of the module that isn't
-	 * encoded in releases.
-	 */
-	public static function hasContentIndex(): bool
-	{
-		$module = Module::findByName('legacy', 'filesearch');
-		return $module !== null && $module->isAvailable() && Module::isAvailableFor('legacy', 'filesearch');
 	}
 }

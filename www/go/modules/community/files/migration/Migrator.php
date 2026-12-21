@@ -712,6 +712,15 @@ final class Migrator
 			}
 		}
 
+		// an item that isn't a folder, like "All files" of the MCP files tools, belongs to the new module too
+		$nodeTypeId = FileNode::entityType()->getId();
+		$folderTypeId = self::legacyTypeId('Folder');
+		foreach (self::referenceColumns() as [$table, $typeColumn, $idColumn]) {
+			if ($table !== 'core_link') {
+				$db->exec("UPDATE `$table` SET `$typeColumn` = $nodeTypeId WHERE `$typeColumn` = $folderTypeId AND `$idColumn` NOT REGEXP '^[0-9]+$'");
+			}
+		}
+
 		$legacyTypeIds = [self::legacyTypeId('File'), self::legacyTypeId('Folder')];
 		$db->delete('core_link', (new Query())->where('fromEntityTypeId', 'IN', $legacyTypeIds)->orWhere('toEntityTypeId', 'IN', $legacyTypeIds))->execute();
 		$db->delete('core_search', ['entityTypeId' => $legacyTypeIds])->execute();
@@ -883,6 +892,9 @@ final class Migrator
 				$fileTypeId = self::legacyTypeId('File');
 				$folderTypeId = self::legacyTypeId('Folder');
 				foreach (self::referenceColumns() as [$table, $typeColumn, $idColumn]) {
+					// an item that isn't a node, like "All files" of the MCP files tools, belongs to the old module's folders
+					$db->exec("UPDATE `$table` SET `$typeColumn` = $folderTypeId
+						WHERE `$typeColumn` = $nodeTypeId AND `$idColumn` NOT REGEXP '^[0-9]+$'");
 					$db->exec("UPDATE `$table` SET `$typeColumn` = IF(`$idColumn` > $offset, $fileTypeId, $folderTypeId),
 						`$idColumn` = IF(`$idColumn` > $offset, `$idColumn` - $offset, `$idColumn`)
 						WHERE `$typeColumn` = $nodeTypeId");

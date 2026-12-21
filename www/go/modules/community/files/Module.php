@@ -61,6 +61,19 @@ class Module extends core\Module
 		core\model\Quota::on(core\model\Quota::EVENT_REFRESH, static::class, 'onQuotaRefresh');
 		core\model\User::on(core\model\User::EVENT_SAVE, static::class, 'onUserSave');
 		core\model\User::on(core\model\User::EVENT_BEFORE_DELETE, static::class, 'onUserBeforeDelete');
+
+		// Files tools for AI assistants, only when the MCP server module is available
+		if (\go\modules\community\mcp\Module::get()->isAvailable()) {
+			\go\modules\community\mcp\Server::on(\go\modules\community\mcp\Server::EVENT_TOOL_PROVIDERS, static::class, 'onMcpToolProviders');
+		}
+	}
+
+	/**
+	 * Add the files tools to the MCP server
+	 */
+	public static function onMcpToolProviders(core\util\ArrayObject $providers): void
+	{
+		$providers[] = new mcp\FilesToolProvider();
 	}
 
 	/**

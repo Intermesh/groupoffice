@@ -36,8 +36,6 @@ class LegacyFilesUsersTest extends TestCase
 		'go/modules/community/addressbook/filehandler/VCard.php' => [4, 'File handler of the old module, replaced in phase 2'],
 		'go/modules/community/calendar/filehandlers/Ics.php' => [4, 'File handler of the old module, replaced in phase 2'],
 		'go/modules/community/documentserver/filehandler/DocumentServer.php' => [4, 'File handler of the old module, replaced in phase 2'],
-		'go/modules/community/documentserver/mcp/DocumentTool.php' => [1, 'Extends the MCP files tools of the old module, replaced in phase 2'],
-		'go/modules/community/documentserver/mcp/DocumentToolProvider.php' => [2, 'Uses the MCP files tools of the old module, replaced in phase 2'],
 		'go/modules/community/history/Module.php' => [2, 'History of the models of the old module, removed with it'],
 		'go/modules/community/history/model/LogEntry.php' => [1, 'The ACL of legacy Folder models, removed with the old module'],
 		'go/modules/community/pdfeditor/filehandler/PdfFileHandler.php' => [4, 'File handler of the old module, replaced in phase 2'],

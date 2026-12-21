@@ -1,8 +1,9 @@
 <?php
 
-namespace GO\Files\Mcp;
+namespace go\modules\community\files\mcp;
 
-use GO\Base\Model\Acl;
+use go\core\model\Acl;
+use go\modules\community\files\model\FileNode;
 use go\modules\community\mcp\tool\ToolError;
 
 /**
@@ -64,32 +65,31 @@ class Move extends FilesTool
 			throw new ToolError('Give 1 to ' . self::MAX_ITEMS . ' items in "fileIds" and "folderIds"');
 		}
 
-		$destination = self::folder($arguments['toFolderId'] ?? null, Acl::WRITE_PERMISSION, 'toFolderId');
+		$destination = self::folder($arguments['toFolderId'] ?? null, Acl::LEVEL_WRITE, 'toFolderId');
 
 		// Check everything before anything is moved
 		$names = [];
-		$files = [];
+		$items = ['files' => [], 'folders' => []];
 		foreach (array_unique($fileIds, SORT_REGULAR) as $fileId) {
-			$file = self::file($fileId, Acl::DELETE_PERMISSION);
-			if ($file->folder_id == $destination->id) {
+			$file = self::file($fileId, Acl::LEVEL_DELETE);
+			if ($file->parentId === $destination->id) {
 				continue;
 			}
-			$files[] = $file;
+			$items['files'][] = $file;
 			$names[] = $file->name;
 		}
-		$folders = [];
 		foreach (array_unique($folderIds, SORT_REGULAR) as $folderId) {
-			$folder = self::folder($folderId, Acl::DELETE_PERMISSION);
-			if ($folder->readonly) {
+			$folder = self::folder($folderId, Acl::LEVEL_DELETE);
+			if ($folder->isProtected()) {
 				throw new ToolError('Folder ' . $folder->id . ' "' . $folder->name . '" is a system folder and can\'t be moved');
 			}
-			if ($folder->id == $destination->id || in_array($folder->id, $destination->getFolderIdsInPath($destination->id))) {
+			if ($folder->id === $destination->id || self::isInside($destination, $folder)) {
 				throw new ToolError('Folder ' . $folder->id . ' "' . $folder->name . '" can\'t be moved into itself');
 			}
-			if ($folder->parent_id == $destination->id) {
+			if ($folder->parentId === $destination->id) {
 				continue;
 			}
-			$folders[] = $folder;
+			$items['folders'][] = $folder;
 			$names[] = $folder->name;
 		}
 
@@ -97,28 +97,39 @@ class Move extends FilesTool
 			throw new ToolError('The items to move have the same name');
 		}
 		foreach ($names as $name) {
-			if ($destination->hasFile($name) || $destination->hasFolder($name)) {
+			if (self::childId($destination, $name) !== null) {
 				throw new ToolError('Folder ' . $destination->id . ' already has an item named "' . $name . '"');
 			}
 		}
 
 		$moved = ['files' => [], 'folders' => []];
-		foreach (['files' => $files, 'folders' => $folders] as $type => $items) {
-			foreach ($items as $item) {
+		foreach ($items as $type => $nodes) {
+			foreach ($nodes as $node) {
+				/** @var FileNode $node */
+				$node->parentId = $destination->id;
 				try {
-					$success = $item->move($destination);
-					$error = implode(', ', $item->getValidationErrors());
+					$success = $node->save();
+					$error = $node->getValidationErrorsAsString();
 				} catch (\Exception $e) {
 					$success = false;
 					$error = $e->getMessage();
 				}
 				if (!$success) {
-					throw new ToolError('Could not move "' . $item->name . '"' . ($error !== '' ? ': ' . $error : '') . '. Moved before this error: ' . json_encode($moved));
+					throw new ToolError('Could not move "' . $node->name . '"' . ($error !== '' ? ': ' . $error : '') . '. Moved before this error: ' . json_encode($moved));
 				}
-				$moved[$type][] = (string) $item->id;
+				$moved[$type][] = (string) $node->id;
 			}
 		}
 
 		return ['toFolderId' => (string) $destination->id] + $moved;
+	}
+
+	/**
+	 * Whether a node is somewhere inside a folder
+	 */
+	private static function isInside(FileNode $node, FileNode $folder): bool
+	{
+		return (bool) go()->getDbConnection()->selectSingleValue('nodeId')->from('files_node_tree')
+			->where(['nodeId' => $node->id, 'ancestorId' => $folder->id])->andWhere('depth', '>', 0)->single();
 	}
 }

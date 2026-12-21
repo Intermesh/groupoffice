@@ -3,8 +3,8 @@
 namespace go\modules\community\documentserver\mcp;
 
 use go\modules\community\files\service\FilesService;
-use GO\Files\Mcp\FilesToolProvider;
-use GO\Files\Model\Folder;
+use go\modules\community\files\mcp\FilesToolProvider;
+use go\modules\community\files\model\FileNode;
 use go\core\orm\EntityType;
 use go\modules\community\mcp\ActiveItemProvider;
 use go\modules\community\mcp\model\McpKey;
@@ -24,7 +24,7 @@ class DocumentToolProvider implements ToolProvider, ActiveItemProvider
 {
 	public function getEntityType(): EntityType
 	{
-		return Folder::entityType();
+		return FileNode::entityType();
 	}
 
 	public function getPickableItems(): array
@@ -72,7 +72,7 @@ class DocumentToolProvider implements ToolProvider, ActiveItemProvider
 			return null;
 		}
 
-		if (!$key->findItem(Folder::entityType()->getId(), FilesToolProvider::ALL)) {
+		if (!$key->findItem(FileNode::entityType()->getId(), FilesToolProvider::ALL)) {
 			return null;
 		}
 		try {

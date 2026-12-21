@@ -62,22 +62,6 @@ class FilesModule extends \GO\Base\Module{
 
 	}
 
-	public function defineListeners() {
-		// Files tools for AI assistants, only when the MCP server module is available
-		if (\go\modules\community\mcp\Module::get()->isAvailable()) {
-			\go\modules\community\mcp\Server::on(\go\modules\community\mcp\Server::EVENT_TOOL_PROVIDERS, static::class, 'onMcpToolProviders');
-		}
-	}
-
-	/**
-	 * Add the files tools to the MCP server
-	 *
-	 * @param \go\core\util\ArrayObject $providers
-	 */
-	public static function onMcpToolProviders(\go\core\util\ArrayObject $providers): void
-	{
-		$providers[] = new \GO\Files\Mcp\FilesToolProvider();
-	}
 
 	/**
 	 * Default sort order when installing. If null it will be auto generated.

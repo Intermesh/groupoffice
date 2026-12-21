@@ -1,8 +1,9 @@
 <?php
 
-namespace GO\Files\Mcp;
+namespace go\modules\community\files\mcp;
 
-use GO\Base\Model\Acl;
+use go\core\model\Acl;
+use go\modules\community\files\model\FileNode;
 use go\modules\community\mcp\tool\ToolError;
 
 /**
@@ -54,20 +55,22 @@ class CreateFolder extends FilesTool
 	public function call(array $arguments): array
 	{
 		$this->checkKey(true);
-		$parent = self::folder($arguments['folderId'] ?? null, Acl::CREATE_PERMISSION);
+		$parent = self::folder($arguments['folderId'] ?? null, Acl::LEVEL_WRITE);
 		$name = self::name($arguments['name'] ?? null);
 
-		if ($parent->hasFolder($name) || $parent->hasFile($name)) {
+		if (self::childId($parent, $name) !== null) {
 			throw new ToolError('Folder ' . $parent->id . ' already has an item named "' . $name . '"');
 		}
 
+		$folder = new FileNode();
+		$folder->setValues(['@type' => FileNode::TYPE_DIRECTORY, 'name' => $name, 'parentId' => $parent->id]);
 		try {
-			$folder = $parent->addFolder($name);
+			$saved = $folder->save();
 		} catch (\Exception $e) {
 			throw new ToolError('Could not create folder "' . $name . '": ' . $e->getMessage());
 		}
-		if (!$folder || $folder->isNew) {
-			throw new ToolError('Could not create folder "' . $name . '"');
+		if (!$saved) {
+			throw new ToolError('Could not create folder "' . $name . '": ' . $folder->getValidationErrorsAsString());
 		}
 
 		return ['folder' => self::folderToArray($folder)];

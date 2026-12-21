@@ -2,7 +2,8 @@
 
 namespace go\modules\community\documentserver\mcp;
 
-use GO\Files\Mcp\FilesTool;
+use go\core\model\Acl;
+use go\modules\community\files\mcp\FilesTool;
 use go\modules\community\documentserver\agent\AgentService;
 use go\modules\community\files\service\FileInfo;
 use go\modules\community\files\service\FilesService;
@@ -23,7 +24,7 @@ abstract class DocumentTool extends FilesTool
 	/**
 	 * The file to work on, after the checks of the files tools: the key may use it and the user has the permission level
 	 */
-	protected static function document(mixed $fileId, int $level = \GO\Base\Model\Acl::READ_PERMISSION): FileInfo
+	protected static function document(mixed $fileId, int $level = Acl::LEVEL_READ): FileInfo
 	{
 		return FilesService::system()->getFile((int) self::file($fileId, $level)->id);
 	}

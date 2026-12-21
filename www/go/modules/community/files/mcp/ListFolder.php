@@ -1,11 +1,10 @@
 <?php
 
-namespace GO\Files\Mcp;
+namespace go\modules\community\files\mcp;
 
-use GO;
-use GO\Base\Db\FindParams;
-use GO\Files\Model\Folder;
-use GO\Files\Model\SharedRootFolder;
+use go\core\model\Acl;
+use go\modules\community\files\model\FileNode;
+use go\modules\community\files\service\FilesService;
 use go\modules\community\mcp\tool\ToolError;
 
 /**
@@ -58,34 +57,33 @@ class ListFolder extends FilesTool
 		$position = max(0, (int) ($arguments['position'] ?? 0));
 		$limit = min(self::MAX_LIMIT, max(1, (int) ($arguments['limit'] ?? 50)));
 
-		try {
-			// Like the file browser: files added on disk, like with WebDAV, are added to the database
-			if (empty(GO::config()->files_disable_filesystem_sync)) {
-				$folder->checkFsSync();
-			}
-
-			$folders = [];
-			foreach ($folder->getSubFolders(FindParams::newInstance()->order('name')->limit(self::MAX_LIMIT)) as $subFolder) {
-				$folders[] = self::folderToArray($subFolder);
-			}
-
-			$findParams = FindParams::newInstance()->order('name')->start($position)->limit($limit)->calcFoundRows();
-			$stmt = $folder->files($findParams);
-			$files = [];
-			foreach ($stmt as $file) {
-				$files[] = self::fileToArray($file);
-			}
-		} catch (\Exception $e) {
-			throw new ToolError('Could not list folder ' . $folder->id . ': ' . $e->getMessage());
+		$folders = [];
+		foreach (self::children($folder, FileNode::TYPE_DIRECTORY)->limit(self::MAX_LIMIT) as $subFolder) {
+			$folders[] = self::folderToArray($subFolder);
 		}
+
+		$files = [];
+		foreach (self::children($folder, FileNode::TYPE_FILE)->offset($position)->limit($limit) as $file) {
+			$files[] = self::fileToArray($file);
+		}
+		$total = self::children($folder, FileNode::TYPE_FILE)->selectSingleValue('COUNT(*)')->orderBy([], false)->single();
 
 		return [
 			'folder' => self::folderToArray($folder),
 			'folders' => $folders,
 			'files' => $files,
-			'totalFiles' => (int) $stmt->foundRows,
+			'totalFiles' => (int) $total,
 			'position' => $position
 		];
+	}
+
+	/**
+	 * The folders or files in a folder that the user may read, by name
+	 */
+	private static function children(FileNode $folder, string $type): \go\core\orm\Query
+	{
+		$query = FileNode::find()->filter(['parentId' => $folder->id, 'nodeType' => $type])->orderBy(['node.name' => 'ASC']);
+		return FileNode::applyAclToQuery($query, Acl::LEVEL_READ);
 	}
 
 	/**
@@ -94,11 +92,14 @@ class ListFolder extends FilesTool
 	private function roots(): array
 	{
 		try {
-			$home = Folder::model()->findHomeFolder(GO::user());
-			$roots = [self::folderToArray($home) + ['role' => 'personal']];
+			$homeId = (string) FilesService::get()->homeFolder((int) go()->getUserId())->id;
+			$roots = [self::folderToArray(FileNode::findById($homeId)) + ['role' => 'personal']];
 
-			SharedRootFolder::model()->rebuildCache(GO::user()->id);
-			foreach (Folder::model()->getTopLevelShares() as $share) {
+			$query = FileNode::find()->filter(['isTopLevel' => true, 'nodeType' => FileNode::TYPE_DIRECTORY])
+				->andWhere('node.id', '!=', $homeId)
+				->andWhere((new \go\core\db\Criteria())->where('node.role', 'IS', null)->orWhere('node.role', '!=', FileNode::ROLE_TRASH))
+				->orderBy(['node.name' => 'ASC']);
+			foreach (FileNode::applyAclToQuery($query, Acl::LEVEL_READ) as $share) {
 				$roots[] = self::folderToArray($share) + ['role' => 'shared'];
 			}
 		} catch (\Exception $e) {

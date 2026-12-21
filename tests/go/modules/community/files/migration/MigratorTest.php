@@ -253,6 +253,9 @@ class MigratorTest extends TestCase
 		}
 		$db->insert('history_log_entry', ['action' => 1, 'description' => 'migratortest', 'createdAt' => gmdate('Y-m-d H:i:s'),
 			'entityTypeId' => $fileTypeId, 'entityId' => (string) self::$docId])->execute();
+		// an item that isn't a folder, like "All files" of the MCP files tools in mcp_key_entity
+		$db->insert('history_log_entry', ['action' => 1, 'description' => 'migratortest', 'createdAt' => gmdate('Y-m-d H:i:s'),
+			'entityTypeId' => $folderTypeId, 'entityId' => 'all'])->execute();
 		$db->insert('comments_comment', ['createdAt' => gmdate('Y-m-d H:i:s'), 'date' => gmdate('Y-m-d H:i:s'),
 			'entityTypeId' => $folderTypeId, 'entityId' => self::$ownId, 'text' => 'migratortest'])->execute();
 		if (!$db->selectSingleValue('id')->from('core_search')->where(['entityTypeId' => $fileTypeId, 'entityId' => self::$docId])->single()) {
@@ -559,7 +562,7 @@ class MigratorTest extends TestCase
 		$docNodeId = self::$docId + Migrator::offset();
 		$this->assertSame([$nodeTypeId, (string) $docNodeId], array_values(array_map(fn($v) => is_numeric($v) && !is_string($v) ? (int) $v : $v,
 			(new Query())->select('entityTypeId, entityId')->from('history_log_entry')->where('description', '=', 'migratortest')
-				->fetchMode(\PDO::FETCH_ASSOC)->single())));
+				->andWhere('entityId', '!=', 'all')->fetchMode(\PDO::FETCH_ASSOC)->single())));
 		$this->assertEquals(['entityTypeId' => $nodeTypeId, 'entityId' => self::$ownId], (new Query())->select('entityTypeId, entityId')
 			->from('comments_comment')->where('text', '=', 'migratortest')->fetchMode(\PDO::FETCH_ASSOC)->single());
 
@@ -570,6 +573,20 @@ class MigratorTest extends TestCase
 		$fileTypeId = EntityType::findByClassName(\GO\Files\Model\File::class)->getId();
 		$this->assertEmpty((new Query())->selectSingleValue('id')->from('core_search')
 			->where(['entityTypeId' => $fileTypeId, 'entityId' => self::$missingId])->single(), 'a missing file isn\'t found');
+	}
+
+	public function testAnItemThatIsNotAFolderBelongsToTheNewModule(): void
+	{
+		$this->assertSame(FileNode::entityType()->getId(), self::allItemTypeId());
+	}
+
+	/**
+	 * The entity type of the history entry of the item "all"
+	 */
+	private static function allItemTypeId(): int
+	{
+		return (int) (new Query())->selectSingleValue('entityTypeId')->from('history_log_entry')
+			->where(['description' => 'migratortest', 'entityId' => 'all'])->single();
 	}
 
 	public function testModulesAreToldToRewriteTheirReferences(): void
@@ -635,6 +652,7 @@ class MigratorTest extends TestCase
 		$fileTypeId = EntityType::findByClassName(\GO\Files\Model\File::class)->getId();
 		$this->assertEqualsCanonicalizing([[$folderTypeId, self::$ownId], [$fileTypeId, self::$docId]], self::links(),
 			'links point to the old module again');
+		$this->assertSame($folderTypeId, self::allItemTypeId(), 'the item "all" belongs to the old module again');
 		$everyone = Acl::findById($trashAclId)->findGroup(Group::ID_EVERYONE);
 		$this->assertSame(self::$trashEveryoneLevel, $everyone->level ?? null, 'the old trash is shared as it was');
 		$this->assertSame([self::$docId], self::wopiTokenFileIds(), 'the tokens are of the old files again');

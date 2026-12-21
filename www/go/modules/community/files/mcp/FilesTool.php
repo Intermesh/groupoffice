@@ -1,10 +1,10 @@
 <?php
 
-namespace GO\Files\Mcp;
+namespace go\modules\community\files\mcp;
 
-use GO\Base\Model\Acl;
-use GO\Files\Model\File;
-use GO\Files\Model\Folder;
+use go\core\model\Acl;
+use go\modules\community\files\model\FileNode;
+use go\modules\community\files\service\FilesService;
 use go\modules\community\mcp\tool\Tool;
 use go\modules\community\mcp\tool\ToolError;
 
@@ -22,7 +22,7 @@ abstract class FilesTool extends Tool
 	 */
 	protected function checkKey(bool $write = false): void
 	{
-		$item = $this->key->findItem(Folder::entityType()->getId(), FilesToolProvider::ALL);
+		$item = $this->key->findItem(FileNode::entityType()->getId(), FilesToolProvider::ALL);
 		if (!$item) {
 			throw new ToolError('Files aren\'t allowed for this key');
 		}
@@ -30,29 +30,37 @@ abstract class FilesTool extends Tool
 			throw new ToolError('This key may only read files, not change them');
 		}
 		// The user may have lost access after files were picked
-		if (!\go\core\model\Module::isAvailableFor('legacy', 'files')) {
+		if (!\go\core\model\Module::isAvailableFor('community', 'files')) {
 			throw new ToolError('You don\'t have access to files');
 		}
+	}
+
+	/**
+	 * Whether the key may change files
+	 */
+	protected function mayWrite(): bool
+	{
+		return (bool) $this->key->findItem(FileNode::entityType()->getId(), FilesToolProvider::ALL)?->mayWrite;
 	}
 
 	/**
 	 * Find a folder the user has a permission level on
 	 *
 	 * @param mixed $folderId From the arguments of the model
-	 * @param int $level Acl::*_PERMISSION
+	 * @param int $level Acl::LEVEL_*
 	 * @param string $argument Name of the argument, for the error
 	 * @throws ToolError
 	 */
-	protected static function folder(mixed $folderId, int $level = Acl::READ_PERMISSION, string $argument = 'folderId'): Folder
+	protected static function folder(mixed $folderId, int $level = Acl::LEVEL_READ, string $argument = 'folderId'): FileNode
 	{
 		if (!is_scalar($folderId) || !ctype_digit((string) $folderId)) {
 			throw new ToolError('"' . $argument . '" must be the ID of a folder from files_list');
 		}
-		$folder = Folder::model()->findByPk($folderId, false, true);
-		if (!$folder || self::isTrash($folder) || !$folder->checkPermissionLevel(Acl::READ_PERMISSION)) {
+		$folder = FileNode::findById((string) $folderId);
+		if (!$folder || !$folder->isDirectory() || self::isTrash($folder) || $folder->getPermissionLevel() < Acl::LEVEL_READ) {
 			throw new ToolError('Folder ' . $folderId . ' wasn\'t found');
 		}
-		if (!$folder->checkPermissionLevel($level)) {
+		if ($folder->getPermissionLevel() < $level) {
 			throw new ToolError('You don\'t have permission to ' . self::levelText($level) . ' folder ' . $folderId . ' "' . $folder->name . '"');
 		}
 		return $folder;
@@ -62,31 +70,40 @@ abstract class FilesTool extends Tool
 	 * Find a file the user has a permission level on
 	 *
 	 * @param mixed $fileId From the arguments of the model
-	 * @param int $level Acl::*_PERMISSION
+	 * @param int $level Acl::LEVEL_*
 	 * @throws ToolError
 	 */
-	protected static function file(mixed $fileId, int $level = Acl::READ_PERMISSION): File
+	protected static function file(mixed $fileId, int $level = Acl::LEVEL_READ): FileNode
 	{
 		if (!is_scalar($fileId) || !ctype_digit((string) $fileId)) {
 			throw new ToolError('"fileId" must be the ID of a file from files_list');
 		}
-		$file = File::model()->findByPk($fileId, false, true);
-		if (!$file || !$file->folder || self::isTrash($file->folder) || !$file->checkPermissionLevel(Acl::READ_PERMISSION)) {
+		$file = FileNode::findById((string) $fileId);
+		if (!$file || $file->isDirectory() || self::isTrash($file) || $file->getPermissionLevel() < Acl::LEVEL_READ) {
 			throw new ToolError('File ' . $fileId . ' wasn\'t found');
 		}
-		if (!$file->checkPermissionLevel($level)) {
+		if ($file->getPermissionLevel() < $level) {
 			throw new ToolError('You don\'t have permission to ' . self::levelText($level) . ' file ' . $fileId . ' "' . $file->name . '"');
 		}
 		return $file;
 	}
 
 	/**
-	 * Whether a folder is the trash or in it. Deleted items aren't used by the tools.
+	 * The ID of the folder or file with this name in a folder, also one the user may not read
 	 */
-	protected static function isTrash(Folder $folder): bool
+	protected static function childId(FileNode $folder, string $name): ?string
 	{
-		$path = $folder->path;
-		return $path === 'trash' || str_starts_with($path, 'trash/');
+		$id = go()->getDbConnection()->selectSingleValue('id')->from('files_node')
+			->where(['parentId' => $folder->id, 'name' => $name])->single();
+		return $id ? (string) $id : null;
+	}
+
+	/**
+	 * Whether a node is the trash or in it. Deleted items aren't used by the tools.
+	 */
+	protected static function isTrash(FileNode $node): bool
+	{
+		return $node->getRole() === FileNode::ROLE_TRASH || $node->isInTrash();
 	}
 
 	/**
@@ -96,18 +113,18 @@ abstract class FilesTool extends Tool
 	 */
 	protected static function name(mixed $name, string $argument = 'name'): string
 	{
-		if (!is_string($name) || mb_strlen($name) > 190 || preg_match('/[\x00-\x1F\x7F]/', $name) || !\go\core\fs\FileSystemObject::isValidName(trim($name))) {
+		if (!is_string($name) || !FileNode::isValidName(\Normalizer::normalize(trim($name)) ?: '')) {
 			throw new ToolError('"' . $argument . '" must be a file or folder name without "/"');
 		}
-		return trim($name);
+		return \Normalizer::normalize(trim($name));
 	}
 
 	private static function levelText(int $level): string
 	{
 		return match (true) {
-			$level >= Acl::DELETE_PERMISSION => 'move or delete',
-			$level >= Acl::WRITE_PERMISSION => 'change',
-			$level >= Acl::CREATE_PERMISSION => 'add items to',
+			$level >= Acl::LEVEL_DELETE => 'move or delete',
+			$level >= Acl::LEVEL_WRITE => 'change',
+			$level >= Acl::LEVEL_CREATE => 'add items to',
 			default => 'read'
 		};
 	}
@@ -115,27 +132,28 @@ abstract class FilesTool extends Tool
 	/**
 	 * The folder as returned to the model
 	 */
-	protected static function folderToArray(Folder $folder): array
+	protected static function folderToArray(FileNode $folder): array
 	{
+		$rights = $folder->getMyRights();
 		return [
 			'folderId' => (string) $folder->id,
 			'name' => $folder->name,
-			'path' => $folder->getVirtualPath(),
-			'mayAdd' => $folder->checkPermissionLevel(Acl::CREATE_PERMISSION),
-			'mayChange' => $folder->checkPermissionLevel(Acl::WRITE_PERMISSION)
+			'path' => FilesService::system()->folderPath((int) $folder->id),
+			'mayAdd' => $rights['mayAddChildren'],
+			'mayChange' => $rights['mayRename']
 		];
 	}
 
 	/**
 	 * The file as returned to the model
 	 */
-	protected static function fileToArray(File $file): array
+	protected static function fileToArray(FileNode $file): array
 	{
 		return [
 			'fileId' => (string) $file->id,
 			'name' => $file->name,
-			'size' => (int) $file->size,
-			'modifiedAt' => $file->mtime ? date('c', (int) $file->mtime) : null
+			'size' => $file->getSize(),
+			'modifiedAt' => $file->modified?->format('c')
 		];
 	}
 }
