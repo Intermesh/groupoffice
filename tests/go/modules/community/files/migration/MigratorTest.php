@@ -328,6 +328,7 @@ class MigratorTest extends TestCase
 		}
 
 		go()->getDbConnection()->insert('fs_notifications', ['folder_id' => self::$ownId, 'user_id' => User::ID_SUPER_ADMIN])->execute();
+		go()->getDbConnection()->insert('fs_bookmarks', ['folder_id' => self::$subId, 'user_id' => User::ID_SUPER_ADMIN])->execute();
 
 		// a folder whose parent doesn't exist, with a file
 		self::$orphanId = (int) go()->getDbConnection()->selectSingleValue('MAX(id) + 1000')->from('fs_folders')->single();
@@ -651,6 +652,14 @@ class MigratorTest extends TestCase
 	{
 		$this->assertSame(1, (int) (new Query())->selectSingleValue('notify')->from('files_node_user')
 			->where(['nodeId' => self::$ownId, 'userId' => User::ID_SUPER_ADMIN])->single());
+	}
+
+	public function testBookmarksBecomeFavorites(): void
+	{
+		$this->assertSame(1, (int) (new Query())->selectSingleValue('isFavorite')->from('files_node_user')
+			->where(['nodeId' => self::$subId, 'userId' => User::ID_SUPER_ADMIN])->single());
+		$this->assertSame(0, (int) (new Query())->selectSingleValue('isFavorite')->from('files_node_user')
+			->where(['nodeId' => self::$ownId, 'userId' => User::ID_SUPER_ADMIN])->single(), 'Not the subscription');
 	}
 
 	public function testTheTemporaryFolderIsNotMigrated(): void

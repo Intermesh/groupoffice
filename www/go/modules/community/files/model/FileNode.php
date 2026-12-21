@@ -133,6 +133,16 @@ class FileNode extends AclOwnerEntity
 	protected ?bool $notify = null;
 
 	/**
+	 * Per user: whether the folder is in the favourites of the user, see {@see getIsFavorite()}
+	 */
+	protected ?bool $isFavorite = null;
+
+	/**
+	 * The name of the folder in the favourites of the user, or null for its name. GroupOffice extension, per user.
+	 */
+	protected ?string $favoriteName = null;
+
+	/**
 	 * GroupOffice extension: when the content needs attention, like a contract that ends
 	 */
 	public ?DateTime $expiresAt = null;
@@ -260,7 +270,7 @@ class FileNode extends AclOwnerEntity
 	protected static function defineMapping(): Mapping
 	{
 		return parent::defineMapping()->addTable('files_node', 'node')
-			->addUserTable('files_node_user', 'nodeUser', ['id' => 'nodeId'], ['notify']);
+			->addUserTable('files_node_user', 'nodeUser', ['id' => 'nodeId'], ['notify', 'isFavorite', 'favoriteName']);
 	}
 
 	protected static function defineFilters(): Filters
@@ -276,6 +286,16 @@ class FileNode extends AclOwnerEntity
 				if (($hidden = self::hiddenParentSql()) !== null) {
 					$criteria->andWhere('NOT ' . $hidden);
 				}
+			})
+			// the favourites of the user, outside the trash
+			->add('isFavorite', function (Criteria $criteria, $value) {
+				// without a row of the user, isFavorite is NULL
+				$favorite = 'COALESCE(nodeUser.isFavorite, 0) = 1';
+				$trash = self::findTrashId();
+				if ($trash !== null) {
+					$favorite .= " AND NOT EXISTS (SELECT 1 FROM files_node_tree ft WHERE ft.nodeId = node.id AND ft.ancestorId = " . (int) $trash . ")";
+				}
+				$criteria->where(($value ? '' : 'NOT ') . "($favorite)");
 			})
 			->add('isTopLevel', function (Criteria $criteria, $value) {
 				$criteria->where(($value ? '' : 'NOT ') . self::topLevelSql());
@@ -409,7 +429,7 @@ class FileNode extends AclOwnerEntity
 	 */
 	private static array $parentAclIds = [];
 
-	const DIRECTORY_PROPERTIES = ['role', 'myRights', 'hasOwnAcl', 'acl', 'shareWith', 'notify'];
+	const DIRECTORY_PROPERTIES = ['role', 'myRights', 'hasOwnAcl', 'acl', 'shareWith', 'notify', 'isFavorite', 'favoriteName'];
 
 	/**
 	 * The levels that shareWith can give, from high to low, see {@see rightsForLevel()}
@@ -530,6 +550,34 @@ class FileNode extends AclOwnerEntity
 	public function setNotify(bool $notify): void
 	{
 		$this->notify = $notify;
+	}
+
+	/**
+	 * Whether the folder is in the favourites of the user, which the files module lists in its tree. GroupOffice
+	 * extension, per user: a user who may read the folder may change it.
+	 */
+	public function getIsFavorite(): bool
+	{
+		return (bool) $this->isFavorite;
+	}
+
+	public function setIsFavorite(bool $isFavorite): void
+	{
+		$this->isFavorite = $isFavorite;
+	}
+
+	public function getFavoriteName(): ?string
+	{
+		return $this->favoriteName;
+	}
+
+	/**
+	 * The name in the favourites. An empty name, or the name of the folder, is null: the folder's name.
+	 */
+	public function setFavoriteName(?string $favoriteName): void
+	{
+		$favoriteName = $favoriteName === null ? '' : trim($favoriteName);
+		$this->favoriteName = $favoriteName === '' || $favoriteName === $this->name ? null : $favoriteName;
 	}
 
 	public function getRole(): ?string
@@ -1418,6 +1466,9 @@ class FileNode extends AclOwnerEntity
 		if ($this->notify && $this->isModified(['notify']) && (!$this->isDirectory() || $this->role === self::ROLE_TRASH || $this->isInTrash())) {
 			// the trash can be read by everyone, and has what everyone deleted
 			$this->setValidationError('notify', \go\core\validate\ErrorCode::FORBIDDEN, 'Only folders outside the trash notify');
+		}
+		if ($this->isFavorite && $this->isModified(['isFavorite']) && (!$this->isDirectory() || $this->role === self::ROLE_TRASH || $this->isInTrash())) {
+			$this->setValidationError('isFavorite', \go\core\validate\ErrorCode::FORBIDDEN, 'Only folders outside the trash can be favorites');
 		}
 
 		if (!in_array($this->type, [self::TYPE_DIRECTORY, self::TYPE_FILE], true)) {

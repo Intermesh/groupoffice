@@ -103,6 +103,8 @@ CREATE TABLE `files_node_user` (
   `userId` int(11) NOT NULL,
   `modSeq` int(11) NOT NULL DEFAULT 0,
   `notify` tinyint(1) NOT NULL DEFAULT 0,
+  `isFavorite` tinyint(1) NOT NULL DEFAULT 0,
+  `favoriteName` varchar(255) DEFAULT NULL,
   PRIMARY KEY (`nodeId`,`userId`),
   KEY `files_node_user_user` (`userId`),
   CONSTRAINT `files_node_user_node` FOREIGN KEY (`nodeId`) REFERENCES `files_node` (`id`) ON DELETE CASCADE,

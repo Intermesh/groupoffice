@@ -645,7 +645,7 @@ final class Migrator
 	}
 
 	/**
-	 * Users who are notified of changes in a folder
+	 * Users who are notified of changes in a folder, and the favourite folders of users (bookmarks in the old module)
 	 *
 	 * @throws Exception
 	 */
@@ -656,6 +656,11 @@ final class Migrator
 			JOIN files_node n ON n.id = s.folder_id AND n.type = 'Directory'
 			JOIN core_user u ON u.id = s.user_id
 			ON DUPLICATE KEY UPDATE notify = 1");
+		go()->getDbConnection()->exec("INSERT INTO files_node_user (nodeId, userId, isFavorite)
+			SELECT n.id, b.user_id, 1 FROM fs_bookmarks b
+			JOIN files_node n ON n.id = b.folder_id AND n.type = 'Directory'
+			JOIN core_user u ON u.id = b.user_id
+			ON DUPLICATE KEY UPDATE isFavorite = 1");
 		return true;
 	}
 
