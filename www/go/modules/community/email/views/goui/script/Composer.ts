@@ -24,7 +24,7 @@ import {
 	TextField,
 	Window
 } from "@intermesh/goui";
-import {client, CreateLinkButton, createlinkbutton, jmapds, modules, RecipientPicker, validateEmail} from "@intermesh/groupoffice-core";
+import {client, CreateLinkButton, createlinkbutton, files, jmapds, modules, RecipientPicker, validateEmail} from "@intermesh/groupoffice-core";
 import {EmailAccount, EmailAddress, emailAccountDS, emailDS, formatAddress, Identity, identityDS, Mailbox, mailboxDS} from "./Index.js";
 import {
 	AutoLink,
@@ -345,7 +345,7 @@ export class Composer extends Window {
 				}),
 				this.attachmentList = comp({cls: "pad email-attachments"}),
 				tbar({cls: "border-top"},
-					btn({icon: "attach_file", title: t("Attach files"), handler: () => void this.pickFiles()}),
+					this.attachButton(),
 					this.templateButton = btn({icon: "description", text: t("Template"), hidden: true, menu: this.templateMenu = menu()}),
 					// not in a form, so it doesn't make links itself: the savemailas module links the message when it's sent,
 					// so only with that module
@@ -618,6 +618,38 @@ export class Composer extends Window {
 
 	private async pickFiles() {
 		await this.uploadAttachments(await browser.pickLocalFiles(true));
+	}
+
+	/**
+	 * Attach files from the device, or from the files of GroupOffice when the user has the files module
+	 */
+	private attachButton(): Button {
+		if (!files.isAvailable()) {
+			return btn({icon: "attach_file", title: t("Attach files"), handler: () => void this.pickFiles()});
+		}
+		return btn({
+			icon: "attach_file",
+			title: t("Attach files"),
+			menu: menu({},
+				btn({icon: "upload", text: t("From this device"), handler: () => void this.pickFiles()}),
+				btn({icon: "folder", text: t("From GroupOffice"), handler: () => void this.pickGroupOfficeFiles()})
+			)
+		});
+	}
+
+	/**
+	 * Attach files of the files module, as blobs. The files facade of GroupOffice picks them, so another files module
+	 * can replace the dialog.
+	 */
+	private async pickGroupOfficeFiles() {
+		try {
+			for (const blob of await files.pickBlobs()) {
+				this.attachments.push({blobId: blob.blobId, type: blob.type || "application/octet-stream", name: blob.name, size: blob.size, disposition: "attachment"});
+			}
+		} catch (e: any) {
+			void Window.error(e.message ?? e);
+		}
+		this.renderAttachments();
 	}
 
 	private async uploadAttachments(files: File[]) {

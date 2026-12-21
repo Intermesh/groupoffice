@@ -1,10 +1,13 @@
 import {expect} from "chai";
 import {Button} from "@intermesh/goui";
+import {files} from "@intermesh/groupoffice-core";
 import {Composer} from "../script/Composer.js";
 
 describe("Composer", () => {
 	let composer: Composer;
 	const execCommand = (document as any).execCommand;
+	const {isAvailable, pickBlobs} = files;
+	let filesModule: boolean;
 
 	before(() => {
 		// jsdom has no execCommand, which the editor calls when it's made
@@ -13,9 +16,13 @@ describe("Composer", () => {
 
 	after(() => {
 		(document as any).execCommand = execCommand;
+		Object.assign(files, {isAvailable, pickBlobs});
 	});
 
 	beforeEach(() => {
+		filesModule = true;
+		files.isAvailable = () => filesModule;
+		files.pickBlobs = async () => [{blobId: "b1", name: "report.pdf", size: 100, type: "application/pdf"}, {blobId: "b2", name: "notes"}];
 		composer = new Composer();
 		(composer as any).identity = () => ({name: "Me", email: "me@example.com"});
 	});
@@ -50,6 +57,20 @@ describe("Composer", () => {
 		expect((composer as any).draft()).to.include({priority: "1", readNotification: true});
 		expect((composer as any).state()).to.not.equal(state);
 		expect((composer as any).priorityButton.el.classList.contains("accent")).to.equal(true);
+	});
+
+	it("Attaches files of GroupOffice", async () => {
+		const attach = (composer as any).attachButton() as Button;
+		const fromGroupOffice = attach.menu!.items.find(i => i instanceof Button && i.text == "From GroupOffice") as Button;
+		await (composer as any).pickGroupOfficeFiles();
+		expect(fromGroupOffice).to.not.equal(undefined);
+		expect((composer as any).attachments).to.deep.equal([
+			{blobId: "b1", type: "application/pdf", name: "report.pdf", size: 100, disposition: "attachment"},
+			{blobId: "b2", type: "application/octet-stream", name: "notes", size: undefined, disposition: "attachment"}
+		]);
+
+		filesModule = false;
+		expect(((composer as any).attachButton() as Button).menu, "only from the device").to.equal(undefined);
 	});
 
 	it("Sends on Ctrl+Enter and Cmd+Enter, not on Enter", () => {
