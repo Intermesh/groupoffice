@@ -5,8 +5,9 @@ namespace go\modules\community\wopi;
 use go\core\auth\TemporaryState;
 use go\core\model\User;
 use go\modules\community\wopi\model\Token;
-use GO\Files\Model\File;
-use GO\Files\Model\Folder;
+use go\modules\community\files\service\FileInfo;
+use go\modules\community\files\service\FilesService;
+use go\modules\community\files\service\FolderInfo;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -17,9 +18,9 @@ class TokenTest extends TestCase
 {
 	private $authState;
 	private User $user;
-	private Folder $folder;
-	private File $file1;
-	private File $file2;
+	private FolderInfo $folder;
+	private FileInfo $file1;
+	private FileInfo $file2;
 	private int $serviceId;
 
 	protected function setUp(): void
@@ -39,7 +40,7 @@ class TokenTest extends TestCase
 		go()->setAuthState(new TemporaryState($this->user->id));
 		\GO::session()->setCurrentUser($this->user->id);
 
-		$this->folder = Folder::model()->findHomeFolder(\GO\Base\Model\User::model()->findByPk($this->user->id));
+		$this->folder = FilesService::get()->homeFolder((int) $this->user->id);
 		$this->file1 = $this->createFile('one.docx');
 		$this->file2 = $this->createFile('two.docx');
 
@@ -47,7 +48,7 @@ class TokenTest extends TestCase
 		go()->getDbConnection()->insert('wopi_service', [
 			'name' => 'Test',
 			'url' => 'https://wopi.example.com',
-			'aclId' => $this->folder->acl_id,
+			'aclId' => $this->folder->aclId,
 			'type' => uniqid('test')
 		])->execute();
 		$this->serviceId = (int) go()->getDbConnection()->getPDO()->lastInsertId();
@@ -59,19 +60,16 @@ class TokenTest extends TestCase
 		\GO::session()->setCurrentUser(User::ID_SUPER_ADMIN);
 
 		go()->getDbConnection()->delete('wopi_service', ['id' => $this->serviceId])->execute();
-		$this->folder->delete(true);
+		FilesService::system()->deleteFolders([$this->folder->id]);
 		User::delete(['id' => $this->user->id]);
 	}
 
-	private function createFile(string $name): File
+	private function createFile(string $name): FileInfo
 	{
-		file_put_contents($this->folder->fsFolder->path() . '/' . $name, 'test');
-		$file = $this->folder->addFile($name, true);
-		$this->assertInstanceOf(File::class, $file);
-		return $file;
+		return FilesService::get()->add($this->folder->id, 'test', $name);
 	}
 
-	private function token(File $file): Token
+	private function token(FileInfo $file): Token
 	{
 		return Token::get($this->serviceId, $this->user->id, $file->id);
 	}

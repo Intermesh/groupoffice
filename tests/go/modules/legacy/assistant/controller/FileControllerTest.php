@@ -4,13 +4,13 @@ namespace go\modules\legacy\assistant\controller;
 
 use GO\Assistant\Controller\FileController;
 use GO\Base\Exception\AccessDenied;
-use GO\Base\Model\Acl;
-use GO\Files\Model\Folder;
+use go\core\model\Acl;
 use go\core\auth\TemporaryState;
 use go\core\exception\Forbidden;
 use go\core\model\User;
 use go\modules\community\files\service\FileInfo;
 use go\modules\community\files\service\FilesService;
+use go\modules\community\files\service\FolderInfo;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -22,7 +22,7 @@ class FileControllerTest extends TestCase
 	private static User $user;
 	private static User $other;
 	private static User $stranger;
-	private static Folder $folder;
+	private static FolderInfo $folder;
 
 	private $authState;
 	private FileInfo $file;
@@ -38,9 +38,11 @@ class FileControllerTest extends TestCase
 			self::$stranger = self::createUser('assistantstranger');
 
 			self::actAs(self::$user->id);
-			self::$folder = Folder::model()->findHomeFolder(\GO\Base\Model\User::model()->findByPk(self::$user->id));
+			self::$folder = FilesService::get()->homeFolder((int) self::$user->id);
 			// The other user edits the files of the user together with them
-			Acl::model()->findByPk(self::$folder->acl_id)->addGroup(self::$other->getPersonalGroup()->id, Acl::WRITE_PERMISSION);
+			$acl = Acl::findById(self::$folder->aclId);
+			$acl->addGroup(self::$other->getPersonalGroup()->id, Acl::LEVEL_WRITE);
+			self::assertTrue($acl->save());
 		} catch (\Throwable $e) {
 			self::tearDownAfterClass();
 			throw $e;
@@ -52,7 +54,7 @@ class FileControllerTest extends TestCase
 		go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
 		\GO::session()->setCurrentUser(User::ID_SUPER_ADMIN);
 		if (isset(self::$folder)) {
-			self::$folder->delete(true);
+			FilesService::system()->deleteFolders([self::$folder->id]);
 		}
 		$ids = [];
 		foreach (['user', 'other', 'stranger'] as $name) {

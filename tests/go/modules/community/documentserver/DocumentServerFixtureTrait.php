@@ -3,8 +3,9 @@ namespace go\modules\community\documentserver;
 
 use go\core\auth\TemporaryState;
 use go\core\model\User;
-use GO\Files\Model\File;
-use GO\Files\Model\Folder;
+use go\modules\community\files\service\FileInfo;
+use go\modules\community\files\service\FilesService;
+use go\modules\community\files\service\FolderInfo;
 
 /**
  * Installs the documentserver module and makes a user with a file in their home folder, once per test class
@@ -15,8 +16,8 @@ trait DocumentServerFixtureTrait
 {
 	private static bool $moduleInstalled = false;
 	private static ?User $owner = null;
-	private static ?Folder $ownerFolder = null;
-	private static ?File $file = null;
+	private static ?FolderInfo $ownerFolder = null;
+	private static ?FileInfo $file = null;
 
 	private static function setUpDocumentServer(): void
 	{
@@ -40,9 +41,8 @@ trait DocumentServerFixtureTrait
 			self::$owner = $user;
 
 			self::actAs($user->id);
-			self::$ownerFolder = Folder::model()->findHomeFolder(\GO\Base\Model\User::model()->findByPk($user->id));
-			file_put_contents(self::$ownerFolder->fsFolder->path() . '/document.docx', 'content');
-			self::$file = self::$ownerFolder->addFile('document.docx', true);
+			self::$ownerFolder = FilesService::get()->homeFolder((int) $user->id);
+			self::$file = FilesService::get()->add(self::$ownerFolder->id, 'content', 'document.docx');
 		} catch (\Throwable $e) {
 			// tearDownAfterClass() isn't called when setUpBeforeClass() fails
 			self::tearDownDocumentServer();
@@ -60,7 +60,9 @@ trait DocumentServerFixtureTrait
 		\GO::$ignoreAclPermissions = true;
 
 		self::rightsCache()->setValue(null, []);
-		self::$ownerFolder?->delete(true);
+		if (self::$ownerFolder) {
+			FilesService::system()->deleteFolders([self::$ownerFolder->id]);
+		}
 		if (self::$owner) {
 			User::delete(['id' => self::$owner->id]);
 		}

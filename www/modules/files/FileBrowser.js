@@ -2428,12 +2428,7 @@ GO.files.MainPanel = Ext.extend(GO.files.FileBrowser, {
 })
 
 go.Modules.register("legacy", 'files', {
-	initModule: function() {
-		if (go.Modules.get("legacy", "files").userRights.mayAccessMainPanel)
-		{
-			this.addPanel(GO.files.MainPanel);
-		}
-	},
+	// The new files module (community/files) has the Files tab. The dialogs of this module stay until it has its own.
 
 	title: t("Files", "files"),
 	iconCls: 'go-tab-icon-files',

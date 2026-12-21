@@ -1,10 +1,15 @@
 <?php
 namespace go\modules\community\documentserver\controller;
 
-use GO\Base\Model\Acl;
-use GO\Files\Model\Folder;
 use go\core\auth\TemporaryState;
+use go\core\model\Acl;
 use go\core\model\User;
+use go\modules\community\documentserver\Module;
+use go\modules\community\files\model\FileNode;
+use go\modules\community\files\service\FileInfo;
+use go\modules\community\files\service\FileLock;
+use go\modules\community\files\service\FilesService;
+use go\modules\community\files\service\FolderInfo;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -21,7 +26,7 @@ class CallbackControllerTest extends TestCase
 	private bool $disableModelCache;
 	private User $owner;
 	private User $reader;
-	private Folder $ownerFolder;
+	private FolderInfo $ownerFolder;
 
 	protected function setUp(): void
 	{
@@ -36,22 +41,25 @@ class CallbackControllerTest extends TestCase
 		$this->reader = $this->createUser('oreader');
 
 		$this->actAs($this->owner->id);
-		$this->ownerFolder = Folder::model()->findHomeFolder(\GO\Base\Model\User::model()->findByPk($this->owner->id));
+		$this->ownerFolder = FilesService::get()->homeFolder((int) $this->owner->id);
+		$this->share(Acl::LEVEL_READ);
+	}
 
-		\GO::$ignoreAclPermissions = true;
-		Acl::model()->findByPk($this->ownerFolder->acl_id)->addGroup($this->reader->getPersonalGroup()->id, Acl::READ_PERMISSION);
-		\GO::$ignoreAclPermissions = false;
+	/**
+	 * Give the reader a permission level on the home folder of the owner
+	 */
+	private function share(int $level): void
+	{
+		$acl = Acl::findById($this->ownerFolder->aclId);
+		$acl->addGroup($this->reader->getPersonalGroup()->id, $level);
+		$this->assertTrue($acl->save());
 	}
 
 	protected function tearDown(): void
 	{
 		$this->actAs(User::ID_SUPER_ADMIN);
-		\GO::$ignoreAclPermissions = true;
-		$this->ownerFolder->delete(true);
-		$readerHome = Folder::model()->findByPath('users/' . $this->reader->username);
-		if ($readerHome) {
-			$readerHome->delete(true);
-		}
+		FilesService::system()->deleteFolders([$this->ownerFolder->id]);
+		// Deleting a user deletes the home folder
 		User::delete(['id' => [$this->owner->id, $this->reader->id]]);
 
 		\GO::$ignoreAclPermissions = $this->ignoreAcl;
@@ -95,7 +103,7 @@ class CallbackControllerTest extends TestCase
 			]);
 			$this->fail('A file was saved in a folder the user may only read');
 		} catch (\go\core\exception\Forbidden $e) {
-			$this->assertFileDoesNotExist($this->ownerFolder->fsFolder->path() . '/test.docx');
+			$this->assertNotContains('test.docx', array_map(fn(FileInfo $f) => $f->name, FilesService::system()->listFiles($this->ownerFolder->id)));
 		}
 	}
 
@@ -130,17 +138,28 @@ class CallbackControllerTest extends TestCase
 		];
 	}
 
-	private function createFile(string $name): \GO\Files\Model\File
+	private function createFile(string $name): FileInfo
 	{
-		file_put_contents($this->ownerFolder->fsFolder->path() . '/' . $name, 'test');
-		$file = $this->ownerFolder->addFile($name, true);
-		$this->assertInstanceOf(\GO\Files\Model\File::class, $file);
-		return $file;
+		return FilesService::get()->add($this->ownerFolder->id, 'test', $name);
 	}
 
-	private function findFile(int $id): \GO\Files\Model\File
+	/**
+	 * The lock of a file, null when it isn't locked
+	 */
+	private function lockOf(int $id): ?FileLock
 	{
-		return \GO\Files\Model\File::model()->findByPk($id, false, true);
+		return FilesService::system()->getFile($id)->lock;
+	}
+
+	/**
+	 * Lock a file with "Lock" in the menu, as the owner
+	 */
+	private function menuLock(int $id): void
+	{
+		$this->actAs($this->owner->id);
+		$node = FileNode::findById($id);
+		$node->setLockedBy($this->owner->id);
+		$this->assertTrue($node->save(), $node->getValidationErrorsAsString());
 	}
 
 	/**
@@ -162,20 +181,18 @@ class CallbackControllerTest extends TestCase
 		$file = $this->createFile('shared.docx');
 
 		// People who edit have write permission
-		\GO::$ignoreAclPermissions = true;
-		Acl::model()->findByPk($this->ownerFolder->acl_id)->addGroup($this->reader->getPersonalGroup()->id, Acl::WRITE_PERMISSION);
-		\GO::$ignoreAclPermissions = false;
+		$this->share(Acl::LEVEL_WRITE);
 
 		$this->callbackAs($this->owner->id, $file->id, 'lockForEditor');
 		$this->callbackAs($this->reader->id, $file->id, 'lockForEditor');
 
-		$file = $this->findFile($file->id);
-		$this->assertEquals(\go\modules\community\documentserver\Module::LOCK_ID, $file->lock_id);
-		$this->assertEquals($this->reader->id, $file->locked_user_id);
-		$this->assertGreaterThan(time(), $file->lock_expires_at);
+		$lock = $this->lockOf($file->id);
+		$this->assertEquals(Module::LOCK_ID, $lock->id);
+		$this->assertEquals($this->reader->id, $lock->userId);
+		$this->assertGreaterThan(time(), $lock->expiresAt->getTimestamp());
 
 		$this->callbackAs($this->reader->id, $file->id, 'unlockForEditor');
-		$this->assertFalse($this->findFile($file->id)->isLocked(true));
+		$this->assertNull($this->lockOf($file->id));
 	}
 
 	/**
@@ -185,29 +202,27 @@ class CallbackControllerTest extends TestCase
 	public function testMenuLockStaysAfterEditing(): void
 	{
 		$file = $this->createFile('locked.docx');
-		$file->locked_user_id = $this->owner->id;
-		$this->assertTrue($file->save(true));
-		$file = $this->findFile($file->id);
-		$this->assertTrue($file->hasUserLock());
-		$lockId = $file->lock_id;
+		$this->menuLock($file->id);
+		$this->assertTrue($this->lockOf($file->id)->isUserLock());
+		$lockId = $this->lockOf($file->id)->id;
 
 		$this->callbackAs($this->owner->id, $file->id, 'lockForEditor');
 
-		$file = $this->findFile($file->id);
-		$this->assertTrue($file->hasUserLock(), 'The editor must not give the lock an expiry time');
-		$this->assertEquals($lockId, $file->lock_id);
+		$lock = $this->lockOf($file->id);
+		$this->assertTrue($lock->isUserLock(), 'The editor must not give the lock an expiry time');
+		$this->assertEquals($lockId, $lock->id);
 
 		// Others open it read-only, see EditorController
 		$this->actAs($this->reader->id);
-		$this->assertTrue($file->isLocked());
-		$this->assertNotEquals(\go\modules\community\documentserver\Module::LOCK_ID, $file->lock_id);
+		$this->assertTrue(FileNode::findById($file->id)->isLockedFor());
+		$this->assertNotEquals(Module::LOCK_ID, $lock->id);
 
 		$this->callbackAs($this->owner->id, $file->id, 'unlockForEditor');
 
-		$file = $this->findFile($file->id);
-		$this->assertTrue($file->hasUserLock(), 'The lock of the user must stay after editing');
-		$this->assertEquals($this->owner->id, $file->locked_user_id);
-		$this->assertEquals($lockId, $file->lock_id);
+		$lock = $this->lockOf($file->id);
+		$this->assertTrue($lock->isUserLock(), 'The lock of the user must stay after editing');
+		$this->assertEquals($this->owner->id, $lock->userId);
+		$this->assertEquals($lockId, $lock->id);
 	}
 
 	/**
@@ -221,7 +236,7 @@ class CallbackControllerTest extends TestCase
 
 		$this->actAs($this->reader->id);
 		$this->assertSame((int) $file->id, $callbackFile->invoke(null, $file->id)->id);
-		$this->assertFalse($this->findFile($file->id)->isLocked(true), 'locked before the JWT was checked');
+		$this->assertNull($this->lockOf($file->id), 'locked before the JWT was checked');
 
 		// Another editor of the owner
 		\go\modules\community\files\service\FilesService::system()->lock($file->id, 'wopi-session', null, $this->owner->id);
@@ -231,7 +246,7 @@ class CallbackControllerTest extends TestCase
 		} catch (\go\core\http\Exception $e) {
 			$this->assertSame(403, $e->code);
 		}
-		$this->assertSame('wopi-session', $this->findFile($file->id)->lock_id);
+		$this->assertSame('wopi-session', $this->lockOf($file->id)->id);
 	}
 
 	/**
@@ -248,9 +263,9 @@ class CallbackControllerTest extends TestCase
 		} catch (\go\core\http\Exception $e) {
 			$this->assertSame(403, $e->code);
 		}
-		$file = $this->findFile($file->id);
-		$this->assertSame('wopi-session', $file->lock_id);
-		$this->assertEquals($this->owner->id, $file->locked_user_id);
+		$lock = $this->lockOf($file->id);
+		$this->assertSame('wopi-session', $lock->id);
+		$this->assertEquals($this->owner->id, $lock->userId);
 	}
 
 	/**
@@ -260,9 +275,8 @@ class CallbackControllerTest extends TestCase
 	public function testAdministratorTakesOverTheMenuLock(): void
 	{
 		$file = $this->createFile('takeover.docx');
-		$file->locked_user_id = $this->owner->id;
-		$this->assertTrue($file->save(true));
-		$lockId = $this->findFile($file->id)->lock_id;
+		$this->menuLock($file->id);
+		$lockId = $this->lockOf($file->id)->id;
 
 		$mayTakeOver = new \ReflectionMethod(CallbackController::class, 'mayTakeOverLock');
 		$this->actAs($this->reader->id);
@@ -271,16 +285,16 @@ class CallbackControllerTest extends TestCase
 		$this->assertTrue($mayTakeOver->invoke(null, \go\modules\community\files\service\FilesService::get()->getFile($file->id)));
 
 		$this->callbackAs(User::ID_SUPER_ADMIN, $file->id, 'lockForEditor');
-		$file = $this->findFile($file->id);
-		$this->assertTrue($file->hasUserLock(), 'The lock of the user stays');
-		$this->assertEquals($this->owner->id, $file->locked_user_id);
-		$this->assertEquals(\go\modules\community\documentserver\Module::LOCK_ID, $file->lock_id);
+		$lock = $this->lockOf($file->id);
+		$this->assertTrue($lock->isUserLock(), 'The lock of the user stays');
+		$this->assertEquals($this->owner->id, $lock->userId);
+		$this->assertEquals(Module::LOCK_ID, $lock->id);
 
 		$this->callbackAs(User::ID_SUPER_ADMIN, $file->id, 'unlockForEditor');
-		$file = $this->findFile($file->id);
-		$this->assertTrue($file->hasUserLock(), 'The lock of the user stays after editing');
-		$this->assertNotEquals(\go\modules\community\documentserver\Module::LOCK_ID, $file->lock_id);
-		$this->assertNotEquals($lockId, $file->lock_id);
+		$lock = $this->lockOf($file->id);
+		$this->assertTrue($lock->isUserLock(), 'The lock of the user stays after editing');
+		$this->assertNotEquals(Module::LOCK_ID, $lock->id);
+		$this->assertNotEquals($lockId, $lock->id);
 	}
 
 	/**

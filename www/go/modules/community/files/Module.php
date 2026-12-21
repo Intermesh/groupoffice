@@ -61,6 +61,7 @@ class Module extends core\Module
 		core\model\Quota::on(core\model\Quota::EVENT_REFRESH, static::class, 'onQuotaRefresh');
 		core\model\User::on(core\model\User::EVENT_SAVE, static::class, 'onUserSave');
 		core\model\User::on(core\model\User::EVENT_BEFORE_DELETE, static::class, 'onUserBeforeDelete');
+		go()->getInstaller()->on(core\Installer::EVENT_UPGRADE, static::class, 'onUpgrade');
 
 		// Files tools for AI assistants, only when the MCP server module is available
 		if (\go\modules\community\mcp\Module::get()->isAvailable()) {
@@ -74,6 +75,27 @@ class Module extends core\Module
 	public static function onMcpToolProviders(core\util\ArrayObject $providers): void
 	{
 		$providers[] = new mcp\FilesToolProvider();
+	}
+
+	/**
+	 * The upgrade migrates the files of the old module. It runs at the end, when the tables of all modules are up to date
+	 * and the listeners of the migration, like those of the document server, are known. A migration that stops goes on
+	 * at the next upgrade, or with the Migration/run command.
+	 */
+	public static function onUpgrade(): void
+	{
+		if (migration\Migrator::isDone()) {
+			return;
+		}
+		$lock = new core\util\Lock('files-migration', false);
+		if (!$lock->lock()) {
+			echo "The migration of the files is already running\n";
+			return;
+		}
+		echo "Migrating the files of the old files module\n";
+		$migrator = new migration\Migrator();
+		$migrator->run();
+		echo implode("\n", $migrator->log) . "\n";
 	}
 
 	/**
@@ -122,6 +144,7 @@ class Module extends core\Module
 	{
 		cron\DeleteExpiredShareLinks::install("0 * * * *");
 		cron\SendNotifications::install("*/15 * * * *");
+		migration\Migrator::skipWhenEmpty();
 		return parent::afterInstall($model);
 	}
 

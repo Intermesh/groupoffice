@@ -123,6 +123,29 @@ final class Migrator
 	}
 
 	/**
+	 * Mark the migration done when there's nothing to migrate, like on a new installation, where the old module is
+	 * installed after this module. An installation with folders of the old module is left to the upgrade.
+	 *
+	 * @return bool Whether it was marked done
+	 */
+	public static function skipWhenEmpty(): bool
+	{
+		if (self::isStarted()) {
+			return false;
+		}
+		$db = go()->getDbConnection();
+		if (go()->getDatabase()->hasTable('fs_folders') && $db->selectSingleValue('id')->from('fs_folders')->single()) {
+			return false;
+		}
+		self::setState('offset', '0');
+		foreach (self::STEPS as $step) {
+			self::setState('step.' . $step, gmdate('Y-m-d H:i:s'));
+		}
+		self::setState('done', gmdate('Y-m-d H:i:s'));
+		return true;
+	}
+
+	/**
 	 * Check that files_node is empty and remember the offset of the file IDs
 	 *
 	 * @throws Exception

@@ -326,13 +326,11 @@ class WriteTest extends TestCase
 
 		$folderId = Note::findById($id)->filesFolderId;
 		$this->assertNotEmpty($folderId);
-		$old = \GO::setIgnoreAclPermissions(true);
+		$files = \go\modules\community\files\service\FilesService::system();
 		try {
-			$folder = \GO\Files\Model\Folder::model()->findByPk($folderId);
-			$this->assertNotEmpty($folder->hasFile('functional-design.md'));
-			$folder->delete(true);
+			$this->assertNotNull($files->findFileInFolder((int) $folderId, 'functional-design.md'));
 		} finally {
-			\GO::setIgnoreAclPermissions($old);
+			$files->deleteFolders([(int) $folderId]);
 		}
 	}
 

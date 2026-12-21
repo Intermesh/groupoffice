@@ -33,11 +33,12 @@ abstract class FilesService
 	}
 
 	/**
-	 * The implementation that get() and system() return. The old files module until the switch.
+	 * The implementation that get() and system() return: the new files module. The old module's implementation is left
+	 * for the migration and its tests.
 	 *
 	 * @var class-string<FilesService>
 	 */
-	private static string $implementation = LegacyFilesService::class;
+	private static string $implementation = FileNodeFilesService::class;
 
 	/**
 	 * Use another implementation, for tests only. Never switch on an installation with data: a filesFolderId of one
@@ -51,7 +52,7 @@ abstract class FilesService
 		if ($class !== null && !is_a($class, self::class, true)) {
 			throw new \InvalidArgumentException($class . " is no files service");
 		}
-		self::$implementation = $class ?? LegacyFilesService::class;
+		self::$implementation = $class ?? FileNodeFilesService::class;
 	}
 
 	/**

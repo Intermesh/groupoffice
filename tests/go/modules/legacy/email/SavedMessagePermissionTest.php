@@ -7,7 +7,9 @@ use go\core\model\User;
 use GO\Base\Exception\AccessDenied;
 use GO\Email\Controller\MessageController;
 use GO\Email\Model\SavedMessage;
-use GO\Files\Model\Folder;
+use go\modules\community\files\service\FileInfo;
+use go\modules\community\files\service\FilesService;
+use go\modules\community\files\service\FolderInfo;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -21,8 +23,8 @@ class SavedMessagePermissionTest extends TestCase
 	private bool $disableModelCache;
 	private User $owner;
 	private User $other;
-	private Folder $ownerFolder;
-	private Folder $otherFolder;
+	private FolderInfo $ownerFolder;
+	private FolderInfo $otherFolder;
 	private string $emlPath;
 	private ?\go\core\model\Acl $linkAcl = null;
 	private ?\GO\Savemailas\Model\LinkedEmail $linkedEmail = null;
@@ -62,12 +64,12 @@ class SavedMessagePermissionTest extends TestCase
 		$this->other = $this->createUser('emlother');
 
 		$this->actAs($this->owner->id);
-		$this->ownerFolder = Folder::model()->findHomeFolder(\GO\Base\Model\User::model()->findByPk($this->owner->id));
-		file_put_contents($this->ownerFolder->fsFolder->path() . '/private.eml', self::MIME);
-		$this->emlPath = $this->ownerFolder->addFile('private.eml', true)->path;
+		$this->ownerFolder = FilesService::get()->homeFolder((int) $this->owner->id);
+		FilesService::get()->add($this->ownerFolder->id, self::MIME, 'private.eml');
+		$this->emlPath = FilesService::system()->folderPath($this->ownerFolder->id) . '/private.eml';
 
 		$this->actAs($this->other->id);
-		$this->otherFolder = Folder::model()->findHomeFolder(\GO\Base\Model\User::model()->findByPk($this->other->id));
+		$this->otherFolder = FilesService::get()->homeFolder((int) $this->other->id);
 	}
 
 	/**
@@ -119,12 +121,22 @@ class SavedMessagePermissionTest extends TestCase
 			$fsFile->parent()->delete();
 		}
 
-		$this->ownerFolder->delete(true);
-		$this->otherFolder->delete(true);
+		FilesService::system()->deleteFolders([$this->ownerFolder->id, $this->otherFolder->id]);
 		User::delete(['id' => [$this->owner->id, $this->other->id]]);
 
 		\GO::$ignoreAclPermissions = $this->ignoreAcl;
 		\GO::$disableModelCache = $this->disableModelCache;
+	}
+
+	/**
+	 * The names of the files in a folder that contain a text
+	 *
+	 * @return string[]
+	 */
+	private static function namesWith(FolderInfo $folder, string $text): array
+	{
+		$names = array_map(fn(FileInfo $file) => $file->name, FilesService::system()->listFiles($folder->id));
+		return array_values(array_filter($names, fn(string $name) => str_contains($name, $text)));
 	}
 
 	private function createUser(string $prefix): User
@@ -168,7 +180,7 @@ class SavedMessagePermissionTest extends TestCase
 		$this->actAs($this->other->id);
 
 		$this->expectException(AccessDenied::class);
-		SavedMessage::model()->createFromReadableMimeFile($this->ownerFolder->path . '/does-not-exist.eml');
+		SavedMessage::model()->createFromReadableMimeFile(FilesService::system()->folderPath($this->ownerFolder->id) . '/does-not-exist.eml');
 	}
 
 	public function testOtherUserCannotOpenSavedMessageAsDraft(): void
@@ -204,7 +216,7 @@ class SavedMessagePermissionTest extends TestCase
 			$this->invoke('actionSaveAllAttachments', [$this->otherFolder->id, 0, '', 0, $this->emlPath]);
 			$this->fail('saveAllAttachments read a saved message the user may not read');
 		} catch (AccessDenied $e) {
-			$this->assertFileDoesNotExist($this->otherFolder->fsFolder->path() . '/secret.txt');
+			$this->assertSame([], self::namesWith($this->otherFolder, 'secret'));
 		}
 	}
 
@@ -226,7 +238,7 @@ class SavedMessagePermissionTest extends TestCase
 		$response = $this->invoke('actionSaveAllAttachments', [$this->ownerFolder->id, 0, '', 0, $this->linkedPath]);
 
 		$this->assertTrue($response['success']);
-		$this->assertNotEmpty(glob($this->ownerFolder->fsFolder->path() . '/*secret*'));
+		$this->assertNotEmpty(self::namesWith($this->ownerFolder, 'secret'));
 	}
 
 	public function testOtherUserCannotReadLinkedEmail(): void
@@ -272,6 +284,6 @@ class SavedMessagePermissionTest extends TestCase
 		$response = $this->invoke('actionSaveAllAttachments', [$this->ownerFolder->id, 0, '', 0, $this->emlPath]);
 
 		$this->assertTrue($response['success']);
-		$this->assertNotEmpty(glob($this->ownerFolder->fsFolder->path() . '/*secret*'));
+		$this->assertNotEmpty(self::namesWith($this->ownerFolder, 'secret'));
 	}
 }

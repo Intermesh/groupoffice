@@ -1,7 +1,6 @@
 <?php
 namespace go\modules\community\documentserver\model;
 
-use GO\Base\Model\Acl as LegacyAcl;
 use go\core\exception\Forbidden;
 use go\core\model\Acl;
 use go\core\model\User;
@@ -47,11 +46,8 @@ class DocumentInviteTest extends TestCase
 			self::$reader = self::createUser('dsireader');
 			self::$stranger = self::createUser('dsistranger');
 
-			\GO::$ignoreAclPermissions = true;
-			$acl = LegacyAcl::model()->findByPk(self::$ownerFolder->acl_id);
-			$acl->addGroup(self::$writer->getPersonalGroup()->id, LegacyAcl::WRITE_PERMISSION);
-			$acl->addGroup(self::$reader->getPersonalGroup()->id, LegacyAcl::READ_PERMISSION);
-			\GO::$ignoreAclPermissions = false;
+			self::share(self::$writer, Acl::LEVEL_WRITE);
+			self::share(self::$reader, Acl::LEVEL_READ);
 
 			self::grantModuleRights([self::$owner, self::$writer, self::$reader, self::$stranger]);
 
@@ -79,10 +75,7 @@ class DocumentInviteTest extends TestCase
 
 		$ids = array_filter([self::$writer?->id, self::$reader?->id, self::$stranger?->id]);
 		foreach ($ids as $id) {
-			$home = \GO\Files\Model\Folder::model()->findByPath('users/' . User::findById($id, ['id', 'username'])->username);
-			if ($home) {
-				$home->delete(true);
-			}
+			\go\modules\community\files\service\FilesService::system()->deleteFolders([\go\modules\community\files\service\FilesService::system()->homeFolder((int) $id)->id]);
 		}
 		if ($ids) {
 			User::delete(['id' => array_values($ids)]);
@@ -94,6 +87,16 @@ class DocumentInviteTest extends TestCase
 		\GO::$ignoreAclPermissions = self::$ignoreAcl;
 		\GO::$disableModelCache = self::$disableModelCache;
 		go()->setAuthState($state);
+	}
+
+	/**
+	 * Give a user a permission level on the folder of the owner, or none
+	 */
+	private static function share(User $user, ?int $level): void
+	{
+		$acl = Acl::findById(self::$ownerFolder->aclId);
+		$acl->addGroup($user->getPersonalGroup()->id, $level);
+		self::assertTrue($acl->save());
 	}
 
 	protected function setUp(): void
@@ -306,20 +309,16 @@ class DocumentInviteTest extends TestCase
 		$invite = $this->invite(self::$writer);
 		$this->assertSame(DocumentInvite::PERMISSION_EDIT, $invite->getEffectivePermission());
 
-		$acl = LegacyAcl::model()->findByPk(self::$ownerFolder->acl_id);
-		$group = self::$writer->getPersonalGroup()->id;
-		\GO::$ignoreAclPermissions = true;
 		try {
 			// The writer can only read now
-			$acl->addGroup($group, LegacyAcl::READ_PERMISSION);
+			self::share(self::$writer, Acl::LEVEL_READ);
 			$this->assertSame(DocumentInvite::PERMISSION_VIEW, DocumentInvite::findById($invite->id)->getEffectivePermission());
 
 			// The writer has no access anymore
-			$acl->removeGroup($group);
+			self::share(self::$writer, null);
 			$this->assertNull(DocumentInvite::findById($invite->id)->getEffectivePermission());
 		} finally {
-			$acl->addGroup($group, LegacyAcl::WRITE_PERMISSION);
-			\GO::$ignoreAclPermissions = false;
+			self::share(self::$writer, Acl::LEVEL_WRITE);
 		}
 
 		// A disabled creator invites nobody

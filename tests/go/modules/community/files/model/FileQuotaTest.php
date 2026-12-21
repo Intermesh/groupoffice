@@ -129,9 +129,12 @@ class FileQuotaTest extends FileNodeTestCase
 		$this->setDiskQuota($writer, 10);
 
 		// the old module is in use: its quota counts its own files
+		\go\core\http\PostResponseProcessor::get()->runTasks();
+		\go\modules\community\files\service\FilesService::useImplementation(\go\modules\community\files\service\LegacyFilesService::class);
+		$before = self::jmapQuotaUsed($writer);
 		$this->createFile('old.txt', self::content('old'));
 		\go\core\http\PostResponseProcessor::get()->runTasks();
-		$this->assertNull(self::jmapQuotaUsed($writer));
+		$this->assertSame($before, self::jmapQuotaUsed($writer));
 
 		\go\modules\community\files\service\FilesService::useImplementation(\go\modules\community\files\service\FileNodeFilesService::class);
 		try {

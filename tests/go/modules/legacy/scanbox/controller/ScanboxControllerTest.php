@@ -3,7 +3,6 @@
 namespace go\modules\legacy\scanbox\controller;
 
 use GO\Base\Exception\AccessDenied;
-use GO\Files\Model\Folder;
 use GO\Scanbox\Controller\ScanboxController;
 use go\core\auth\TemporaryState;
 use go\core\exception\Forbidden;
@@ -35,7 +34,7 @@ class ScanboxControllerTest extends TestCase
 			self::$other = self::createUser('scanboxother');
 			foreach ([self::$user, self::$other] as $user) {
 				self::actAs($user->id);
-				self::$homeFolders[] = Folder::model()->findHomeFolder(\GO\Base\Model\User::model()->findByPk($user->id));
+				self::$homeFolders[] = FilesService::get()->homeFolder((int) $user->id);
 			}
 		} catch (\Throwable $e) {
 			self::tearDownAfterClass();
@@ -46,9 +45,7 @@ class ScanboxControllerTest extends TestCase
 	public static function tearDownAfterClass(): void
 	{
 		self::actAs(User::ID_SUPER_ADMIN);
-		foreach (self::$homeFolders as $folder) {
-			$folder->delete(true);
-		}
+		FilesService::system()->deleteFolders(array_map(fn($folder) => $folder->id, self::$homeFolders));
 		self::$homeFolders = [];
 		$ids = [];
 		foreach (['user', 'other'] as $name) {

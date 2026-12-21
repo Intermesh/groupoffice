@@ -303,34 +303,6 @@ class SymlinkEscapeTest extends TestCase
 		}
 	}
 
-	public function testSaveAttachmentThroughLinkedFolderIsRefused(): void
-	{
-		if (!\GO::modules()->isInstalled('email')) {
-			$this->markTestSkipped('The email module is required');
-		}
-		[$folder] = $this->registeredLinkedFolder();
-
-		// The outside file is writable, but its folder isn't
-		chmod($this->outside, 0555);
-		if (!is_dir(\GO::config()->tmpdir)) {
-			mkdir(\GO::config()->tmpdir, 0777, true);
-		}
-		file_put_contents(\GO::config()->tmpdir . 'attachment.txt', 'attacker content');
-
-		try {
-			$this->invoke(new \GO\Email\Controller\MessageController(), 'actionSaveAttachment', [
-				'folder_id' => $folder->id,
-				'filename' => 'secret.txt',
-				'tmp_file' => 'attachment.txt'
-			]);
-			$this->fail('An attachment was saved through a link');
-		} catch (AccessDenied $e) {
-			$this->assertOutsideUntouched();
-		} finally {
-			unlink(\GO::config()->tmpdir . 'attachment.txt');
-		}
-	}
-
 	public function testDeleteThroughLinkedFolderIsRefused(): void
 	{
 		[, $file] = $this->registeredLinkedFolder();

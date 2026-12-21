@@ -1,12 +1,12 @@
 <?php
 namespace go\modules\community\documentserver\agent;
 
-use GO\Base\Model\Acl as LegacyAcl;
-use GO\Files\Mcp\FilesToolProvider;
-use GO\Files\Model\File;
-use GO\Files\Model\Folder;
+use go\modules\community\files\mcp\FilesToolProvider;
+use go\modules\community\files\model\FileNode;
 use go\core\model\User;
+use go\core\model\Acl;
 use go\modules\community\files\service\FileInfo;
+use go\modules\community\files\service\FileNodeFilesService;
 use go\modules\community\files\service\FilesService;
 use go\modules\community\documentserver\DocumentServerFixtureTrait;
 use go\modules\community\documentserver\mcp\DocumentToolProvider;
@@ -205,10 +205,10 @@ class AgentServiceTest extends TestCase
 	private static ?User $writer = null;
 	private static ?User $reader = null;
 	private static ?User $stranger = null;
-	private static ?File $sheet = null;
-	private static ?File $slides = null;
-	private static ?File $odt = null;
-	private static ?File $rtf = null;
+	private static ?FileInfo $sheet = null;
+	private static ?FileInfo $slides = null;
+	private static ?FileInfo $odt = null;
+	private static ?FileInfo $rtf = null;
 	private static bool $plugins = true;
 	private static bool $disableModelCache = false;
 
@@ -229,22 +229,17 @@ class AgentServiceTest extends TestCase
 			self::$reader = self::createUser('dsareader');
 			self::$stranger = self::createUser('dsastranger');
 
-			$ignoreAcl = \GO::$ignoreAclPermissions;
-			\GO::$ignoreAclPermissions = true;
-			$acl = LegacyAcl::model()->findByPk(self::$ownerFolder->acl_id);
-			$acl->addGroup(self::$writer->getPersonalGroup()->id, LegacyAcl::WRITE_PERMISSION);
-			$acl->addGroup(self::$reader->getPersonalGroup()->id, LegacyAcl::READ_PERMISSION);
-			\GO::$ignoreAclPermissions = $ignoreAcl;
+			$acl = Acl::findById(self::$ownerFolder->aclId);
+			$acl->addGroup(self::$writer->getPersonalGroup()->id, Acl::LEVEL_WRITE);
+			$acl->addGroup(self::$reader->getPersonalGroup()->id, Acl::LEVEL_READ);
+			self::assertTrue($acl->save());
 
 			self::actAs((int) self::$owner->id);
-			file_put_contents(self::$ownerFolder->fsFolder->path() . '/sheet.xlsx', 'content');
-			self::$sheet = self::$ownerFolder->addFile('sheet.xlsx', true);
-			file_put_contents(self::$ownerFolder->fsFolder->path() . '/slides.pptx', 'slides');
-			self::$slides = self::$ownerFolder->addFile('slides.pptx', true);
-			file_put_contents(self::$ownerFolder->fsFolder->path() . '/notes.odt', 'odt content');
-			self::$odt = self::$ownerFolder->addFile('notes.odt', true);
-			file_put_contents(self::$ownerFolder->fsFolder->path() . '/letter.rtf', '{\\rtf1 Letter}');
-			self::$rtf = self::$ownerFolder->addFile('letter.rtf', true);
+			$files = FilesService::get();
+			self::$sheet = $files->add(self::$ownerFolder->id, 'content', 'sheet.xlsx');
+			self::$slides = $files->add(self::$ownerFolder->id, 'slides', 'slides.pptx');
+			self::$odt = $files->add(self::$ownerFolder->id, 'odt content', 'notes.odt');
+			self::$rtf = $files->add(self::$ownerFolder->id, '{\\rtf1 Letter}', 'letter.rtf');
 
 			self::grantModuleRights([self::$owner, self::$writer, self::$reader, self::$stranger]);
 
@@ -274,15 +269,9 @@ class AgentServiceTest extends TestCase
 		$settings->save();
 
 		$ids = array_filter([self::$writer?->id, self::$reader?->id, self::$stranger?->id]);
-		$ignoreAcl = \GO::$ignoreAclPermissions;
-		\GO::$ignoreAclPermissions = true;
 		foreach ($ids as $id) {
-			$home = Folder::model()->findByPath('users/' . User::findById($id, ['id', 'username'])->username);
-			if ($home) {
-				$home->delete(true);
-			}
+			FilesService::system()->deleteFolders([FilesService::system()->homeFolder((int) $id)->id]);
 		}
-		\GO::$ignoreAclPermissions = $ignoreAcl;
 		if ($ids) {
 			User::delete(['id' => array_values($ids)]);
 		}
@@ -308,7 +297,9 @@ class AgentServiceTest extends TestCase
 		$db->delete('documentserver_session', ['fileId' => $ids])->execute();
 		$db->delete('documentserver_audit', ['fileId' => $ids])->execute();
 		$db->delete('documentserver_version_author', ['fileId' => $ids])->execute();
-		$db->update('fs_files', ['locked_user_id' => 0, 'lock_id' => null, 'lock_expires_at' => null], ['id' => $ids])->execute();
+		foreach ($ids as $id) {
+			self::setLock(null, null, null, (int) $id);
+		}
 		$settings = Settings::get();
 		if (!$settings->customizationPlugins) {
 			$settings->customizationPlugins = true;
@@ -337,15 +328,26 @@ class AgentServiceTest extends TestCase
 		return new TestAgentService((int) $user->id, 5, 'Claude');
 	}
 
-	private function file(?File $file = null): File
+	/**
+	 * Set the lock of a file, the document by default: a lock that expired, or one that a user set with "Lock" in the
+	 * menu, without expiry time, which the files service doesn't make. Without user it removes the lock.
+	 */
+	private static function setLock(?int $userId, ?string $lockId, ?int $expiresAt, ?int $fileId = null): void
 	{
-		return File::model()->findByPk(($file ?? self::$file)->id, false, true);
+		$db = go()->getDbConnection();
+		$fileId ??= (int) self::$file->id;
+		if (FilesService::system() instanceof FileNodeFilesService) {
+			$db->update('files_node', ['lockedBy' => $userId, 'lockId' => $lockId,
+				'lockExpiresAt' => $expiresAt === null ? null : new \go\core\util\DateTime('@' . $expiresAt)], ['id' => $fileId])->execute();
+		} else {
+			$db->update('fs_files', ['locked_user_id' => $userId ?? 0, 'lock_id' => $lockId, 'lock_expires_at' => $expiresAt], ['id' => $fileId])->execute();
+		}
 	}
 
 	/**
 	 * The file as the files service returns it, which the assistant works with
 	 */
-	private function info(?File $file = null): FileInfo
+	private function info(?FileInfo $file = null): FileInfo
 	{
 		return FilesService::system()->getFile((int) ($file ?? self::$file)->id);
 	}
@@ -374,7 +376,7 @@ class AgentServiceTest extends TestCase
 		};
 	}
 
-	private function lastAudit(?File $file = null): array
+	private function lastAudit(?FileInfo $file = null): array
 	{
 		return go()->getDbConnection()->select('action, userId, authorId, details')->from('documentserver_audit')
 			->where(['fileId' => ($file ?? self::$file)->id])->orderBy(['id' => 'DESC'])->single();
@@ -483,12 +485,12 @@ class AgentServiceTest extends TestCase
 	/**
 	 * The path of the job, its status and other details in the audit log
 	 */
-	private function auditDetails(?File $file = null): array
+	private function auditDetails(?FileInfo $file = null): array
 	{
 		return json_decode($this->lastAudit($file)['details'], true);
 	}
 
-	private function lastJob(?File $file = null): DocumentAgentJob
+	private function lastJob(?FileInfo $file = null): DocumentAgentJob
 	{
 		$id = go()->getDbConnection()->selectSingleValue('id')->from('documentserver_agent_job')
 			->where(['fileId' => ($file ?? self::$file)->id])->orderBy(['id' => 'DESC'])->single();
@@ -496,19 +498,17 @@ class AgentServiceTest extends TestCase
 		return DocumentAgentJob::findById($id);
 	}
 
-	private function content(?File $file = null): string
+	private function content(?FileInfo $file = null): string
 	{
-		$path = $this->file($file)->fsFile->path();
-		clearstatcache(true, $path);
-		return (string) file_get_contents($path);
+		return FilesService::system()->contents((int) ($file ?? self::$file)->id);
 	}
 
 	/**
 	 * The lock of the file, as the editor of another user sees it
 	 */
-	private function lockId(?File $file = null): string
+	private function lockId(?FileInfo $file = null): string
 	{
-		return (string) go()->getDbConnection()->selectSingleValue('lock_id')->from('fs_files')->where(['id' => ($file ?? self::$file)->id])->single();
+		return (string) $this->info($file)->lock?->id;
 	}
 
 	/**
@@ -567,8 +567,8 @@ class AgentServiceTest extends TestCase
 
 		$this->assertSame('changed by the builder', $this->content());
 		$this->assertSame('', $this->lockId());
-		$file = $this->file();
-		$this->assertSame([$job['authorId'] => $job['label']], VersionAuthor::find((int) $file->id, (int) $file->fsFile->mtime()));
+		$file = $this->info();
+		$this->assertSame([$job['authorId'] => $job['label']], VersionAuthor::find($file->id, $file->modifiedAt->getTimestamp()));
 
 		$details = $this->auditDetails();
 		$this->assertSame(Audit::AGENT_EDIT, $this->lastAudit()['action']);
@@ -583,7 +583,7 @@ class AgentServiceTest extends TestCase
 	public function testEditKeepsTheMenuLockOfTheUser(): void
 	{
 		$lockId = uniqid('menu');
-		go()->getDbConnection()->update('fs_files', ['locked_user_id' => self::$writer->id, 'lock_id' => $lockId, 'lock_expires_at' => null], ['id' => self::$file->id])->execute();
+		self::setLock((int) self::$writer->id, $lockId, null);
 
 		$service = $this->service(self::$writer);
 		$service->builder = TestBuilderJob::result(['ok' => true, 'applied' => 1, 'changed' => true], 'changed by the builder');
@@ -592,10 +592,10 @@ class AgentServiceTest extends TestCase
 		$this->assertSame(1, $service->edit($this->info(), self::EDIT)['applied']);
 		$this->assertSame('changed by the builder', $this->content());
 
-		$file = $this->file();
-		$this->assertTrue($file->hasUserLock(), 'The lock of the user must stay after the job');
-		$this->assertSame((int) self::$writer->id, (int) $file->locked_user_id);
-		$this->assertSame($lockId, $file->lock_id);
+		$lock = $this->info()->lock;
+		$this->assertTrue($lock->isUserLock(), 'The lock of the user must stay after the job');
+		$this->assertSame((int) self::$writer->id, $lock->userId);
+		$this->assertSame($lockId, $lock->id);
 	}
 
 	/**
@@ -607,10 +607,13 @@ class AgentServiceTest extends TestCase
 		$service->builder = TestBuilderJob::result(['ok' => true, 'applied' => 1, 'plainTracking' => true], self::docxWithoutAuthor());
 		$service->edit($this->info(), self::EDIT);
 
+		$path = tempnam(sys_get_temp_dir(), 'dsdocx');
+		file_put_contents($path, $this->content());
 		$zip = new \ZipArchive();
-		$this->assertTrue($zip->open($this->file()->fsFile->path()));
+		$this->assertTrue($zip->open($path));
 		$xml = $zip->getFromName('word/document.xml');
 		$zip->close();
+		unlink($path);
 		$this->assertStringContainsString('w:author="Claude (for ' . htmlspecialchars(self::$writer->displayName) . ')"', $xml);
 	}
 
@@ -659,13 +662,8 @@ class AgentServiceTest extends TestCase
 		$service = $this->service(self::$writer);
 		$service->builder = TestBuilderJob::result(['ok' => true, 'applied' => 1], 'changed by the builder');
 		$service->builder->during = function () {
-			file_put_contents($this->file()->fsFile->path(), 'saved by someone');
-			touch($this->file()->fsFile->path(), time() + 5);
-			// Saved through GroupOffice, which stores the new modification time
-			$file = $this->file();
-			$file->mtime = time() + 5;
-			$file->ignoreLockChange = true;
-			$this->assertTrue($file->save(true));
+			// saved through GroupOffice by an editor that shares the lock
+			FilesService::system()->replace((int) self::$file->id, 'saved by someone', Module::AGENT_LOCK_ID);
 		};
 
 		$this->assertAgentError('changed or opened', fn() => $service->edit($this->info(), self::EDIT));
@@ -730,12 +728,12 @@ class AgentServiceTest extends TestCase
 
 		// Locked by the editor
 		go()->getDbConnection()->delete('documentserver_session', ['fileId' => self::$file->id])->execute();
-		go()->getDbConnection()->update('fs_files', ['locked_user_id' => self::$owner->id, 'lock_id' => Module::LOCK_ID, 'lock_expires_at' => time() + 600], ['id' => self::$file->id])->execute();
+		self::setLock((int) self::$owner->id, Module::LOCK_ID, time() + 600);
 		$this->assertAgentError('was just closed in the editor', fn() => $service->read($this->info()));
 		$this->assertRefused('closing');
 
 		// An expired lock of the editor doesn't count
-		go()->getDbConnection()->update('fs_files', ['lock_expires_at' => time() - 1], ['id' => self::$file->id])->execute();
+		self::setLock((int) self::$owner->id, Module::LOCK_ID, time() - 1);
 		$service->builder = TestBuilderJob::result(['ok' => true, 'data' => []]);
 		$this->assertSame('file', $service->read($this->info())['source']);
 	}
@@ -746,7 +744,7 @@ class AgentServiceTest extends TestCase
 	 */
 	public function testRefusedWhileTheEditorMayStillSaveWithMenuLock(): void
 	{
-		go()->getDbConnection()->update('fs_files', ['locked_user_id' => self::$writer->id, 'lock_id' => uniqid('menu'), 'lock_expires_at' => null], ['id' => self::$file->id])->execute();
+		self::setLock((int) self::$writer->id, uniqid('menu'), null);
 		$session = $this->openBy();
 		go()->getDbConnection()->update('documentserver_session', ['createdAt' => new \go\core\util\DateTime('-10 minutes')], ['id' => $session->id])->execute();
 
@@ -779,9 +777,7 @@ class AgentServiceTest extends TestCase
 	{
 		$png = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC');
 		self::actAs((int) self::$writer->id);
-		$home = Folder::model()->findHomeFolder(\GO\Base\Model\User::model()->findByPk(self::$writer->id));
-		file_put_contents($home->fsFolder->path() . '/own.png', $png);
-		$own = $home->addFile('own.png', true);
+		$own = FilesService::get()->add(FilesService::get()->homeFolder((int) self::$writer->id)->id, $png, 'own.png');
 
 		$service = $this->service(self::$writer);
 		$service->builder = TestBuilderJob::result(['ok' => true, 'applied' => 1], 'with image');
@@ -911,7 +907,7 @@ class AgentServiceTest extends TestCase
 	public function testLockedByAnother(): void
 	{
 		$this->openBy(self::$writer);
-		go()->getDbConnection()->update('fs_files', ['locked_user_id' => self::$owner->id, 'lock_id' => 'someone'], ['id' => self::$file->id])->execute();
+		self::setLock((int) self::$owner->id, 'someone', null);
 		$service = $this->service(self::$writer);
 		$service->tab = fn() => $this->fail('A job was made');
 		$this->assertAgentError('is locked', fn() => $service->edit($this->info(), self::EDIT));
@@ -1009,7 +1005,7 @@ class AgentServiceTest extends TestCase
 		$key->name = 'Claude';
 		if (isset($mayWrite)) {
 			$entity = new McpKeyEntity($key);
-			$entity->entityTypeId = (string) Folder::entityType()->getId();
+			$entity->entityTypeId = (string) FileNode::entityType()->getId();
 			$entity->entityId = FilesToolProvider::ALL;
 			$entity->mayWrite = $mayWrite;
 			$key->entities = [$entity];
@@ -1019,7 +1015,7 @@ class AgentServiceTest extends TestCase
 
 	private function toolNames(McpKey $key): array
 	{
-		return array_map(fn($t) => $t->getName(), (new DocumentToolProvider())->getTools($key, $key->getItems(Folder::entityType()->getId())));
+		return array_map(fn($t) => $t->getName(), (new DocumentToolProvider())->getTools($key, $key->getItems(FileNode::entityType()->getId())));
 	}
 
 	public function testToolsFollowTheFilesItem(): void

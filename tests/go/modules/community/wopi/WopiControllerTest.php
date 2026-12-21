@@ -10,11 +10,13 @@ use go\core\model\User;
 use go\modules\community\wopi\controller\Wopi;
 use go\modules\community\wopi\model\Service;
 use go\modules\community\wopi\model\Token;
-use GO\Base\Model\Acl;
-use GO\Files\Model\File;
-use GO\Files\Model\Folder;
+use go\core\model\Acl;
+use go\core\util\DateTime;
+use go\modules\community\files\model\FileNode;
 use go\modules\community\files\service\FileInfo;
+use go\modules\community\files\service\FileLock;
 use go\modules\community\files\service\FilesService;
+use go\modules\community\files\service\FolderInfo;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -29,10 +31,10 @@ class WopiControllerTest extends TestCase
 	private $authState;
 	private User $user;
 	private User $other;
-	private Folder $folder;
-	private Folder $otherFolder;
-	private File $file1;
-	private File $file2;
+	private FolderInfo $folder;
+	private FolderInfo $otherFolder;
+	private FileInfo $file1;
+	private FileInfo $file2;
 	private int $writeServiceId;
 	private int $readServiceId;
 
@@ -44,24 +46,20 @@ class WopiControllerTest extends TestCase
 		$this->other = $this->createUser('wopiother');
 
 		$this->actAs($this->other->id);
-		$this->otherFolder = Folder::model()->findHomeFolder(\GO\Base\Model\User::model()->findByPk($this->other->id));
-		$this->assertTrue(
-			Acl::model()->findByPk($this->otherFolder->acl_id)->addGroup($this->user->getPersonalGroup()->id, Acl::READ_PERMISSION)
-		);
+		$this->otherFolder = FilesService::get()->homeFolder((int) $this->other->id);
+		$this->share($this->otherFolder, $this->user, Acl::LEVEL_READ);
 
 		$this->actAs($this->user->id);
-		$this->folder = Folder::model()->findHomeFolder(\GO\Base\Model\User::model()->findByPk($this->user->id));
+		$this->folder = FilesService::get()->homeFolder((int) $this->user->id);
 		// The other user edits the files of the user together with them
-		$this->assertTrue(
-			Acl::model()->findByPk($this->folder->acl_id)->addGroup($this->other->getPersonalGroup()->id, Acl::WRITE_PERMISSION)
-		);
+		$this->share($this->folder, $this->other, Acl::LEVEL_WRITE);
 		$this->file1 = $this->createFile('one.docx');
 		$this->file2 = $this->createFile('two.docx');
 
 		// Saving a Service runs WOPI discovery over HTTP, so insert the rows directly. The user owns the ACL of their
 		// home folder, so that service is writable. The other user's folder ACL gives read only.
-		$this->writeServiceId = $this->createService($this->folder->acl_id);
-		$this->readServiceId = $this->createService($this->otherFolder->acl_id);
+		$this->writeServiceId = $this->createService($this->folder->aclId);
+		$this->readServiceId = $this->createService($this->otherFolder->aclId);
 	}
 
 	protected function tearDown(): void
@@ -71,8 +69,7 @@ class WopiControllerTest extends TestCase
 		\GO::session()->setCurrentUser(User::ID_SUPER_ADMIN);
 
 		go()->getDbConnection()->delete('wopi_service', ['id' => [$this->writeServiceId, $this->readServiceId]])->execute();
-		$this->folder->delete(true);
-		$this->otherFolder->delete(true);
+		FilesService::system()->deleteFolders([$this->folder->id, $this->otherFolder->id]);
 		User::delete(['id' => [$this->user->id, $this->other->id]]);
 	}
 
@@ -96,12 +93,36 @@ class WopiControllerTest extends TestCase
 		\GO::session()->setCurrentUser($userId);
 	}
 
-	private function createFile(string $name): File
+	private function share(FolderInfo $folder, User $user, int $level): void
 	{
-		file_put_contents($this->folder->fsFolder->path() . '/' . $name, 'test');
-		$file = $this->folder->addFile($name, true);
-		$this->assertInstanceOf(File::class, $file);
-		return $file;
+		$acl = Acl::findById($folder->aclId);
+		$acl->addGroup($user->getPersonalGroup()->id, $level);
+		$this->assertTrue($acl->save());
+	}
+
+	private function createFile(string $name): FileInfo
+	{
+		return FilesService::get()->add($this->folder->id, 'test', $name);
+	}
+
+	/**
+	 * The lock of file 1, null when it isn't locked or the lock expired
+	 */
+	private function lock(): ?FileLock
+	{
+		return $this->info($this->file1)->lock;
+	}
+
+	/**
+	 * Set the lock of file 1 as it's stored: a lock without expiry time is one that a user set with "Lock" in the menu
+	 */
+	private function setLock(?int $userId, ?string $lockId, ?int $expiresAt): void
+	{
+		go()->getDbConnection()->update('files_node', [
+			'lockedBy' => $userId,
+			'lockId' => $lockId,
+			'lockExpiresAt' => $expiresAt === null ? null : new DateTime('@' . $expiresAt)
+		], ['id' => $this->file1->id])->execute();
 	}
 
 	private function createService(int $aclId): int
@@ -115,7 +136,7 @@ class WopiControllerTest extends TestCase
 		return (int) go()->getDbConnection()->getPDO()->lastInsertId();
 	}
 
-	private function controller(int $serviceId, File $file): Wopi
+	private function controller(int $serviceId, FileInfo $file): Wopi
 	{
 		$ref = new \ReflectionClass(Wopi::class);
 		$controller = $ref->newInstanceWithoutConstructor();
@@ -140,7 +161,7 @@ class WopiControllerTest extends TestCase
 	/**
 	 * The file as the files service returns it, which the controller works with
 	 */
-	private function info(File $file): FileInfo
+	private function info(FileInfo $file): FileInfo
 	{
 		return FilesService::system()->getFile((int) $file->id);
 	}
@@ -156,15 +177,12 @@ class WopiControllerTest extends TestCase
 	 */
 	public function testExpiredLockIsReplaced(): void
 	{
-		$this->file1->lock('crashed-session');
-		$this->file1->lock_expires_at = time() - 1;
-		$this->assertTrue($this->file1->save());
+		$this->setLock((int) $this->user->id, 'crashed-session', time() - 1);
 
 		$this->lockAs($this->controller($this->writeServiceId, $this->file1), 'new-session');
 
-		$file = File::model()->findByPk($this->file1->id, false, true);
-		$this->assertEquals('new-session', $file->lock_id);
-		$this->assertGreaterThan(time(), $file->lock_expires_at);
+		$this->assertEquals('new-session', $this->lock()->id);
+		$this->assertGreaterThan(time(), $this->lock()->expiresAt->getTimestamp());
 	}
 
 	/**
@@ -172,17 +190,12 @@ class WopiControllerTest extends TestCase
 	 */
 	public function testExpiredLockOfOtherUserIsReplaced(): void
 	{
-		$this->file1->lock('crashed-session', $this->other->id);
-		$this->file1->lock_expires_at = time() - 1;
-		$this->file1->ignoreLockChange = true;
-		$this->assertTrue($this->file1->save());
+		$this->setLock((int) $this->other->id, 'crashed-session', time() - 1);
 
-		$file = File::model()->findByPk($this->file1->id, false, true);
-		$this->lockAs($this->controller($this->writeServiceId, $file), 'new-session');
+		$this->lockAs($this->controller($this->writeServiceId, $this->file1), 'new-session');
 
-		$file = File::model()->findByPk($this->file1->id, false, true);
-		$this->assertEquals('new-session', $file->lock_id);
-		$this->assertEquals($this->user->id, $file->locked_user_id);
+		$this->assertEquals('new-session', $this->lock()->id);
+		$this->assertEquals($this->user->id, $this->lock()->userId);
 	}
 
 	public function testActiveLockIsRefused(): void
@@ -200,7 +213,7 @@ class WopiControllerTest extends TestCase
 			$this->assertEquals(409, $e->code);
 		}
 
-		$this->assertEquals('first-session', File::model()->findByPk($this->file1->id, false, true)->lock_id);
+		$this->assertEquals('first-session', $this->lock()->id);
 	}
 
 	/**
@@ -213,7 +226,7 @@ class WopiControllerTest extends TestCase
 
 		$this->setRequestHeaders(['x-wopi-lock' => 'new-lock', 'x-wopi-oldlock' => 'old-lock']);
 		$this->call($controller, 'lock', $this->file1->id);
-		$this->assertEquals('new-lock', File::model()->findByPk($this->file1->id, false, true)->lock_id);
+		$this->assertEquals('new-lock', $this->lock()->id);
 
 		// The old lock doesn't match anymore
 		$this->setRequestHeaders(['x-wopi-lock' => 'other-lock', 'x-wopi-oldlock' => 'old-lock']);
@@ -230,30 +243,24 @@ class WopiControllerTest extends TestCase
 	 */
 	public function testManualLockDoesNotExpire(): void
 	{
-		$this->file1->locked_user_id = $this->other->id;
-		$this->file1->lock_expires_at = null;
-		$this->file1->ignoreLockChange = true;
-		$this->assertTrue($this->file1->save());
-
-		$file = File::model()->findByPk($this->file1->id, false, true);
-		$this->assertNotEmpty($file->lock_id);
-		$this->assertTrue($file->isLocked());
+		$this->setLock((int) $this->other->id, uniqid('menu'), null);
+		$this->assertTrue($this->lock()->isUserLock());
+		$this->assertTrue(FileNode::findById((string) $this->file1->id)->isLockedFor());
 
 		try {
-			$this->lockAs($this->controller($this->writeServiceId, $file), 'wopi-session');
+			$this->lockAs($this->controller($this->writeServiceId, $this->file1), 'wopi-session');
 			$this->fail('A manually locked file was locked by WOPI');
 		} catch (Exception $e) {
 			$this->assertEquals(409, $e->code);
 		}
 
-		// Unlocking clears the lock completely
-		$file->locked_user_id = 0;
-		$file->ignoreLockChange = true;
-		$this->assertTrue($file->save());
-		$file = File::model()->findByPk($this->file1->id, false, true);
-		$this->assertEmpty($file->lock_id);
-		$this->assertEmpty($file->lock_expires_at);
-		$this->assertFalse($file->isLocked(true));
+		// Unlocking in the menu clears the lock completely
+		$this->actAs($this->other->id);
+		$node = FileNode::findById((string) $this->file1->id);
+		$node->setLockedBy(null);
+		$this->assertTrue($node->save(), $node->getValidationErrorsAsString());
+		$this->assertNull($this->lock());
+		$this->assertNull(go()->getDbConnection()->selectSingleValue('lockId')->from('files_node')->where('id', '=', $this->file1->id)->single());
 	}
 
 	/**
@@ -261,29 +268,25 @@ class WopiControllerTest extends TestCase
 	 */
 	public function testOwnManualLockAllowsEditing(): void
 	{
-		$this->file1->locked_user_id = $this->user->id;
-		$this->file1->lock_expires_at = null;
-		$this->assertTrue($this->file1->save());
+		$this->setLock((int) $this->user->id, uniqid('menu'), null);
 
 		$controller = $this->controller($this->writeServiceId, $this->file1);
 		$this->lockAs($controller, 'wopi-session');
 
-		$file = File::model()->findByPk($this->file1->id, false, true);
-		$this->assertEquals('wopi-session', $file->lock_id);
-		$this->assertTrue($file->hasUserLock(), 'The lock must keep having no expiry time');
+		$this->assertEquals('wopi-session', $this->lock()->id);
+		$this->assertTrue($this->lock()->isUserLock(), 'The lock must keep having no expiry time');
 
 		// Saving checks the lock ID of the editor
-		$this->call($controller, 'checkLock', $this->info($file));
+		$this->call($controller, 'checkLock', $this->info($this->file1));
 
-		$this->call($controller, 'refreshLock', $file->id);
-		$this->assertTrue(File::model()->findByPk($file->id, false, true)->hasUserLock(), 'A refresh must not set an expiry time');
+		$this->call($controller, 'refreshLock', $this->file1->id);
+		$this->assertTrue($this->lock()->isUserLock(), 'A refresh must not set an expiry time');
 
-		$this->call($controller, 'unlock', $file->id);
-		$file = File::model()->findByPk($file->id, false, true);
-		$this->assertTrue($file->hasUserLock(), 'The lock of the user must stay after editing');
-		$this->assertEquals($this->user->id, $file->locked_user_id);
-		$this->assertNotEquals('wopi-session', $file->lock_id);
-		$this->assertTrue($file->isLocked(true));
+		$this->call($controller, 'unlock', $this->file1->id);
+		$lock = $this->lock();
+		$this->assertTrue($lock->isUserLock(), 'The lock of the user must stay after editing');
+		$this->assertEquals($this->user->id, $lock->userId);
+		$this->assertNotEquals('wopi-session', $lock->id);
 	}
 
 	/**
@@ -301,9 +304,7 @@ class WopiControllerTest extends TestCase
 		$this->lockAs($controller, 'shared-session');
 		$this->call($controller, 'refreshLock', $this->file1->id);
 
-		$file = File::model()->findByPk($this->file1->id, false, true);
-		$this->assertEquals('shared-session', $file->lock_id);
-		$this->assertTrue($file->isLocked(true));
+		$this->assertEquals('shared-session', $this->lock()->id);
 
 		// Another session with a different lock ID is still refused
 		foreach (['lock', 'refreshLock', 'unlock'] as $method) {
@@ -315,13 +316,11 @@ class WopiControllerTest extends TestCase
 				$this->assertEquals(409, $e->code);
 			}
 		}
-		$this->assertEquals('shared-session', File::model()->findByPk($this->file1->id, false, true)->lock_id);
+		$this->assertEquals('shared-session', $this->lock()->id);
 
 		$this->setRequestHeaders(['x-wopi-lock' => 'shared-session']);
 		$this->call($controller, 'unlock', $this->file1->id);
-		$file = File::model()->findByPk($this->file1->id, false, true);
-		$this->assertFalse($file->isLocked(true), 'The file must be unlocked after the last editor closed it');
-		$this->assertEmpty($file->lock_id);
+		$this->assertNull($this->lock(), 'The file must be unlocked after the last editor closed it');
 	}
 
 	/**
@@ -345,11 +344,8 @@ class WopiControllerTest extends TestCase
 		$this->assertEquals(['shared-session'], \go\core\http\Response::get()->getHeader('X-WOPI-Lock'));
 
 		// A lock of the user in the menu
-		$this->actAs($this->user->id);
-		$file = File::model()->findByPk($this->file1->id, false, true);
-		$file->lock_expires_at = null;
-		$this->assertTrue($file->save());
-		$this->assertTrue($file->hasUserLock());
+		$this->setLock((int) $this->user->id, 'shared-session', null);
+		$this->assertTrue($this->lock()->isUserLock());
 
 		$this->actAs($this->other->id);
 		try {
@@ -369,9 +365,8 @@ class WopiControllerTest extends TestCase
 		$this->setRequestHeaders(['x-wopi-lock' => 'wopi-session']);
 
 		$this->call($controller, 'checkLock', $this->info($this->file1));
-		$this->assertTrue($this->file1->save());
 
-		$this->assertFalse(File::model()->findByPk($this->file1->id, false, true)->isLocked(true));
+		$this->assertNull($this->lock());
 	}
 
 	public function testOtherFileIsRefused(): void
@@ -403,7 +398,7 @@ class WopiControllerTest extends TestCase
 		$info = $this->call($controller, 'checkFileInfo', $this->file1->id);
 
 		$this->assertMatchesRegularExpression('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{7}Z$/', $info['LastModifiedTime']);
-		$this->assertEquals($this->file1->mtime, (new \DateTime($info['LastModifiedTime']))->getTimestamp());
+		$this->assertEquals($this->info($this->file1)->modifiedAt->getTimestamp(), (new \DateTime($info['LastModifiedTime']))->getTimestamp());
 	}
 
 	public function testReadOnlyServiceRefusesWrites(): void
@@ -411,7 +406,7 @@ class WopiControllerTest extends TestCase
 		$controller = $this->controller($this->readServiceId, $this->file1);
 
 		// The user may write the file, but not through this service
-		$this->assertTrue($this->file1->checkPermissionLevel(Acl::WRITE_PERMISSION));
+		$this->assertGreaterThanOrEqual(Acl::LEVEL_WRITE, FileNode::findById((string) $this->file1->id)->getPermissionLevel());
 		$this->assertFalse($this->call($controller, 'canWrite', $this->info($this->file1)));
 		$this->assertFalse($this->call($controller, 'checkFileInfo', $this->file1->id)['UserCanWrite']);
 
@@ -424,7 +419,7 @@ class WopiControllerTest extends TestCase
 			}
 		}
 
-		$this->assertNotNull(File::model()->findByPk($this->file1->id), 'File must not be deleted');
+		$this->assertFalse(FileNode::findById((string) $this->file1->id)->isInTrash(), 'File must not be deleted');
 	}
 
 	/**
@@ -517,13 +512,12 @@ class WopiControllerTest extends TestCase
 
 		$this->call($controller, 'delete', $this->file1->id);
 
-		$trashed = \GO\Files\Model\TrashedItem::model()->findSingleByAttributes(['entityId' => $this->file1->id, 'entityTypeId' => \go\core\orm\EntityType::findByName('File')->getId()]);
 		try {
-			$this->assertNotEmpty($trashed, 'in the trash');
+			$this->assertTrue(FileNode::findById((string) $this->file1->id)->isInTrash(), 'in the trash');
 			$this->assertNull(FilesService::system()->findFileInFolder((int) $this->folder->id, 'one.docx'));
 		} finally {
-			\GO::session()->setCurrentUser(User::ID_SUPER_ADMIN);
-			$trashed?->deletePermanently();
+			go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
+			FileNode::delete(['id' => $this->file1->id]);
 		}
 	}
 }

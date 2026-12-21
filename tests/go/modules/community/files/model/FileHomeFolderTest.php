@@ -108,7 +108,7 @@ class FileHomeFolderTest extends FileNodeTestCase
 
 	public function testOnlyWhenTheNewModuleIsInUse(): void
 	{
-		FilesService::useImplementation(null);
+		FilesService::useImplementation(\go\modules\community\files\service\LegacyFilesService::class);
 		$response = $this->homeFolder(self::$writer->id);
 		$this->assertSame('error', $response[0], json_encode($response));
 	}

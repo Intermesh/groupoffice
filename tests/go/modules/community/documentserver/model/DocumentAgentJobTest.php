@@ -296,16 +296,14 @@ class DocumentAgentJobTest extends TestCase
 			DocumentAgentJob::claim($fileId, $owner, 'tabFirst1');
 			DocumentAgentJob::complete((int) $job->id, $owner, 'tabFirst1', ['ok' => true]);
 
-			$file = \GO\Files\Model\File::model()->findByPk($fileId, false, true);
 			$controller = (new \ReflectionClass(\go\modules\community\documentserver\controller\CallbackController::class))->newInstanceWithoutConstructor();
 			$afterSave = new \ReflectionMethod($controller, 'afterSave');
 			$data = ['history' => ['changes' => [['user' => ['id' => (string) $owner, 'name' => 'Owner'], 'created' => gmdate('Y-m-d H:i:s')]]]];
 			$afterSave->invoke($controller, \go\modules\community\files\service\FilesService::system()->getFile($fileId), $data, EditSession::findById((int) $session->id), true);
 
-			clearstatcache();
 			$this->assertSame(
 				[Author::agent(7, $owner) => 'Claude (for Owner)', (string) $owner => 'Owner'],
-				VersionAuthor::find($fileId, (int) $file->fsFile->mtime())
+				VersionAuthor::find($fileId, \go\modules\community\files\service\FilesService::system()->getFile($fileId)->modifiedAt->getTimestamp())
 			);
 		} finally {
 			go()->getDbConnection()->delete('documentserver_version_author', ['fileId' => $fileId])->execute();

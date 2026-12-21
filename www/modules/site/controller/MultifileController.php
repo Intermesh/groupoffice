@@ -34,55 +34,46 @@ class MultifileController extends \GO\Base\Controller\AbstractJsonController {
 			}
 		}
 		
-		$findParams = \GO\Base\Db\FindParams::newInstance()->select('t.*,mf.order,mf.model_id,mf.field_id');
-		$findParams->ignoreAcl();
-		// Folders inherit the ACL of their parent, so the ACL can't be joined. Only list the files the user may read.
-		$findParams->getCriteria()->addInCondition('id', $this->readableFileIds($params['model_id'], $params['field_id']));
-		$findParams->order('mf.order');
-		$findParams->joinModel(array(
-			'model' => 'GO\Site\Model\MultifileFile',
-			'localTableAlias' => 't',
-			'localField' => 'id',
-			'foreignField' => 'file_id',
-			'tableAlias' => 'mf',
-			'criteria' => \GO\Base\Db\FindCriteria::newInstance()
-						->addCondition('model_id', $params['model_id'],'=','mf')
-						->addCondition('field_id', $params['field_id'],'=','mf')
-		));
-		
-		$model = new \GO\Files\Model\File();
-		
-		$columnModel = new \GO\Base\Data\ColumnModel($model);
-		$columnModel->formatColumn('thumb_url', '$model->getThumbUrl(array("lw"=>100, "ph"=>100, "zc"=>1))');
-		
-		$store = new \GO\Base\Data\DbStore('GO\Files\Model\File',$columnModel,$params,$findParams);
-
-		$response = $this->renderStore($store);
-		
+		$results = $this->readableFiles($params['model_id'], $params['field_id']);
+		$response = ['success' => true, 'results' => $results, 'total' => count($results)];
 		if(isset($deleteSuccess) && $deleteSuccess){
 			$response['deleteSuccess']=true;
 		}
-		
-		echo $response;
+
+		echo json_encode($response);
 	}
-	
+
 	/**
-	 * The ids of the files of a multi file field that the user may read
+	 * The files of a multi file field that the user may read, in their order
 	 *
-	 * @return int[]
+	 * @return array[]
 	 */
-	private function readableFileIds($modelId, $fieldId): array
+	private function readableFiles($modelId, $fieldId): array
 	{
-		$ids = [0];
-		$stmt = \GO\Site\Model\MultifileFile::model()->findByAttributes(['model_id' => $modelId, 'field_id' => $fieldId]);
+		$results = [];
+		$findParams = \GO\Base\Db\FindParams::newInstance()->order('order');
+		$stmt = \GO\Site\Model\MultifileFile::model()->findByAttributes(['model_id' => $modelId, 'field_id' => $fieldId], $findParams);
 		$files = \go\modules\community\files\service\FilesService::get();
 		foreach ($stmt as $multifileFile) {
 			try {
-				$ids[] = $files->getFile((int) $multifileFile->file_id)->id;
+				$file = $files->getFile((int) $multifileFile->file_id);
 			} catch (\go\core\exception\NotFound|\go\core\exception\Forbidden) {
+				continue;
 			}
+			$results[] = [
+				'id' => $file->id,
+				'folder_id' => $file->folderId,
+				'name' => $file->name,
+				'extension' => $file->extension(),
+				'size' => $file->size,
+				'mtime' => $file->modifiedAt->getTimestamp(),
+				'locked_user_id' => $file->lock?->userId ?? 0,
+				'order' => (int) $multifileFile->order,
+				'model_id' => (int) $multifileFile->model_id,
+				'field_id' => (int) $multifileFile->field_id
+			];
 		}
-		return $ids;
+		return $results;
 	}
 
 	/**

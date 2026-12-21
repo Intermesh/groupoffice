@@ -143,23 +143,24 @@ class ReportControllerTest extends TestCase
 
 	public function testSubmitNeedsWritableFolder(): void
 	{
-		$adminHome = \GO\Files\Model\Folder::model()->findHomeFolder(\GO\Base\Model\User::model()->findByPk(User::ID_SUPER_ADMIN, false, true));
-		$reportFile = $adminHome->fsFolder->path() . '/pr2reporttest.pdf';
+		$files = \go\modules\community\files\service\FilesService::system();
+		$adminHome = $files->homeFolder(User::ID_SUPER_ADMIN);
 
 		try {
 			$this->runAction('actionSubmit', [
 				'report_template_class' => Planning::class,
 				'project_id' => $this->readProject->id,
-				'path' => $adminHome->path,
+				'path' => $files->folderPath($adminHome->id),
 				'filename' => 'pr2reporttest',
 				'filters' => '[]'
 			]);
 			$this->fail('The report was saved in the folder of another user');
 		} catch (AccessDenied $e) {
 		} finally {
-			$written = file_exists($reportFile);
+			$report = $files->findFileInFolder($adminHome->id, 'pr2reporttest.pdf');
+			$written = $report !== null;
 			if ($written) {
-				unlink($reportFile);
+				\go\modules\community\files\model\FileNode::delete(['id' => $report->id]);
 			}
 		}
 		$this->assertFalse($written, 'The report was written in the folder of another user');

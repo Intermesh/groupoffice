@@ -1,7 +1,8 @@
 <?php
 namespace go\modules\community\documentserver\agent;
 
-use GO\Files\Model\File;
+use go\modules\community\files\service\FileInfo;
+use go\modules\community\files\service\FilesService;
 use go\core\model\User;
 use go\modules\community\documentserver\DocumentServerFixtureTrait;
 use PHPUnit\Framework\TestCase;
@@ -15,7 +16,7 @@ class ImagesTest extends TestCase
 
 	private static ?User $stranger = null;
 
-	/** @var array<string, File> */
+	/** @var array<string, FileInfo> */
 	private static array $images = [];
 
 	public static function setUpBeforeClass(): void
@@ -46,8 +47,7 @@ class ImagesTest extends TestCase
 				'part3.png' => self::png(10, 10) . $megabytes(3),
 			];
 			foreach ($files as $file => $content) {
-				file_put_contents(self::$ownerFolder->fsFolder->path() . '/' . $file, $content);
-				self::$images[$file] = self::$ownerFolder->addFile($file, true);
+				self::$images[$file] = FilesService::get()->add(self::$ownerFolder->id, $content, $file);
 			}
 		} catch (\Throwable $e) {
 			self::tearDownAfterClass();

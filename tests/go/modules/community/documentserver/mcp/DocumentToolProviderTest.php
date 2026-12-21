@@ -5,9 +5,11 @@ use go\core\auth\TemporaryState;
 use go\core\event\Listeners;
 use go\core\model\User;
 use go\core\util\ActiveItem;
-use GO\Files\FilesModule;
-use GO\Files\Mcp\FilesToolProvider;
-use GO\Files\Model\Folder;
+use go\modules\community\files\mcp\FilesToolProvider;
+use go\modules\community\files\model\FileNode;
+use go\modules\community\files\Module as FilesModule;
+use go\modules\community\files\service\FileInfo;
+use go\modules\community\files\service\FilesService;
 use go\modules\community\mcp\model\McpKey;
 use go\modules\community\mcp\Server;
 use go\modules\community\documentserver\agent\AgentService;
@@ -81,7 +83,7 @@ class DocumentToolProviderTest extends TestCase
 		foreach ($filesFirst ? $listeners : array_reverse($listeners) as [$class, $method]) {
 			Server::on(Server::EVENT_TOOL_PROVIDERS, $class, $method);
 		}
-		$this->assertInstanceOf($filesFirst ? FilesToolProvider::class : DocumentToolProvider::class, Server::toolProvider(Folder::entityType()->getId()));
+		$this->assertInstanceOf($filesFirst ? FilesToolProvider::class : DocumentToolProvider::class, Server::toolProvider(FileNode::entityType()->getId()));
 
 		go()->setAuthState(new TemporaryState(self::$mcpUser->id));
 		\GO::session()->setCurrentUser(self::$mcpUser->id);
@@ -95,13 +97,13 @@ class DocumentToolProviderTest extends TestCase
 
 		$key = new McpKey();
 		$key->name = uniqid('key');
-		$key->setValues(['entities' => [['entityTypeId' => (string) Folder::entityType()->getId(), 'entityId' => FilesToolProvider::ALL, 'mayWrite' => true]]]);
+		$key->setValues(['entities' => [['entityTypeId' => (string) FileNode::entityType()->getId(), 'entityId' => FilesToolProvider::ALL, 'mayWrite' => true]]]);
 		$this->assertTrue($key->save(), $key->getValidationErrorsAsString());
 
 		// An item that neither provider knows
 		$bad = new McpKey();
 		$bad->name = uniqid('key');
-		$bad->setValues(['entities' => [['entityTypeId' => (string) Folder::entityType()->getId(), 'entityId' => '123', 'mayWrite' => false]]]);
+		$bad->setValues(['entities' => [['entityTypeId' => (string) FileNode::entityType()->getId(), 'entityId' => '123', 'mayWrite' => false]]]);
 		$this->assertFalse($bad->save());
 
 		$response = (new Server($key))->handle(['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/list', 'params' => []], []);
@@ -115,13 +117,11 @@ class DocumentToolProviderTest extends TestCase
 	/**
 	 * A file in the home folder of a user, deleted by the test
 	 */
-	private static function homeFile(User $user, string $name): \GO\Files\Model\File
+	private static function homeFile(User $user, string $name): FileInfo
 	{
 		go()->setAuthState(new TemporaryState($user->id));
-		\GO::session()->setCurrentUser($user->id);
-		$folder = Folder::model()->findHomeFolder(\GO\Base\Model\User::model()->findByPk($user->id));
-		file_put_contents($folder->fsFolder->path() . '/' . $name, 'content');
-		return $folder->addFile($name, true);
+		$files = FilesService::get();
+		return $files->add($files->homeFolder((int) $user->id)->id, 'content', $name);
 	}
 
 	/**
@@ -132,7 +132,7 @@ class DocumentToolProviderTest extends TestCase
 		go()->setAuthState(new TemporaryState(self::$mcpUser->id));
 		$key = new McpKey();
 		$key->name = uniqid('key');
-		$key->setValues(['entities' => [['entityTypeId' => (string) Folder::entityType()->getId(), 'entityId' => FilesToolProvider::ALL, 'mayWrite' => false]]]);
+		$key->setValues(['entities' => [['entityTypeId' => (string) FileNode::entityType()->getId(), 'entityId' => FilesToolProvider::ALL, 'mayWrite' => false]]]);
 		self::assertTrue($key->save(), $key->getValidationErrorsAsString());
 		return $key;
 	}
@@ -180,11 +180,10 @@ class DocumentToolProviderTest extends TestCase
 		} finally {
 			ActiveItem::clear((int) self::$mcpUser->id);
 			go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
-			$ignoreAcl = \GO::$ignoreAclPermissions;
-			\GO::$ignoreAclPermissions = true;
-			$file?->delete();
-			$other?->delete();
-			\GO::$ignoreAclPermissions = $ignoreAcl;
+			// Deleting a user deletes the home folder
+			if ($file) {
+				FilesService::system()->deleteFolders([FilesService::system()->homeFolder((int) self::$mcpUser->id)->id]);
+			}
 			User::delete(['id' => $stranger->id]);
 		}
 	}

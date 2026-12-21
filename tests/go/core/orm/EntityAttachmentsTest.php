@@ -6,7 +6,8 @@ use go\core\fs\Blob;
 use go\core\model\Acl;
 use go\core\model\User;
 use go\core\validate\ErrorCode;
-use GO\Files\Model\Folder;
+use go\modules\community\files\service\FilesService;
+use go\modules\community\files\service\FolderInfo;
 use go\modules\community\addressbook\model\AddressBook;
 use go\modules\community\addressbook\model\Contact;
 use PHPUnit\Framework\TestCase;
@@ -88,13 +89,10 @@ class EntityAttachmentsTest extends TestCase
 		self::actAs(User::ID_SUPER_ADMIN);
 		$contact = Contact::findById($this->contact->id);
 		if ($contact) {
-			// The folder can exist without the contact referring to it when a save failed after creating it
-			$old = \GO::setIgnoreAclPermissions(true);
-			$folder = Folder::model()->findByPath($contact->buildFilesPath());
+			$folder = FilesService::system()->entityFolder($contact, false);
 			if ($folder) {
-				$folder->delete(true);
+				FilesService::system()->deleteFolders([$folder->id]);
 			}
-			\GO::setIgnoreAclPermissions($old);
 		}
 		Contact::delete(['id' => $this->contact->id]);
 		go()->setAuthState($this->authState);
@@ -151,14 +149,18 @@ class EntityAttachmentsTest extends TestCase
 		return $contact;
 	}
 
-	private function filesFolder(): ?Folder
+	private function filesFolder(): ?FolderInfo
 	{
-		$old = \GO::setIgnoreAclPermissions(true);
-		try {
-			return Folder::model()->findByPath(Contact::findById($this->contact->id)->buildFilesPath()) ?: null;
-		} finally {
-			\GO::setIgnoreAclPermissions($old);
-		}
+		return FilesService::system()->entityFolder(Contact::findById($this->contact->id), false);
+	}
+
+	/**
+	 * The content of a file in a folder, null when there is no such file
+	 */
+	private static function contentOf(FolderInfo $folder, string $name): ?string
+	{
+		$file = FilesService::system()->findFileInFolder($folder->id, $name);
+		return $file ? FilesService::system()->contents($file->id) : null;
 	}
 
 	public function testWriterAddsAFileWithADatabaseRecord(): void
@@ -173,13 +175,12 @@ class EntityAttachmentsTest extends TestCase
 		$this->assertNotNull($folder);
 		$this->assertEquals($folder->id, Contact::findById($this->contact->id)->filesFolderId);
 
-		$file = $folder->hasFile('design.md');
-		$this->assertNotEmpty($file, 'The file has no record in fs_files');		$this->assertEquals($content, $file->fsFile->getContents());
+		$this->assertEquals($content, self::contentOf($folder, 'design.md'));
 
 		// A second save doesn't add the same attachments again
 		$contact->jobTitle = 'Changed';
 		$this->assertTrue($contact->save(), $contact->getValidationErrorsAsString());
-		$this->assertEmpty($folder->hasFile('design (1).md'));
+		$this->assertNull(FilesService::system()->findFileInFolder($folder->id, 'design (1).md'));
 	}
 
 	public function testReaderMayNotAddAFile(): void
@@ -219,20 +220,17 @@ class EntityAttachmentsTest extends TestCase
 		$saved = $contact->save();
 
 		self::actAs(User::ID_SUPER_ADMIN);
-		$old = \GO::setIgnoreAclPermissions(true);
 		try {
 			$this->assertTrue($saved, $contact->getValidationErrorsAsString());
-			$folder = Folder::model()->findByPk(Contact::findById($contact->id)->filesFolderId);
-			$this->assertNotEmpty($folder);
-			$file = $folder->hasFile('created.md');
-			$this->assertNotEmpty($file, 'The file has no record in fs_files');
-			$this->assertEquals($content, $file->fsFile->getContents());
+			$folder = FilesService::system()->entityFolder(Contact::findById($contact->id), false);
+			$this->assertNotNull($folder);
+			$this->assertSame((int) Contact::findById($contact->id)->filesFolderId, $folder->id);
+			$this->assertEquals($content, self::contentOf($folder, 'created.md'));
 		} finally {
-			$folder = isset($contact->id) ? Folder::model()->findByPath(Contact::findById($contact->id)->buildFilesPath()) : null;
+			$folder = isset($contact->id) ? FilesService::system()->entityFolder(Contact::findById($contact->id), false) : null;
 			if ($folder) {
-				$folder->delete(true);
+				FilesService::system()->deleteFolders([$folder->id]);
 			}
-			\GO::setIgnoreAclPermissions($old);
 			if (isset($contact->id)) {
 				Contact::delete(['id' => $contact->id]);
 			}
@@ -240,7 +238,7 @@ class EntityAttachmentsTest extends TestCase
 	}
 
 	/**
-	 * A failed save rolls back the database, but not the disk. So check both.
+	 * The file isn't in the folder of the contact. Its content is a blob, so a save that rolls back leaves nothing.
 	 */
 	private function assertNotOnDiskOrRecorded(string $name): void
 	{
@@ -248,8 +246,7 @@ class EntityAttachmentsTest extends TestCase
 		if (!$folder) {
 			return;
 		}
-		$this->assertEmpty($folder->hasFile($name), "$name has a record in fs_files");
-		$this->assertFalse($folder->fsFolder->child($name), "$name was written to disk");
+		$this->assertNull(FilesService::system()->findFileInFolder($folder->id, $name), "$name is in the folder");
 	}
 
 	public function testInvalidNameIsRefused(): void
@@ -266,27 +263,20 @@ class EntityAttachmentsTest extends TestCase
 	public function testQuotaIsChecked(): void
 	{
 		self::actAs(User::ID_SUPER_ADMIN);
-		$writer = User::findById(self::$writer->id);
-		$writer->disk_quota = 1; // MB
-		$writer->disk_usage = 1024 * 1024; // bytes, so the quota is full
-		$this->assertTrue($writer->save(), $writer->getValidationErrorsAsString());
+		// in MB; the files in the home folder of the user who adds the attachment count
+		go()->getDbConnection()->update('core_user', ['disk_quota' => 1], ['id' => self::$writer->id])->execute();
 
 		try {
-			// The files module checks the quota of the legacy user model, which is cached for the whole test run
-			\GO::modelCache()->remove(\GO\Base\Model\User::class);
-
-			$blob = $this->createBlob('design.md', uniqid('quota '), self::$writer->id);
-			$contact = $this->saveWithAttachments(self::$writer->id, [['blobId' => $blob->id]]);
+			// each fits, together they don't
+			$first = $this->createBlob('design.md', str_repeat('q', 600 * 1024) . uniqid(), self::$writer->id);
+			$second = $this->createBlob('plan.md', str_repeat('p', 600 * 1024) . uniqid(), self::$writer->id);
+			$contact = $this->saveWithAttachments(self::$writer->id, [['blobId' => $first->id], ['blobId' => $second->id]]);
 
 			$this->assertEquals(ErrorCode::INVALID_INPUT, $contact->getValidationError('attachments')['code'] ?? null);
 			$this->assertNotOnDiskOrRecorded('design.md');
+			$this->assertNotOnDiskOrRecorded('plan.md');
 		} finally {
-			self::actAs(User::ID_SUPER_ADMIN);
-			$writer = User::findById(self::$writer->id);
-			$writer->disk_quota = null;
-			$writer->disk_usage = 0;
-			$writer->save();
-			\GO::modelCache()->remove(\GO\Base\Model\User::class);
+			go()->getDbConnection()->update('core_user', ['disk_quota' => null], ['id' => self::$writer->id])->execute();
 		}
 	}
 

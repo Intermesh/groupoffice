@@ -88,7 +88,7 @@ class FileEntityFolderTest extends FileNodeTestCase
 
 	public function testOnlyWhenTheNewModuleIsInUse(): void
 	{
-		FilesService::useImplementation(null);
+		FilesService::useImplementation(\go\modules\community\files\service\LegacyFilesService::class);
 		$response = $this->entityFolder(self::$writer->id);
 		$this->assertSame('error', $response[0], json_encode($response));
 		$this->assertNull(NoteBook::findById($this->noteBook->id)->filesFolderId);

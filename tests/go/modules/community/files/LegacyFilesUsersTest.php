@@ -41,7 +41,6 @@ class LegacyFilesUsersTest extends TestCase
 		'go/modules/community/pdfeditor/filehandler/PdfFileHandler.php' => [4, 'File handler of the old module, replaced in phase 2'],
 		'go/modules/community/wopi/filehandler/Collabora.php' => [2, 'File handler of the old module, replaced in phase 2'],
 		'go/modules/community/wopi/filehandler/Office365.php' => [2, 'File handler of the old module, replaced in phase 2'],
-		'modules/site/controller/MultifileController.php' => [2, 'Grid of the old File model in the multi file field of the site module, replaced in phase 2'],
 		'modules/site/model/MultifileFile.php' => [1, 'Relation to the old File model, replaced in phase 2'],
 		'promodules/assistant/filehandler/Assistant.php' => [2, 'File handler of the old module, replaced in phase 2'],
 		'promodules/eliteaddressbookfolder/model/Checker.php' => [1, 'Sets up the access lists of folders, which the files service does not do. Phase 2'],

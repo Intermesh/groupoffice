@@ -11,7 +11,7 @@ CREATE TABLE `documentserver_session` (
 	UNIQUE KEY `docKey` (`docKey`),
 	UNIQUE KEY `fileOpen` (`fileId`, `isOpen`),
 	KEY `closedAt` (`closedAt`),
-	CONSTRAINT `documentserver_session_file` FOREIGN KEY (`fileId`) REFERENCES `fs_files` (`id`) ON DELETE CASCADE
+	CONSTRAINT `documentserver_session_file` FOREIGN KEY (`fileId`) REFERENCES `files_node` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE `documentserver_session_user` (
@@ -29,7 +29,7 @@ CREATE TABLE `documentserver_version_author` (
 	`authorId` VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
 	`authorName` VARCHAR(190) NOT NULL DEFAULT '',
 	PRIMARY KEY (`fileId`, `mtime`, `authorId`),
-	CONSTRAINT `documentserver_version_author_file` FOREIGN KEY (`fileId`) REFERENCES `fs_files` (`id`) ON DELETE CASCADE
+	CONSTRAINT `documentserver_version_author_file` FOREIGN KEY (`fileId`) REFERENCES `files_node` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE `documentserver_invite` (
@@ -49,7 +49,7 @@ CREATE TABLE `documentserver_invite` (
 	PRIMARY KEY (`id`),
 	KEY `fileId` (`fileId`),
 	KEY `createdBy` (`createdBy`),
-	CONSTRAINT `documentserver_invite_file` FOREIGN KEY (`fileId`) REFERENCES `fs_files` (`id`) ON DELETE CASCADE,
+	CONSTRAINT `documentserver_invite_file` FOREIGN KEY (`fileId`) REFERENCES `files_node` (`id`) ON DELETE CASCADE,
 	CONSTRAINT `documentserver_invite_user` FOREIGN KEY (`createdBy`) REFERENCES `core_user` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -90,6 +90,6 @@ CREATE TABLE `documentserver_agent_job` (
 	KEY `fileStatus` (`fileId`, `status`),
 	KEY `userId` (`userId`),
 	KEY `sessionId` (`sessionId`),
-	CONSTRAINT `documentserver_agent_job_file` FOREIGN KEY (`fileId`) REFERENCES `fs_files` (`id`) ON DELETE CASCADE,
+	CONSTRAINT `documentserver_agent_job_file` FOREIGN KEY (`fileId`) REFERENCES `files_node` (`id`) ON DELETE CASCADE,
 	CONSTRAINT `documentserver_agent_job_user` FOREIGN KEY (`userId`) REFERENCES `core_user` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

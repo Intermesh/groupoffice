@@ -7,7 +7,6 @@ use go\core\model\Link;
 use go\core\model\User;
 use go\modules\business\business\model\Business;
 use go\modules\business\ModuleTablesTrait;
-use GO\Files\Model\Folder;
 use go\modules\community\files\service\FilesService;
 use PHPUnit\Framework\TestCase;
 
@@ -111,8 +110,7 @@ class ProjectBookTest extends TestCase
 		$other = $this->createProject($this->createBook());
 		$this->assertNotFalse(Link::create($project, $other));
 
-		$folder = Folder::model()->findByPath($project->buildFilesPath(), true);
-		go()->getDbConnection()->update('business_projects3_project3', ['filesFolderId' => $folder->id], ['id' => $project->id])->execute();
+		$folder = FilesService::system()->entityFolder(Project3::findById($project->id));
 
 		$search = ['entityTypeId' => Project3::entityType()->getId(), 'entityId' => $project->id];
 		$link = ['fromEntityTypeId' => Project3::entityType()->getId(), 'fromId' => $project->id];
@@ -125,7 +123,7 @@ class ProjectBookTest extends TestCase
 		$this->assertFalse($this->exists('core_link', $link), "The links of the project are deleted with the book");
 
 		PostResponseProcessor::get()->runTasks();
-		$this->assertFalse($this->exists('fs_folders', ['id' => $folder->id]), "The folder of the project is deleted with the book");
+		$this->assertFalse($this->exists('files_node', ['id' => $folder->id]), "The folder of the project is deleted with the book");
 	}
 
 	/**

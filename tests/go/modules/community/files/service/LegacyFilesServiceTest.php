@@ -43,10 +43,13 @@ class LegacyFilesServiceTest extends TestCase
 		$this->authState = go()->getAuthState();
 		go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
 		\GO::session()->setCurrentUser(User::ID_SUPER_ADMIN);
+		// the old module's implementation, which the new module replaced
+		FilesService::useImplementation(LegacyFilesService::class);
 	}
 
 	protected function tearDown(): void
 	{
+		FilesService::useImplementation(null);
 		if ($this->noteBook) {
 			NoteBook::delete(['id' => $this->noteBook->id]);
 		}

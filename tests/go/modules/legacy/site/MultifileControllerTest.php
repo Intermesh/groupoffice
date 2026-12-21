@@ -2,12 +2,13 @@
 namespace go\modules\legacy\site;
 
 use GO\Base\Exception\AccessDenied;
-use GO\Files\Model\File;
-use GO\Files\Model\Folder;
 use GO\Site\Controller\MultifileController;
 use go\core\auth\TemporaryState;
 use go\core\model\User;
 use go\modules\business\ModuleTablesTrait;
+use go\modules\community\files\service\FileInfo;
+use go\modules\community\files\service\FilesService;
+use go\modules\community\files\service\FolderInfo;
 use PHPUnit\Framework\TestCase;
 
 require_once __DIR__ . '/../../business/fixtures/ModuleTablesTrait.php';
@@ -28,8 +29,8 @@ class MultifileControllerTest extends TestCase
 	private bool $disableModelCache;
 	private User $owner;
 	private User $other;
-	private Folder $ownerFolder;
-	private File $file;
+	private FolderInfo $ownerFolder;
+	private FileInfo $file;
 
 	protected function setUp(): void
 	{
@@ -45,9 +46,8 @@ class MultifileControllerTest extends TestCase
 		$this->other = $this->createUser('mfother');
 
 		$this->actAs($this->owner->id);
-		$this->ownerFolder = Folder::model()->findHomeFolder(\GO\Base\Model\User::model()->findByPk($this->owner->id));
-		file_put_contents($this->ownerFolder->fsFolder->path() . '/private.txt', 'private');
-		$this->file = $this->ownerFolder->addFile('private.txt');
+		$this->ownerFolder = FilesService::get()->homeFolder((int) $this->owner->id);
+		$this->file = FilesService::get()->add($this->ownerFolder->id, 'private', 'private.txt');
 
 		go()->getDbConnection()->insert('site_multifile_files', [
 			'model_id' => self::MODEL_ID,
@@ -61,11 +61,8 @@ class MultifileControllerTest extends TestCase
 		$this->actAs(User::ID_SUPER_ADMIN);
 		\GO::$ignoreAclPermissions = true;
 		go()->getDbConnection()->delete('site_multifile_files', ['model_id' => [self::MODEL_ID, self::MODEL_ID + 1]])->execute();
-		$this->ownerFolder->delete(true);
-		$otherHome = Folder::model()->findByPath('users/' . $this->other->username);
-		if ($otherHome) {
-			$otherHome->delete(true);
-		}
+		FilesService::system()->deleteFolders([$this->ownerFolder->id]);
+		// deleting a user deletes the home folder
 		User::delete(['id' => [$this->owner->id, $this->other->id]]);
 		$this->uninstallModuleTables();
 

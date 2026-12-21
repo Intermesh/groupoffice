@@ -250,8 +250,7 @@ class ModuleTest extends TestCase
 		$job = $this->builderJob((int) self::$file->id, (int) self::$owner->id, model\DocumentAgentJob::PATH_BUILDER, $operations);
 		$state = go()->getAuthState();
 		self::actAs(User::ID_SUPER_ADMIN);
-		file_put_contents(self::$ownerFolder->fsFolder->path() . '/other.docx', 'other');
-		$other = self::$ownerFolder->addFile('other.docx', true);
+		$other = \go\modules\community\files\service\FilesService::system()->add(self::$ownerFolder->id, 'other', 'other.docx');
 		go()->setAuthState($state);
 		try {
 			$script = $this->builderScript($this->builderToken((int) self::$file->id, (int) self::$owner->id, (int) $job->id), (int) self::$file->id);
@@ -292,7 +291,7 @@ class ModuleTest extends TestCase
 		} finally {
 			self::actAs(User::ID_SUPER_ADMIN);
 			go()->getDbConnection()->delete('documentserver_agent_job', ['fileId' => [self::$file->id, $other->id]])->execute();
-			$other->delete(true);
+			\go\modules\community\files\model\FileNode::delete(['id' => $other->id]);
 			go()->setAuthState($state);
 		}
 	}

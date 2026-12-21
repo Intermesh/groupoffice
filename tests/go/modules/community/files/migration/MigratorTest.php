@@ -67,6 +67,10 @@ class MigratorTest extends TestCase
 	private static int $docAuditId;
 	private static int $missingAuditId;
 
+	/** @var array<array{string, string, string, string}> Foreign keys to files_node that the fixture pointed to fs_files:
+	 *  table, column, name and what happens on delete */
+	private static array $nodeKeys = [];
+
 	public static function setUpBeforeClass(): void
 	{
 		self::$authState = go()->getAuthState();
@@ -147,11 +151,50 @@ class MigratorTest extends TestCase
 			if (isset(self::$rootId)) {
 				Folder::model()->findByPk(self::$rootId, false, true)?->delete(true);
 			}
+			self::pointForeignKeysToTheNewModule();
 		} finally {
 			FilesService::useImplementation(null);
 			\GO::$ignoreAclPermissions = self::$ignoreAcl;
 			go()->setAuthState(self::$authState);
 		}
+	}
+
+	/**
+	 * The tables of other modules reference files_node when they're installed with the new module. On an installation
+	 * that is migrated they reference fs_files, as their update entries made them.
+	 */
+	private static function pointForeignKeysToTheOldModule(): void
+	{
+		self::$nodeKeys = go()->getDbConnection()->query("SELECT k.TABLE_NAME, k.COLUMN_NAME, k.CONSTRAINT_NAME, r.DELETE_RULE
+			FROM information_schema.KEY_COLUMN_USAGE k
+			JOIN information_schema.REFERENTIAL_CONSTRAINTS r ON r.CONSTRAINT_SCHEMA = k.CONSTRAINT_SCHEMA
+				AND r.TABLE_NAME = k.TABLE_NAME AND r.CONSTRAINT_NAME = k.CONSTRAINT_NAME
+			WHERE k.TABLE_SCHEMA = DATABASE() AND k.REFERENCED_TABLE_NAME = 'files_node'
+			AND k.TABLE_NAME NOT LIKE 'files\\_%'")->fetchAll(\PDO::FETCH_NUM);
+		foreach (self::$nodeKeys as $key) {
+			self::pointForeignKey($key, 'fs_files');
+		}
+	}
+
+	/**
+	 * Point the foreign keys back to files_node, for the other tests, after the reset pointed them to fs_files
+	 */
+	private static function pointForeignKeysToTheNewModule(): void
+	{
+		foreach (self::$nodeKeys as $key) {
+			if (self::referencedTable($key[0], $key[1]) === 'fs_files') {
+				self::pointForeignKey($key, 'files_node');
+			}
+		}
+		self::$nodeKeys = [];
+	}
+
+	private static function pointForeignKey(array $key, string $table): void
+	{
+		[$from, $column, $name, $onDelete] = $key;
+		$db = go()->getDbConnection();
+		$db->exec("ALTER TABLE `$from` DROP FOREIGN KEY `$name`");
+		$db->exec("ALTER TABLE `$from` ADD CONSTRAINT `$name` FOREIGN KEY (`$column`) REFERENCES `$table` (id) ON DELETE $onDelete");
 	}
 
 	private static function createFixtures(): void
@@ -267,6 +310,7 @@ class MigratorTest extends TestCase
 			self::assertNotFalse(\go\modules\community\documentserver\Module::get()->install(), 'Could not install the documentserver module');
 			self::$documentServerInstalled = true;
 		}
+		self::pointForeignKeysToTheOldModule();
 		$now = gmdate('Y-m-d H:i:s');
 		$db->insert('documentserver_invite', ['fileId' => self::$docId, 'email' => 'guest@example.com', 'permission' => 'view',
 			'tokenHash' => hash('sha256', uniqid()), 'createdBy' => User::ID_SUPER_ADMIN, 'createdAt' => $now, 'modifiedAt' => $now])->execute();

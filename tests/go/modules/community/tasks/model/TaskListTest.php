@@ -5,7 +5,7 @@ use go\core\auth\TemporaryState;
 use go\core\http\PostResponseProcessor;
 use go\core\model\Link;
 use go\core\model\User;
-use GO\Files\Model\Folder;
+use go\modules\community\files\service\FilesService;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -57,14 +57,12 @@ class TaskListTest extends TestCase
 	 */
 	private function createFolder(Task $task): int
 	{
-		$folder = Folder::model()->findByPath($task->buildFilesPath(), true);
-		go()->getDbConnection()->update('tasks_task', ['filesFolderId' => $folder->id], ['id' => $task->id])->execute();
-		return (int) $folder->id;
+		return FilesService::system()->entityFolder(Task::findById($task->id))->id;
 	}
 
 	private function folderExists(int $folderId): bool
 	{
-		return (bool) go()->getDbConnection()->selectSingleValue('id')->from('fs_folders')->where('id', '=', $folderId)->single();
+		return (bool) go()->getDbConnection()->selectSingleValue('id')->from('files_node')->where('id', '=', $folderId)->single();
 	}
 
 	private function searchExists(Task $task): bool
