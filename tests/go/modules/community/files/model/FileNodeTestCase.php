@@ -160,6 +160,17 @@ abstract class FileNodeTestCase extends TestCase
 	 */
 	protected function call(int $userId, string $method, array $params): array
 	{
+		$response = $this->callRaw($userId, $method, $params);
+		$this->assertSame($method, $response[0], json_encode($response));
+		return $response[1];
+	}
+
+	/**
+	 * Call a JMAP method as a user, and return the response as the client gets it: the name and the arguments, also of
+	 * an error
+	 */
+	protected function callRaw(int $userId, string $method, array $params): array
+	{
 		self::actAs($userId);
 		try {
 			ob_start();
@@ -169,10 +180,7 @@ abstract class FileNodeTestCase extends TestCase
 			self::actAs(User::ID_SUPER_ADMIN);
 		}
 		$responses = Response::get()->getData();
-		$response = end($responses);
-		$this->assertSame($method, $response[0], json_encode($response));
-		// as the client gets it
-		return json_decode(json_encode($response[1]), true);
+		return json_decode(json_encode(end($responses)), true);
 	}
 
 	/**

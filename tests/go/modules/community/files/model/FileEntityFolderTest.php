@@ -46,24 +46,7 @@ class FileEntityFolderTest extends FileNodeTestCase
 
 	private function entityFolder(int $userId, array $params = []): array
 	{
-		return $this->callRaw($userId, $params + ['entity' => 'NoteBook', 'entityId' => (string) $this->noteBook->id]);
-	}
-
-	/**
-	 * The response, also an error
-	 */
-	private function callRaw(int $userId, array $params): array
-	{
-		self::actAs($userId);
-		try {
-			ob_start();
-			(new \go\core\jmap\Router())->run([['FileNode/entityFolder', $params, 'c1']], false);
-			ob_end_clean();
-		} finally {
-			self::actAs(User::ID_SUPER_ADMIN);
-		}
-		$responses = \go\core\jmap\Response::get()->getData();
-		return json_decode(json_encode(end($responses)), true);
+		return $this->callRaw($userId, 'FileNode/entityFolder', $params + ['entity' => 'NoteBook', 'entityId' => (string) $this->noteBook->id]);
 	}
 
 	public function testWhoMayWriteMakesTheFolder(): void

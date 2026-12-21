@@ -238,6 +238,26 @@ class FileNode extends EntityController
 	}
 
 	/**
+	 * The home folder of a user, as GroupOffice extension of JMAP FileNode
+	 *
+	 * Takes "userId", default the current user. Returns "folderId" of the home folder, which is made when it's missing.
+	 * Only administrators may ask for the home folder of another user; others get "forbidden".
+	 *
+	 * @apiParam string|null userId The user, the current user by default
+	 * @apiResponse {folderId: string} The ID of the home folder
+	 * @apiPermission Checked in FilesService::checkHomeFolderAccess(): the user themselves or an administrator
+	 */
+	public function homeFolder(array $params): ArrayObject
+	{
+		$service = FilesService::get();
+		if (!$service instanceof FileNodeFilesService) {
+			throw new \LogicException("The new files module isn't in use yet");
+		}
+		$userId = isset($params['userId']) ? (int) $params['userId'] : (int) go()->getUserId();
+		return new ArrayObject(['folderId' => (string) $service->homeFolder($userId)->id]);
+	}
+
+	/**
 	 * Handles FileNode/changes
 	 */
 	public function changes(array $params): ArrayObject
