@@ -50,7 +50,10 @@ class McpKey extends Entity
 		'go\\modules\\community\\email\\model\\EmailSubmission',
 		// filters can redirect mail to any address, and the automatic reply sends mail
 		'go\\modules\\community\\email\\model\\SieveScript',
-		'go\\modules\\community\\email\\model\\VacationResponse'
+		'go\\modules\\community\\email\\model\\VacationResponse',
+		// the private keys of the accounts decrypt and sign mail, and the public certificates choose who can read it
+		'go\\modules\\community\\smime\\model\\SmimeCertificate',
+		'go\\modules\\community\\smime\\model\\SmimePublicCertificate'
 	];
 
 	/**
