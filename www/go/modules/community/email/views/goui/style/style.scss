@@ -12,6 +12,35 @@
 			margin: 0 0 dp(8);
 		}
 	}
+
+	// a message of a thread in the detail: a line that expands to the headers and the body
+	.email-message {
+		border-top: 1px solid $colorBorder;
+
+		&.active > .email-message-summary {
+			border-left: dp(3) solid $colorPrimary;
+		}
+	}
+
+	.email-message-summary {
+		cursor: pointer;
+		padding: dp(8) dp(8) dp(8) dp(5);
+		border-left: dp(3) solid transparent;
+	}
+
+	.email-message-date, .email-message-preview {
+		color: $colorTextSecondary;
+	}
+
+	.email-message-preview {
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+
+	.email-message-details {
+		padding: 0 dp(8) dp(8);
+	}
 }
 
 #mail {

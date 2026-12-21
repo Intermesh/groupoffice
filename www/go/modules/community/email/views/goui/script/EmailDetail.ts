@@ -36,15 +36,22 @@ export const EMAIL_OPENED = "community/email/emailOpened";
 export type EmailOpenedHandler = (email: Email) => void | Promise<void>;
 
 /**
- * A message: what the index knows of it (the headers, the mailboxes, the keywords and the thread), and its body and
- * attachments from the IMAP server, see {@see MessageBody}
+ * The roles of the mailboxes whose messages aren't shown in a thread, unless the opened message is in one
+ */
+const HIDDEN_ROLES = ["trash", "junk"];
+
+/**
+ * A message with the other messages of its thread: what the index knows of them (the headers, the mailboxes, the
+ * keywords and the thread), and their bodies and attachments from the IMAP server, see {@see MessageBody}
  *
- * The headers are set as text, never as HTML. A message is marked as read when it's opened.
+ * The messages are under each other, the oldest on top. The opened message is expanded and scrolled into view, the
+ * others are a line that expands on a click. The toolbar acts on the message that was expanded last.
+ *
+ * The headers are set as text, never as HTML. A message is marked as read when it's expanded.
  */
 export class EmailDetail extends Component {
 	public readonly toolbar: Toolbar;
 	private readonly content: Component;
-	private readonly body = new MessageBody();
 	private readonly seenButton: Button;
 	private readonly flagButton: Button;
 	private readonly moveMenu: Menu;
@@ -56,7 +63,14 @@ export class EmailDetail extends Component {
 	private readonly editButton: Button;
 	private readonly moreMenu: Menu;
 	private readonly moreButton: Button;
+	/** The message that the toolbar acts on */
 	private email?: Email;
+	/** The messages of the thread that are shown, oldest first */
+	private threadEmails: Email[] = [];
+	/** The card of each shown message, by ID */
+	private cards: Record<string, MessageCard> = {};
+	/** The ID of the message that is loading, to ignore an earlier load that returns later */
+	private loadingId?: EntityID;
 	/** The mailboxes of the account of the message, for moving it */
 	private accountMailboxes: Mailbox[] = [];
 
@@ -82,64 +96,87 @@ export class EmailDetail extends Component {
 		);
 	}
 
+	/**
+	 * Show a message with the other messages of its thread
+	 */
 	public async load(id: EntityID) {
+		this.loadingId = id;
 		const email = await emailDS.single(id);
-		const [mailboxes, thread, accountMailboxIds] = await Promise.all([
-			mailboxDS.get(Object.keys(email.mailboxIds)),
+		const [thread, accountMailboxIds] = await Promise.all([
 			threadDS.single(email.threadId),
 			mailboxDS.query({filter: {emailAccountId: email.emailAccountId}} as any)
 		]);
+		const accountMailboxes = (await mailboxDS.get(accountMailboxIds.ids)).list;
+		const emails = thread.emailIds.length > 1 ? (await emailDS.get(thread.emailIds)).list : [email];
+		if (this.loadingId !== id) {
+			return;
+		}
+		this.accountMailboxes = accountMailboxes;
+
+		const hidden = new Set(accountMailboxes.filter(m => HIDDEN_ROLES.includes(m.role ?? "")).map(m => String(m.id)));
+		const isHidden = (e: Email) => Object.keys(e.mailboxIds).every(id => hidden.has(id));
+		this.threadEmails = emails
+			.filter(e => e.id == email.id || isHidden(email) || !isHidden(e))
+			.sort((a, b) => a.receivedAt.localeCompare(b.receivedAt));
+
+		this.content.items.clear();
+		this.cards = {};
+		this.content.items.add(h3(email.subject || t("No subject")));
+		for (const e of this.threadEmails) {
+			const card = new MessageCard(e, this.mailboxNames(e), () => this.activate(e));
+			this.cards[e.id] = card;
+			this.content.items.add(card);
+		}
+		this.activate(email);
+
+		// the opened message at the top of the view, the older ones above it
+		const card = this.cards[email.id];
+		requestAnimationFrame(() => card.el.scrollIntoView({block: "start"}));
+	}
+
+	/**
+	 * Expand a message of the thread and let the toolbar act on it
+	 */
+	private activate(email: Email) {
 		this.email = email;
 		// for AI assistants that are asked about "this e-mail"
 		activeItem.set("Email", email.id, email.subject);
-		this.accountMailboxes = (await mailboxDS.get(accountMailboxIds.ids)).list;
-		this.updateActions(mailboxes.list);
-		const threadEmails = thread.emailIds.length > 1 ? (await emailDS.get(thread.emailIds)).list : [];
-
-		this.content.items.clear();
-		this.content.items.add(
-			h3(email.subject || t("No subject")),
-			fieldList([
-				[t("From"), this.addresses(email.from)],
-				[t("To"), this.addresses(email.to)],
-				[t("CC"), this.addresses(email.cc)],
-				[t("BCC"), this.addresses(email.bcc)],
-				[t("Reply to"), this.addresses(email.replyTo)],
-				[t("Received"), Format.dateTime(email.receivedAt)],
-				[t("Sent"), email.sentAt ? Format.dateTime(email.sentAt) : ""],
-				[t("Size"), Format.fileSize(email.size)],
-				[t("Attachment"), email.hasAttachment ? t("Yes") : t("No")],
-				[t("Mailboxes"), mailboxes.list.map(m => m.name).join(", ")],
-				[t("Keywords"), Object.keys(email.keywords).join(", ")],
-				["Message-ID", (email.messageId ?? []).join(" ")],
-				["In-Reply-To", (email.inReplyTo ?? []).join(" ")],
-				["ID", email.id + " / " + t("Thread") + " " + email.threadId]
-			]),
-			this.body
-		);
-		void this.body.load(email.id);
-
-		if (!email.keywords["$seen"]) {
-			// an extension point instead of an event: other modules can't reach this component to listen on it, and they
-			// add a handler by the point's name without importing this module's script
-			for (const handler of modules.getExtensions<EmailOpenedHandler>(EMAIL_OPENED)) {
-				// a module's failure doesn't stop opening the message
-				Promise.resolve().then(() => handler(email)).catch(e => console.error(e));
-			}
-			if (!this.seenButton.disabled) {
-				void emailDS.update(email.id, {"keywords/$seen": true}).then(() => this.setKeyword("$seen", true));
-			}
+		for (const [id, card] of Object.entries(this.cards)) {
+			card.el.classList.toggle("active", id == email.id);
 		}
+		this.cards[email.id]?.expand();
+		const mailboxes = this.accountMailboxes.filter(m => email.mailboxIds[m.id]);
+		this.updateActions(mailboxes);
+		this.opened(email, mailboxes);
+	}
 
-		if (threadEmails.length) {
-			this.content.items.add(
-				h3(t("Thread")),
-				fieldList(threadEmails.map((e: Email) => [
-					Format.dateTime(e.receivedAt),
-					formatNames(e.from) + ": " + (e.subject || t("No subject")) + (e.id == email.id ? " ◀" : "")
-				]))
-			);
+	/**
+	 * Mark a message as read when it's expanded, and tell the modules that handle opening an unread message
+	 */
+	private opened(email: Email, mailboxes: Mailbox[]) {
+		if (email.keywords["$seen"]) {
+			return;
 		}
+		// an extension point instead of an event: other modules can't reach this component to listen on it, and they
+		// add a handler by the point's name without importing this module's script
+		for (const handler of modules.getExtensions<EmailOpenedHandler>(EMAIL_OPENED)) {
+			// a module's failure doesn't stop opening the message
+			Promise.resolve().then(() => handler(email)).catch(e => console.error(e));
+		}
+		if (mailboxes[0]?.myRights.maySetSeen) {
+			void emailDS.update(email.id, {"keywords/$seen": true}).then(() => {
+				if (this.email === email) {
+					this.setKeyword("$seen", true);
+				} else {
+					email.keywords = {...email.keywords, "$seen": true};
+				}
+				this.cards[email.id]?.showKeywords();
+			});
+		}
+	}
+
+	private mailboxNames(email: Email): string {
+		return this.accountMailboxes.filter(m => email.mailboxIds[m.id]).map(m => this.path(m)).join(", ");
 	}
 
 	/**
@@ -217,6 +254,7 @@ export class EmailDetail extends Component {
 		}
 		this.email.keywords = keywords;
 		this.showKeywords();
+		this.cards[this.email.id]?.showKeywords();
 	}
 
 	private async toggleKeyword(keyword: string) {
@@ -237,7 +275,7 @@ export class EmailDetail extends Component {
 			return;
 		}
 		await emailDS.update(email.id, {mailboxIds: {[mailboxId]: true}});
-		this.clear();
+		this.removeFromThread(email);
 	}
 
 	/**
@@ -252,12 +290,29 @@ export class EmailDetail extends Component {
 		if (trash && !email.mailboxIds[trash.id]) {
 			await this.moveTo(trash.id);
 		} else if (await emailDS.confirmDestroy([email.id]) !== false) {
+			this.removeFromThread(email);
+		}
+	}
+
+	/**
+	 * After a message was moved or deleted: the newest of the other messages is the one the toolbar acts on
+	 */
+	private removeFromThread(email: Email) {
+		this.cards[email.id]?.remove();
+		delete this.cards[email.id];
+		this.threadEmails = this.threadEmails.filter(e => e.id != email.id);
+		const newest = this.threadEmails[this.threadEmails.length - 1];
+		if (newest) {
+			this.activate(newest);
+		} else {
 			this.clear();
 		}
 	}
 
 	private clear() {
 		this.email = undefined;
+		this.threadEmails = [];
+		this.cards = {};
 		this.content.items.clear();
 		for (const button of [this.seenButton, this.flagButton, this.moveButton, this.deleteButton, this.replyButton, this.replyAllButton, this.forwardButton]) {
 			button.disabled = true;
@@ -266,10 +321,93 @@ export class EmailDetail extends Component {
 		this.moreButton.hidden = true;
 	}
 
-	private addresses(addresses: EmailAddress[] | null): string {
-		return (addresses ?? []).map(formatAddress).join(", ");
+}
+
+function addresses(addresses: EmailAddress[] | null): string {
+	return (addresses ?? []).map(formatAddress).join(", ");
+}
+
+/**
+ * A message of a thread in {@link EmailDetail}: a line with the sender, the date and the preview, which expands to the
+ * headers and the body. The body is loaded when it's expanded for the first time.
+ */
+class MessageCard extends Component {
+	private readonly summary: Component;
+	private readonly from: Component;
+	private readonly preview: Component;
+	private readonly details: Component;
+	private body?: MessageBody;
+
+	/**
+	 * @param email The message
+	 * @param mailboxNames The mailboxes it's in, for the details
+	 * @param onActivate Called when the user clicks the line, to expand it
+	 */
+	constructor(private readonly email: Email, mailboxNames: string, onActivate: () => void) {
+		super();
+		this.cls = "email-message";
+
+		this.summary = comp({cls: "email-message-summary"},
+			comp({cls: "hbox gap"},
+				this.from = comp({cls: "email-message-from", flex: 1, text: formatNames(email.from) || t("Unknown sender")}),
+				comp({cls: "email-message-date", text: Format.smartDateTime(email.receivedAt)})
+			),
+			this.preview = comp({cls: "email-message-preview", text: email.preview ?? ""})
+		);
+		this.summary.el.addEventListener("click", () => onActivate());
+
+		const headers = fieldList([
+			[t("From"), addresses(email.from)],
+			[t("To"), addresses(email.to)],
+			[t("CC"), addresses(email.cc)],
+			[t("BCC"), addresses(email.bcc)],
+			[t("Date"), Format.dateTime(email.sentAt ?? email.receivedAt)]
+		]);
+		const more = fieldList([
+			[t("Reply to"), addresses(email.replyTo)],
+			[t("Received"), Format.dateTime(email.receivedAt)],
+			[t("Size"), Format.fileSize(email.size)],
+			[t("Mailboxes"), mailboxNames],
+			[t("Keywords"), Object.keys(email.keywords).join(", ")],
+			["Message-ID", (email.messageId ?? []).join(" ")],
+			["In-Reply-To", (email.inReplyTo ?? []).join(" ")],
+			["ID", email.id + " / " + t("Thread") + " " + email.threadId]
+		]);
+		more.hidden = true;
+		const moreButton = btn({
+			cls: "small",
+			text: t("Details"),
+			handler: () => {
+				more.hidden = !more.hidden;
+				moreButton.text = more.hidden ? t("Details") : t("Hide details");
+			}
+		});
+		this.details = comp({cls: "email-message-details", hidden: true}, headers, more, moreButton);
+
+		this.items.add(this.summary, this.details);
+		this.showKeywords();
 	}
 
+	/**
+	 * Show the headers and the body, which is loaded the first time
+	 */
+	public expand() {
+		this.el.classList.add("expanded");
+		this.details.hidden = false;
+		this.preview.hidden = true;
+		if (!this.body) {
+			this.body = new MessageBody();
+			this.items.add(this.body);
+			void this.body.load(this.email.id);
+		}
+	}
+
+	/**
+	 * Show whether the message is unread, after its keywords changed
+	 */
+	public showKeywords() {
+		this.from.el.classList.toggle("email-unread", !this.email.keywords["$seen"]);
+	}
 }
 
 /**

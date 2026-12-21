@@ -1,0 +1,112 @@
+import {expect} from "chai";
+import {root} from "@intermesh/goui";
+import {activeItem, client, modules} from "@intermesh/groupoffice-core";
+import {EmailDetail} from "../script/EmailDetail.js";
+import {emailDS, mailboxDS, threadDS} from "../script/Index.js";
+
+describe("EmailDetail", () => {
+	const rights = {mayReadItems: true, mayAddItems: true, mayRemoveItems: true, maySetSeen: true, maySetKeywords: true, mayCreateChild: true, mayRename: true, mayDelete: true, maySubmit: true};
+	const mailboxes = [
+		{id: "1", name: "Inbox", role: "inbox", myRights: rights},
+		{id: "2", name: "Sent", role: "sent", myRights: rights},
+		{id: "3", name: "Trash", role: "trash", myRights: rights}
+	];
+	const message = (id: string, receivedAt: string, mailboxId: string, seen = true) => ({
+		id, threadId: "9", emailAccountId: "1", mailboxIds: {[mailboxId]: true}, keywords: seen ? {"$seen": true} : {},
+		from: [{name: "Sender " + id, email: id + "@example.com"}], to: null, cc: null, bcc: null, replyTo: null,
+		messageId: null, inReplyTo: null, references: null, subject: "Plan", receivedAt, sentAt: null, size: 10,
+		hasAttachment: false, preview: "Preview " + id, blobId: "b" + id, permissionLevel: 50
+	});
+
+	const saved: Record<string, any> = {};
+	let emails: Record<string, any>;
+	/** The messages whose body was loaded, and the patches of Email/set */
+	let bodies: string[], updates: [string, any][];
+	let detail: EmailDetail;
+
+	beforeEach(() => {
+		emails = {
+			"10": message("10", "2026-12-01T10:00:00Z", "1"),
+			"11": message("11", "2026-12-02T10:00:00Z", "2"),
+			"12": message("12", "2026-12-03T10:00:00Z", "3"),
+			"13": message("13", "2026-12-04T10:00:00Z", "1", false)
+		};
+		bodies = [];
+		updates = [];
+		Object.assign(saved, {
+			emailSingle: emailDS.single, emailGet: emailDS.get, emailUpdate: emailDS.update, threadSingle: threadDS.single,
+			mailboxQuery: mailboxDS.query, mailboxGet: mailboxDS.get, jmap: client.jmap, getExtensions: modules.getExtensions,
+			set: activeItem.set, raf: (globalThis as any).requestAnimationFrame, scroll: (Element.prototype as any).scrollIntoView,
+			parser: (globalThis as any).DOMParser
+		});
+		(emailDS as any).single = async (id: string) => emails[id];
+		(emailDS as any).get = async (ids: string[]) => ({list: ids.map(id => emails[id])});
+		(emailDS as any).update = async (id: string, patch: any) => {
+			updates.push([id, patch]);
+		};
+		(threadDS as any).single = async () => ({id: "9", emailIds: Object.keys(emails)});
+		(mailboxDS as any).query = async () => ({ids: mailboxes.map(m => m.id)});
+		(mailboxDS as any).get = async () => ({list: mailboxes});
+		(client as any).jmap = async (method: string, params: any) => {
+			bodies.push(...params.ids);
+			return {list: [{htmlBody: [], attachments: [], bodyValues: {}}]};
+		};
+		(modules as any).getExtensions = () => [];
+		(activeItem as any).set = () => {};
+		(globalThis as any).requestAnimationFrame = (fn: () => void) => fn();
+		(Element.prototype as any).scrollIntoView = () => {};
+		// jsdom has it, jsdom-global doesn't expose it; MessageBody parses the body with it
+		(globalThis as any).DOMParser = (window as any).DOMParser;
+
+		detail = new EmailDetail();
+		root.items.add(detail);
+	});
+
+	afterEach(() => {
+		detail.remove();
+		Object.assign(emailDS, {single: saved.emailSingle, get: saved.emailGet, update: saved.emailUpdate});
+		(threadDS as any).single = saved.threadSingle;
+		Object.assign(mailboxDS, {query: saved.mailboxQuery, get: saved.mailboxGet});
+		(client as any).jmap = saved.jmap;
+		(modules as any).getExtensions = saved.getExtensions;
+		(activeItem as any).set = saved.set;
+		(globalThis as any).requestAnimationFrame = saved.raf;
+		(Element.prototype as any).scrollIntoView = saved.scroll;
+		(globalThis as any).DOMParser = saved.parser;
+	});
+
+	const cards = () => Array.from(detail.el.querySelectorAll<HTMLElement>(".email-message"));
+	const senders = () => cards().map(c => c.querySelector<HTMLElement>(".email-message-from")!.innerText);
+	const expanded = () => cards().map(c => c.classList.contains("expanded"));
+
+	it("Shows the messages of the thread oldest first, with only the opened one expanded", async () => {
+		await detail.load("11");
+		expect(senders()).to.deep.equal(["Sender 10", "Sender 11", "Sender 13"], "Not the message in the trash");
+		expect(expanded()).to.deep.equal([false, true, false]);
+		expect(cards()[1].classList.contains("active")).to.equal(true);
+		expect(bodies).to.deep.equal(["11"], "Only the body of the opened message is loaded");
+		expect(cards()[0].querySelector<HTMLElement>(".email-message-preview")!.innerText).to.equal("Preview 10");
+	});
+
+	it("Expands an older message on a click, loads its body and acts on it", async () => {
+		await detail.load("11");
+		cards()[0].querySelector<HTMLElement>(".email-message-summary")!.click();
+		expect(expanded()).to.deep.equal([true, true, false]);
+		expect(cards()[0].classList.contains("active")).to.equal(true);
+		expect(cards()[1].classList.contains("active")).to.equal(false);
+		expect(bodies).to.deep.equal(["11", "10"]);
+	});
+
+	it("Marks an unread message as read when it's expanded", async () => {
+		await detail.load("11");
+		expect(updates).to.deep.equal([]);
+		cards()[2].querySelector<HTMLElement>(".email-message-summary")!.click();
+		expect(updates).to.deep.equal([["13", {"keywords/$seen": true}]]);
+	});
+
+	it("Shows the messages in the trash when the opened message is there", async () => {
+		await detail.load("12");
+		expect(senders()).to.deep.equal(["Sender 10", "Sender 11", "Sender 12", "Sender 13"]);
+		expect(expanded()).to.deep.equal([false, false, true, false]);
+	});
+});
