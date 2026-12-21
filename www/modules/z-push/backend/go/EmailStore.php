@@ -14,6 +14,7 @@ use go\core\util\StringUtil;
 use go\modules\community\email\body\EmailBodyReader;
 use go\modules\community\email\body\EmailParser;
 use go\modules\community\email\controller\EmailSubmission as EmailSubmissionController;
+use go\modules\community\email\controller\Mailbox as MailboxController;
 use go\modules\community\email\model\Email;
 use go\modules\community\email\model\EmailAccount;
 use go\modules\community\email\model\EmailSubmission;
@@ -237,6 +238,130 @@ class EmailStore extends Store implements ISearchProvider
 		$folder->displayname = $row['name'];
 		$folder->type = self::FOLDER_TYPES[$row['role'] ?? ''] ?? SYNC_FOLDER_TYPE_USER_MAIL;
 		return $folder;
+	}
+
+	/**
+	 * Create a folder, or rename or move one, from the phone, with Mailbox/set like the web client
+	 *
+	 * Mailbox/set checks the permission ("Use account") and that a folder with a role, like the inbox, isn't renamed.
+	 *
+	 * @param string $folderid The parent, "0" for the top level
+	 * @param string|false $oldid The folder to change, empty to create one
+	 * @return array{id: string, parent: string, mod: string} The stat of the folder
+	 * @throws StatusException
+	 */
+	public function ChangeFolder($folderid, $oldid, $displayname, $type)
+	{
+		$account = $this->account();
+		if (!$account) {
+			throw new StatusException("EmailStore: no e-mail account", SYNC_FSSTATUS_SERVERERROR);
+		}
+		$parentId = empty($folderid) || (string) $folderid === '0' ? null : (string) $folderid;
+		if (isset($parentId) && !$this->mailbox($parentId)) {
+			throw new StatusException("EmailStore: parent folder " . $parentId . " not found", SYNC_FSSTATUS_PARENTNOTFOUND);
+		}
+		$name = trim((string) $displayname);
+		$mailbox = empty($oldid) ? null : $this->mailbox($oldid);
+		if (!empty($oldid) && !$mailbox) {
+			throw new StatusException("EmailStore: folder " . $oldid . " not found", SYNC_FSSTATUS_FOLDERDOESNOTEXIST);
+		}
+		if ($this->siblingExists($parentId, $name, $mailbox?->id)) {
+			throw new StatusException("EmailStore: a folder with this name exists already", SYNC_FSSTATUS_FOLDEREXISTS);
+		}
+
+		$controller = new MailboxController();
+		if (!$mailbox) {
+			$result = $controller->set(['create' => ['f' => ['emailAccountId' => $account->id, 'parentId' => $parentId, 'name' => $name]]]);
+			$error = $result['notCreated']['f'] ?? null;
+			$id = $result['created']['f']['id'] ?? null;
+		} else {
+			$patch = [];
+			if ($name !== $mailbox->name) {
+				$patch['name'] = $name;
+			}
+			if ($parentId !== $mailbox->parentId) {
+				$patch['parentId'] = $parentId;
+			}
+			$error = null;
+			if ($patch) {
+				$result = $controller->set(['update' => [$mailbox->id => $patch]]);
+				$error = $result['notUpdated'][$mailbox->id] ?? null;
+			}
+			$id = $mailbox->id;
+		}
+		if ($error || !isset($id)) {
+			throw new StatusException("EmailStore: the folder could not be saved: " . ($error->description ?? $error->type ?? ''), self::folderStatus($error));
+		}
+		return $this->StatFolder($id);
+	}
+
+	/**
+	 * Delete a folder from the phone, with its subfolders and messages, with Mailbox/set like the web client
+	 *
+	 * @throws StatusException
+	 */
+	public function DeleteFolder($id, $parentid)
+	{
+		$mailbox = $this->mailbox($id);
+		if (!$mailbox) {
+			throw new StatusException("EmailStore: folder " . $id . " not found", SYNC_FSSTATUS_FOLDERDOESNOTEXIST);
+		}
+		// the deepest first: a mailbox with mailboxes in it can't be deleted
+		$ids = array_reverse($this->descendantIds((int) $mailbox->id));
+		$ids[] = $mailbox->id;
+		$result = (new MailboxController())->set(['destroy' => array_map('strval', $ids), 'onDestroyRemoveEmails' => true]);
+		foreach ($result['notDestroyed'] ?? [] as $error) {
+			throw new StatusException("EmailStore: the folder could not be deleted: " . ($error->description ?? $error->type), self::folderStatus($error));
+		}
+		return true;
+	}
+
+	/**
+	 * The IDs of the mailboxes in a mailbox, at all levels, the higher levels first
+	 *
+	 * @return string[]
+	 */
+	private function descendantIds(int $mailboxId): array
+	{
+		$ids = [];
+		$parents = [$mailboxId];
+		while ($parents) {
+			$children = (new Query())
+				->selectSingleValue('id')
+				->from('email_mailbox')
+				->where(['emailAccountId' => $this->account()->id, 'parentId' => $parents])
+				->all();
+			$ids = array_merge($ids, $children);
+			$parents = $children;
+		}
+		return $ids;
+	}
+
+	private function siblingExists(?string $parentId, string $name, ?string $exceptId): bool
+	{
+		$query = (new Query())
+			->selectSingleValue('id')
+			->from('email_mailbox')
+			->where(['emailAccountId' => $this->account()->id, 'name' => $name])
+			->andWhere('parentId', isset($parentId) ? '=' : 'IS', $parentId);
+		if (isset($exceptId)) {
+			$query->andWhere('id', '!=', $exceptId);
+		}
+		return (bool) $query->single();
+	}
+
+	/**
+	 * The FolderSync status of an error of Mailbox/set
+	 */
+	private static function folderStatus(?SetError $error): int
+	{
+		return match (true) {
+			$error === null => SYNC_FSSTATUS_SERVERERROR,
+			$error->type === 'notFound' => SYNC_FSSTATUS_FOLDERDOESNOTEXIST,
+			$error->type === 'forbidden' && str_contains((string) $error->description, 'role') => SYNC_FSSTATUS_SYSTEMFOLDER,
+			in_array('parentId', $error->properties ?? [], true) => SYNC_FSSTATUS_PARENTNOTFOUND,
+			default => SYNC_FSSTATUS_SERVERERROR,
+		};
 	}
 
 	/*------------------------------------------------------------------------------------------------------------------

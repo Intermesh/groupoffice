@@ -113,10 +113,11 @@ class EmailStoreTest extends TestCase
 		return new EmailIndex((int) $this->account->id, (int) $this->account->getAclId());
 	}
 
-	private function addMailbox(string $name, ?string $role): int
+	private function addMailbox(string $name, ?string $role, ?int $parentId = null, ?string $imapName = null): int
 	{
 		go()->getDbConnection()->insert('email_mailbox', [
-			'emailAccountId' => $this->account->id, 'name' => $name, 'imapName' => $name, 'role' => $role,
+			'emailAccountId' => $this->account->id, 'name' => $name, 'imapName' => $imapName ?? $name, 'role' => $role,
+			'delimiter' => '/', 'parentId' => $parentId,
 		])->execute();
 		return (int) go()->getDbConnection()->getPDO()->lastInsertId();
 	}
@@ -526,6 +527,127 @@ class EmailStoreTest extends TestCase
 		// a folder of another account
 		$cpo->SetSearchFolderid('e/999999999');
 		$this->assertFalse($store->GetMailboxSearchResults($cpo, 'e/'));
+	}
+
+	/**
+	 * The commands of creating a mailbox
+	 */
+	private function createCommands(string $name): array
+	{
+		return array_merge(
+			$this->command('CREATE "' . $name . '"'),
+			$this->command('LIST "" "' . $name . '"', "* LIST (\\HasNoChildren) \"/\" \"$name\"\r\n"),
+			$this->command('SUBSCRIBE "' . $name . '"'),
+		);
+	}
+
+	/**
+	 * Let the account connect to IMAP connections that play these commands after the login, one after the other
+	 *
+	 * @param \Closure(): array ...$connections
+	 */
+	private function serveConnections(\Closure ...$connections): void
+	{
+		$transcript = [];
+		foreach ($connections as $i => $commands) {
+			$this->tag = 1;
+			if ($i > 0) {
+				$transcript[] = ['accept'];
+			}
+			array_push($transcript,
+				['S', "* OK IMAP test server ready\r\n"], ['C', "A1 LOGIN \"owner\" \"imap-secret\"\r\n"], ['S', "A1 OK [CAPABILITY IMAP4rev1 UIDPLUS MOVE] Logged in\r\n"],
+				...$commands(),
+				...$this->command('LOGOUT', "* BYE Logging out\r\n"),
+			);
+		}
+		$transcript[] = ['wait', ''];
+		$this->server = \go\base\mail\imap\ReplayServer::forTranscript($transcript);
+		go()->getDbConnection()->update('em_accounts', ['port' => $this->server->port], ['id' => $this->account->id])->execute();
+	}
+
+	private function assertFolderStatus(int $status, \Closure $change, ?string $message = null): void
+	{
+		try {
+			$change();
+			$this->fail('The change should fail with status ' . $status);
+		} catch (StatusException $e) {
+			$this->assertSame($status, $e->getCode(), $e->getMessage());
+			if (isset($message)) {
+				$this->assertStringContainsString($message, $e->getMessage());
+			}
+		}
+	}
+
+	public function testCreateFolder(): void
+	{
+		$this->serveConnections(fn() => $this->createCommands('Clients'), fn() => $this->createCommands('Archive/2026'));
+		$this->actAs('user');
+		$store = $this->store();
+
+		$top = $store->ChangeFolder('0', false, 'Clients', SYNC_FOLDER_TYPE_USER_MAIL);
+		$sub = $store->ChangeFolder((string) $this->archiveId, false, '2026', SYNC_FOLDER_TYPE_USER_MAIL);
+		$this->assertReplayComplete();
+
+		$this->assertSame(['id' => $top['id'], 'parent' => '0', 'mod' => 'Clients'], $top);
+		$this->assertSame((string) $this->archiveId, $sub['parent']);
+		$this->assertSame(SYNC_FOLDER_TYPE_USER_MAIL, $store->GetFolder($sub['id'])->type);
+	}
+
+	public function testRenameAndMoveFolder(): void
+	{
+		$projects = $this->addMailbox('Projects', null);
+		$year = $this->addMailbox('2026', null, $projects, 'Projects/2026');
+		$this->serveConnections(fn() => $this->command('RENAME "Projects" "Work"'), fn() => $this->command('RENAME "Work/2026" "2026"'));
+		$this->actAs('user');
+		$store = $this->store();
+
+		$this->assertSame(['id' => (string) $projects, 'parent' => '0', 'mod' => 'Work'], $store->ChangeFolder('0', (string) $projects, 'Work', SYNC_FOLDER_TYPE_USER_MAIL));
+		$this->assertSame(['id' => (string) $year, 'parent' => '0', 'mod' => '2026'], $store->ChangeFolder('0', (string) $year, '2026', SYNC_FOLDER_TYPE_USER_MAIL));
+		$this->assertReplayComplete();
+	}
+
+	/**
+	 * Errors as FolderSync status, before anything connects to the mail server
+	 */
+	public function testFolderErrors(): void
+	{
+		$this->actAs('user');
+		$store = $this->store();
+		$this->assertFolderStatus(SYNC_FSSTATUS_FOLDEREXISTS, fn() => $store->ChangeFolder('0', false, 'Archive', SYNC_FOLDER_TYPE_USER_MAIL));
+		$this->assertFolderStatus(SYNC_FSSTATUS_SYSTEMFOLDER, fn() => $store->ChangeFolder('0', (string) $this->inboxId, 'Post', SYNC_FOLDER_TYPE_INBOX));
+		$this->assertFolderStatus(SYNC_FSSTATUS_SYSTEMFOLDER, fn() => $store->DeleteFolder((string) $this->archiveId, '0'));
+		$this->assertFolderStatus(SYNC_FSSTATUS_PARENTNOTFOUND, fn() => $store->ChangeFolder('999999999', false, 'New', SYNC_FOLDER_TYPE_USER_MAIL));
+		$this->assertFolderStatus(SYNC_FSSTATUS_FOLDERDOESNOTEXIST, fn() => $store->DeleteFolder('999999999', '0'));
+
+		// "Use account" is needed
+		$this->actAs('delegate');
+		$store = $this->store();
+		$this->assertFolderStatus(SYNC_FSSTATUS_SERVERERROR, fn() => $store->ChangeFolder('0', false, 'New', SYNC_FOLDER_TYPE_USER_MAIL), 'Permission denied');
+		$projects = $this->addMailbox('Projects', null);
+		$this->assertFolderStatus(SYNC_FSSTATUS_SERVERERROR, fn() => $store->DeleteFolder((string) $projects, '0'), 'Permission denied');
+		$this->assertFolderStatus(SYNC_FSSTATUS_SERVERERROR, fn() => $store->ChangeFolder('0', (string) $projects, 'Work', SYNC_FOLDER_TYPE_USER_MAIL), 'Permission denied');
+		$this->assertNotNull($store->mailbox($projects));
+	}
+
+	/**
+	 * A folder is deleted with its subfolders and messages
+	 */
+	public function testDeleteFolder(): void
+	{
+		$projects = $this->addMailbox('Projects', null);
+		$year = $this->addMailbox('2026', null, $projects, 'Projects/2026');
+		$this->serve(fn() => array_merge(
+			$this->command('UNSUBSCRIBE "Projects/2026"'),
+			$this->command('DELETE "Projects/2026"'),
+			$this->command('UNSUBSCRIBE "Projects"'),
+			$this->command('DELETE "Projects"'),
+		));
+		$this->actAs('user');
+		$store = $this->store();
+		$this->assertTrue($store->DeleteFolder((string) $projects, '0'));
+		$this->assertReplayComplete();
+		$this->assertNull($store->mailbox($projects));
+		$this->assertNull($store->mailbox($year));
 	}
 
 	/**
