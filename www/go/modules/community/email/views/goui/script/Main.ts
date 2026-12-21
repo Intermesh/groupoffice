@@ -54,14 +54,21 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 	private mailboxMenu!: Menu;
 	/** The buttons of the {@link ACCOUNT_ACTIONS} in the mailbox menu */
 	private accountActionItems: Component[] = [];
+	/** The mailbox of the route, selected once the tree has loaded */
+	private routedMailboxId?: EntityID;
+	private treeLoaded = false;
+	/** Selecting the mailbox that opens by default, which leaves the route alone */
+	private selectingDefault = false;
 
 	constructor() {
 		super("mail");
 
 		this.setup(this.createCenter(), this.createWest(), this.createEast());
 
-		this.on("render", () => {
-			void this.mailboxTree.store.load();
+		this.on("render", async () => {
+			await this.mailboxTree.store.load();
+			this.treeLoaded = true;
+			this.selectMailbox(this.routedMailboxId ?? this.firstInbox(), this.routedMailboxId === undefined);
 		});
 
 		// new mail, read in another client: the counts change
@@ -315,6 +322,66 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 		await mailboxDS.updateFromServer();
 	}
 
+	/**
+	 * Show the messages of a mailbox, from the route `mail/<accountId>/<mailboxId>`
+	 */
+	public showMailbox(mailboxId: EntityID) {
+		this.routedMailboxId = mailboxId;
+		if (this.treeLoaded) {
+			this.selectMailbox(mailboxId);
+		}
+	}
+
+	/**
+	 * The inbox of the first account, or its first mailbox, which opens when the route names no mailbox
+	 */
+	private firstInbox(): EntityID | undefined {
+		const accountId = Object.keys(this.accounts)[0];
+		const mailboxes = Object.values(this.mailboxes).filter(m => m.emailAccountId == accountId);
+		return (mailboxes.find(m => m.role === "inbox") ?? mailboxes[0])?.id;
+	}
+
+	/**
+	 * Select a mailbox in the tree, which shows its messages and puts it in the route
+	 *
+	 * @param mailboxId The mailbox
+	 * @param isDefault The mailbox that opens when the route names none
+	 */
+	private selectMailbox(mailboxId: EntityID | undefined, isDefault = false) {
+		const mailbox = this.mailboxes[mailboxId ?? ""];
+		if (!mailbox || this.selectedNode().mailbox?.id == mailbox.id) {
+			return;
+		}
+		if (isDefault && router.getPath() === "mail") {
+			// replaced, so the back button doesn't stop at the panel without a mailbox
+			history.replaceState(history.state, "", "#" + this.mailboxRoute(mailbox));
+		}
+		const record = this.mailboxTree.store.find(r => r.mailboxId == mailbox.id && !String(r.id).startsWith("favorite-"));
+		this.selectingDefault = isDefault;
+		try {
+			if (record) {
+				this.mailboxTree.rowSelection!.replace(record);
+			} else {
+				// in a collapsed folder: the messages are shown without selecting it
+				this.listMailbox(mailbox.id);
+			}
+		} finally {
+			this.selectingDefault = false;
+		}
+	}
+
+	private mailboxRoute(mailbox: Mailbox): string {
+		return "mail/" + mailbox.emailAccountId + "/" + mailbox.id;
+	}
+
+	private listMailbox(mailboxId: EntityID) {
+		if (this.emailGrid.store.getFilter("mailbox")?.inMailbox == mailboxId) {
+			return;
+		}
+		this.emailGrid.store.setFilter("mailbox", {inMailbox: mailboxId});
+		void this.emailGrid.store.load();
+	}
+
 	private async reloadTree() {
 		const selectedId = this.mailboxTree.rowSelection?.getSelected()[0]?.record.id;
 		await this.mailboxTree.store.reload();
@@ -337,12 +404,16 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 					selectionchange: ({selected}) => {
 						this.mailboxMenuButton.disabled = !selected.length;
 						this.updateMailboxMenu();
-						const mailboxId = selected[0]?.record.mailboxId;
-						if (!mailboxId || this.emailGrid.store.getFilter("mailbox")?.inMailbox == mailboxId) {
+						const mailbox = this.mailboxes[selected[0]?.record.mailboxId ?? ""];
+						if (!mailbox) {
 							return;
 						}
-						this.emailGrid.store.setFilter("mailbox", {inMailbox: mailboxId});
-						void this.emailGrid.store.load();
+						this.routedMailboxId = mailbox.id;
+						// the route of a message in this mailbox stays, and so does a route like mail/email/<id>
+						if (!this.selectingDefault && !router.getPath().startsWith(this.mailboxRoute(mailbox) + "/")) {
+							router.setPath(this.mailboxRoute(mailbox));
+						}
+						this.listMailbox(mailbox.id);
 					}
 				}
 			}
@@ -393,8 +464,9 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 			listeners: {
 				selectionchange: ({selected}) => {
 					const id = selected[0]?.record.id;
+					const mailbox = this.mailboxes[this.emailGrid.store.getFilter("mailbox")?.inMailbox ?? ""];
 					if (id) {
-						router.goto("mail/email/" + id);
+						void router.goto(mailbox ? this.mailboxRoute(mailbox) + "/" + id : "mail/email/" + id);
 					}
 				}
 			}

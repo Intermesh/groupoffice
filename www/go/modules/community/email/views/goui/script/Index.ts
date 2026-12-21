@@ -23,9 +23,19 @@ modules.register({
 			cmp: Main,
 			title: t("Mail"),
 			routes: {
+				// a message without its mailbox, like from a link
 				"^mail/email/(\\d+)$"(emailId: EntityID) {
 					this.show();
 					this.showEmail(emailId);
+				},
+				// a mailbox, and a message in it, like the old module: mail/<accountId>/<mailboxId>/<emailId>. The old
+				// module routes with the IMAP UID, which changes when a message is moved or the mailbox is rebuilt.
+				"^mail/(\\d+)/(\\d+)(?:/(\\d+))?$"(_accountId: string, mailboxId: EntityID, emailId?: EntityID) {
+					this.show();
+					this.showMailbox(mailboxId);
+					if (emailId) {
+						this.showEmail(emailId);
+					}
 				}
 			}
 		}
