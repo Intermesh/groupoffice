@@ -774,14 +774,14 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 				}
 			}
 		};
-		const listMenu = new EmailListMenu(this.emailGrid, {
+		// the menu opens with a right click or a swipe, the rows have no menu button
+		new EmailListMenu(this.emailGrid, {
 			mailbox: () => this.listedMailbox(),
 			mailboxes: (accountId) => Object.values(this.mailboxes).filter(m => m.emailAccountId == accountId),
 			account: (accountId) => this.accounts[accountId],
 			collapseThreads: () => this.collapseThreads(),
 			searchSender: (email) => this.searchSender(email)
 		});
-		this.emailGrid.addRowMenu(listMenu.menu);
 
 		this.emailGrid.emptyState = emptystate({
 			store: this.emailGrid.store,

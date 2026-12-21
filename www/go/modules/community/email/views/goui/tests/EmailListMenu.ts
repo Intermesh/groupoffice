@@ -107,6 +107,16 @@ describe("EmailListMenu", () => {
 		expect(item("Mark as read").disabled).to.equal(true, "not in all of them");
 	});
 
+	it("Has no menu column, but a swipe with More and then Delete at the edge", () => {
+		expect(grid.getRowMenu()).to.equal(undefined);
+		const end = (grid.swipeActions as any).end(emails[0]);
+		expect(end.map((a: any) => a.text)).to.deep.equal(["More", "Delete"]);
+		expect(end[0].menu).to.equal(listMenu.menu);
+
+		rights.mayRemoveItems = false;
+		expect((grid.swipeActions as any).end(emails[0]).map((a: any) => a.text)).to.deep.equal(["More"]);
+	});
+
 	it("Acts on the row of the menu when it isn't selected", async () => {
 		grid.rowSelection!.add(grid.store.get(0)!);
 		open(1);

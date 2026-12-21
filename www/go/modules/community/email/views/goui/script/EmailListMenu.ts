@@ -57,7 +57,9 @@ export class EmailListMenu {
 					void this.keyword("$seen", !record.keywords["$seen"]);
 				}
 			}] : [],
+			// delete last, at the edge of the row
 			end: (record: Email) => [
+				{icon: "more_vert", text: t("More"), menu: this.menu},
 				...(this.rights([record])?.mayRemoveItems ? [{
 					icon: "delete" as const,
 					cls: "danger",
@@ -66,8 +68,7 @@ export class EmailListMenu {
 						this.rows = [record];
 						void this.delete();
 					}
-				}] : []),
-				{icon: "more_vert", text: t("More"), menu: "row" as const}
+				}] : [])
 			]
 		};
 	}

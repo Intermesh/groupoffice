@@ -1,4 +1,4 @@
-import {column, comp, datasourcestore, DataSourceStore, DateTime, Format, Menu, menucolumn, t, Table} from "@intermesh/goui";
+import {column, comp, datasourcestore, DataSourceStore, DateTime, Format, t, Table} from "@intermesh/goui";
 import {Email, EmailLabel, emailDS, formatNames, threadDS} from "./Index.js";
 import {labelColor} from "./emailActions.js";
 
@@ -193,10 +193,6 @@ export class EmailGrid extends Table<DataSourceStore> {
 	/**
 	 * Add the menu of the rows, on a button at the end of each row
 	 */
-	public addRowMenu(menu: Menu) {
-		this.columns = [...this.columns, menucolumn({menu})];
-	}
-
 	public get view(): ListView {
 		return this._view;
 	}
