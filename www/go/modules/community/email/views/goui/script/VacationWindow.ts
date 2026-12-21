@@ -22,7 +22,7 @@ export class VacationWindow extends Window {
 					cls: "vbox fit",
 					handler: () => this.save()
 				},
-				fieldset({flex: 1, cls: "scroll"},
+				fieldset({flex: 1, cls: "flow scroll"},
 					comp({
 						tagName: "p",
 						text: t("Replies once every 3 days to each sender, between the dates when they are given.")

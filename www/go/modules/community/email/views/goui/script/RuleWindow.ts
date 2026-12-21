@@ -122,7 +122,7 @@ export class RuleWindow extends Window {
 					cls: "vbox fit",
 					handler: () => this.save()
 				},
-				fieldset({flex: 1, cls: "scroll"},
+				fieldset({flex: 1, cls: "flow scroll"},
 					textfield({name: "name", label: t("Name"), required: true}),
 					checkbox({name: "enabled", type: "switch", label: t("Enabled"), value: true}),
 					select({
