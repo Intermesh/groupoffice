@@ -565,7 +565,7 @@ final class Migrator
 
 	/**
 	 * The user whose quota a node counts for, as in the new module: the user whose home folder (users/{name}) it is in.
-	 * In the trash, the user whose home folder it was deleted from.
+	 * In the trash, the user whose home folder it was deleted from. The home folders get their role.
 	 *
 	 * @throws Exception
 	 */
@@ -578,6 +578,12 @@ final class Migrator
 			JOIN files_node r ON r.id = h.parentId AND r.parentId IS NULL AND r.name = 'users'
 			JOIN core_user u ON u.homeDir = CONCAT('users/', h.name)
 			SET n.quotaUserId = u.id");
+		// users can't rename, move or delete their home folder, as in the old module
+		$db->exec("UPDATE files_node h
+			JOIN files_node r ON r.id = h.parentId AND r.parentId IS NULL AND r.name = 'users'
+			JOIN core_user u ON u.homeDir = CONCAT('users/', h.name)
+			SET h.role = '" . FileNode::ROLE_HOME . "'
+			WHERE h.type = 'Directory'");
 
 		// originalPath starts at the top level. The old module doesn't delete home folders themselves: they're read-only.
 		$db->exec("UPDATE files_node n

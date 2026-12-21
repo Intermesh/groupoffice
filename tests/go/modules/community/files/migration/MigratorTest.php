@@ -418,6 +418,8 @@ class MigratorTest extends TestCase
 		$this->assertSame(User::ID_SUPER_ADMIN, (int) self::fileNode(self::$docId)['quotaUserId']);
 		$home = self::node((int) self::node(self::$rootId)['parentId']);
 		$this->assertSame(User::ID_SUPER_ADMIN, (int) $home['quotaUserId'], 'the home folder itself');
+		$this->assertSame(FileNode::ROLE_HOME, $home['role']);
+		$this->assertNull(self::node(self::$rootId)['role']);
 		// the old module counted these for the owner of the folder at the top level
 		$this->assertNull(self::node((int) $home['parentId'])['quotaUserId'], 'the folder with the home folders');
 		$this->assertNull(self::node(self::$noteFolderId)['quotaUserId'], 'the folder of an entity');
