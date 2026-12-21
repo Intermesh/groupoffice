@@ -129,6 +129,50 @@ final class SmimeReader
 	}
 
 	/**
+	 * Why the signature isn't valid, for the user, or null when it is
+	 *
+	 * OpenSSL only tells that the certificate couldn't be verified, so the reason is looked up in the certificate of the
+	 * signer. Its error goes to the debug log.
+	 */
+	public function signatureProblem(): ?string
+	{
+		$signature = $this->signature;
+		if (!$signature || $signature->valid) {
+			return null;
+		}
+		go()->debug("S/MIME signature of e-mail " . $this->email->id . " isn't valid: " . $signature->error);
+		if (!$signature->intact) {
+			return go()->t("The message was changed after it was signed, or the signature is damaged.");
+		}
+		$certificate = $signature->certificate ? openssl_x509_parse($signature->certificate) : false;
+		if (!$certificate) {
+			return go()->t("The certificate of the signer can't be read.");
+		}
+		$now = time();
+		if (isset($certificate['validTo_time_t']) && $certificate['validTo_time_t'] < $now) {
+			return str_replace('{date}', self::userDate($certificate['validTo_time_t']),
+				go()->t("The certificate of the signer expired on {date}."));
+		}
+		if (isset($certificate['validFrom_time_t']) && $certificate['validFrom_time_t'] > $now) {
+			return str_replace('{date}', self::userDate($certificate['validFrom_time_t']),
+				go()->t("The certificate of the signer is only valid from {date}."));
+		}
+		$issuer = $certificate['issuer'] ?? [];
+		if ($issuer == ($certificate['subject'] ?? null)) {
+			return go()->t("The signer made the certificate themselves, so no authority vouches for who they are.");
+		}
+		$issuerName = $issuer['CN'] ?? $issuer['O'] ?? null;
+		$issuerName = is_array($issuerName) ? implode(', ', $issuerName) : $issuerName;
+		return str_replace('{issuer}', $issuerName ?? go()->t("Unknown"),
+			go()->t("The certificate of the signer was issued by {issuer}, which isn't a trusted authority on this server."));
+	}
+
+	private static function userDate(int $timestamp): string
+	{
+		return (new \go\core\util\DateTime('@' . $timestamp))->toUserFormat();
+	}
+
+	/**
 	 * A part of the readable message, decrypted again with the password in the session
 	 *
 	 * @param string $partId The section with "_" for ".", eg. "2_1"

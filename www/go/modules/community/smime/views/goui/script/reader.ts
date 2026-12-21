@@ -32,6 +32,7 @@ export interface Signature {
 	issuer: string | null,
 	validFrom: string | null,
 	validUntil: string | null,
+	/** Why it isn't valid, as plain text for the user */
 	error: string | null
 }
 
@@ -149,9 +150,10 @@ export function banner(result: OpenResult, unlock: (password: string) => void): 
 	if (signature) {
 		const signer = signature.emailAddresses.join(", ") || signature.name || t("Unknown");
 		if (!signature.isValid) {
-			lines.push(line("gpp_bad", signature.isIntact ?
-				t("The signature can't be trusted") + ": " + (signature.error ?? "") :
-				t("The message was changed after it was signed")));
+			lines.push(line("gpp_bad", signature.isIntact ? t("The signature can't be trusted") : t("The signature isn't valid")));
+			if (signature.error) {
+				lines.push(comp({cls: "smime-details", text: signature.error}));
+			}
 		} else if (!signature.signerIsSender) {
 			lines.push(line("gpp_maybe", t("Signed by {signer}, who is not the sender").replace("{signer}", signer)));
 		} else {

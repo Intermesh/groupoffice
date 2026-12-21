@@ -135,7 +135,7 @@ class SmimeCertificate extends EntityController
 	 * Returns:
 	 * - isEncrypted;
 	 * - signature: null when it isn't signed, else {isValid (the content is unchanged and the certificate is trusted),
-	 *   isIntact (the content is unchanged), signerIsSender, emailAddresses, name, issuer, validFrom, validUntil, error};
+	 *   isIntact (the content is unchanged), signerIsSender, emailAddresses, name, issuer, validFrom, validUntil, error (why it isn't valid, for the user)};
 	 * - email: the readable message with the properties of Email/parse. Its parts have blob IDs that decrypt the
 	 *   message again when they're downloaded;
 	 * - error: null, or {type, description} with a type like "smimePasswordRequired", see SmimeReader.
@@ -190,7 +190,7 @@ class SmimeCertificate extends EntityController
 				'issuer' => $certificate?->getIssuer(),
 				'validFrom' => $certificate?->getValidFrom(),
 				'validUntil' => $certificate?->getValidUntil(),
-				'error' => $reader->signature->valid ? null : $reader->signature->error,
+				'error' => $reader->signatureProblem(),
 			];
 		}
 		$result['email'] = EmailParser::email($reader->message, self::EMAIL_PROPERTIES, $params, null,

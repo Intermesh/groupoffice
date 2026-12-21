@@ -53,10 +53,11 @@ describe("reader", () => {
 
 		it("Warns when the signer isn't the sender or the signature isn't trusted", () => {
 			expect(render(result({signature: {...signature, signerIsSender: false}})).classList.contains("smime-invalid")).to.equal(true);
-			const el = render(result({signature: {...signature, isValid: false, error: "unable to get local issuer certificate"}}));
+			const el = render(result({signature: {...signature, isValid: false, error: "The certificate of the signer expired on 1-1-2026."}}));
 			expect(el.classList.contains("smime-invalid")).to.equal(true);
-			expect(text(el)).to.contain("unable to get local issuer certificate");
-			expect(text(render(result({signature: {...signature, isValid: false, isIntact: false}})))).to.contain("changed after it was signed");
+			expect(text(el)).to.contain("The signature can't be trusted");
+			expect(text(el)).to.contain("The certificate of the signer expired on 1-1-2026.");
+			expect(text(render(result({signature: {...signature, isValid: false, isIntact: false}})))).to.contain("The signature isn't valid");
 		});
 
 		it("Asks for the password", () => {

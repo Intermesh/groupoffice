@@ -225,8 +225,28 @@ class SmimeReaderTest extends TestCase
 		$this->assertReplayComplete();
 		$this->assertFalse($result['signature']['isValid']);
 		$this->assertTrue($result['signature']['isIntact']);
-		$this->assertNotEmpty($result['signature']['error']);
+		$this->assertSame("The signer made the certificate themselves, so no authority vouches for who they are.", $result['signature']['error']);
 		$this->assertSame([], SmimePublicCertificate::findCertificates(['bob@example.com']));
+	}
+
+	/**
+	 * Why a signature can't be trusted is told in words, not with the error of OpenSSL
+	 */
+	public function testCertificateOfAnotherAuthority(): void
+	{
+		$caKey = openssl_pkey_new(['private_key_bits' => 2048, 'private_key_type' => OPENSSL_KEYTYPE_RSA]);
+		$ca = openssl_csr_sign(openssl_csr_new(['commonName' => 'Unknown authority'], $caKey, ['digest_alg' => 'sha256']), null, $caKey, 30, ['digest_alg' => 'sha256']);
+		$key = openssl_pkey_new(['private_key_bits' => 2048, 'private_key_type' => OPENSSL_KEYTYPE_RSA]);
+		$cert = openssl_csr_sign(openssl_csr_new(['commonName' => 'Bob', 'emailAddress' => 'bob@example.com'], $key, ['digest_alg' => 'sha256']), $ca, $caKey, 30, ['digest_alg' => 'sha256']);
+		openssl_x509_export($cert, $certPem);
+		openssl_pkey_export($key, $keyPem);
+
+		$this->serveSource(Smime::sign("From: bob@example.com\r\nSubject: Plans\r\n\r\nHello\r\n", $certPem, $keyPem));
+		$this->actAs('user');
+		$result = $this->open();
+		$this->assertReplayComplete();
+		$this->assertFalse($result['signature']['isValid']);
+		$this->assertSame("The certificate of the signer was issued by Unknown authority, which isn't a trusted authority on this server.", $result['signature']['error']);
 	}
 
 	/**
