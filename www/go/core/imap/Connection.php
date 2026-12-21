@@ -354,12 +354,11 @@ class Connection {
 	 */
 	public function authenticateXOAuth2(string $username, string $accessToken): bool {
 
-		// \x01 separates the fields, and base64 would hide line breaks from the check in sendCommand()
-		if (strpbrk($username . $accessToken, "\x01\r\n\0") !== false) {
-			throw new Exception("INVALID IMAP INPUT DETECTED: username or token contains control characters");
+		try {
+			$command = 'AUTHENTICATE XOAUTH2 ' . base64_encode(Sasl::xoauth2($username, $accessToken));
+		} catch (\InvalidArgumentException $e) {
+			throw new Exception("INVALID IMAP INPUT DETECTED: " . $e->getMessage(), 0, $e);
 		}
-
-		$command = 'AUTHENTICATE XOAUTH2 ' . base64_encode("user=" . $username . "\x01auth=Bearer " . $accessToken . "\x01\x01");
 
 		for ($attempt = 1; ; $attempt++) {
 			$authenticated = $this->login($username, fn() => $this->executeAuthenticate($command));
@@ -388,8 +387,7 @@ class Connection {
 	private function executeAuthenticate(string $command): CommandResponse {
 		$challenge = null;
 		$this->continuationHandler = function (Response $response) use (&$challenge): void {
-			// eg. {"status":"400","schemes":"Bearer","scope":"https://mail.google.com/"}
-			$challenge = base64_decode($response->text, true) ?: $response->text;
+			$challenge = Sasl::decodeChallenge($response->text);
 			$this->fputs("\r\n");
 		};
 		try {

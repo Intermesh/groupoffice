@@ -178,6 +178,26 @@ class ConnectionTest extends TestCase
 		$this->assertReplayComplete();
 	}
 
+	/**
+	 * A line break or field separator in the credentials could add commands or SASL fields: nothing is sent
+	 */
+	public function testCredentialsWithControlCharactersAreRefused(): void
+	{
+		$connection = $this->connect([['C', "LOGOUT\r\n"], ['S', "OK\r\n"]]);
+
+		foreach ([['john', "s3cret\r\nDELETESCRIPT \"x\"", Connection::AUTH_XOAUTH2], ["john\x01auth=Bearer other", 's3cret', Connection::AUTH_XOAUTH2], ["john\0admin", 's3cret', Connection::AUTH_PLAIN]] as [$username, $secret, $method]) {
+			try {
+				$connection->authenticate($username, $secret, $method);
+				$this->fail('The login was sent');
+			} catch (SieveException $e) {
+				$this->assertStringNotContainsString('s3cret', $e->getMessage());
+				$this->assertStringNotContainsString($username, $e->getMessage());
+			}
+		}
+		$connection->disconnect();
+		$this->assertReplayComplete();
+	}
+
 	public function testOnlyMethodsTheServerOffers(): void
 	{
 		$connection = $this->connect([['C', "LOGOUT\r\n"], ['S', "OK\r\n"]], "\"SASL\" \"PLAIN\"\r\n");

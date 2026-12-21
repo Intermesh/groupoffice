@@ -6,6 +6,7 @@ use go\core\imap\ConnectionLostException;
 use go\core\imap\LoginRefusedException;
 use go\core\imap\NoResponseException;
 use go\core\imap\ParseException;
+use go\core\imap\Sasl;
 use go\core\imap\Socket;
 use go\core\imap\TimeLimitException;
 use go\core\imap\Tokenizer;
@@ -139,7 +140,8 @@ class Connection
 	 * @param string $method {@see AUTH_PLAIN} or {@see AUTH_XOAUTH2}
 	 * @throws LoginRefusedException When the server refuses the login
 	 * @throws NoResponseException When the server doesn't answer
-	 * @throws SieveException When the server doesn't offer the method
+	 * @throws SieveException When the server doesn't offer the method, or the username or secret has characters that
+	 *   can't be sent, like a line break in a token
 	 */
 	public function authenticate(string $username, #[\SensitiveParameter] string $secret, string $method = self::AUTH_PLAIN): void
 	{
@@ -147,18 +149,23 @@ class Connection
 		if (!in_array($method, $methods, true)) {
 			throw new SieveException("ManageSieve server " . $this->server . " doesn't offer login with " . $method);
 		}
-		$initial = $method === self::AUTH_XOAUTH2
-			? "user=" . $username . "\x01auth=Bearer " . $secret . "\x01\x01"
-			: "\0" . $username . "\0" . $secret;
+		try {
+			$initial = $method === self::AUTH_XOAUTH2 ? Sasl::xoauth2($username, $secret) : Sasl::plain($username, $secret);
+		} catch (\InvalidArgumentException $e) {
+			throw new SieveException("The login on ManageSieve server " . $this->server . " can't be sent: " . $e->getMessage());
+		}
 
 		try {
 			$this->send('AUTHENTICATE ' . self::quote($method) . ' ' . self::quote(base64_encode($initial)), 'AUTHENTICATE ' . $method . ' ***');
 			while (true) {
-				$response = $this->readResponse();
+				$response = $this->readResponse($tokens);
 				if (isset($response)) {
 					break;
 				}
 				// a challenge, like the error of a refused XOAUTH2 login: answer it with an empty response for the NO
+				if (isset($tokens[0]) && is_string($tokens[0])) {
+					go()->debug("ManageSieve authentication challenge: " . Sasl::decodeChallenge($tokens[0]));
+				}
 				$this->send('""');
 			}
 		} catch (ConnectionLostException|TimeLimitException $e) {
