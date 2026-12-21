@@ -108,6 +108,8 @@ export interface Mailbox extends AclItemEntity {
 	unreadThreads: number,
 	/** In the favourites of the user. GroupOffice extension, per user. */
 	isFavorite: boolean,
+	/** Who may manage the account may share the mailbox on the mail server, see ShareWindow. GroupOffice extension. */
+	mayShare: boolean,
 	/** The tree shows it. The subscriptions are on the mail server, for everyone who uses the account. */
 	isSubscribed: boolean,
 	/** The name in the favourites of the user, or null for the name */

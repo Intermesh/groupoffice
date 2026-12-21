@@ -147,3 +147,18 @@
 #mail .email-unsubscribed {
 	opacity: 0.6;
 }
+
+// who a mailbox is shared with: a login and a checkbox per group of rights
+.email-acl-row {
+	display: grid;
+	grid-template-columns: minmax(dp(160), 1fr) repeat(6, dp(88)) dp(40);
+	align-items: center;
+	gap: dp(4);
+	padding: dp(4) 0;
+	border-bottom: 1px solid $colorBorder;
+
+	h4 {
+		margin: 0;
+		font-size: 0.85em;
+	}
+}

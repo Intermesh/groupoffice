@@ -9,6 +9,7 @@ import {showFilters} from "./FilterWindow.js";
 import {showVacation} from "./VacationWindow.js";
 import {composeNew} from "./composeActions.js";
 import {isShown, setSubscriptions, showSubscriptions} from "./SubscriptionsWindow.js";
+import {showShare} from "./ShareWindow.js";
 
 /**
  * The extension point of the actions on an e-mail account, in the menu of its mailboxes: another module adds an action
@@ -58,6 +59,7 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 	private startPageButton!: Button;
 	private subscribeButton!: Button;
 	private subscriptionsButton!: Button;
+	private shareButton!: Button;
 	/** The mailboxes in the tree, by ID */
 	private mailboxes: Record<string, Mailbox> = {};
 	private accounts: Record<string, EmailAccount> = {};
@@ -221,6 +223,8 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 		this.subscribeButton.hidden = !usable || !mailbox || !!mailbox.role;
 		this.subscribeButton.text = mailbox?.isSubscribed ? t("Unsubscribe") : t("Subscribe");
 		this.subscriptionsButton.hidden = !usable;
+		// on a mail server with ACL, by who may manage the account
+		this.shareButton.hidden = !mailbox?.mayShare;
 		// the filters are on the ManageSieve server of the account, for who may manage it
 		const managed = this.managedAccount() !== undefined;
 		this.filtersSeparator.hidden = this.filtersButton.hidden = this.vacationButton.hidden = !managed;
@@ -356,6 +360,14 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 		const account = this.accounts[accountId ?? ""];
 		if (account) {
 			showSubscriptions(account, Object.values(this.mailboxes).filter(m => m.emailAccountId == accountId));
+		}
+	}
+
+	private openShare() {
+		const {accountId, mailbox} = this.menuNode;
+		const account = this.accounts[accountId ?? ""];
+		if (account && mailbox) {
+			showShare(account, mailbox);
 		}
 	}
 
@@ -627,6 +639,7 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 			this.startPageButton = btn({icon: "dashboard", text: t("Show on start page"), handler: () => this.toggleStartPage()}),
 			this.subscribeButton = btn({icon: "visibility_off", text: t("Unsubscribe"), handler: () => this.toggleSubscription()}),
 			this.subscriptionsButton = btn({icon: "checklist", text: t("Subscriptions"), handler: () => this.openSubscriptions()}),
+			this.shareButton = btn({icon: "share", text: t("Share"), handler: () => this.openShare()}),
 			this.filtersSeparator = comp({tagName: "hr"}),
 			this.filtersButton = btn({icon: "filter_list", text: t("Filters"), handler: () => this.withManagedAccount(showFilters)}),
 			this.vacationButton = btn({icon: "beach_access", text: t("Automatic reply"), handler: () => this.withManagedAccount(showVacation)})
