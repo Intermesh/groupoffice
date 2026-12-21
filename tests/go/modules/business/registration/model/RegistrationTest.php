@@ -238,6 +238,164 @@ class RegistrationTest extends TestCase
 	}
 
 	/**
+	 * @return array [activity type, stored status, is their own manager, expected permission level]
+	 */
+	public static function decidedRegistrations(): array
+	{
+		return [
+			'open leave' => [Activity::TYPE_LEAVE, Registration::STATUS_OPEN, false, Acl::LEVEL_DELETE],
+			'approved leave' => [Activity::TYPE_LEAVE, Registration::STATUS_APPROVED, false, Acl::LEVEL_READ],
+			'declined leave' => [Activity::TYPE_LEAVE, Registration::STATUS_DECLINED, false, Acl::LEVEL_READ],
+			'approved special leave' => [Activity::TYPE_SPECIAL_LEAVE, Registration::STATUS_APPROVED, false, Acl::LEVEL_READ],
+			'approved leave of their own manager' => [Activity::TYPE_LEAVE, Registration::STATUS_APPROVED, true, Acl::LEVEL_DELETE],
+			'approved work' => [Activity::TYPE_WORK, Registration::STATUS_APPROVED, false, Acl::LEVEL_DELETE],
+		];
+	}
+
+	/**
+	 * Once a manager approved or declined a leave request, the employee may no longer change or delete it, like in the
+	 * old leave days module. Changing the status or the activity in the same update doesn't unlock it.
+	 */
+	#[DataProvider('decidedRegistrations')]
+	public function testEmployeeMayNotChangeDecidedLeave(int $activityType, int $status, bool $ownManager, int $expectedLevel): void
+	{
+		self::grantModuleRights('business', 'registration', self::$user, []);
+
+		$db = go()->getDbConnection();
+		$db->insert('business_activity', ['type' => $activityType, 'code' => 'T' . substr(uniqid(), -9), 'name' => 'Test activity', 'units' => 1])->execute();
+		$activityId = (int) $db->getPDO()->lastInsertId();
+		$db->insert('business_registration_registration', [
+			'employeeId' => self::$user->id,
+			'activityId' => $activityId,
+			'status' => $status,
+			'startDate' => '2024-01-04',
+			'endDate' => '2024-01-04',
+			'bookedMinutes' => 60,
+			'hourlyCosts' => 0,
+			'hourlyRevenue' => 0,
+			'modifiedAt' => '2024-01-04 00:00:00',
+			'comment' => ''
+		])->execute();
+		$id = (int) $db->getPDO()->lastInsertId();
+
+		if ($ownManager) {
+			$oldFKchecks = $db->foreignKeyChecks(false);
+			$db->insert('business_manager', ['subjectId' => self::$user->id, 'managerId' => self::$user->id])->execute();
+			if ($oldFKchecks) {
+				$db->foreignKeyChecks(true);
+			}
+		}
+
+		try {
+			go()->setAuthState(new TemporaryState(self::$user->id));
+			$registration = Registration::findById($id);
+			$this->assertSame($expectedLevel, $registration->getPermissionLevel());
+
+			// Reopening it or turning it into work in the same update must not make it writable
+			$registration->setValues(['status' => Registration::STATUS_OPEN, 'activityId' => (string) self::$leaveActivityId, 'bookedMinutes' => 4800]);
+			$this->assertSame($expectedLevel >= Acl::LEVEL_WRITE, $registration->hasPermissionLevel(Acl::LEVEL_WRITE));
+		} finally {
+			$db->delete('business_manager', ['subjectId' => self::$user->id, 'managerId' => self::$user->id])->execute();
+			$db->delete('business_registration_registration', ['id' => $id])->execute();
+			$db->delete('business_activity', ['id' => $activityId])->execute();
+		}
+	}
+
+	/**
+	 * An employee may not approve a declined registration either, for example declined work.
+	 */
+	public function testEmployeeMayNotApproveDeclinedRegistration(): void
+	{
+		self::grantModuleRights('business', 'registration', self::$user, []);
+
+		$db = go()->getDbConnection();
+		$db->insert('business_activity', ['type' => Activity::TYPE_WORK, 'code' => 'T' . substr(uniqid(), -9), 'name' => 'Test work', 'units' => 1])->execute();
+		$activityId = (int) $db->getPDO()->lastInsertId();
+		$db->insert('business_registration_registration', [
+			'employeeId' => self::$user->id,
+			'activityId' => $activityId,
+			'status' => Registration::STATUS_DECLINED,
+			'startDate' => '2024-01-05',
+			'endDate' => '2024-01-05',
+			'bookedMinutes' => 60,
+			'hourlyCosts' => 0,
+			'hourlyRevenue' => 0,
+			'modifiedAt' => '2024-01-05 00:00:00',
+			'comment' => ''
+		])->execute();
+		$id = (int) $db->getPDO()->lastInsertId();
+
+		try {
+			go()->setAuthState(new TemporaryState(self::$user->id));
+			$registration = Registration::findById($id);
+			$registration->status = Registration::STATUS_APPROVED;
+
+			$this->assertFalse($registration->save());
+			$this->assertArrayHasKey('status', $registration->getValidationErrors());
+		} finally {
+			$db->delete('business_registration_registration', ['id' => $id])->execute();
+			$db->delete('business_activity', ['id' => $activityId])->execute();
+		}
+	}
+
+	/**
+	 * @return array [old activity type, new activity type, allowed]
+	 */
+	public static function activityChanges(): array
+	{
+		return [
+			'work to leave' => [Activity::TYPE_WORK, Activity::TYPE_LEAVE, false],
+			'work to special leave' => [Activity::TYPE_WORK, Activity::TYPE_SPECIAL_LEAVE, false],
+			'leave to work' => [Activity::TYPE_LEAVE, Activity::TYPE_WORK, false],
+			'special leave to work' => [Activity::TYPE_SPECIAL_LEAVE, Activity::TYPE_WORK, false],
+			'work to other work' => [Activity::TYPE_WORK, Activity::TYPE_WORK, true],
+			'leave to special leave' => [Activity::TYPE_LEAVE, Activity::TYPE_SPECIAL_LEAVE, true],
+		];
+	}
+
+	/**
+	 * An existing work registration can't get a leave activity, and leave can't get a work activity. This also applies
+	 * to administrators.
+	 */
+	#[DataProvider('activityChanges')]
+	public function testChangeActivityBetweenWorkAndLeave(int $oldType, int $newType, bool $allowed): void
+	{
+		$db = go()->getDbConnection();
+		$activityIds = [];
+		foreach ([$oldType, $newType] as $type) {
+			$db->insert('business_activity', ['type' => $type, 'code' => 'T' . substr(uniqid(), -9), 'name' => 'Test activity', 'units' => 1])->execute();
+			$activityIds[] = (int) $db->getPDO()->lastInsertId();
+		}
+		$db->insert('business_registration_registration', [
+			'employeeId' => self::$user->id,
+			'activityId' => $activityIds[0],
+			'status' => Registration::STATUS_APPROVED,
+			'startDate' => '2024-01-08',
+			'endDate' => '2024-01-08',
+			'bookedMinutes' => 60,
+			'hourlyCosts' => 0,
+			'hourlyRevenue' => 0,
+			'modifiedAt' => '2024-01-08 00:00:00',
+			'comment' => ''
+		])->execute();
+		$id = (int) $db->getPDO()->lastInsertId();
+
+		try {
+			go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
+			$registration = Registration::findById($id);
+			$registration->activityId = (string) $activityIds[1];
+
+			$this->assertSame($allowed, $registration->save(), $registration->getValidationErrorsAsString());
+			if (!$allowed) {
+				$this->assertArrayHasKey('activityId', $registration->getValidationErrors());
+			}
+		} finally {
+			$db->delete('business_registration_registration', ['id' => $id])->execute();
+			$db->delete('business_activity', ['id' => $activityIds])->execute();
+		}
+	}
+
+	/**
 	 * @return array [who creates, activity type, expected status]
 	 */
 	public static function creators(): array
