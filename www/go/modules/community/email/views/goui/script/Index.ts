@@ -105,6 +105,9 @@ export interface Mailbox extends AclItemEntity {
 		mayRemoveItems: boolean,
 		maySetSeen: boolean,
 		maySetKeywords: boolean,
+		mayCreateChild: boolean,
+		mayRename: boolean,
+		mayDelete: boolean,
 		maySubmit: boolean
 	}
 }
