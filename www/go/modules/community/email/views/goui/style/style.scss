@@ -166,13 +166,14 @@
 // the icons of unread, flagged, answered and attachments at half the size of other icons
 #mail .email-status i.icon {
 	font-size: dp(12);
+	width: dp(12);
+	height: dp(12);
+	line-height: dp(12);
 	margin-right: dp(2);
 }
 
-// the number of messages of a conversation in a compact row
-#mail .compact-value.email-thread-count:not(:empty) {
-	padding: 0 dp(6);
-	border: 1px solid $colorBorder;
-	border-radius: dp(8);
-	line-height: dp(16);
+// the number of messages of a conversation, after the icons of a compact row
+#mail .email-status .email-thread-count {
+	color: $colorPrimary;
+	vertical-align: middle;
 }

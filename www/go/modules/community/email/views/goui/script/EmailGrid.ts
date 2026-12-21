@@ -71,6 +71,11 @@ export class EmailGrid extends Table<DataSourceStore> {
 						if (record.hasAttachment) {
 							icons.push('<i class="icon" title="' + t("Attachment") + '">attach_file</i>');
 						}
+						// a compact row has no column for the number of messages of the conversation
+						const count = this.isCompact() ? this.threadCount(record) : 0;
+						if (count) {
+							icons.push('<span class="email-thread-count" title="' + t("Messages") + '">' + count + '</span>');
+						}
 						return icons.join("");
 					}
 				}),
@@ -127,10 +132,7 @@ export class EmailGrid extends Table<DataSourceStore> {
 					header: t("Messages"),
 					width: 90,
 					align: "right",
-					cls: "email-thread-count",
-					// the column is hidden when the list isn't grouped by conversation, but a compact row has it in a line
-					renderer: (thread) => !this.findColumnById("thread")?.hidden && thread && thread.emailIds.length > 1
-						? thread.emailIds.length + "" : ""
+					renderer: (v, record) => this.threadCount(record) ? this.threadCount(record) + "" : ""
 				}),
 				column({
 					id: "receivedAt",
@@ -168,12 +170,21 @@ export class EmailGrid extends Table<DataSourceStore> {
 	}
 
 	/**
+	 * The number of messages of the conversation of a row, or 0 for one message or a list that isn't grouped by
+	 * conversation, which hides the column
+	 */
+	private threadCount(record: any): number {
+		const count = record.thread?.emailIds?.length ?? 0;
+		return count > 1 && !this.findColumnById("thread")?.hidden ? count : 0;
+	}
+
+	/**
 	 * Compact rows of three lines or a table with columns, see {@link ListView}
 	 */
 	public set view(view: ListView) {
 		this._view = view;
 		this.compact = {
-			lines: [["from", "receivedAt"], ["subject", "labels", "status", "thread"], "preview"],
+			lines: [["from", "receivedAt"], ["subject", "labels", "status"], "preview"],
 			// a table becomes compact on a phone only
 			media: view === "compact" ? "all" : undefined
 		};
