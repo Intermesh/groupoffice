@@ -1,3 +1,4 @@
+21-12-2026: 26.0.69
 - Multi instance: A hostname like "-.example.com" is refused. Every part between the dots must start and end with a letter or digit
 - Quicktimeentry: translate 'Quick entry' button
 - Quicktimeentry: hide button if user has no access to module
