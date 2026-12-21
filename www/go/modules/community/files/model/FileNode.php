@@ -6,7 +6,9 @@ use go\core\acl\model\AclOwnerEntity;
 use go\core\db\Criteria;
 use go\core\exception\Forbidden;
 use go\core\fs\FileSystemObject;
+use go\core\http\PostResponseProcessor;
 use go\core\model\Acl;
+use go\core\orm\EntityType;
 use go\core\orm\exception\SaveException;
 use go\core\orm\Filters;
 use go\core\orm\Mapping;
@@ -16,6 +18,8 @@ use go\core\util\DateTime;
 use go\modules\community\files\service\FileLock;
 use go\modules\community\files\service\FileExists;
 use go\modules\community\files\service\FileLocked;
+use go\modules\community\files\service\FileNodeFilesService;
+use go\modules\community\files\service\FilesService;
 use go\modules\community\files\service\QuotaExceeded;
 use Normalizer;
 
@@ -1637,6 +1641,8 @@ class FileNode extends AclOwnerEntity
 		}
 
 		$aclChanged = $this->isAclModified() || $this->isModified(['aclId']);
+		$usageChanged = (!$this->isDirectory() && ($this->isNew() || $this->isModified(['blobId'])))
+			|| (!$this->isNew() && $oldQuotaUserId !== $this->quotaUserId);
 		if (!parent::internalSave()) {
 			return false;
 		}
@@ -1680,8 +1686,56 @@ class FileNode extends AclOwnerEntity
 				(new Query())->where('id', 'IN', (new Query())->selectSingleValue('nodeId')->from('files_node_tree')
 					->where('ancestorId', '=', $this->id)->andWhere('depth', '>', 0)))->execute();
 		}
+		if ($usageChanged) {
+			self::quotaChanged([$oldQuotaUserId, $this->quotaUserId]);
+		}
 
 		return true;
+	}
+
+	/**
+	 * The users whose usage changed in this request
+	 *
+	 * @var array<int, true>
+	 */
+	private static array $quotaChangedFor = [];
+
+	/**
+	 * The usage of users changed: their JMAP Quota is refreshed after the response, once per user. Only when the new
+	 * module is in use, as the quota counts the files of the module in use.
+	 *
+	 * @param array<int|string|null> $userIds
+	 */
+	private static function quotaChanged(array $userIds): void
+	{
+		if (!(FilesService::system() instanceof FileNodeFilesService)) {
+			return;
+		}
+		foreach ($userIds as $userId) {
+			if ($userId === null) {
+				continue;
+			}
+			if (empty(self::$quotaChangedFor)) {
+				PostResponseProcessor::get()->addTask([static::class, 'refreshQuotas']);
+			}
+			self::$quotaChangedFor[(int) $userId] = true;
+		}
+	}
+
+	/**
+	 * Refresh the JMAP Quota of the users whose usage changed, see {@see quotaChanged()}
+	 *
+	 * @throws \Exception
+	 */
+	public static function refreshQuotas(): void
+	{
+		$userIds = array_keys(self::$quotaChangedFor);
+		self::$quotaChangedFor = [];
+		foreach ($userIds as $userId) {
+			\go\modules\community\files\Module::onQuotaRefresh($userId);
+		}
+		// changes are otherwise written at the end of a /set or of the request, which is over
+		EntityType::push();
 	}
 
 	/**
@@ -2181,7 +2235,17 @@ class FileNode extends AclOwnerEntity
 			FileNotification::queue(FileNotification::TYPE_DELETED, (string) $node['parentId'], $node['name'], (int) $node['aclId']);
 		}
 
-		return parent::internalDelete($query);
+		// the users whose files go, with what's in the folders
+		$quotaUserIds = go()->getDbConnection()->selectSingleValue('DISTINCT n.quotaUserId')->from('files_node', 'n')
+			->join('files_node_tree', 't', 't.nodeId = n.id')
+			->where('t.ancestorId', 'IN', (clone $ids))->andWhere('n.type', '=', self::TYPE_FILE)
+			->andWhere('n.quotaUserId', 'IS NOT', null)->all();
+
+		if (!parent::internalDelete($query)) {
+			return false;
+		}
+		self::quotaChanged($quotaUserIds);
+		return true;
 	}
 
 	/**

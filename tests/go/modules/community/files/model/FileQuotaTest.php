@@ -110,6 +110,59 @@ class FileQuotaTest extends FileNodeTestCase
 		$this->assertSame((int) self::$reader->id, FileNode::findById($sub)->getQuotaUserId());
 	}
 
+	private static function jmapQuotaUsed(int $userId): ?int
+	{
+		$used = go()->getDbConnection()->selectSingleValue('used')->from('core_quota')
+			->where(['userId' => $userId, 'provider' => 'community/files'])->single();
+		return $used === null || $used === false ? null : (int) $used;
+	}
+
+	/**
+	 * When the new module is in use, the JMAP Quota follows the usage after the response: on new content, versions,
+	 * moves to another quota and deletes
+	 */
+	public function testTheJmapQuotaFollowsTheFiles(): void
+	{
+		$writer = (int) self::$writer->id;
+		$reader = (int) self::$reader->id;
+		go()->getDbConnection()->delete('core_quota', ['userId' => [$writer, $reader]])->execute();
+		$this->setDiskQuota($writer, 10);
+
+		// the old module is in use: its quota counts its own files
+		$this->createFile('old.txt', self::content('old'));
+		\go\core\http\PostResponseProcessor::get()->runTasks();
+		$this->assertNull(self::jmapQuotaUsed($writer));
+
+		\go\modules\community\files\service\FilesService::useImplementation(\go\modules\community\files\service\FileNodeFilesService::class);
+		try {
+			$id = $this->createFile('a.txt', self::content('a'))['created']['f']['id'];
+			\go\core\http\PostResponseProcessor::get()->runTasks();
+			$this->assertSame(800 * 1024, self::jmapQuotaUsed($writer));
+
+			$this->call(self::$manager->id, 'FileNode/set', ['update' => [$id => ['blobId' => $this->blobId(self::content('b'), self::$manager->id)]]]);
+			\go\core\http\PostResponseProcessor::get()->runTasks();
+			$this->assertSame(1200 * 1024, self::jmapQuotaUsed($writer), 'with the version');
+
+			$other = $this->folder('other');
+			$otherNode = FileNode::findById($other);
+			$otherNode->setQuotaUserIdInternal($reader);
+			$this->assertTrue($otherNode->save());
+			$this->setDiskQuota($reader, 10);
+			$set = $this->call(self::$manager->id, 'FileNode/set', ['update' => [$id => ['parentId' => $other]]]);
+			$this->assertArrayHasKey($id, $set['updated'] ?? [], json_encode($set));
+			\go\core\http\PostResponseProcessor::get()->runTasks();
+			$this->assertSame(400 * 1024, self::jmapQuotaUsed($writer), 'the file left this quota');
+			$this->assertSame(800 * 1024, self::jmapQuotaUsed($reader), 'and came in this one');
+
+			$this->assertTrue(FileNode::delete(['id' => $other]));
+			\go\core\http\PostResponseProcessor::get()->runTasks();
+			$this->assertSame(0, self::jmapQuotaUsed($reader), 'deleted with its folder');
+		} finally {
+			\go\modules\community\files\service\FilesService::useImplementation(null);
+			go()->getDbConnection()->delete('core_quota', ['userId' => [$writer, $reader]])->execute();
+		}
+	}
+
 	/**
 	 * Set the config, with the quota of the installation in KB as "quota"
 	 */
