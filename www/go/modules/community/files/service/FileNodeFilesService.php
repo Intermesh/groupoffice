@@ -2,7 +2,6 @@
 
 namespace go\modules\community\files\service;
 
-use go\core\auth\TemporaryState;
 use go\core\exception\Forbidden;
 use go\core\exception\NotFound;
 use go\core\fs\Blob;
@@ -23,25 +22,6 @@ use go\modules\community\files\model\FileNode;
  */
 class FileNodeFilesService extends FilesService
 {
-	/**
-	 * Run a function as the administrator, for what system() does that the model checks for the current user, like
-	 * deleting a folder with files that other users locked
-	 *
-	 * @template T
-	 * @param callable(): T $fn
-	 * @return T
-	 */
-	private static function asAdmin(callable $fn): mixed
-	{
-		$authState = go()->getAuthState();
-		go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
-		try {
-			return $fn();
-		} finally {
-			go()->setAuthState($authState);
-		}
-	}
-
 	/**
 	 * The level of the current user on a node, every level for system()
 	 */
@@ -141,8 +121,8 @@ class FileNodeFilesService extends FilesService
 	}
 
 	/**
-	 * The folders of a path, created when they're missing, without permission checks. A folder at the top level is the
-	 * administrator's, so the user who happens to trigger it doesn't own its ACL.
+	 * The folders of a path, created when they're missing, without permission checks. They are the administrator's, so
+	 * the user who happens to trigger it doesn't own the ACL of one at the top level.
 	 */
 	private static function ensureFolderSystem(array $parts): FileNode
 	{
@@ -151,7 +131,7 @@ class FileNodeFilesService extends FilesService
 			$child = self::findChild($folder?->id, $part, FileNode::TYPE_DIRECTORY);
 			if (!$child) {
 				$parentId = $folder?->id;
-				$child = self::asAdmin(fn() => self::newFolder($parentId, $part));
+				$child = self::newFolder($parentId, $part, User::ID_SUPER_ADMIN);
 			}
 			$folder = $child;
 		}
@@ -161,10 +141,16 @@ class FileNodeFilesService extends FilesService
 		return $folder;
 	}
 
-	private static function newFolder(?string $parentId, string $name): FileNode
+	/**
+	 * @param int|null $createdBy Who creates it, and owns its ACL when it gets one, or null for the current user
+	 */
+	private static function newFolder(?string $parentId, string $name, ?int $createdBy = null): FileNode
 	{
 		$folder = new FileNode();
 		$folder->setValues(['@type' => FileNode::TYPE_DIRECTORY, 'name' => $name, 'parentId' => $parentId]);
+		if ($createdBy !== null) {
+			$folder->createdBy = (string) $createdBy;
+		}
 		self::save($folder);
 		return $folder;
 	}
@@ -342,8 +328,9 @@ class FileNodeFilesService extends FilesService
 			}
 			if ($folder) {
 				// a folder that was left at the path: its content joins the folder of the entity
-				self::asAdmin(fn() => self::moveChildren($atPath, $folder));
-				self::asAdmin(fn() => FileNode::delete(['id' => $atPath->id]));
+				self::moveChildren($atPath, $folder);
+				// empty now: a file that another user locked can't be moved
+				FileNode::delete(['id' => $atPath->id]);
 			} else {
 				$folder = $atPath;
 			}
@@ -360,7 +347,7 @@ class FileNodeFilesService extends FilesService
 			$folder->setAclIdInternal($aclId);
 		}
 		if ($folder->isNew() || $folder->isModified()) {
-			self::asAdmin(fn() => self::save($folder));
+			self::save($folder);
 		}
 		return $folder;
 	}
@@ -401,15 +388,13 @@ class FileNodeFilesService extends FilesService
 		$ids = FileNode::find()->selectSingleValue('node.id')->where('node.id', 'IN', $folderIds)
 			->andWhere('node.type', '=', FileNode::TYPE_DIRECTORY)->all();
 		if ($ids) {
-			self::asAdmin(function () use ($ids) {
-				// what's in them first, deepest first
-				$rows = go()->getDbConnection()->select('t.nodeId, MAX(t.depth) AS deepest')->from('files_node_tree', 't')
-					->where('t.ancestorId', 'IN', $ids)->groupBy(['t.nodeId'])->orderBy(['deepest' => 'DESC'])->all();
-				$subtree = array_column($rows, 'nodeId');
-				if (!FileNode::delete(['id' => $subtree])) {
-					throw new \Exception("Could not delete folders " . implode(', ', $ids));
-				}
-			});
+			// what's in them first, deepest first
+			$rows = go()->getDbConnection()->select('t.nodeId, MAX(t.depth) AS deepest')->from('files_node_tree', 't')
+				->where('t.ancestorId', 'IN', $ids)->groupBy(['t.nodeId'])->orderBy(['deepest' => 'DESC'])->all();
+			$subtree = array_column($rows, 'nodeId');
+			if (!FileNode::deleteInternal(['id' => $subtree])) {
+				throw new \Exception("Could not delete folders " . implode(', ', $ids));
+			}
 		}
 	}
 
@@ -802,11 +787,9 @@ class FileNodeFilesService extends FilesService
 		$name = array_pop($newParts);
 		$parent = self::ensureFolderSystem($newParts);
 
-		self::asAdmin(function () use ($folder, $parent, $name) {
-			$folder->parentId = $parent->id;
-			$folder->name = $name;
-			self::save($folder);
-		});
+		$folder->parentId = $parent->id;
+		$folder->name = $name;
+		self::save($folder);
 	}
 
 	/**
@@ -842,28 +825,27 @@ class FileNodeFilesService extends FilesService
 		$parent = self::ensureFolderSystem($parts);
 		$folder = self::findChild($parent->id, $name, FileNode::TYPE_DIRECTORY);
 
-		self::asAdmin(function () use (&$folder, $parent, $name, $userId) {
-			if (!$folder) {
-				$folder = new FileNode();
-				$folder->setValues(['@type' => FileNode::TYPE_DIRECTORY, 'name' => $name, 'parentId' => $parent->id]);
+		if (!$folder) {
+			$folder = new FileNode();
+			$folder->setValues(['@type' => FileNode::TYPE_DIRECTORY, 'name' => $name, 'parentId' => $parent->id]);
+			$folder->createdBy = (string) $userId;
+		}
+		if (!$folder->getHasOwnAcl()) {
+			// not a copy of the parent's, as FileNode makes one: only the user, who owns it and so may manage it
+			$acl = new Acl();
+			$acl->usedIn = 'files_node.aclId';
+			$acl->entityTypeId = FileNode::entityType()->getId();
+			$acl->ownedBy = $userId;
+			if (!$acl->save()) {
+				throw new SaveException($acl);
 			}
-			if (!$folder->getHasOwnAcl()) {
-				$acl = new Acl();
-				$acl->usedIn = 'files_node.aclId';
-				$acl->entityTypeId = FileNode::entityType()->getId();
-				// the owner gets manage permission
-				$acl->ownedBy = $userId;
-				if (!$acl->save()) {
-					throw new SaveException($acl);
-				}
-				$folder->setAclIdInternal($acl->id);
-			}
-			$folder->setRoleInternal(FileNode::ROLE_HOME);
-			$folder->setQuotaUserIdInternal($userId);
-			if ($folder->isNew() || $folder->isModified()) {
-				self::save($folder);
-			}
-		});
+			$folder->setAclIdInternal($acl->id);
+		}
+		$folder->setRoleInternal(FileNode::ROLE_HOME);
+		$folder->setQuotaUserIdInternal($userId);
+		if ($folder->isNew() || $folder->isModified()) {
+			self::save($folder);
+		}
 		return self::folderInfo($folder);
 	}
 
@@ -880,6 +862,6 @@ class FileNodeFilesService extends FilesService
 			return;
 		}
 		// for good, also what other users locked in it
-		self::asAdmin(fn() => FileNode::delete(['id' => $folder->id]));
+		FileNode::deleteInternal(['id' => $folder->id]);
 	}
 }

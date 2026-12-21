@@ -42,6 +42,7 @@ class FileNodeFilesServiceTest extends FilesServiceTest
 		$this->assertTrue($home->isProtected());
 		$this->assertSame((int) self::$owner->id, $home->getQuotaUserId());
 		$this->assertTrue($home->getHasOwnAcl());
+		$this->assertSame((string) self::$owner->id, (string) $home->createdBy, 'the user creates it, not the administrator who created the user');
 
 		self::actAs(self::$owner->id);
 		$this->assertSame(Acl::LEVEL_MANAGE, FilesService::get()->folderPermissionLevel((int) $home->id));
@@ -104,7 +105,8 @@ class FileNodeFilesServiceTest extends FilesServiceTest
 	}
 
 	/**
-	 * The home folder goes with the user, also with what's in it
+	 * The home folder goes with the user, also with what's in it and what the user locked, also when a user who may
+	 * manage users but isn't an administrator deletes the user
 	 */
 	public function testDeletingAUserDeletesTheHomeFolder(): void
 	{
@@ -113,9 +115,15 @@ class FileNodeFilesServiceTest extends FilesServiceTest
 			$home = self::homeNode($user->id);
 			self::actAs(User::ID_SUPER_ADMIN);
 			$fileId = FilesService::system()->add((int) $home->id, 'content', 'file.txt')->id;
+			self::actAs($user->id);
+			FilesService::get()->lock($fileId, 'editor-1');
+			self::actAs(self::$reader->id);
+			User::delete(['id' => $user->id]);
 		} finally {
 			self::actAs(User::ID_SUPER_ADMIN);
-			User::delete(['id' => $user->id]);
+			if (User::findById($user->id, ['id'])) {
+				User::delete(['id' => $user->id]);
+			}
 		}
 		$this->assertNull(FileNode::findById($home->id));
 		$this->assertNull(FileNode::findById((string) $fileId));
@@ -244,6 +252,72 @@ class FileNodeFilesServiceTest extends FilesServiceTest
 		foreach ([$folderId, $sub->id, $sub->parentId, $file->id] as $id) {
 			$this->assertNull(FileNode::findById((string) $id), 'node ' . $id . ' is gone');
 		}
+	}
+
+	/**
+	 * What the system does for a user, like moving the folder of an entity to its path, stays in the name of the user, and
+	 * the folders it makes above it are the administrator's
+	 */
+	public function testTheSystemWorksInTheNameOfTheUser(): void
+	{
+		$noteBook = $this->noteBook(Acl::LEVEL_WRITE);
+		self::actAs(self::$owner->id);
+		$folder = FileNode::findById((string) FilesService::system()->entityFolder($noteBook)->id);
+		$this->assertSame((string) self::$owner->id, (string) $folder->createdBy);
+		$this->assertSame((string) User::ID_SUPER_ADMIN, (string) FileNode::findById($folder->parentId)->createdBy);
+
+		// the folder isn't at the path of the entity, so the system puts it back
+		$name = $folder->name;
+		self::actAs(User::ID_SUPER_ADMIN);
+		$folder->name = uniqid('elsewhere');
+		$this->assertTrue($folder->save(), $folder->getValidationErrorsAsString());
+		self::actAs(self::$reader->id);
+		FilesService::system()->checkEntityFolder(NoteBook::findById($noteBook->id), true);
+		$folder = FileNode::findById($folder->id);
+		$this->assertSame($name, $folder->name);
+		$this->assertSame((string) self::$reader->id, (string) $folder->modifiedBy);
+	}
+
+	/**
+	 * A folder that was made at the path of an entity that has a folder elsewhere, like after a restore, joins the folder
+	 * of the entity
+	 */
+	public function testAFolderLeftAtThePathJoinsTheFolderOfTheEntity(): void
+	{
+		$noteBook = $this->noteBook();
+		$folderId = (string) FilesService::system()->entityFolder($noteBook)->id;
+		$folder = FileNode::findById($folderId);
+		$path = FilesService::system()->folderPath((int) $folderId);
+		$folder->name = uniqid('elsewhere');
+		$this->assertTrue($folder->save(), $folder->getValidationErrorsAsString());
+		$left = FilesService::system()->ensureFolder($path);
+		$file = FilesService::system()->add($left->id, 'x', 'left.txt');
+
+		self::actAs(self::$reader->id);
+		FilesService::system()->checkEntityFolder(NoteBook::findById($noteBook->id), true);
+		$this->assertSame($path, FilesService::system()->folderPath((int) $folderId));
+		$this->assertSame($folderId, FileNode::findById((string) $file->id)->parentId);
+		$this->assertNull(FileNode::findById((string) $left->id));
+	}
+
+	/**
+	 * Only the system deletes what other users locked
+	 */
+	public function testOnlyTheSystemDeletesWhatOthersLocked(): void
+	{
+		$folderId = $this->folder();
+		self::actAs(self::$owner->id);
+		$file = FilesService::get()->add($folderId, 'x', 'locked.txt');
+		FilesService::get()->lock($file->id, 'editor-1');
+
+		self::actAs(self::$reader->id);
+		try {
+			FileNode::deleteInternal(['id' => 'no-such-node']);
+			FileNode::delete(['id' => (string) $folderId]);
+			$this->fail('Deleted a folder with a file that another user locked');
+		} catch (FileLocked) {
+		}
+		$this->assertNotNull(FileNode::findById((string) $file->id));
 	}
 
 	/**

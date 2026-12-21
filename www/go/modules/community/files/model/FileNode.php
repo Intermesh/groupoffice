@@ -2216,7 +2216,7 @@ class FileNode extends AclOwnerEntity
 	 */
 	protected static function internalDelete(Query $query): bool
 	{
-		if (!go()->getAuthState()?->isAdmin()) {
+		if (!self::$ignoreLocks && !go()->getAuthState()?->isAdmin()) {
 			$ids = clone $query;
 			$ids->selectSingleValue($query->getTableAlias() . '.id');
 			$locked = static::findLockedIn($ids);
@@ -2246,6 +2246,30 @@ class FileNode extends AclOwnerEntity
 		}
 		self::quotaChanged($quotaUserIds);
 		return true;
+	}
+
+	/**
+	 * Whether {@see deleteInternal()} is deleting
+	 */
+	private static bool $ignoreLocks = false;
+
+	/**
+	 * Delete nodes with what's in them, also files that other users locked, for the server itself, like when the entity
+	 * of a folder or a user is deleted. It doesn't check permissions, as delete() doesn't either.
+	 *
+	 * @internal
+	 * @param Query|array $query The nodes, as for delete()
+	 * @throws \Exception
+	 */
+	public static function deleteInternal(Query|array $query): bool
+	{
+		$ignoreLocks = self::$ignoreLocks;
+		self::$ignoreLocks = true;
+		try {
+			return static::delete($query);
+		} finally {
+			self::$ignoreLocks = $ignoreLocks;
+		}
 	}
 
 	/**
