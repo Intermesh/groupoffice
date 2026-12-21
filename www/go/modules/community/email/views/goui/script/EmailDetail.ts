@@ -118,6 +118,8 @@ export class EmailDetail extends Component {
 		void this.body.load(email.id);
 
 		if (!email.keywords["$seen"]) {
+			// an extension point instead of an event: other modules can't reach this component to listen on it, and they
+			// add a handler by the point's name without importing this module's script
 			for (const handler of modules.getExtensions<EmailOpenedHandler>(EMAIL_OPENED)) {
 				// a module's failure doesn't stop opening the message
 				Promise.resolve().then(() => handler(email)).catch(e => console.error(e));
