@@ -172,6 +172,30 @@ class McpKeyTest extends TestCase
 		}
 	}
 
+	/**
+	 * The mail of the new e-mail module is only reachable through the e-mail tools, per picked account. As whole
+	 * entity types they would give every account, and EmailSubmission would let an assistant send mail.
+	 */
+	public function testMailEntitiesCanNotBePicked(): void
+	{
+		$names = ['Email', 'Mailbox', 'Thread', 'Identity', 'EmailSubmission'];
+		foreach ($names as $name) {
+			$this->assertTrue(EntityType::existsByName($name), $name . ' is not installed');
+			$entityType = EntityType::findByName($name);
+			$this->assertFalse(McpKey::isPickable($entityType), $name . ' is pickable');
+
+			$key = $this->createKey([$entityType->getClassName()]);
+			$this->assertEquals(ErrorCode::INVALID_INPUT, $key->getValidationError('entities')['code'] ?? null, $name . ' could be picked');
+			$this->assertTrue($key->isNew());
+		}
+
+		go()->setAuthState(new TemporaryState(self::$owner->id));
+		$listed = array_column($this->controller()->entities([])['list'], 'name');
+		foreach ($names as $name) {
+			$this->assertNotContains($name, $listed);
+		}
+	}
+
 	public function testTokenIsReturnedOnceThroughJmap(): void
 	{
 		go()->setAuthState(new TemporaryState(self::$owner->id));

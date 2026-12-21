@@ -39,7 +39,15 @@ class McpKey extends Entity
 		'go\\modules\\community\\apikeys\\model\\Key',
 		'GO\\Email\\Model\\Account',
 		// the entity type of the accounts of both e-mail modules
-		'go\\modules\\community\\email\\model\\EmailAccount'
+		'go\\modules\\community\\email\\model\\EmailAccount',
+		// The mail of the new e-mail module. Picked as a whole they would give every account of the user instead of the
+		// picked ones, and EmailSubmission sends mail, which an assistant must never do. The e-mail tools give them per
+		// picked account.
+		'go\\modules\\community\\email\\model\\Email',
+		'go\\modules\\community\\email\\model\\Mailbox',
+		'go\\modules\\community\\email\\model\\Thread',
+		'go\\modules\\community\\email\\model\\Identity',
+		'go\\modules\\community\\email\\model\\EmailSubmission'
 	];
 
 	/**
