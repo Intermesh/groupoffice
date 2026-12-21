@@ -187,42 +187,63 @@ class SmimeCertificate extends EntityController
 	}
 
 	/**
-	 * Verify the signature of a message in a blob, like a linked e-mail
+	 * Open a signed or encrypted message in a blob, like a linked e-mail or an .eml file in Files
 	 *
-	 * The message itself is read with Email/parse. Returns:
-	 * - blobId;
-	 * - signature: as in openEmail, or null when it can't be verified;
-	 * - error: null, or {type, description}, like when the message isn't signed or is encrypted: an encrypted message
-	 *   can only be read in the mailbox it was sent to.
-	 *
-	 * Like openEmail, a valid signature adds the signer's certificate to the public certificates of the user.
+	 * An encrypted message is decrypted with the certificate of an e-mail account that the user may read and that it
+	 * was encrypted for. Nothing decrypted is stored. Returns like openEmail:
+	 * - blobId, isEncrypted, signature;
+	 * - email: the decrypted message, with the properties of openEmail; null when it isn't encrypted, as Email/parse
+	 *   reads it already;
+	 * - error: null, or {type, description, emailAccountId}: emailAccountId is the account whose certificate needs its
+	 *   password, to send with it.
 	 *
 	 * @apiParam string blobId Required. The message
-	 * @apiPermission Checked in EmailParser::findMessage(): read permission on the blob (Blob::findReadable()).
+	 * @apiParam string password The password of the certificate of emailAccountId
+	 * @apiParam string emailAccountId The account the password is for
+	 * @apiPermission Checked in SmimeReader::openBlob(): read permission on the blob (Blob::findReadable()), and on the e-mail account whose certificate decrypts it.
 	 * @throws InvalidArguments
 	 */
-	public function verifyBlob(array $params): ArrayObject
+	public function openBlob(array $params): ArrayObject
 	{
 		$blobId = $params['blobId'] ?? null;
 		if (!is_string($blobId)) {
 			throw new InvalidArguments("blobId must be the ID of a blob you may read");
 		}
+		$password = $params['password'] ?? null;
+		if (isset($password) && !is_string($password)) {
+			throw new InvalidArguments("password must be a string");
+		}
+		$accountId = $params['emailAccountId'] ?? null;
+		if (isset($accountId) && !((is_string($accountId) || is_int($accountId)) && ctype_digit((string) $accountId))) {
+			throw new InvalidArguments("emailAccountId must be an ID");
+		}
+		if (isset($params['bodyProperties']) && (!is_array($params['bodyProperties']) || array_diff($params['bodyProperties'], array_merge(EmailBodyReader::DEFAULT_BODY_PART_PROPERTIES, ['subParts'])))) {
+			throw new InvalidArguments("Unknown bodyProperties");
+		}
 		$result = new ArrayObject([
 			'accountId' => $params['accountId'] ?? null,
 			'blobId' => $blobId,
+			'isEncrypted' => null,
 			'signature' => null,
+			'email' => null,
 			'error' => null,
 		]);
 		try {
-			$reader = SmimeReader::verifyBlob($blobId);
+			$reader = SmimeReader::openBlob($blobId, $password, isset($accountId) ? (int) $accountId : null);
 		} catch (SmimeReadException $e) {
-			$result['error'] = ['type' => $e->type, 'description' => $e->getMessage()];
+			$result['error'] = ['type' => $e->type, 'description' => $e->getMessage(),
+				'emailAccountId' => isset($e->emailAccountId) ? (string) $e->emailAccountId : null];
 			return $result;
 		}
 		if (!$reader) {
 			throw new InvalidArguments("blobId must be the ID of a blob you may read");
 		}
+		$result['isEncrypted'] = $reader->isEncrypted;
 		$result['signature'] = self::signature($reader);
+		if ($reader->isEncrypted) {
+			$result['email'] = EmailParser::email($reader->message, self::EMAIL_PROPERTIES, $params, null,
+				fn($part) => SmimeReader::blobPartBlobId($blobId, $part->partNumber));
+		}
 		return $result;
 	}
 

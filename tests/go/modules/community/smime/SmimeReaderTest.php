@@ -257,33 +257,28 @@ class SmimeReaderTest extends TestCase
 	}
 
 	/**
-	 * A message in a blob, like a linked e-mail: the signature is verified, an encrypted one can't be read, and a blob of
-	 * someone else isn't found
+	 * A message in a blob, like a linked e-mail or an .eml file: the signature is verified, and a blob of someone else
+	 * isn't found
 	 */
-	public function testVerifyBlob(): void
+	public function testOpenBlobSigned(): void
 	{
 		$this->actAs('user');
-		$verify = fn(string $source) => (new SmimeCertificateController())->verifyBlob(['blobId' => $this->upload($source, 'message.eml')])->getArrayCopy();
+		$open = fn(string $source) => (new SmimeCertificateController())->openBlob(['blobId' => $this->upload($source, 'message.eml')])->getArrayCopy();
 
-		$result = $verify(self::message([]));
+		$result = $open(self::message([]));
 		$this->assertNull($result['error']);
+		$this->assertFalse($result['isEncrypted']);
+		$this->assertNull($result['email'], "Email/parse reads it");
 		$this->assertTrue($result['signature']['isValid']);
-		$this->assertTrue($result['signature']['signerIsSender']);
 		$this->assertSame('bob@example.com', $result['signature']['senderEmail']);
 		$this->assertCount(1, SmimePublicCertificate::findCertificates(['bob@example.com']), "Kept like from the mailbox");
 
 		$mallory = SmimeTestCertificates::for('bob@example.com', true);
-		$result = $verify(Smime::sign("From: bob@example.com\r\nSubject: Plans\r\n\r\nPay Mallory\r\n", $mallory['cert'], $mallory['pkey']));
+		$result = $open(Smime::sign("From: bob@example.com\r\nSubject: Plans\r\n\r\nPay Mallory\r\n", $mallory['cert'], $mallory['pkey']));
 		$this->assertFalse($result['signature']['isValid']);
 		$this->assertTrue($result['signature']['isIntact']);
 
-		$result = $verify(self::message());
-		$this->assertNull($result['signature']);
-		$this->assertSame(SmimeReader::INVALID, $result['error']['type']);
-		$this->assertStringContainsString("encrypted", $result['error']['description']);
-		$this->assertStringNotContainsString(self::SECRET, json_encode($result));
-
-		$result = $verify("From: bob@example.com\r\nSubject: Plain\r\n\r\nHello\r\n");
+		$result = $open("From: bob@example.com\r\nSubject: Plain\r\n\r\nHello\r\n");
 		$this->assertSame(SmimeReader::INVALID, $result['error']['type']);
 
 		$this->actAs('admin');
@@ -294,11 +289,67 @@ class SmimeReaderTest extends TestCase
 		$this->assertTrue($blob->save(), $blob->getValidationErrorsAsString());
 		$this->actAs('stranger');
 		try {
-			(new SmimeCertificateController())->verifyBlob(['blobId' => $blob->id]);
+			(new SmimeCertificateController())->openBlob(['blobId' => $blob->id]);
 			$this->fail("A blob of someone else");
 		} catch (InvalidArguments) {
 			$this->addToAssertionCount(1);
 		}
+	}
+
+	/**
+	 * An encrypted message in a blob is decrypted with the certificate of an account that it was encrypted for and that
+	 * the user may read. Its attachments are decrypted again when they're downloaded.
+	 */
+	public function testOpenBlobEncrypted(): void
+	{
+		$source = self::message();
+		$this->actAs('user');
+		$blobId = $this->upload($source, 'message.eml');
+		$controller = new SmimeCertificateController();
+		$blobs = go()->getDbConnection()->selectSingleValue('COUNT(*)')->from('core_blob')->single();
+
+		$result = $controller->openBlob(['blobId' => $blobId])->getArrayCopy();
+		$this->assertSame(SmimeReader::PASSWORD_REQUIRED, $result['error']['type']);
+		$this->assertSame((string) $this->account->id, $result['error']['emailAccountId']);
+		$this->assertNull($result['email']);
+
+		$result = $controller->openBlob(['blobId' => $blobId, 'emailAccountId' => $this->account->id, 'password' => 'wrong'])->getArrayCopy();
+		$this->assertSame(SmimeReader::WRONG_PASSWORD, $result['error']['type']);
+
+		$result = $controller->openBlob(['blobId' => $blobId, 'emailAccountId' => $this->account->id, 'password' => SmimeTestCertificates::PASSWORD, 'fetchAllBodyValues' => true])->getArrayCopy();
+		$this->assertNull($result['error']);
+		$this->assertTrue($result['isEncrypted']);
+		$this->assertTrue($result['signature']['isValid']);
+		$this->assertStringContainsString(self::SECRET, json_encode($result['email']));
+		$attachment = $result['email']['attachments'][0];
+		$this->assertStringStartsWith('community-smime-blobPart-' . $blobId . '-', $attachment['blobId']);
+
+		// with the password in the session now
+		$this->assertNull($controller->openBlob(['blobId' => $blobId])['error']);
+		ob_start();
+		try {
+			$partId = substr($attachment['blobId'], strlen('community-smime-blobPart-' . $blobId . '-'));
+			Module::get()->downloadBlobPart($blobId, $partId);
+		} finally {
+			$downloaded = ob_get_clean();
+		}
+		$this->assertSame(self::ATTACHMENT, $downloaded);
+		// nothing decrypted is stored
+		$this->assertSame($blobs, go()->getDbConnection()->selectSingleValue('COUNT(*)')->from('core_blob')->single());
+		foreach (['core_change', 'core_search'] as $table) {
+			$rows = go()->getDbConnection()->select('*')->from($table)->all();
+			$this->assertStringNotContainsString(self::SECRET, json_encode($rows), $table);
+		}
+
+		// someone without access to the account, with the same file
+		$this->actAs('stranger');
+		$strangerBlobId = $this->upload($source, 'message.eml');
+		$result = $controller->openBlob(['blobId' => $strangerBlobId, 'emailAccountId' => $this->account->id, 'password' => SmimeTestCertificates::PASSWORD])->getArrayCopy();
+		$this->assertSame(SmimeReader::NOT_FOR_CERTIFICATE, $result['error']['type']);
+		$this->assertNull($result['email']);
+		ob_start();
+		Module::get()->downloadBlobPart($strangerBlobId, $partId);
+		$this->assertSame("Not found", ob_get_clean());
 	}
 
 	/**

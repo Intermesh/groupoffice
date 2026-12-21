@@ -10,6 +10,7 @@ use go\core\model\Acl;
 use go\core\model\Group;
 use go\core\model\Module as ModuleModel;
 use go\core\model\Permission;
+use go\core\imap\SinglePart;
 use go\core\imap\Streamer;
 use go\core\orm\Mapping;
 use go\core\orm\Property;
@@ -92,9 +93,30 @@ class Module extends core\Module
 	 */
 	public function downloadPart(string $emailId = '', string $partId = ''): void
 	{
-		$part = SmimeReader::findPart($emailId, $partId);
+		self::sendPart(SmimeReader::findPart($emailId, $partId));
+	}
+
+	/**
+	 * Download a part of a decrypted message in a blob, like an attachment of an encrypted .eml file
+	 *
+	 * The blob ID is "community-smime-blobPart-<blobId>-<section>", see {@see SmimeReader::blobPartBlobId()}.
+	 *
+	 * @apiPermission Checked in SmimeReader::openBlob(): read permission on the blob, and on the e-mail account whose certificate decrypts it.
+	 */
+	public function downloadBlobPart(string $blobId = '', string $partId = ''): void
+	{
+		self::sendPart(SmimeReader::findBlobPart($blobId, $partId));
+	}
+
+	/**
+	 * Send a part of a decrypted message, see {@see downloadPart()}
+	 */
+	private static function sendPart(?SinglePart $part): void
+	{
 		if (!$part) {
-			http_response_code(404);
+			if (!headers_sent()) {
+				http_response_code(404);
+			}
 			echo "Not found";
 			return;
 		}
@@ -117,7 +139,27 @@ class Module extends core\Module
 	 */
 	public function blobPart(string $emailId, string $partId): ?Blob
 	{
-		$part = SmimeReader::findPart($emailId, $partId);
+		return self::storePart(SmimeReader::findPart($emailId, $partId));
+	}
+
+	/**
+	 * Store a part of a decrypted message in a blob, see {@see blobPart()}
+	 *
+	 * Called by {@see Blob::findById()} for the blob ID "community-smime-blobPart-<blobId>-<section>".
+	 *
+	 * @apiPermission Checked in SmimeReader::openBlob(): read permission on the blob, and on the e-mail account whose certificate decrypts it.
+	 * @throws \Exception
+	 */
+	public function blobBlobPart(string $blobId, string $partId): ?Blob
+	{
+		return self::storePart(SmimeReader::findBlobPart($blobId, $partId));
+	}
+
+	/**
+	 * @throws \Exception
+	 */
+	private static function storePart(?SinglePart $part): ?Blob
+	{
 		if (!$part) {
 			return null;
 		}

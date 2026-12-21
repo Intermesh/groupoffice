@@ -79,6 +79,11 @@ export function isSigned(email: Body): boolean {
 const passwords = new Map<string, string>();
 
 /**
+ * The password that the user entered for a message in a blob, with the account it's for, used for the next read only
+ */
+const blobPasswords = new Map<string, {password: string, emailAccountId: string}>();
+
+/**
  * Whether the messages that were read to answer or forward them were encrypted or signed, so the answer is too, see
  * {@link SigningPlugin.setOriginal}
  */
@@ -124,21 +129,34 @@ export const smimeReader = {
 	},
 
 	/**
-	 * A message in a blob, like a linked e-mail: a signed one is shown with its signature, an encrypted one can't be
-	 * read
+	 * A message in a blob, like a linked e-mail or an .eml file: a signed one is shown with its signature, an encrypted
+	 * one is decrypted with the certificate of an account it was encrypted for
 	 */
-	async readParsed(blobId: string, email: Body): Promise<{email?: Body, banner?: Component}> {
-		let result: OpenResult;
+	async readParsed(blobId: string, reload: () => void, email: Body): Promise<{email?: Body, banner?: Component}> {
+		const unlock = blobPasswords.get(blobId);
+		blobPasswords.delete(blobId);
+		let result: OpenResult & {error: {emailAccountId?: string | null} | null};
 		try {
-			const response = await client.jmap("SmimeCertificate/verifyBlob", {blobId});
-			result = {isEncrypted: false, signature: response.signature, email, error: response.error};
+			result = await client.jmap("SmimeCertificate/openBlob", {
+				blobId,
+				...(unlock ?? {}),
+				fetchHTMLBodyValues: true,
+				maxBodyValueBytes: MAX_BODY_BYTES
+			});
 		} catch (e: any) {
 			console.error(e);
 			result = {isEncrypted: null, signature: null, email: null, error: {type: "serverFail", description: e.message ?? String(e)}};
 		}
+		const accountId = result.error?.emailAccountId;
 		return {
-			email: isEncrypted(email) ? undefined : email,
-			banner: banner(result, () => {})
+			// a signed message is shown as Email/parse read it
+			email: result.email ?? (isEncrypted(email) ? undefined : email),
+			banner: banner(result, (password: string) => {
+				if (accountId) {
+					blobPasswords.set(blobId, {password, emailAccountId: accountId});
+				}
+				reload();
+			})
 		};
 	},
 

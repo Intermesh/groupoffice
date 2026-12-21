@@ -3,6 +3,7 @@
 namespace go\modules\community\smime;
 
 use go\core\ErrorHandler;
+use go\core\fs\Blob;
 use go\core\imap\SinglePart;
 use go\core\imap\SourceMessage;
 use go\core\mail\Smime;
@@ -13,6 +14,7 @@ use go\modules\community\email\body\EmailBodyReader;
 use go\modules\community\email\body\EmailParser;
 use go\modules\community\email\body\NotParsable;
 use go\modules\community\email\model\Email;
+use go\modules\community\email\model\EmailAccount;
 use go\modules\community\smime\model\SmimeCertificate;
 use go\modules\community\smime\model\SmimePublicCertificate;
 
@@ -97,42 +99,26 @@ final class SmimeReader
 		if ($source === null) {
 			throw new SmimeReadException(self::INVALID, "The message is no longer on the mail server");
 		}
-		[$outer] = Smime::splitMessage($source);
-
-		[$type, $params] = self::contentType($source);
-		if (Smime::isEncrypted($type, $params)) {
-			$reader->isEncrypted = true;
-			$source = self::decrypt($email, $source, $password);
-			[$type, $params] = self::contentType($source);
-		}
-
-		if (Smime::isSigned($type, $params)) {
-			$reader->verify($source);
-			if (isset($reader->signature->content)) {
-				$source = $outer . $reader->signature->content;
-			}
-		} else if (!$reader->isEncrypted) {
-			throw new SmimeReadException(self::INVALID, go()->t("The message isn't signed or encrypted"));
-		}
-
-		try {
-			$reader->message = new SourceMessage($source);
-		} catch (\Throwable $e) {
-			throw new SmimeReadException(self::INVALID, go()->t("The message can't be read"), $e);
-		}
+		$date = $email->sentAt ?? $email->receivedAt ?? new \DateTimeImmutable();
+		$reader->read($source, fn(string $source) => self::decrypt((int) $email->emailAccountId, $date, $source, $password));
 		return $reader;
 	}
 
 	/**
-	 * Verify the signature of a message in a blob, like a linked e-mail. Its content is shown through Email/parse: only
-	 * the signature is read here. An encrypted message can't be read, as it isn't in a mailbox of the account it was
-	 * encrypted for.
+	 * Open a signed or encrypted message in a blob, like a linked e-mail or an .eml file
+	 *
+	 * An encrypted message is decrypted with the certificate of an e-mail account that the user may read and that it
+	 * was encrypted for, found by the serial numbers of its recipients. The account is in
+	 * {@see SmimeReadException::$emailAccountId} when its password is needed. Parts get routed blob IDs
+	 * ({@see blobPartBlobId()}) that decrypt it again.
 	 *
 	 * @param string $blobId A blob the user may read, also a routed one
+	 * @param string|null $password The password of the certificate of the account, see {@see open()}
+	 * @param int|null $accountId The account the password is for
 	 * @return self|null Null when the user may not read it or it doesn't exist
-	 * @throws SmimeReadException When it isn't signed or it's encrypted
+	 * @throws SmimeReadException With one of the error types of this class
 	 */
-	public static function verifyBlob(string $blobId): ?self
+	public static function openBlob(string $blobId, ?string $password = null, ?int $accountId = null): ?self
 	{
 		try {
 			$found = EmailParser::findMessage($blobId);
@@ -145,17 +131,80 @@ final class SmimeReader
 		[$blob, $message] = $found;
 		$source = (string) file_get_contents($blob->path());
 		$reader = new self(null, $message->from?->getEmail());
+		$reader->read($source, function (string $source) use ($message, $password, $accountId) {
+			$accountIds = self::accountsFor($source);
+			if (!$accountIds) {
+				throw new SmimeReadException(self::NOT_FOR_CERTIFICATE, go()->t("This message wasn't encrypted for a certificate of your e-mail accounts"));
+			}
+			// the given account, else one with its password in the session
+			if (!isset($accountId) || !in_array($accountId, $accountIds, true)) {
+				$withPassword = array_values(array_filter($accountIds, fn(int $id) => Passwords::get($id) !== null));
+				$accountId = $withPassword[0] ?? $accountIds[0];
+				$password = null;
+			}
+			try {
+				return self::decrypt($accountId, $message->date ?? new \DateTimeImmutable(), $source, $password);
+			} catch (SmimeReadException $e) {
+				$e->emailAccountId = $accountId;
+				throw $e;
+			}
+		});
+		return $reader;
+	}
+
+	/**
+	 * The e-mail accounts that the user may read with a certificate that the message was encrypted for
+	 *
+	 * @return int[]
+	 */
+	private static function accountsFor(string $source): array
+	{
+		$serials = Smime::recipientSerials($source);
+		if (!$serials) {
+			return [];
+		}
+		$accountIds = go()->getDbConnection()->selectSingleValue('account_id')->distinct()->from('smi_pkcs12')
+			->where(['serial' => $serials])->all();
+		$readable = [];
+		foreach ($accountIds as $id) {
+			$account = EmailAccount::findById($id);
+			if ($account && $account->hasPermissionLevel(Acl::LEVEL_READ)) {
+				$readable[] = (int) $id;
+			}
+		}
+		return $readable;
+	}
+
+	/**
+	 * Decrypt the message when it's encrypted and verify its signature
+	 *
+	 * @param \Closure(string): string $decrypt Decrypts the source
+	 * @throws SmimeReadException
+	 */
+	private function read(string $source, \Closure $decrypt): void
+	{
+		[$outer] = Smime::splitMessage($source);
 		[$type, $params] = self::contentType($source);
 		if (Smime::isEncrypted($type, $params)) {
-			$reader->isEncrypted = true;
-			throw new SmimeReadException(self::INVALID, go()->t("This message is encrypted. It can only be read in the mailbox it was sent to."));
+			$this->isEncrypted = true;
+			$source = $decrypt($source);
+			[$type, $params] = self::contentType($source);
 		}
-		if (!Smime::isSigned($type, $params)) {
+
+		if (Smime::isSigned($type, $params)) {
+			$this->verify($source);
+			if (isset($this->signature->content)) {
+				$source = $outer . $this->signature->content;
+			}
+		} else if (!$this->isEncrypted) {
 			throw new SmimeReadException(self::INVALID, go()->t("The message isn't signed or encrypted"));
 		}
-		$reader->verify($source);
-		$reader->message = $message;
-		return $reader;
+
+		try {
+			$this->message = new SourceMessage($source);
+		} catch (\Throwable $e) {
+			throw new SmimeReadException(self::INVALID, go()->t("The message can't be read"), $e);
+		}
 	}
 
 	/**
@@ -223,6 +272,34 @@ final class SmimeReader
 			return go()->t("The message was changed after it was signed, or the signature is damaged.");
 		}
 		return CertificateCheck::untrustedReason($signature->certificate);
+	}
+
+	/**
+	 * The blob ID of a part of a decrypted message in a blob: a route to {@see Module::downloadBlobPart()}
+	 */
+	public static function blobPartBlobId(string $blobId, string $section): string
+	{
+		return 'community-smime-blobPart-' . $blobId . '-' . str_replace('.', '_', $section);
+	}
+
+	/**
+	 * A part of a decrypted message in a blob, decrypted again with the password in the session
+	 *
+	 * @param string $blobId A plain blob ID, not a routed one
+	 * @param string $partId The section with "_" for ".", eg. "2_1"
+	 */
+	public static function findBlobPart(string $blobId, string $partId): ?SinglePart
+	{
+		$section = EmailBodyReader::sectionOf($partId);
+		if (!isset($section) || !Blob::isValidId($blobId)) {
+			return null;
+		}
+		try {
+			$part = self::openBlob($blobId)?->message->getStructure()?->getPart($section);
+		} catch (SmimeReadException) {
+			return null;
+		}
+		return $part instanceof SinglePart ? $part : null;
 	}
 
 	/**
@@ -295,13 +372,11 @@ final class SmimeReader
 	 *
 	 * @throws SmimeReadException
 	 */
-	private static function decrypt(Email $email, string $source, ?string $password): string
+	private static function decrypt(int $accountId, \DateTimeInterface $date, string $source, ?string $password): string
 	{
-		$accountId = (int) $email->emailAccountId;
 		$given = isset($password);
 		$password ??= Passwords::get($accountId);
 
-		$date = $email->sentAt ?? $email->receivedAt ?? new \DateTimeImmutable();
 		$certificates = SmimeCertificate::find()->where(['account_id' => $accountId])->orderBy(['valid_until' => 'DESC', 'id' => 'DESC'])->all();
 		usort($certificates, fn(SmimeCertificate $a, SmimeCertificate $b) => (int) $b->isValidAt($date) - (int) $a->isValidAt($date));
 		if (!$certificates) {

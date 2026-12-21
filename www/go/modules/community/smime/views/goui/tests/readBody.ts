@@ -69,23 +69,42 @@ describe("readParsed", () => {
 		(client as any).jmap = jmap;
 	});
 
-	it("Shows a signed message with its signature", async () => {
+	it("Shows a signed message with its signature, as Email/parse read it", async () => {
 		const signed = {htmlBody: [{type: "text/plain"}], attachments: [{type: "application/pkcs7-signature"}]};
 		let params: any;
 		(client as any).jmap = async (_method: string, p: any) => {
 			params = p;
-			return {signature: {isValid: true, isIntact: true, signerIsSender: true, senderEmail: "bob@example.com", isRevoked: false, certificate: null, emailAddresses: ["bob@example.com"], name: null, issuer: null, validFrom: null, validUntil: null, error: null}, error: null};
+			return {isEncrypted: false, email: null, signature: {isValid: true, isIntact: true, signerIsSender: true, senderEmail: "bob@example.com", isRevoked: false, certificate: null, emailAddresses: ["bob@example.com"], name: null, issuer: null, validFrom: null, validUntil: null, error: null}, error: null};
 		};
-		const result = await smimeReader.readParsed("blob1", signed);
-		expect(params).to.deep.equal({blobId: "blob1"});
+		const result = await smimeReader.readParsed("blob1", () => {}, signed);
+		expect(params.blobId).to.equal("blob1");
 		expect(result.email).to.equal(signed);
 		expect(result.banner!.cls).to.contain("smime-valid");
 	});
 
-	it("Shows nothing of an encrypted message but the reason", async () => {
-		(client as any).jmap = async () => ({signature: null, error: {type: "smimeInvalid", description: "This message is encrypted."}});
-		const result = await smimeReader.readParsed("blob2", {htmlBody: [], attachments: [{type: "application/pkcs7-mime"}]});
-		expect(result.email).to.equal(undefined);
-		expect(result.banner!.cls).to.contain("smime-invalid");
+	it("Asks for the password of the account and opens it again with it", async () => {
+		const encrypted = {htmlBody: [], attachments: [{type: "application/pkcs7-mime"}]};
+		const decrypted = {htmlBody: [{type: "text/plain", partId: "1"}], attachments: [], bodyValues: {"1": {value: "Secret"}}};
+		const calls: any[] = [];
+		(client as any).jmap = async (_method: string, p: any) => {
+			calls.push(p);
+			return p.password === "right" ?
+				{isEncrypted: true, signature: null, email: decrypted, error: null} :
+				{isEncrypted: null, signature: null, email: null, error: {type: "smimePasswordRequired", description: "Enter the password", emailAccountId: "3"}};
+		};
+		let reloaded = false;
+		const locked = await smimeReader.readParsed("blob2", () => reloaded = true, encrypted);
+		expect(locked.email).to.equal(undefined);
+		locked.banner!.render(document.body);
+		const input = locked.banner!.el.querySelector<HTMLInputElement>("input[type=password]")!;
+		input.value = "right";
+		input.dispatchEvent(new Event("input"));
+		input.dispatchEvent(new Event("change"));
+		locked.banner!.el.querySelector<HTMLButtonElement>("button")!.click();
+		expect(reloaded).to.equal(true);
+
+		const opened = await smimeReader.readParsed("blob2", () => {}, encrypted);
+		expect(calls[1]).to.include({blobId: "blob2", password: "right", emailAccountId: "3"});
+		expect(opened.email).to.equal(decrypted);
 	});
 });
