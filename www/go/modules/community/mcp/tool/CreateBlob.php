@@ -125,6 +125,9 @@ class CreateBlob extends Tool
 			if (!$blob->save()) {
 				throw new ToolError('The file could not be saved');
 			}
+		} else {
+			// who has the content may use the blob, like after an upload
+			$blob->grantCurrentUser();
 		}
 
 		return ['blobId' => $blob->id, 'name' => $blob->name, 'type' => $blob->type, 'size' => $blob->size];

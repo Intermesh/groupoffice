@@ -322,7 +322,7 @@ class WriteTest extends TestCase
 		$blobId = $blob['structuredContent']['blobId'];
 
 		$result = $this->write([['Note/set', ['update' => [$id => ['attachments' => [['blobId' => $blobId]]]]], 'a']]);
-		$this->assertArrayHasKey($id, $result['structuredContent']['responses'][0][1]['updated'], json_encode($result));
+		$this->assertArrayHasKey($id, $result['structuredContent']['responses'][0][1]['updated'] ?? [], json_encode($result));
 
 		$folderId = Note::findById($id)->filesFolderId;
 		$this->assertNotEmpty($folderId);
@@ -333,6 +333,31 @@ class WriteTest extends TestCase
 			$folder->delete(true);
 		} finally {
 			\GO::setIgnoreAclPermissions($old);
+		}
+	}
+
+	/**
+	 * Content that is in the blob store already, like someone else's attachment, gives the existing blob. The user who
+	 * uploaded the content may use it.
+	 */
+	public function testUploadOfExistingContentMayBeUsed(): void
+	{
+		$content = uniqid('# Existing ', true);
+		go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
+		$existing = \go\core\fs\Blob::fromString($content);
+		$existing->name = 'existing.md';
+		$existing->type = 'text/markdown';
+		$this->assertTrue($existing->save());
+		go()->setAuthState(new TemporaryState(self::$mcpUser->id));
+		try {
+			$this->assertNull(\go\core\fs\Blob::findReadable($existing->id));
+
+			$blob = $this->callTool('create_blob', ['name' => 'mine.md', 'type' => 'text/markdown', 'content' => $content])['result'];
+			$this->assertFalse($blob['isError'], json_encode($blob));
+			$this->assertSame($existing->id, $blob['structuredContent']['blobId']);
+			$this->assertNotNull(\go\core\fs\Blob::findReadable($existing->id));
+		} finally {
+			\go\core\fs\Blob::delete(['id' => $existing->id]);
 		}
 	}
 
