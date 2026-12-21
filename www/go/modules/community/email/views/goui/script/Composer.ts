@@ -46,6 +46,45 @@ import {FilledTemplate, fillTemplate, templates} from "./templates.js";
  */
 const LEVEL_USE = 20;
 
+/**
+ * The extension point of the composer: another module adds buttons and properties of the submission with
+ * `modules.register({..., extensions: {[COMPOSER_EXTENSIONS]: [{create: () => plugin}]}})`. Each composer creates
+ * its own plugin, see {@link ComposerPlugin}.
+ */
+export const COMPOSER_EXTENSIONS = "community/email/composerExtensions";
+
+export interface ComposerExtension {
+	create(): ComposerPlugin
+}
+
+/**
+ * The part of another module in one composer
+ */
+export interface ComposerPlugin {
+	/** Components in the toolbar at the bottom, before the buttons to save and send */
+	items?: Component[],
+
+	/**
+	 * The identity to send with is chosen, also when the composer opens
+	 *
+	 * @param account The account of the identity
+	 */
+	setIdentity?(identity: Identity, account: EmailAccount): void,
+
+	/**
+	 * Properties to add to the EmailSubmission that sends the message, which the module handles on the server
+	 */
+	submissionProperties?(): Record<string, any>,
+
+	/**
+	 * Resolve an error of the submission, like by asking the user for a password
+	 *
+	 * @return True to send the message again, false when the plugin handled the error (like when the user cancelled),
+	 *   undefined when it isn't an error of the plugin
+	 */
+	onSendError?(error: {type: string, description?: string}, identity: Identity): Promise<boolean | undefined>
+}
+
 export interface ComposeOptions {
 	/** The account whose default identity is chosen */
 	accountId?: EntityID,
@@ -190,6 +229,8 @@ export class Composer extends Window {
 	private readonly linkButton: CreateLinkButton;
 	private readonly templateButton: Button;
 	private readonly templateMenu: Menu;
+	/** The plugins of other modules, see {@link COMPOSER_EXTENSIONS} */
+	private readonly plugins: ComposerPlugin[];
 
 	private identities: Identity[] = [];
 	private accounts: Record<string, EmailAccount> = {};
@@ -220,6 +261,7 @@ export class Composer extends Window {
 		this.maximizable = true;
 		this.collapsible = true;
 		this.cls = "email-composer";
+		this.plugins = modules.getExtensions<ComposerExtension>(COMPOSER_EXTENSIONS).map(e => e.create());
 
 		this.items.add(
 			comp({cls: "vbox fit"},
@@ -256,6 +298,7 @@ export class Composer extends Window {
 					// not in a form, so it doesn't make links itself: the savemailas module links the message when it's sent,
 					// so only with that module
 					this.linkButton = createlinkbutton({hidden: !mayLinkMessages()}),
+					...this.plugins.flatMap(p => p.items ?? []),
 					"->",
 					btn({text: t("Save draft"), handler: () => void this.save()}),
 					btn({icon: "send", cls: "filled primary", text: t("Send"), handler: () => void this.send()})
@@ -298,6 +341,7 @@ export class Composer extends Window {
 
 		this.identityField.options = this.identities.map(i => ({value: i.id, name: formatAddress(i)}));
 		this.identityField.value = this.chooseIdentity(options).id;
+		this.updatePlugins();
 
 		if (options.body === undefined && options.template !== undefined) {
 			this.template = await this.fillTemplate(options.template === true ? undefined : options.template, options.to?.[0]?.email);
@@ -330,6 +374,17 @@ export class Composer extends Window {
 			this.subjectField.focus();
 		} else {
 			this.bodyField.focus();
+		}
+	}
+
+	/**
+	 * Tell the plugins which identity is chosen
+	 */
+	private updatePlugins() {
+		const identity = this.identity();
+		const account = this.accounts[identity.emailAccountId];
+		for (const plugin of this.plugins) {
+			plugin.setIdentity?.(identity, account);
 		}
 	}
 
@@ -441,6 +496,7 @@ export class Composer extends Window {
 	 * Replace the signature when another identity is chosen
 	 */
 	private updateSignature() {
+		this.updatePlugins();
 		const editor = this.bodyField.getEditor();
 		const signature = editor.querySelector("[data-signature]");
 		if (signature) {
@@ -626,12 +682,18 @@ export class Composer extends Window {
 		const original = this.options.original;
 		const copy = sentCopyMailbox(account, sent?.id, original?.keyword === "$answered" ? original.mailboxId : undefined);
 
+		const submission = submissionArguments(identity.id, draftMailbox.id, copy);
+		for (const plugin of this.plugins) {
+			Object.assign(submission.create.send, plugin.submissionProperties?.() ?? {});
+		}
+
 		this.mask();
+		let sendAgain = false;
 		try {
 			// no await in between: both calls go in one request, so the submission can refer to the new draft
 			const [created, submitted] = await Promise.all([
 				client.jmap("Email/set", {create: {draft: draftProperties(draft, draftMailbox.id)}}),
-				client.jmap("EmailSubmission/set", submissionArguments(identity.id, draftMailbox.id, copy))
+				client.jmap("EmailSubmission/set", submission)
 			]);
 			const createError = created.notCreated?.draft;
 			if (createError) {
@@ -643,6 +705,14 @@ export class Composer extends Window {
 			const sendError = submitted.notCreated?.send;
 			if (sendError) {
 				this.savedState = this.state();
+				this.unmask();
+				for (const plugin of this.plugins) {
+					const handled = await plugin.onSendError?.(sendError, identity);
+					if (handled !== undefined) {
+						sendAgain = handled;
+						return;
+					}
+				}
 				void Window.error(sendError.description ?? sendError.type);
 				return;
 			}
@@ -656,6 +726,9 @@ export class Composer extends Window {
 			void Window.error(e.description ?? e.message ?? e);
 		} finally {
 			this.unmask();
+		}
+		if (sendAgain) {
+			await this.send();
 		}
 	}
 

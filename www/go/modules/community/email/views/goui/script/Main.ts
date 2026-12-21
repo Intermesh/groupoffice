@@ -1,11 +1,28 @@
-import {btn, Button, comp, Component, EntityID, menu, router, searchbtn, t, tbar, Tree, tree, TreeRecord, Window} from "@intermesh/goui";
-import {AclLevel, client, emptystate, MainThreeColumnPanel, tabletitle} from "@intermesh/groupoffice-core";
+import {btn, Button, comp, Component, EntityID, Menu, menu, router, searchbtn, t, tbar, Tree, tree, TreeRecord, Window} from "@intermesh/goui";
+import {AclLevel, client, emptystate, MainThreeColumnPanel, modules, tabletitle} from "@intermesh/groupoffice-core";
 import {EmailGrid} from "./EmailGrid.js";
 import {EmailDetail} from "./EmailDetail.js";
 import {EmailAccount, emailAccountDS, Mailbox, mailboxDS} from "./Index.js";
 import {showFilters} from "./FilterWindow.js";
 import {showVacation} from "./VacationWindow.js";
 import {composeNew} from "./composeActions.js";
+
+/**
+ * The extension point of the actions on an e-mail account, in the menu of its mailboxes: another module adds an action
+ * with `modules.register({..., extensions: {[ACCOUNT_ACTIONS]: [{icon, text, handler}]}})`.
+ */
+export const ACCOUNT_ACTIONS = "community/email/accountActions";
+
+/**
+ * An action of the {@link ACCOUNT_ACTIONS} extension point
+ */
+export interface AccountAction {
+	icon?: string,
+	text: string,
+	/** Whether the action applies to the account, eg. by its permissionLevel. Without it, it applies to all. */
+	isAvailable?: (account: EmailAccount) => boolean,
+	handler: (account: EmailAccount) => void
+}
 
 const ROLE_ICONS: Record<string, string> = {
 	inbox: "inbox",
@@ -34,6 +51,9 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 	private filtersSeparator!: Component;
 	private filtersButton!: Button;
 	private vacationButton!: Button;
+	private mailboxMenu!: Menu;
+	/** The buttons of the {@link ACCOUNT_ACTIONS} in the mailbox menu */
+	private accountActionItems: Component[] = [];
 
 	constructor() {
 		super("mail");
@@ -168,6 +188,24 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 		// the filters are on the ManageSieve server of the account, for who may manage it
 		const managed = this.managedAccount() !== undefined;
 		this.filtersSeparator.hidden = this.filtersButton.hidden = this.vacationButton.hidden = !managed;
+		this.updateAccountActions(accountId ? this.accounts[accountId] : undefined);
+	}
+
+	/**
+	 * The actions of other modules on the account of the selected node, see {@link ACCOUNT_ACTIONS}
+	 */
+	private updateAccountActions(account: EmailAccount | undefined) {
+		this.accountActionItems.forEach(item => item.remove());
+		this.accountActionItems = [];
+		const actions = account ? modules.getExtensions<AccountAction>(ACCOUNT_ACTIONS).filter(a => !a.isAvailable || a.isAvailable(account)) : [];
+		if (!actions.length) {
+			return;
+		}
+		this.accountActionItems.push(comp({tagName: "hr"}));
+		for (const action of actions) {
+			this.accountActionItems.push(btn({icon: action.icon as any, text: action.text, handler: () => action.handler(account!)}));
+		}
+		this.mailboxMenu.items.add(...this.accountActionItems);
 	}
 
 	/**
@@ -327,7 +365,7 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 				this.mailboxMenuButton = btn({
 					icon: "more_vert",
 					disabled: true,
-					menu: menu({},
+					menu: this.mailboxMenu = menu({},
 						btn({icon: "create_new_folder", text: t("New mailbox"), handler: () => this.createMailbox()}),
 						btn({icon: "edit", text: t("Rename"), handler: () => this.renameMailbox()}),
 						btn({icon: "delete", text: t("Delete"), handler: () => this.deleteMailbox()}),

@@ -1,9 +1,9 @@
 import {btn, comp, Component, EntityID, Format, t, tbar} from "@intermesh/goui";
-import {client, parseMailto} from "@intermesh/groupoffice-core";
+import {client, modules, parseMailto} from "@intermesh/groupoffice-core";
 import type {EmailAddress} from "./Index.js";
 import {escapeHtml, frameDocument, hasExternalContent, sanitizeHtml, textToHtml} from "./MessageHtml.js";
 
-interface EmailBodyPart {
+export interface EmailBodyPart {
 	partId: string,
 	blobId: string,
 	size: number,
@@ -13,7 +13,7 @@ interface EmailBodyPart {
 	disposition: string | null
 }
 
-interface EmailBodyValue {
+export interface EmailBodyValue {
 	value: string,
 	isTruncated: boolean
 }
@@ -21,7 +21,7 @@ interface EmailBodyValue {
 /**
  * The body properties of an Email
  */
-interface BodyOf {
+export interface BodyOf {
 	htmlBody?: EmailBodyPart[] | null,
 	attachments?: EmailBodyPart[] | null,
 	bodyValues?: Record<string, EmailBodyValue>
@@ -41,7 +41,36 @@ export interface ParsedEmail extends BodyOf {
 /**
  * The largest body that is fetched, in bytes
  */
-const MAX_BODY_BYTES = 2 * 1024 * 1024;
+export const MAX_BODY_BYTES = 2 * 1024 * 1024;
+
+/**
+ * The extension point of reading messages that need more than Email/get, like signed or encrypted messages: another
+ * module adds a reader with `modules.register({..., extensions: {[MESSAGE_READERS]: [reader]}})`. The first reader
+ * that handles a message reads it.
+ */
+export const MESSAGE_READERS = "community/email/messageReaders";
+
+/**
+ * A reader of the {@link MESSAGE_READERS} extension point
+ */
+export interface MessageReader {
+	/**
+	 * Whether it reads the message
+	 *
+	 * @param email The body of the message as Email/get gives it: htmlBody, attachments and bodyValues
+	 */
+	handles(email: BodyOf): boolean
+
+	/**
+	 * Read the message
+	 *
+	 * @param reload Shows the message again, like after the user entered a password
+	 * @param email The body as Email/get gives it
+	 * @return The body to show instead, with the properties of {@link BodyOf}, and a component to show above it, like
+	 *   the state of a signature. Without email nothing of the message is shown.
+	 */
+	read(emailId: EntityID, reload: () => void, email: BodyOf): Promise<{email?: BodyOf, banner?: Component}>
+}
 
 /**
  * The body of a message and its attachments
@@ -54,6 +83,8 @@ const MAX_BODY_BYTES = 2 * 1024 * 1024;
 export class MessageBody extends Component {
 	private readonly frame: Component;
 	private readonly imagesBar: Component;
+	/** What a {@link MessageReader} shows above the message */
+	private readonly banner: Component;
 	private readonly attachmentList: Component;
 	/** What is shown: the e-mail ID or the blob ID of a parsed message, to ignore what an earlier load returns */
 	private loading?: string;
@@ -69,6 +100,7 @@ export class MessageBody extends Component {
 		this.cls = "vbox email-body";
 
 		this.items.add(
+			this.banner = comp({cls: "email-reader-banner", hidden: true}),
 			this.imagesBar = tbar({cls: "email-images-bar", hidden: true},
 				comp({flex: 1, text: t("Images from other servers are blocked, so the sender can't see that you opened the message.")}),
 				btn({
@@ -113,8 +145,26 @@ export class MessageBody extends Component {
 				fetchHTMLBodyValues: true,
 				maxBodyValueBytes: MAX_BODY_BYTES
 			});
-			return response.list[0];
+			const email: BodyOf | undefined = response.list[0];
+			return email ? this.read(emailId, email) : email;
 		});
+	}
+
+	/**
+	 * Let the reader of the message read it, see {@link MESSAGE_READERS}
+	 */
+	private async read(emailId: EntityID, email: BodyOf): Promise<BodyOf> {
+		const reader = modules.getExtensions<MessageReader>(MESSAGE_READERS).find(r => r.handles(email));
+		if (!reader) {
+			return email;
+		}
+		const key = this.loading;
+		const result = await reader.read(emailId, () => void this.load(emailId), email);
+		if (this.loading === key && result.banner) {
+			this.banner.items.add(result.banner);
+			this.banner.hidden = false;
+		}
+		return result.email ?? {htmlBody: [], attachments: [], bodyValues: {}};
 	}
 
 	/**
@@ -139,6 +189,8 @@ export class MessageBody extends Component {
 	 */
 	private async loadWith<T extends BodyOf>(key: string, missing: string, fetch: () => Promise<T | undefined>): Promise<T | undefined> {
 		this.loading = key;
+		this.banner.items.clear();
+		this.banner.hidden = true;
 		this.allowExternal = false;
 		this.messageHtml = "";
 		this.messageStyle = "";
