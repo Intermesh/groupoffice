@@ -123,7 +123,7 @@ export class EmailDetail extends Component {
 		this.cards = {};
 		this.content.items.add(h3(email.subject || t("No subject")));
 		for (const e of this.threadEmails) {
-			const card = new MessageCard(e, this.mailboxNames(e), () => this.activate(e));
+			const card = new MessageCard(e, this.mailboxNames(e), () => this.activate(e), this.threadEmails.length > 1);
 			this.cards[e.id] = card;
 			this.content.items.add(card);
 		}
@@ -341,9 +341,10 @@ class MessageCard extends Component {
 	/**
 	 * @param email The message
 	 * @param mailboxNames The mailboxes it's in, for the details
-	 * @param onActivate Called when the user clicks the line, to expand it
+	 * @param onActivate Called when the user clicks the line of a collapsed message, to expand it
+	 * @param collapsible A click on the line of an expanded message collapses it, when the thread has more messages
 	 */
-	constructor(private readonly email: Email, mailboxNames: string, onActivate: () => void) {
+	constructor(private readonly email: Email, mailboxNames: string, onActivate: () => void, collapsible: boolean) {
 		super();
 		this.cls = "email-message";
 
@@ -354,7 +355,13 @@ class MessageCard extends Component {
 			),
 			this.preview = comp({cls: "email-message-preview", text: email.preview ?? ""})
 		);
-		this.summary.el.addEventListener("click", () => onActivate());
+		this.summary.el.addEventListener("click", () => {
+			if (!this.el.classList.contains("expanded")) {
+				onActivate();
+			} else if (collapsible) {
+				this.collapse();
+			}
+		});
 
 		const headers = fieldList([
 			[t("From"), addresses(email.from)],
@@ -399,6 +406,19 @@ class MessageCard extends Component {
 			this.body = new MessageBody();
 			this.items.add(this.body);
 			void this.body.load(this.email.id);
+		}
+		this.body.hidden = false;
+	}
+
+	/**
+	 * Show only the line with the sender, the date and the preview. The body stays loaded.
+	 */
+	public collapse() {
+		this.el.classList.remove("expanded");
+		this.details.hidden = true;
+		this.preview.hidden = false;
+		if (this.body) {
+			this.body.hidden = true;
 		}
 	}
 

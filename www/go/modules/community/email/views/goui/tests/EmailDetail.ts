@@ -104,6 +104,17 @@ describe("EmailDetail", () => {
 		expect(updates).to.deep.equal([["13", {"keywords/$seen": true}]]);
 	});
 
+	it("Collapses an expanded message on a click, and expands it again", async () => {
+		await detail.load("11");
+		const summary = cards()[1].querySelector<HTMLElement>(".email-message-summary")!;
+		summary.click();
+		expect(expanded()).to.deep.equal([false, false, false]);
+		expect(cards()[1].querySelector<HTMLElement>(".email-message-preview")!.hidden).to.equal(false);
+		summary.click();
+		expect(expanded()).to.deep.equal([false, true, false]);
+		expect(bodies).to.deep.equal(["11"], "The body is loaded once");
+	});
+
 	it("Shows the messages in the trash when the opened message is there", async () => {
 		await detail.load("12");
 		expect(senders()).to.deep.equal(["Sender 10", "Sender 11", "Sender 12", "Sender 13"]);
