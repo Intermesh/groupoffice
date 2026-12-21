@@ -15,6 +15,7 @@ use go\core\orm\Query;
 use go\core\util\ArrayObject;
 use go\core\util\DateTime;
 use go\modules\community\email\body\EmailBodyReader;
+use go\modules\community\email\body\HeaderForm;
 use go\modules\community\email\body\EmailParser;
 use go\modules\community\email\model;
 use go\modules\community\email\sync\AccountSync;
@@ -117,20 +118,30 @@ class Email extends EntityController
 	{
 		$properties = $params['properties'] ?? null;
 		$bodyProperties = is_array($properties) ? array_values(array_intersect(EmailBodyReader::BODY_PROPERTIES, $properties)) : [];
-		// header:{name}:asMessageIds of the headers in the index
+		// header:{name}:asMessageIds of the headers in the index, other header forms from the server
 		$headerTypes = [];
+		$headerForms = [];
 		foreach (is_array($properties) ? $properties : [] as $property) {
-			$type = is_string($property) ? model\Email::idHeaderType($property) : null;
+			if (!is_string($property)) {
+				continue;
+			}
+			$form = HeaderForm::parse($property);
+			if (isset($form)) {
+				$headerForms[$property] = $form;
+				continue;
+			}
+			$type = model\Email::idHeaderType($property);
 			if (isset($type)) {
 				$headerTypes[$property] = $type;
 			}
 		}
 		$autoLinks = is_array($properties) && in_array('autoLinks', $properties, true);
-		if (empty($bodyProperties) && empty($headerTypes) && !$autoLinks) {
+		$fromServer = !empty($bodyProperties) || !empty($headerForms) || $autoLinks;
+		if (!$fromServer && empty($headerTypes)) {
 			return $this->defaultGet($params);
 		}
 
-		if (empty($bodyProperties) && !$autoLinks) {
+		if (!$fromServer) {
 			$params['properties'] = array_values(array_diff($properties, array_keys($headerTypes))) ?: ['id'];
 			$result = $this->defaultGet($params);
 			$list = $result['list'];
@@ -145,14 +156,14 @@ class Email extends EntityController
 		}
 
 		if (!isset($params['ids']) || !is_array($params['ids']) || count($params['ids']) > self::MAX_BODIES) {
-			throw new InvalidArguments("The body properties can be read of at most " . self::MAX_BODIES . " messages at once, given by ids");
+			throw new InvalidArguments("The body and header properties can be read of at most " . self::MAX_BODIES . " messages at once, given by ids");
 		}
 		if (isset($params['bodyProperties']) && (!is_array($params['bodyProperties']) || array_diff($params['bodyProperties'], array_merge(EmailBodyReader::DEFAULT_BODY_PART_PROPERTIES, ['subParts'])))) {
 			throw new InvalidArguments("Unknown bodyProperties");
 		}
 
 		// without other properties defaultGet() would return all of them
-		$params['properties'] = array_values(array_diff($properties, EmailBodyReader::BODY_PROPERTIES, array_keys($headerTypes), ['autoLinks'])) ?: ['id'];
+		$params['properties'] = array_values(array_diff($properties, EmailBodyReader::BODY_PROPERTIES, array_keys($headerTypes), array_keys($headerForms), ['autoLinks'])) ?: ['id'];
 		$result = $this->defaultGet($params);
 
 		// defaultGet() returned only what the user may read
@@ -166,6 +177,9 @@ class Email extends EntityController
 				}
 				foreach ($headerTypes as $property => $type) {
 					$item[$property] = $email->messageIds($type);
+				}
+				if ($headerForms) {
+					$item = array_merge($item, $reader->readHeaders($email, $headerForms));
 				}
 				if ($autoLinks) {
 					$item['autoLinks'] = self::autoLinks($reader, $email);

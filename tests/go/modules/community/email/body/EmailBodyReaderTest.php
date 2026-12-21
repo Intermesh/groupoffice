@@ -210,6 +210,52 @@ class EmailBodyReaderTest extends TestCase
 	}
 
 	/**
+	 * Headers that aren't in the index, in the forms of RFC 8621, read from the server with the body without a second
+	 * search for the message
+	 */
+	public function testHeaderForms(): void
+	{
+		$header = "From: alice@example.com\r\nX-Priority: 1 (Highest)\r\nDisposition-Notification-To: =?UTF-8?Q?Al=C3=AFce?=\r\n <alice@example.com>\r\n" .
+			"Received: from a\r\nReceived: from b\r\n\r\n";
+		$this->serve(fn() => $this->command('UID FETCH 5 BODY.PEEK[HEADER]', "* 1 FETCH (UID 5 BODY[HEADER] " . self::literal($header) . ")\r\n"));
+
+		$this->actAs('reader');
+		$email = (new EmailController())->get([
+			'ids' => [$this->emailId],
+			'properties' => ['subject', 'htmlBody', 'header:X-Priority:asText', 'header:disposition-notification-to:asAddresses',
+				'header:Received:all', 'header:X-Missing:asText', 'header:Message-ID:asMessageIds'],
+		])->getArray()['list'][0];
+		$this->assertReplayComplete();
+
+		$this->assertSame('Order', $email['subject']);
+		$this->assertSame(['1.2'], array_column($email['htmlBody'], 'partId'));
+		$this->assertSame('1 (Highest)', $email['header:X-Priority:asText']);
+		$this->assertSame([['name' => 'Alïce', 'email' => 'alice@example.com']], $email['header:disposition-notification-to:asAddresses']);
+		$this->assertSame([' from a', ' from b'], $email['header:Received:all']);
+		$this->assertNull($email['header:X-Missing:asText']);
+		// from the index
+		$this->assertArrayHasKey('header:Message-ID:asMessageIds', $email);
+	}
+
+	public static function invalidHeaderProperties(): array
+	{
+		return [
+			'unknown form' => ['header:Subject:asDate'],
+			'no name' => ['header::asText'],
+			'too many parts' => ['header:Subject:asText:all:all'],
+			'message IDs of a header not in the index' => ['header:X-Other:asMessageIds'],
+		];
+	}
+
+	#[\PHPUnit\Framework\Attributes\DataProvider('invalidHeaderProperties')]
+	public function testInvalidHeaderProperty(string $property): void
+	{
+		$this->actAs('reader');
+		$this->expectException(InvalidArguments::class);
+		(new EmailController())->get(['ids' => [$this->emailId], 'properties' => [$property]]);
+	}
+
+	/**
 	 * Bodies come from the IMAP server, so a list of messages doesn't get them, and only when asked for
 	 */
 	public function testBodiesOnlyOnRequest(): void

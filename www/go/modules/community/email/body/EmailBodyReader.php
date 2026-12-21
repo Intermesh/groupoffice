@@ -82,6 +82,24 @@ class EmailBodyReader
 	 */
 	public function findMessage(Email $email): ?Message
 	{
+		// the body and the headers of a message are read one after the other
+		if (isset($this->found) && $this->found[0] === $email->id) {
+			return $this->found[1];
+		}
+		$message = $this->locateMessage($email);
+		$this->found = [$email->id, $message];
+		return $message;
+	}
+
+	/**
+	 * The message that {@see findMessage()} found last
+	 *
+	 * @var array{0: mixed, 1: ?Message}|null
+	 */
+	private ?array $found = null;
+
+	private function locateMessage(Email $email): ?Message
+	{
 		$locations = (new Query())
 			->select('mb.imapName, mb.role, m.uid')
 			->from('email_map', 'm')
@@ -117,6 +135,28 @@ class EmailBodyReader
 			$this->connections[$accountId] = $account->connectImap();
 		}
 		return $this->connections[$accountId];
+	}
+
+	/**
+	 * The header properties of Email/get for a message, read from the IMAP server
+	 *
+	 * @param array<string, HeaderForm> $forms By property
+	 * @return array<string, mixed> The properties, null when the message isn't on the server
+	 */
+	public function readHeaders(Email $email, array $forms): array
+	{
+		$values = array_fill_keys(array_keys($forms), null);
+		try {
+			$message = $this->findMessage($email);
+			if ($message) {
+				foreach ($forms as $property => $form) {
+					$values[$property] = $form->read($message);
+				}
+			}
+		} catch (\Throwable $e) {
+			ErrorHandler::logException($e, "Reading the headers of e-mail " . $email->id . " failed");
+		}
+		return $values;
 	}
 
 	/**
