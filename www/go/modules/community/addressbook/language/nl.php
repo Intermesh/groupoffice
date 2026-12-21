@@ -184,4 +184,5 @@ return array (
   'Organization or contact' => 'Organisatie of contactpersoon',
   'Unstar' => 'Geen favoriet meer',
   'vCard (Virtual Contact File)' => 'vCard (virtuele contactkaart)',
+  'contacts' => 'contacten',
 );

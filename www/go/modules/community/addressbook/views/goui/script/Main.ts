@@ -1,4 +1,15 @@
-import {AclLevel, client, DetailPanel, Export, filterpanel, Import, MainThreeColumnPanel, modules} from "@intermesh/groupoffice-core";
+import {
+	AclLevel,
+	client,
+	DetailPanel,
+	Export,
+	filterpanel,
+	Import,
+	MainThreeColumnPanel,
+	modules,
+	TableTitle,
+	tabletitle
+} from "@intermesh/groupoffice-core";
 import {
 	btn,
 	Button,
@@ -12,6 +23,7 @@ import {
 	menu,
 	mstbar,
 	radio,
+	RadioField,
 	router,
 	searchbtn,
 	SelectedRow,
@@ -33,6 +45,8 @@ export class Main extends MainThreeColumnPanel {
 	private contactGrid!: ContactGrid;
 	private treeLoad?: Promise<unknown>;
 	private selectAllCheckbox!: CheckboxField;
+	private typeRadio!: RadioField;
+	private tblTitle!: TableTitle;
 	private addButton!: Button;
 	private importButton!: Button;
 	private routedAddressBookId?: EntityID;
@@ -160,6 +174,21 @@ export class Main extends MainThreeColumnPanel {
 	}
 
 	/**
+	 * The names of the selected address books and groups, or the selected type when none is selected
+	 */
+	private updateTitle() {
+		const selected = this.addressBookTree.rowSelection!.getSelected().map(row => row.record as AddressBookTreeRecord);
+
+		if (!selected.length && this.addressBookOutsideTree) {
+			selected.push(this.addressBookOutsideTree);
+		}
+
+		this.tblTitle.title = selected.length ?
+			selected.map(r => r.name).join(", ") :
+			this.typeRadio.options.find(o => o.value == this.typeRadio.value)?.text ?? "";
+	}
+
+	/**
 	 * Filters the contacts on the selected address books and groups. A contact matches when it's in one of them.
 	 */
 	private applyAddressBookFilter(records: AddressBookTreeRecord[]) {
@@ -268,7 +297,7 @@ export class Main extends MainThreeColumnPanel {
 			},
 			// the sidebar buttons go on the "All contacts" row to save space
 			comp({cls: "addressbook-west-types"},
-				radio({
+				this.typeRadio = radio({
 					type: "list",
 					options: [
 						{value: "allcontacts", text: t("All contacts"), icon: "select_all"},
@@ -415,12 +444,19 @@ export class Main extends MainThreeColumnPanel {
 			}
 		});
 
+		// every change of the address books or the type loads the contacts
+		this.contactGrid.store.on("beforeload", () => this.updateTitle());
+
 		return comp({
 				cls: "vbox bg-lowest"
 			},
 			tbar({cls: "bg-mid border-bottom"},
 				this.showWestButton(),
 				this.openWestButton(),
+				this.tblTitle = tabletitle({
+					store: this.contactGrid.store,
+					countEntityText: t("contacts")
+				}),
 				'->',
 				searchbtn({
 					listeners: {
