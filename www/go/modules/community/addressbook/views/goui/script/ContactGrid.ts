@@ -27,9 +27,6 @@ export class ContactGrid extends Table<DataSourceStore<JmapDataSource<Contact>, 
 	constructor() {
 		const store = datasourcestore({
 			dataSource: contactDS,
-			queryParams: {
-				limit: 20
-			},
 			filters: {
 				permissionLevel: {permissionLevel: AclLevel.READ}
 			},
@@ -89,7 +86,7 @@ export class ContactGrid extends Table<DataSourceStore<JmapDataSource<Contact>, 
 			}),
 			column({
 				id: 'photoBlobId',
-				width: 75,
+				width: 54,
 				sortable: false,
 				renderer: (value, record) => {
 					return comp({cls: "meta"},

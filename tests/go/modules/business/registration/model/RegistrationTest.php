@@ -260,7 +260,7 @@ class RegistrationTest extends TestCase
 		self::grantModuleRights('business', 'registration', self::$user, []);
 
 		$db = go()->getDbConnection();
-		$db->insert('business_activity', ['type' => $activityType, 'code' => uniqid('T'), 'name' => 'Test activity', 'units' => 1])->execute();
+		$db->insert('business_activity', ['type' => $activityType, 'code' => 'T' . substr(uniqid(), -9), 'name' => 'Test activity', 'units' => 1])->execute();
 		$activityId = (int) $db->getPDO()->lastInsertId();
 
 		$registration = new Registration();

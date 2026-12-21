@@ -23,4 +23,6 @@ return array (
   'Allowed' => 'Toegestaan',
   'Is trial' => 'Is trial',
   'Modules' => 'Modules',
+  "The primary administrator (user ID 1) of this instance doesn't exist. Log in with another administrator account." => "De hoofdbeheerder (gebruiker ID 1) van deze omgeving bestaat niet. Log in met een ander beheerdersaccount.",
+  "The primary administrator (user ID 1) of this instance is disabled. Enable this user in the instance or log in with another administrator account." => "De hoofdbeheerder (gebruiker ID 1) van deze omgeving is uitgeschakeld. Schakel deze gebruiker in de omgeving in of log in met een ander beheerdersaccount.",
 );

@@ -11,6 +11,11 @@ export class SplitView extends MonthView {
 	calViewModel : {[calId:string]: CalendarItem[]} = {}
 	baseCls = 'cal split'
 	calendars: any[] = []
+
+	/**
+	 * Number of events shown per calendar per day. When there are more, the last row shows "+ x more".
+	 */
+	protected maxEvents = 5
 	constructor(adapter: CalendarAdapter) {
 		super(adapter);
 	}
@@ -81,6 +86,9 @@ export class SplitView extends MonthView {
 			day = this.start.clone(); // toDateString removes time
 
 		this.el.style.height = '100%';
+		// used by the stylesheet to give every calendar row a fixed height of maxEvents + 1 event rows
+		this.el.style.setProperty('--split-row-height', this.ROWHEIGHT + 'rem');
+		this.el.style.setProperty('--split-rows', (this.maxEvents + 1) + '');
 		//this.el.cls(['+cal','+month']);
 		const headDay = this.start.clone();
 		const headers= E('ul', E('li', t('Wk')+' '+day.getWeekOfYear()).cls('weeknb'));
@@ -95,7 +103,7 @@ export class SplitView extends MonthView {
 		const f = this.adapter.byType('event').store.getFilter('inCalendars');
 		const activeFilter = f.inCalendars;
 		jmapds('Calendar').get(activeFilter).then((resp) => {
-			this.calendars = resp.list;
+			this.calendars = resp.list.sort((a, b) => String(a.name ?? '').localeCompare(String(b.name ?? '')));
 			for (let calendar of this.calendars) {
 
 				if (activeFilter.indexOf(calendar.id) === -1) continue;
@@ -132,6 +140,21 @@ export class SplitView extends MonthView {
 			super.updateItems();
 			//container.append(...this.drawCal(calId));
 		}
+		this.updateHasMore();
 		// call draw week but re-use divs only set style ignore the return value
+	}
+
+	/**
+	 * Rows have a fixed height, so show all events when they fit in maxEvents + 1 rows. Otherwise show maxEvents
+	 * events and use the last row for "+ x more".
+	 */
+	protected updateHasMore() {
+		const days = this.el.querySelectorAll<HTMLElement>('ol > li[amount]');
+		days.forEach(li => {
+			const amount = +li.getAttribute('amount')!,
+				moreCount = amount > this.maxEvents + 1 ? amount - this.maxEvents : 0;
+			li.cls('showMore', moreCount > 0);
+			li.lastElementChild!.innerHTML = t('+ {n} more').replace('{n}', moreCount + '');
+		});
 	}
 }
