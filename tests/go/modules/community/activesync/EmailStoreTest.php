@@ -452,6 +452,28 @@ class EmailStoreTest extends TestCase
 		return '{' . strlen($data) . "}\r\n" . $data;
 	}
 
+	/**
+	 * An attachment above zpush2_max_attachmentsize isn't synchronized, but named below the body
+	 */
+	public function testTooBigAttachment(): void
+	{
+		$this->serve(fn() => array_merge(
+			$this->select('INBOX'),
+			$this->command('UID FETCH 6 (BODYSTRUCTURE)', "* 2 FETCH (UID 6 BODYSTRUCTURE (" . self::STRUCTURE . "))\r\n"),
+			$this->command('UID FETCH 6 BODY.PEEK[1.1]', "* 2 FETCH (UID 6 BODY[1.1] " . self::literal('Hello') . ")\r\n"),
+		));
+		$property = new \ReflectionProperty(\go\core\App::class, 'config');
+		$config = $property->getValue(go());
+		$property->setValue(go(), array_merge($config, ['zpush2_max_attachmentsize' => 5]));
+		try {
+			$message = $this->readMessage(SYNC_BODYPREFERENCE_PLAIN);
+		} finally {
+			$property->setValue(go(), $config);
+		}
+		$this->assertSame([], $message->asattachments);
+		$this->assertStringContainsString("Hello\r\n\r\nThe following attachments were too big to synchronize:\r\n- order.pdf (", stream_get_contents($message->asbody->data));
+	}
+
 	private function readMessage(int $bodyPreference): SyncMail
 	{
 		(new \ReflectionProperty(\Request::class, 'asProtocolVersion'))->setValue(null, '14.1');

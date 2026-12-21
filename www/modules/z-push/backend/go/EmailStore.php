@@ -553,7 +553,8 @@ class EmailStore extends Store implements ISearchProvider
 		if ($bodyType === SYNC_BODYPREFERENCE_MIME) {
 			$body = $imapMessage->getSource();
 		} else {
-			$body = self::body($values, $bodyType === SYNC_BODYPREFERENCE_HTML);
+			$body = self::body($values, $bodyType === SYNC_BODYPREFERENCE_HTML) .
+				self::tooBigNote($values['attachments'] ?? [], $bodyType === SYNC_BODYPREFERENCE_HTML);
 		}
 		$truncSize = Utils::GetTruncSize($contentparameters->GetTruncation());
 
@@ -638,8 +639,8 @@ class EmailStore extends Store implements ISearchProvider
 		$attachments = [];
 		foreach ($parts as $part) {
 			$section = EmailBodyReader::sectionOf((string) $part['partId']);
-			if (!isset($section) || $part['type'] === 'text/calendar') {
-				// an invitation is the meeting request, see applyInvitation()
+			if (!isset($section) || $part['type'] === 'text/calendar' || (int) $part['size'] > self::maxAttachmentSize()) {
+				// an invitation is the meeting request, see applyInvitation(); a big one is in the note, see tooBigNote()
 				continue;
 			}
 			$attachment = new SyncBaseAttachment();
@@ -653,6 +654,35 @@ class EmailStore extends Store implements ISearchProvider
 			$attachments[] = $attachment;
 		}
 		return $attachments;
+	}
+
+	/**
+	 * The size above which attachments aren't synchronized: "zpush2_max_attachmentsize" in config.php, 100 MB by default,
+	 * as for {@see MailStore}
+	 */
+	private static function maxAttachmentSize(): int
+	{
+		return (int) (go()->getConfig()['zpush2_max_attachmentsize'] ?? 0) ?: 104857600;
+	}
+
+	/**
+	 * A note below the body with the attachments that are too big to synchronize, like {@see MailStore} adds
+	 *
+	 * @param array $parts The attachments of Email/get
+	 */
+	private static function tooBigNote(array $parts, bool $html): string
+	{
+		$lines = [];
+		foreach ($parts as $part) {
+			if ((int) $part['size'] > self::maxAttachmentSize() && $part['type'] !== 'text/calendar') {
+				$lines[] = '- ' . ($part['name'] ?? $part['type']) . ' (' . \GO\Base\Util\Number::formatSize((int) $part['size']) . ')';
+			}
+		}
+		if (!$lines) {
+			return '';
+		}
+		$note = "\r\n\r\n" . go()->t("The following attachments were too big to synchronize", "legacy", "sync") . ":\r\n" . implode("\r\n", $lines) . "\r\n";
+		return $html ? nl2br(htmlspecialchars($note, ENT_QUOTES | ENT_HTML5, 'UTF-8')) : $note;
 	}
 
 	/**
