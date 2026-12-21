@@ -3,7 +3,7 @@ import {UserSettingsPanel} from "./UserSettingsPanel.js";
 import {EntityID, t} from "@intermesh/goui";
 import {Main} from "./Main.js";
 import {composeFromConfig} from "./composeActions.js";
-import {showMessageBlob} from "./MessageWindow.js";
+import {MessagePanel, showMessageBlob} from "./MessageWindow.js";
 
 modules.register({
 	package: "community",
@@ -14,6 +14,8 @@ modules.register({
 		go.composeMail = composeFromConfig;
 		// a message in a blob, like a linked e-mail, for the modules that keep messages, see MessageWindow
 		go.showEmailBlob = showMessageBlob;
+		// the same as a panel, like for the link windows of a linked e-mail
+		go.createEmailBlobPanel = (blobOf?: (id: string) => Promise<string | undefined>) => new MessagePanel(blobOf);
 	},
 	panels: {
 		// not "email": that is the panel of the old e-mail module, which runs next to this one
