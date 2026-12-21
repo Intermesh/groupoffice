@@ -48,9 +48,9 @@ class GetActiveItem extends Tool
 				. (ActiveItem::TTL / 60) . ' minutes ago.');
 		}
 
-		if (is_string($item['id'])) {
+		if (is_string($item['id']) && $this->key->findEntity($item['entity'])) {
 			// A JMAP entity
-			$entity = $this->key->findEntity($item['entity']) ? ActiveItem::findEntity($item) : null;
+			$entity = ActiveItem::findEntity($item);
 			if (!$entity) {
 				return self::none('The item the user has open isn\'t available to you.');
 			}
@@ -77,7 +77,7 @@ class GetActiveItem extends Tool
 	}
 
 	/**
-	 * The id of an item that isn't a JMAP entity, like an e-mail, from the tool provider of its module
+	 * The id of an item that isn't a JMAP entity the key can use, like an e-mail, from the tool provider of its module
 	 *
 	 * @return array|null Null when no provider knows the item, or it's not picked for the key or not readable
 	 */

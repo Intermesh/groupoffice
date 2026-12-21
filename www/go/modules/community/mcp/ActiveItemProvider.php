@@ -5,7 +5,8 @@ namespace go\modules\community\mcp;
 use go\modules\community\mcp\model\McpKey;
 
 /**
- * Lets a {@see ToolProvider} resolve the active item of the web client when it isn't a JMAP entity, like an e-mail
+ * Lets a {@see ToolProvider} resolve the active item of the web client when it isn't a JMAP entity that the key can
+ * use, like an e-mail of a picked account
  *
  * Used by the get_active_item tool. See {@see \go\core\util\ActiveItem}.
  */
