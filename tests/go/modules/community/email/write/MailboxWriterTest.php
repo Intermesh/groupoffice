@@ -4,6 +4,8 @@ namespace go\modules\community\email\write;
 
 use go\base\mail\imap\ReplayServer;
 use go\core\db\Query;
+use go\core\fs\Blob;
+use go\core\sieve\Script;
 use go\core\imap\Connection;
 use go\core\imap\Mailbox as ImapMailbox;
 use go\core\imap\Message;
@@ -13,6 +15,8 @@ use go\modules\community\email\AccountFixtureTrait;
 use go\modules\community\email\controller\Mailbox as MailboxController;
 use go\modules\community\email\model\Email;
 use go\modules\community\email\model\Mailbox;
+use go\modules\community\email\model\SieveScript;
+use go\modules\community\email\sieve\ScriptIndex;
 use go\modules\community\email\sync\EmailIndex;
 use PHPUnit\Framework\TestCase;
 
@@ -37,6 +41,9 @@ class MailboxWriterTest extends TestCase
 	private int $emailId;
 
 	private ?ReplayServer $server = null;
+
+	/** The ManageSieve server, see {@see serveSieve()} */
+	private ?ReplayServer $sieveServer = null;
 
 	private int $tag = 1;
 
@@ -73,6 +80,7 @@ class MailboxWriterTest extends TestCase
 	protected function tearDown(): void
 	{
 		$this->server?->stop();
+		$this->sieveServer?->stop();
 		$this->tearDownAccount();
 	}
 
@@ -208,6 +216,69 @@ class MailboxWriterTest extends TestCase
 		$this->assertSame('Work', $this->row($this->mailboxes['Projects'])['name']);
 		$this->assertSame('Work/2026', $this->row($this->mailboxes['Projects/2026'])['imapName']);
 		$this->assertSame([(string) $this->mailboxes['Projects/2026'] => true], (array) Email::findById($this->emailId)->getMailboxIds());
+	}
+
+	/**
+	 * The filter rules that file into a renamed mailbox, or into a mailbox in it, get the new name on the ManageSieve
+	 * server, and the index of the scripts is updated
+	 */
+	public function testRenameUpdatesTheFilters(): void
+	{
+		$filters = "require \"fileinto\";\r\n"
+			. "if header :contains \"subject\" \"plan\" { fileinto \"Projects\"; }\r\n"
+			. "if header :contains \"subject\" \"2026\" { fileinto \"Projects/2026\"; }\r\n"
+			. "if header :contains \"subject\" \"other\" { fileinto \"INBOX\"; }\r\n";
+		$renamed = Script::parse($filters);
+		$renamed->renameMailbox('Projects', 'Work', '/');
+		$renamed = $renamed->toString();
+
+		// the account has filters in the index, so its server has ManageSieve
+		$this->actAs('admin');
+		$script = new SieveScript();
+		$script->applyServerState((int) $this->account->id, 'filters', ScriptIndex::storeContent($filters, 'filters'), true);
+		$this->assertTrue($script->save());
+
+		$this->serve(fn() => $this->command('RENAME "Projects" "Work"'));
+		$this->serveSieve(
+			self::sieveCommand('LISTSCRIPTS', "\"filters\" ACTIVE\r\nOK\r\n"),
+			self::sieveCommand('GETSCRIPT "filters"', '{' . strlen($filters) . "}\r\n" . $filters . "\r\nOK\r\n"),
+			self::sieveCommand("PUTSCRIPT \"filters\" {" . strlen($renamed) . "+}\r\n" . $renamed),
+			// the sync of the index
+			self::sieveCommand('LISTSCRIPTS', "\"filters\" ACTIVE\r\nOK\r\n"),
+			self::sieveCommand('GETSCRIPT "filters"', '{' . strlen($renamed) . "}\r\n" . $renamed . "\r\nOK\r\n"),
+		);
+
+		$this->actAs('writer');
+		$result = $this->set(['update' => [$this->mailboxes['Projects'] => ['name' => 'Work']]]);
+		$this->assertReplayComplete();
+		$log = $this->sieveServer->finish();
+		$this->sieveServer = null;
+		$this->assertStringContainsString('replay complete', $log, $log);
+
+		$this->assertArrayHasKey($this->mailboxes['Projects'], $result['updated']);
+		$stored = Blob::findById(SieveScript::findById($script->id)->getBlobId())->getFile()->getContents();
+		$this->assertStringContainsString('fileinto "Work";', $stored);
+		$this->assertStringContainsString('fileinto "Work/2026";', $stored);
+		$this->assertStringContainsString('fileinto "INBOX";', $stored);
+	}
+
+	/**
+	 * A ManageSieve session with these commands, see {@see sieveCommand()}
+	 */
+	private function serveSieve(array ...$commands): void
+	{
+		$this->sieveServer = ReplayServer::forTranscript(array_merge(
+			[['S', "\"IMPLEMENTATION\" \"Dovecot Pigeonhole\"\r\n\"SIEVE\" \"fileinto\"\r\n\"SASL\" \"PLAIN\"\r\n\"VERSION\" \"1.0\"\r\nOK \"Ready.\"\r\n"],
+				['C', "AUTHENTICATE \"PLAIN\" \"" . base64_encode("\0owner\0imap-secret") . "\"\r\n"], ['S', "OK \"Logged in.\"\r\n"]],
+			...$commands,
+			...[[['C', "LOGOUT\r\n"], ['S', "OK \"Logout completed.\"\r\n"], ['wait', '']]]
+		));
+		go()->getDbConnection()->update('em_accounts', ['sieve_port' => $this->sieveServer->port, 'sieve_usetls' => 0], ['id' => $this->account->id])->execute();
+	}
+
+	private static function sieveCommand(string $command, string $response = "OK\r\n"): array
+	{
+		return [['C', $command . "\r\n"], ['S', $response]];
 	}
 
 	public function testMoveToAnotherParent(): void

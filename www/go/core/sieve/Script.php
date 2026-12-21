@@ -451,6 +451,38 @@ final class Script
 	}
 
 	/**
+	 * Point the fileinto actions at a mailbox that was renamed or moved, also those that file into a mailbox in it
+	 *
+	 * Raw rules stay as they are.
+	 *
+	 * @param string $oldName The old name of the mailbox on the mail server, like "INBOX.Invoices"
+	 * @param string $newName The new name
+	 * @param string $delimiter The hierarchy delimiter of the mail server, like "." or "/", or "" for none
+	 * @return bool Whether an action changed
+	 */
+	public function renameMailbox(string $oldName, string $newName, string $delimiter = ''): bool
+	{
+		$changed = false;
+		foreach ($this->rules as &$rule) {
+			foreach ($rule['actions'] ?? [] as $i => $action) {
+				if ($action['type'] !== 'fileinto' || !is_string($action['target'] ?? null)) {
+					continue;
+				}
+				$target = $action['target'];
+				if ($target === $oldName) {
+					$rule['actions'][$i]['target'] = $newName;
+					$changed = true;
+				} else if ($delimiter !== '' && str_starts_with($target, $oldName . $delimiter)) {
+					$rule['actions'][$i]['target'] = $newName . substr($target, strlen($oldName));
+					$changed = true;
+				}
+			}
+		}
+		unset($rule);
+		return $changed;
+	}
+
+	/**
 	 * The text of the script
 	 *
 	 * @throws \InvalidArgumentException When a rule has a value that can't be written, like a line break in a test or

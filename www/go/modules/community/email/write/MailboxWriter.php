@@ -10,6 +10,7 @@ use go\core\imap\Mailbox as ImapMailbox;
 use go\core\imap\ReadTimeoutException;
 use go\core\jmap\SetError;
 use go\modules\community\email\model\EmailAccount;
+use go\modules\community\email\sieve\ScriptIndex;
 use go\modules\community\email\sync\EmailIndex;
 
 /**
@@ -154,6 +155,7 @@ final class MailboxWriter
 					return new SetError('serverFail', "The mail server refused to rename the mailbox");
 				}
 				$this->renameInIndex($row, $newImapName, trim($name ?? $row['name']), $this->parentIdOf($newImapName, $parent));
+				$this->renameInFilters($imapName, $newImapName, (string) ($row['delimiter'] ?? ''));
 				$imapName = $newImapName;
 			}
 		}
@@ -333,6 +335,23 @@ final class MailboxWriter
 
 		$db->update('email_mailbox', ['imapName' => $imapName, 'name' => $name, 'parentId' => $parentId], ['id' => $row['id']])->execute();
 		$this->index->mailboxChanged((int) $row['id']);
+	}
+
+	/**
+	 * Point the filter rules that file into the mailbox, or a mailbox in it, at the new name
+	 *
+	 * The mailbox is renamed already, so a failure is only logged.
+	 */
+	private function renameInFilters(string $oldName, string $newName, string $delimiter): void
+	{
+		$scripts = new ScriptIndex($this->account);
+		try {
+			$scripts->renameMailbox($oldName, $newName, $delimiter);
+		} catch (\Throwable $e) {
+			ErrorHandler::logException($e, "Could not update the filters after renaming mailbox " . $oldName);
+		} finally {
+			$scripts->close();
+		}
 	}
 
 	/**

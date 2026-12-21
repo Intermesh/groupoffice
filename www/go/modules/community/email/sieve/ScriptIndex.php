@@ -5,6 +5,7 @@ namespace go\modules\community\email\sieve;
 use go\core\fs\Blob;
 use go\core\orm\EntityType;
 use go\core\sieve\Connection;
+use go\core\sieve\Script;
 use go\core\util\Lock;
 use go\modules\community\email\model\EmailAccount;
 use go\modules\community\email\model\SieveScript;
@@ -109,6 +110,43 @@ class ScriptIndex
 		EntityType::push();
 
 		return $scripts;
+	}
+
+	/**
+	 * Point the rules that file into a mailbox at its new name, after it was renamed or moved, in every script of the
+	 * account on the server
+	 *
+	 * Only for an account with scripts in the index, so the server is known to have ManageSieve: others, like Gmail,
+	 * would wait for the connection on every rename.
+	 *
+	 * @param string $delimiter The hierarchy delimiter, so the mailboxes in it get the new name too
+	 * @return string[] The names of the scripts that changed
+	 * @throws \Exception When the server can't be reached or refuses a script
+	 */
+	public function renameMailbox(string $oldName, string $newName, string $delimiter): array
+	{
+		if (!SieveScript::find()->where(['emailAccountId' => $this->account->id])->single()) {
+			return [];
+		}
+
+		$changed = [];
+		$connection = $this->connection();
+		foreach (array_keys($connection->listScripts()) as $name) {
+			$name = (string) $name;
+			$content = $connection->getScript($name);
+			if (strlen($content) > self::MAX_SIZE) {
+				continue;
+			}
+			$script = Script::parse($content);
+			if ($script->renameMailbox($oldName, $newName, $delimiter)) {
+				$connection->putScript($name, $script->toString());
+				$changed[] = $name;
+			}
+		}
+		if ($changed) {
+			$this->sync();
+		}
+		return $changed;
 	}
 
 	/**

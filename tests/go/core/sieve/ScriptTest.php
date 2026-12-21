@@ -278,4 +278,34 @@ SIEVE;
 		$this->assertSame(['fileinto', 'keep'], array_column($rule['actions'], 'type'), $text);
 		$this->assertSame('x"; redirect "evil@example.com"; #', $rule['actions'][0]['target']);
 	}
+
+	/**
+	 * A renamed mailbox: the rules that file into it, or into a mailbox in it, follow; similar names and raw rules don't
+	 */
+	public function testRenameMailbox(): void
+	{
+		$text = "require [\"copy\",\"fileinto\"];\n"
+			. "# rule:[a]\nif header :contains \"subject\" \"a\"\n{\n\tfileinto \"Projects\";\n}\n"
+			. "# rule:[b]\nif header :contains \"subject\" \"b\"\n{\n\tfileinto :copy \"Projects/2026\";\n\tstop;\n}\n"
+			. "# rule:[c]\nif header :contains \"subject\" \"c\"\n{\n\tfileinto \"Projects old\";\n\tredirect \"Projects\";\n}\n"
+			. "# rule:[raw]\nif header :is \"x\" \"1\" { fileinto \"Projects\"; } elsif true { keep; }\n";
+		$script = Script::parse($text);
+
+		$this->assertTrue($script->renameMailbox('Projects', 'Work', '/'));
+		$actions = array_map(fn(array $rule) => $rule['actions'] ?? $rule['raw'], $script->rules);
+		$this->assertSame('Work', $actions[0][0]['target']);
+		$this->assertSame('Work/2026', $actions[1][0]['target']);
+		$this->assertTrue($actions[1][0]['copy']);
+		$this->assertSame('Projects old', $actions[2][0]['target'], 'Another mailbox that starts with the name');
+		$this->assertSame('Projects', $actions[2][1]['target'], 'A redirect to an address');
+		$this->assertStringContainsString('fileinto "Projects"', $actions[3], 'A raw rule');
+		$this->assertStringContainsString('fileinto "Work";', $script->toString());
+
+		$this->assertFalse(Script::parse($text)->renameMailbox('Other', 'Work', '/'));
+
+		// without a hierarchy, "Projects/2026" is another mailbox
+		$flat = Script::parse($text);
+		$this->assertTrue($flat->renameMailbox('Projects', 'Work', ''));
+		$this->assertSame('Projects/2026', $flat->rules[1]['actions'][0]['target']);
+	}
 }
