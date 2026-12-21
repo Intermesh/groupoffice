@@ -451,6 +451,7 @@ modules.register(  {
 	},
 
 	userSettingsPanels: [PreferencesPanel],
+	systemSettingsPanels: [SystemSettings],
 
 	init () {
 		//const user = client.user;

@@ -1,39 +1,20 @@
-import {checkbox, Component, containerfield, datasourceform, fieldset, t} from "@intermesh/goui";
-import {jmapds, modules} from "@intermesh/groupoffice-core";
+import {checkbox, containerfield, Fieldset, t} from "@intermesh/goui";
 
 /**
- * System settings of the calendar module
+ * System settings of the calendar module, shown in the module dialog. The dialog's form loads and saves the "settings"
+ * of the module.
  */
-export class SystemSettings extends Component {
-	private form;
-
+export class SystemSettings extends Fieldset {
 	constructor() {
 		super();
-		this.title = t("Calendar");
+		this.legend = t("Calendar", "community", "calendar");
 
-		this.form = datasourceform({
-				dataSource: jmapds("Module")
-			},
-
-			fieldset({},
-				containerfield({
-						name: "settings"
-					},
-					checkbox({label: t("Enable birthday calendar"), name: "enableBirthdayCalendar"})
-				)
+		this.items.add(
+			containerfield({
+					name: "settings"
+				},
+				checkbox({label: t("Enable birthday calendar", "community", "calendar"), name: "enableBirthdayCalendar"})
 			)
 		);
-
-		this.items.add(this.form);
-
-		const mod = modules.get("community", "calendar");
-
-		if(mod) {
-			void this.form.load(mod.id);
-		}
-	}
-
-	onSubmit() {
-		return this.form.submit();
 	}
 }
