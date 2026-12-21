@@ -1,4 +1,4 @@
-import {btn, Button, comp, Component, E, EntityID, Format, h3, menu, Menu, t, tbar, Toolbar} from "@intermesh/goui";
+import {btn, Button, comp, Component, dl, E, EntityID, Format, h3, menu, Menu, t, tbar, Toolbar} from "@intermesh/goui";
 import {Email, EmailAddress, emailDS, formatAddress, formatNames, Mailbox, mailboxDS, threadDS} from "./Index.js";
 import {MessageBody} from "./MessageBody.js";
 import {composeForward, composeReply, editDraft} from "./composeActions.js";
@@ -271,14 +271,8 @@ export class EmailDetail extends Component {
 }
 
 /**
- * A definition list of the fields that have a value
+ * The fields that have a value, with the label next to the value
  */
 export function fieldList(rows: [string, string][]): Component {
-	const dl = comp({tagName: "dl"});
-	for (const [label, value] of rows) {
-		if (value) {
-			dl.items.add(comp({tagName: "dt", text: label}), comp({tagName: "dd", text: value}));
-		}
-	}
-	return dl;
+	return dl({cls: "horizontal", records: rows.filter(([, value]) => value)});
 }
