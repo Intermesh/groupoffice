@@ -122,7 +122,7 @@ class EmailStoreTest extends TestCase
 		return (int) go()->getDbConnection()->getPDO()->lastInsertId();
 	}
 
-	private function message(int $uid, array $flags, string $date): Message
+	private function message(int $uid, array $flags, string $date, ?string $serverId = null): Message
 	{
 		$message = new Message(ImapMailbox::forName(new Connection(), 'INBOX'), $uid);
 		$message->flags = $flags;
@@ -130,6 +130,7 @@ class EmailStoreTest extends TestCase
 		$message->size = 100;
 		$message->subject = 'Message ' . $uid;
 		$message->from = new Address('alice@example.com');
+		$message->emailId = $serverId;
 		$message->setBodyStructure(['TEXT', 'PLAIN', ['CHARSET', 'utf-8'], null, null, '7BIT', '10', '1']);
 		return $message;
 	}
@@ -878,6 +879,43 @@ class EmailStoreTest extends TestCase
 		} catch (StatusException $e) {
 			$this->assertSame($status, $e->getCode(), $e->getMessage());
 		}
+	}
+
+	/**
+	 * Emptying the trash deletes its messages and folders, and takes a message that is in another mailbox too only out
+	 * of the trash
+	 */
+	public function testEmptyFolder(): void
+	{
+		$old = $this->addMailbox('Old', null, $this->trashId, 'Trash/Old');
+		$index = $this->index();
+		$trashed = $index->addMessage($this->trashId, $this->message(7, [], '2026-12-02 10:00:00'));
+		$labelled = $index->addMessage($this->trashId, $this->message(8, [], '2026-12-03 10:00:00', 'label-8'));
+		$index->addMessage($this->archiveId, $this->message(4, [], '2026-12-03 10:00:00', 'label-8'));
+		$index->flush();
+
+		$this->serveConnections(fn() => array_merge(
+			$this->select('Trash'),
+			$this->command('UID STORE 8 +FLAGS.SILENT (\Deleted)'),
+			$this->command('UID EXPUNGE 8', "* 2 EXPUNGE\r\n"),
+			$this->command('UID STORE 7 +FLAGS.SILENT (\Deleted)'),
+			$this->command('UID EXPUNGE 7', "* 1 EXPUNGE\r\n"),
+		), fn() => array_merge(
+			$this->command('UNSUBSCRIBE "Trash/Old"'),
+			$this->command('DELETE "Trash/Old"'),
+		));
+
+		// "Use account" is needed
+		$this->actAs('delegate');
+		$this->assertFolderStatus(SYNC_ITEMOPERATIONSSTATUS_DL_ACCESSDENIED, fn() => $this->store()->EmptyFolder((string) $this->trashId));
+
+		$this->actAs('user');
+		$store = $this->store();
+		$this->assertTrue($store->EmptyFolder((string) $this->trashId));
+		$this->assertReplayComplete();
+		$this->assertNull(Email::findById($trashed));
+		$this->assertSame([(string) $this->archiveId => true], Email::findById($labelled)->getMailboxIds());
+		$this->assertNull($store->mailbox($old));
 	}
 
 	/**

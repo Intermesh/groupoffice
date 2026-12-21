@@ -780,6 +780,58 @@ class EmailStore extends Store implements ISearchProvider
 	}
 
 	/**
+	 * Empty a folder from the phone, like "Empty trash": its messages are deleted for good
+	 *
+	 * A message that is in another mailbox too, like a label on Gmail, is only taken out of this one. With
+	 * $includeSubfolders the folders in it are deleted with their messages.
+	 *
+	 * @throws StatusException
+	 */
+	public function EmptyFolder($folderid, $includeSubfolders = true)
+	{
+		$mailbox = $this->mailbox($folderid);
+		if (!$mailbox) {
+			throw new StatusException("EmailStore: folder " . $folderid . " not found", SYNC_ITEMOPERATIONSSTATUS_SERVERERROR);
+		}
+		$account = $this->accountWithLevel(EmailAccount::LEVEL_USE, SYNC_ITEMOPERATIONSSTATUS_DL_ACCESSDENIED);
+		$mailboxId = (int) $mailbox->id;
+
+		$emailIds = array_map('intval', (new Query())
+			->selectSingleValue('emailId')
+			->distinct()
+			->from('email_map')
+			->where(['mailboxId' => $mailboxId])
+			->all());
+		foreach (array_chunk($emailIds, 1000) as $chunk) {
+			/** @var array<int, int[]> $otherMailboxIds By e-mail ID */
+			$otherMailboxIds = [];
+			$rows = (new Query())
+				->select('emailId, mailboxId')
+				->from('email_map')
+				->where(['emailId' => $chunk])
+				->andWhere('mailboxId', '!=', $mailboxId);
+			foreach ($rows as $row) {
+				$otherMailboxIds[(int) $row['emailId']][] = (int) $row['mailboxId'];
+			}
+			$destroyIds = array_values(array_diff($chunk, array_keys($otherMailboxIds)));
+			$this->write($account, fn(EmailWriter $writer) => ($otherMailboxIds ? $writer->setMailboxes($otherMailboxIds) : [])
+				+ ($destroyIds ? $writer->destroy($destroyIds) : []), SYNC_ITEMOPERATIONSSTATUS_SERVERERROR);
+		}
+
+		if ($includeSubfolders) {
+			// the deepest first: a mailbox with mailboxes in it can't be deleted
+			$ids = array_reverse($this->descendantIds($mailboxId));
+			if ($ids) {
+				$result = (new MailboxController())->set(['destroy' => array_map('strval', $ids), 'onDestroyRemoveEmails' => true]);
+				foreach ($result['notDestroyed'] ?? [] as $error) {
+					throw new StatusException("EmailStore: a folder in the folder could not be deleted: " . ($error->description ?? $error->type), SYNC_ITEMOPERATIONSSTATUS_SERVERERROR);
+				}
+			}
+		}
+		return true;
+	}
+
+	/**
 	 * Accept, tentatively accept or decline the invitation of a message, from the phone's inbox
 	 *
 	 * The event is looked up in the user's calendars by the UID of the invitation, and added to the personal calendar
