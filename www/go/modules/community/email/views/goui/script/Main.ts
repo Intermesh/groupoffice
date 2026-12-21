@@ -45,7 +45,7 @@ const ROLE_ICONS: Record<string, string> = {
 export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail> {
 	private mailboxTree!: Tree;
 	private emailGrid!: EmailGrid;
-	/** The number of messages */
+	/** The name of the mailbox above the number of messages */
 	private tableTitle!: TableTitle;
 	private reloadTimeout?: any;
 	private favoriteButton!: Button;
@@ -396,6 +396,8 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 	}
 
 	private listMailbox(mailboxId: EntityID) {
+		const mailbox = this.mailboxes[mailboxId];
+		this.tableTitle.title = mailbox ? (mailbox.isFavorite && mailbox.favoriteName) || mailbox.name : "";
 		if (this.emailGrid.store.getFilter("mailbox")?.inMailbox == mailboxId) {
 			return;
 		}
