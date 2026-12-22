@@ -331,6 +331,15 @@ class EmailAccount extends AclOwnerEntity implements SendingAccount
 		return $this->findSyncState()['lastError'] ?? null;
 	}
 
+	/**
+	 * Whether the IMAP server searches the bodies of messages with a full-text index, so a search in all mailboxes is
+	 * fast; false until the account was synced. GroupOffice extension, read-only.
+	 */
+	public function getFullTextSearch(): bool
+	{
+		return !empty($this->findSyncState()['fullTextSearch']);
+	}
+
 	public function title(): string
 	{
 		return (string) $this->username;

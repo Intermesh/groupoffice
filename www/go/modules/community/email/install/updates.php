@@ -241,3 +241,6 @@ $updates['202612211800'][] = "ALTER TABLE `email_user_settings` ADD COLUMN `coll
 $updates['202612211900'][] = "ALTER TABLE `email_user_settings` ADD COLUMN `listView` enum('compact','table') CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT 'compact'";
 
 $updates['202612212100'][] = "ALTER TABLE `email_account_sync` ADD COLUMN `rightsCheckedAt` datetime DEFAULT NULL";
+
+// whether the IMAP server searches the bodies with a full-text index, see AccountSync::hasFullTextSearch()
+$updates['202612221500'][] = "ALTER TABLE `email_account_sync` ADD COLUMN `fullTextSearch` tinyint(1) DEFAULT NULL";

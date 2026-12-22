@@ -342,6 +342,38 @@ class AccountSyncTest extends TestCase
 	/**
 	 * On a server with ACL the rights of the IMAP user are read for a mailbox without them, and for all every hour
 	 */
+	/**
+	 * The sync stores whether the server searches the bodies with a full-text index, for the client
+	 */
+	public function testFullTextSearchOfTheServer(): void
+	{
+		$this->assertTrue($this->firstDovecotSync());
+		$this->assertSame(0, (int) AccountSync::findState((int) $this->account->id)['fullTextSearch'], 'Dovecot without its fts plugin');
+		$this->assertFalse(EmailAccount::findById($this->account->id)->getFullTextSearch());
+
+		$list = fn() => array_merge(
+			$this->command('ENABLE QRESYNC CONDSTORE', "* ENABLED QRESYNC CONDSTORE\r\n"),
+			$this->command(self::DOVECOT_LIST, self::dovecotList("MESSAGES 2 UNSEEN 1 UIDNEXT 3 UIDVALIDITY 100 HIGHESTMODSEQ 10")),
+		);
+		$this->assertTrue($this->sync($list, self::DOVECOT_CAPABILITIES . ' XFTS'));
+		$this->assertTrue(EmailAccount::findById($this->account->id)->getFullTextSearch(), 'the GroupOffice mail server');
+
+		$this->assertTrue($this->sync($list));
+		$this->assertFalse(EmailAccount::findById($this->account->id)->getFullTextSearch(), 'the index was turned off');
+	}
+
+	/**
+	 * The capabilities of servers with a full-text index
+	 */
+	public function testFullTextCapabilities(): void
+	{
+		$connection = new \go\core\imap\Connection();
+		foreach (['XFTS' => true, 'SEARCH=FUZZY' => true, 'X-GM-EXT-1' => true, 'SNIPPET=FUZZY' => false] as $capability => $expected) {
+			$connection->setCapabilityCheck(fn(string $c) => $c === $capability);
+			$this->assertSame($expected, AccountSync::hasFullTextSearch($connection, 'imap.example.com'), $capability);
+		}
+	}
+
 	public function testRightsOfTheImapUser(): void
 	{
 		$this->assertTrue($this->firstDovecotSync());

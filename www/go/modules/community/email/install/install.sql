@@ -204,6 +204,7 @@ CREATE TABLE IF NOT EXISTS `email_account_sync` (
   `alertSent` tinyint(1) NOT NULL DEFAULT 0,
   `fingerprint` char(64) CHARACTER SET ascii COLLATE ascii_bin DEFAULT NULL,
   `rightsCheckedAt` datetime DEFAULT NULL,
+  `fullTextSearch` tinyint(1) DEFAULT NULL,
   PRIMARY KEY (`emailAccountId`),
   KEY `nextAttemptAt` (`nextAttemptAt`),
   CONSTRAINT `email_account_sync_account` FOREIGN KEY (`emailAccountId`) REFERENCES `em_accounts` (`id`) ON DELETE CASCADE

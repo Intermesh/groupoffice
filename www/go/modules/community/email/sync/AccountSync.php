@@ -258,6 +258,7 @@ final class AccountSync
 			$this->connection = isset($this->connect) ? ($this->connect)() : $this->account->getImapConnectionSettings()->connect();
 			// QRESYNC reports expunged messages too, CONDSTORE only changed ones
 			$this->connection->enable('QRESYNC', 'CONDSTORE');
+			$this->storeFullTextSearch($state);
 
 			$complete = $this->syncMailboxes($deadline, !isset($state['lastSyncAt']));
 			$this->index->flush();
@@ -270,6 +271,46 @@ final class AccountSync
 			$this->connection?->close();
 			$this->connection = null;
 			$lock->unlock();
+		}
+	}
+
+	/**
+	 * Capabilities of servers that search the bodies of messages with a full-text index:
+	 * - XFTS: the GroupOffice mail server, the capability that the old e-mail module checks
+	 * - SEARCH=FUZZY (RFC 6203): advertised by servers with a full-text index, like Dovecot with its fts plugin
+	 * - X-GM-EXT-1: Gmail, which always searches an index
+	 */
+	const FULL_TEXT_CAPABILITIES = ['XFTS', 'SEARCH=FUZZY', 'X-GM-EXT-1'];
+
+	/**
+	 * Whether the IMAP server searches the bodies with a full-text index. Without one a search in all mailboxes can take
+	 * long, as the server reads every message.
+	 *
+	 * The config can say so for a server that doesn't advertise it, as in the old e-mail module:
+	 * `$config['community']['email']['forceFTS']['imap.example.com'] = true;`
+	 */
+	public static function hasFullTextSearch(Connection $connection, ?string $host): bool
+	{
+		if ($host !== null && !empty(go()->getConfig()['community']['email']['forceFTS'][$host])) {
+			return true;
+		}
+		foreach (self::FULL_TEXT_CAPABILITIES as $capability) {
+			if ($connection->hasCapability($capability)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Store whether the server has a full-text index, for the client, see {@see EmailAccount::getFullTextSearch()}
+	 */
+	private function storeFullTextSearch(?array $state): void
+	{
+		$fullTextSearch = self::hasFullTextSearch($this->connection, $this->account->getHost());
+		if (!isset($state['fullTextSearch']) || (bool) $state['fullTextSearch'] !== $fullTextSearch) {
+			go()->getDbConnection()->update('email_account_sync', ['fullTextSearch' => $fullTextSearch],
+				['emailAccountId' => $this->accountId])->execute();
 		}
 	}
 
