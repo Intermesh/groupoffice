@@ -1,6 +1,7 @@
 import {btn, Button, comp, EntityID, menu, Menu, t, Window} from "@intermesh/goui";
-import {Email, EmailAccount, EmailLabel, Mailbox} from "./Index.js";
-import {deleteEmails, emailsOfRows, labelItem, mailboxPath, moveTo, setKeyword, spamButton, spamTarget} from "./emailActions.js";
+import {Email, EmailAccount, EmailLabel, emailDS, Mailbox, mailboxDS} from "./Index.js";
+import {AllResultsSelection, setAll} from "./allResults.js";
+import {deleteEmails, emailsOfRows, labelItem, mailboxName, mailboxPath, moveTo, setKeyword, spamButton, spamTarget} from "./emailActions.js";
 import {EmailGrid} from "./EmailGrid.js";
 
 /**
@@ -15,17 +16,22 @@ export interface EmailListContext {
 	/** Whether a row is a thread, see the user setting collapseThreads */
 	collapseThreads(): boolean,
 	/** Search the messages from an address */
-	searchSender(email: string): void
+	searchSender(email: string): void,
+	/** All messages of the filter of the list, when the user selected them, see AllResults */
+	allResults(): AllResultsSelection | undefined
 }
 
 /**
  * The actions on the messages of rows of the list: the menu of a row, its context menu and the "More" swipe action
  *
- * An action applies to the selected rows when the row of the menu is one of them, otherwise to that row.
+ * An action applies to the selected rows when the row of the menu is one of them, otherwise to that row. When the
+ * user selected all messages of the filter of the list, it applies to all of them, on the server.
  */
 export class EmailListMenu {
 	public readonly menu: Menu;
 	private rows: Email[] = [];
+	/** All messages of the filter of the list, instead of the rows */
+	private all?: AllResultsSelection;
 
 	constructor(private readonly grid: EmailGrid, private readonly context: EmailListContext) {
 		// shown again and again, like the menu of a menucolumn, which the list doesn't have
@@ -48,6 +54,7 @@ export class EmailListMenu {
 		// the delete key
 		grid.on("delete", () => {
 			this.rows = this.selectedRows();
+			this.all = this.context.allResults();
 			void this.delete();
 		});
 
@@ -58,6 +65,7 @@ export class EmailListMenu {
 				text: record.keywords["$seen"] ? t("Mark as unread") : t("Mark as read"),
 				handler: (record: Email) => {
 					this.rows = [record];
+					this.all = undefined;
 					void this.keyword("$seen", !record.keywords["$seen"]);
 				}
 			}] : [],
@@ -70,6 +78,7 @@ export class EmailListMenu {
 					text: t("Delete"),
 					handler: (record: Email) => {
 						this.rows = [record];
+						this.all = undefined;
 						void this.delete();
 					}
 				}] : [])
@@ -119,7 +128,9 @@ export class EmailListMenu {
 			return false;
 		}
 		const selected = this.selectedRows();
-		this.rows = selected.some(r => r.id == row.id) ? selected : [row];
+		const inSelection = selected.some(r => r.id == row.id);
+		this.rows = inSelection ? selected : [row];
+		this.all = inSelection ? this.context.allResults() : undefined;
 
 		const rows = this.rows;
 		const rights = this.rights(rows);
@@ -203,10 +214,22 @@ export class EmailListMenu {
 	}
 
 	private async keyword(keyword: string, value: boolean) {
+		if (this.all) {
+			await this.setAll(this.all, {["keywords/" + keyword]: value ? true : null});
+			return;
+		}
 		await this.run(async () => setKeyword(await this.emails(), keyword, value));
 	}
 
 	private async moveTo(mailboxId: EntityID) {
+		if (this.all) {
+			const mailbox = this.context.mailboxes(this.rows[0].emailAccountId).find(m => m.id == mailboxId);
+			if (await Window.confirm(t("Move all {count} messages to {mailbox}?")
+				.replace("{count}", String(this.all.total)).replace("{mailbox}", mailbox ? mailboxName(mailbox) : ""))) {
+				await this.setAll(this.all, {mailboxIds: {[mailboxId]: true}});
+			}
+			return;
+		}
 		await this.run(async () => moveTo(await this.emails(), mailboxId));
 	}
 
@@ -215,9 +238,47 @@ export class EmailListMenu {
 		if (!rows.length || !this.rights()?.mayRemoveItems) {
 			return;
 		}
+		if (this.all) {
+			await this.deleteAll(this.all, this.context.mailboxes(rows[0].emailAccountId));
+			return;
+		}
 		await this.run(async () => {
 			await deleteEmails(await this.emails(), this.context.mailboxes(rows[0].emailAccountId));
 		});
+	}
+
+	/**
+	 * Move all messages of the filter to the trash, or delete them for good in the trash or without a trash, after the
+	 * user confirmed it
+	 */
+	private async deleteAll(all: AllResultsSelection, mailboxes: Mailbox[]) {
+		const trash = mailboxes.find(m => m.role === "trash");
+		const listed = this.context.mailbox();
+		const toTrash = trash && listed?.id != trash.id;
+		const question = toTrash ? t("Move all {count} messages to the trash?") : t("Delete all {count} messages for good?");
+		if (await Window.confirm(question.replace("{count}", String(all.total)))) {
+			await this.setAll(all, toTrash ? {mailboxIds: {[trash.id]: true}} : "destroy");
+		}
+	}
+
+	/**
+	 * Change all messages of the filter on the server, see Email/setAll
+	 */
+	private async setAll(all: AllResultsSelection, change: Record<string, any> | "destroy") {
+		this.grid.mask();
+		try {
+			const failed = await setAll(all, change);
+			if (failed) {
+				void Window.error(t("{count} messages could not be changed.").replace("{count}", String(failed)));
+			}
+			this.grid.rowSelection?.clear();
+		} catch (e: any) {
+			void Window.error(e.description ?? e.message ?? e);
+		} finally {
+			this.grid.unmask();
+			void emailDS.updateFromServer();
+			void mailboxDS.updateFromServer();
+		}
 	}
 
 	private async run(action: () => Promise<unknown>) {

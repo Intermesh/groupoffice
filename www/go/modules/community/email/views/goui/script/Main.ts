@@ -1,6 +1,7 @@
 import {btn, Button, CheckboxField, checkbox, comp, Component, EntityID, fab, Menu, menu, router, SearchButton, searchbtn, t, tbar, Window} from "@intermesh/goui";
 import {client, emptystate, modules, MainThreeColumnPanel, TableTitle, tabletitle, userDS} from "@intermesh/groupoffice-core";
 import {EmailGrid, ListView} from "./EmailGrid.js";
+import {AllResults} from "./allResults.js";
 import {EmailListMenu} from "./EmailListMenu.js";
 import {labelItem, mailboxName} from "./emailActions.js";
 import {listFilters, ListState} from "./listFilters.js";
@@ -22,6 +23,8 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 	/** The name of the mailbox above the number of messages */
 	private tableTitle!: TableTitle;
 	private searchButton!: SearchButton;
+	/** The bar to select all messages of a search or filter, also those the list didn't load */
+	private allResults!: AllResults;
 	private filterButton!: Button;
 	/** The floating "New message" button, for when the folders with the "New message" button aren't visible */
 	private newMessageFab!: Button;
@@ -275,6 +278,7 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 			multiSelect: true,
 			listeners: {
 				selectionchange: ({selected}) => {
+					void this.allResults.selectionChanged(selected.length);
 					// several selected rows are for the actions of the menu of the list
 					const id = selected.length == 1 ? selected[0].record.id : undefined;
 					const mailbox = this.listedMailbox();
@@ -284,8 +288,10 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 				}
 			}
 		};
+		this.allResults = new AllResults(this.emailGrid);
 		// the menu opens with a right click or a swipe, the rows have no menu button
 		new EmailListMenu(this.emailGrid, {
+			allResults: () => this.allResults.get(),
 			mailbox: () => this.listedMailbox(),
 			mailboxes: (accountId) => Object.values(this.mailboxes).filter(m => m.emailAccountId == accountId),
 			account: (accountId) => this.accounts[accountId],
@@ -372,6 +378,7 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 					)
 				})
 			),
+			this.allResults.bar,
 			comp({
 					cls: "scroll bg-lowest",
 					flex: 1
