@@ -19,6 +19,15 @@ abstract class NavigationProvider
 	abstract public function name(): string;
 
 	/**
+	 * The name of the root folder in WebDAV. Users have it in their connections and shortcuts, so override it when
+	 * {@see name()} depends on the language of the user.
+	 */
+	public function webDavName(): string
+	{
+		return $this->name();
+	}
+
+	/**
 	 * Whether the current user may use the navigation, like when they have access to the module
 	 */
 	public function isAvailable(): bool

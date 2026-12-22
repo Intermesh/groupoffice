@@ -2,9 +2,13 @@
 
 namespace go\modules\community\files\dav;
 
+use go\core\event\EventEmitterTrait;
 use go\core\model\Module;
+use go\core\util\ArrayObject;
 use go\modules\community\files\model\FileNode;
+use go\modules\community\files\navigation\Navigation;
 use go\modules\community\files\service\FilesService;
+use Sabre\DAV\INode;
 use Sabre\DAV\IQuota;
 
 /**
@@ -14,17 +18,17 @@ use Sabre\DAV\IQuota;
  */
 class RootDirectory extends VirtualDirectory implements IQuota
 {
-	/**
-	 * The folders of modules at the top level: name => [package, module]
-	 */
-	private const MODULE_FOLDERS = [
-		'addressbook' => ['community', 'addressbook'],
-		'projects2' => ['legacy', 'projects2'],
-		'billing' => ['legacy', 'billing'],
-		'tickets' => ['legacy', 'tickets']
-	];
+	use EventEmitterTrait;
 
-	/** @var \Sabre\DAV\INode[]|null */
+	/**
+	 * Listeners add folders ({@see INode}) to the ArrayObject they get, for the current user. A module with a folder of
+	 * its own at the top level of the files module uses {@see addModuleFolder()}.
+	 *
+	 * The navigation of modules, like the projects, is in the root without this event, see {@see Navigation}.
+	 */
+	const EVENT_FOLDERS = 'folders';
+
+	/** @var INode[]|null */
 	private ?array $children = null;
 
 	public function getName(): string
@@ -34,7 +38,26 @@ class RootDirectory extends VirtualDirectory implements IQuota
 
 	public function getChildren(): array
 	{
-		return $this->children ??= [$this->home(), new SharedDirectory(), ...self::moduleFolders()];
+		return $this->children ??= $this->loadChildren();
+	}
+
+	/**
+	 * @return INode[]
+	 */
+	private function loadChildren(): array
+	{
+		$folders = new ArrayObject([$this->home(), new SharedDirectory()]);
+		static::fireEvent(self::EVENT_FOLDERS, $folders);
+		foreach (Navigation::providers() as $id => $provider) {
+			$folders[] = new NavigationDirectory($id, $provider->webDavName());
+		}
+
+		// a path must lead to one folder: the first with the name
+		$children = [];
+		foreach ($folders as $folder) {
+			$children[$folder->getName()] ??= $folder;
+		}
+		return array_values($children);
 	}
 
 	private function home(): Directory
@@ -47,18 +70,17 @@ class RootDirectory extends VirtualDirectory implements IQuota
 	}
 
 	/**
-	 * @return Directory[]
+	 * For listeners of {@see EVENT_FOLDERS}: add the folder at the top level with the name of the module, when the
+	 * current user may use the module and read the folder
+	 *
+	 * @param string $package "legacy" for a module without a package
 	 */
-	private static function moduleFolders(): array
+	public static function addModuleFolder(ArrayObject $folders, string $package, string $module): void
 	{
-		$folders = [];
-		foreach (self::MODULE_FOLDERS as $name => [$package, $module]) {
-			$folder = Module::isAvailableFor($package, $module) ? Directory::findTopLevel($name) : null;
-			if ($folder) {
-				$folders[] = $folder;
-			}
+		$folder = Module::isAvailableFor($package, $module) ? Directory::findTopLevel($module) : null;
+		if ($folder) {
+			$folders[] = $folder;
 		}
-		return $folders;
 	}
 
 	public function getQuotaInfo(): array

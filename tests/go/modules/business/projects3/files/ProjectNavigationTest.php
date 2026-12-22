@@ -11,11 +11,38 @@ use go\modules\business\ModuleTablesTrait;
 use go\modules\business\projects3\model\Project3;
 use go\modules\business\projects3\model\ProjectBook;
 use go\modules\business\projects3\Module;
+use go\modules\community\files\dav\RootDirectory;
+use go\modules\community\files\model\FileNode;
+use go\modules\community\files\navigation\Navigation;
 use go\modules\community\files\navigation\NavigationItem;
 use PHPUnit\Framework\TestCase;
+use Sabre\DAV\Exception\NotFound;
+use Sabre\DAV\ICollection;
+use Sabre\DAV\Tree;
 use Throwable;
 
 require_once __DIR__ . '/../../fixtures/ModuleTablesTrait.php';
+
+/**
+ * The navigation in a test, where the tables of the module exist but the module isn't installed
+ */
+class AvailableProjectNavigation extends ProjectNavigation
+{
+	/** Only while a test uses it */
+	public static bool $active = false;
+
+	public static function onProviders(ArrayObject $providers): void
+	{
+		if (self::$active) {
+			$providers[] = self::class;
+		}
+	}
+
+	public function isAvailable(): bool
+	{
+		return true;
+	}
+}
 
 /**
  * Projects in the files module: Projects → book → year → project, only what the user may read
@@ -43,6 +70,8 @@ class ProjectNavigationTest extends TestCase
 		try {
 			self::installModuleTables('business', 'business', $path . 'business/install/install.sql');
 			self::installModuleTables('business', 'projects3', $path . 'projects3/install/install.sql');
+			// only for this request, and after the tables, as creating those clears the listeners
+			Navigation::on(Navigation::EVENT_PROVIDERS, AvailableProjectNavigation::class, 'onProviders');
 			// The tables are created for every test class, so books of other classes may have had the same id
 			(new \ReflectionProperty(\go\core\acl\model\AclItemEntity::class, 'aclEntityCache'))->setValue(null, []);
 
@@ -115,6 +144,7 @@ class ProjectNavigationTest extends TestCase
 
 	protected function tearDown(): void
 	{
+		AvailableProjectNavigation::$active = false;
 		go()->setAuthState($this->authState);
 	}
 
@@ -214,5 +244,64 @@ class ProjectNavigationTest extends TestCase
 		$this->assertSame([ProjectNavigation::class], $providers->getArray());
 		$this->assertSame('Projects', (new ProjectNavigation())->name());
 		$this->assertSame('projects', (new ProjectNavigation())->id());
+	}
+
+	/**
+	 * The names in a folder of WebDAV as a user sees it, null when it isn't there
+	 *
+	 * @return string[]|null
+	 */
+	private static function webDavAs(User $user, string $path): ?array
+	{
+		go()->setAuthState(new TemporaryState($user->id));
+		try {
+			$node = (new Tree(new RootDirectory()))->getNodeForPath($path);
+			return $node instanceof ICollection ? array_map(fn($child) => $child->getName(), $node->getChildren()) : null;
+		} catch (NotFound) {
+			return null;
+		}
+	}
+
+	public function testProjectsInWebDav(): void
+	{
+		AvailableProjectNavigation::$active = true;
+		go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
+		$folder = new FileNode();
+		$folder->setValues(['@type' => FileNode::TYPE_DIRECTORY, 'name' => uniqid('project')]);
+		$folder->setEntityInternal(Project3::entityType()->getId(), (int) self::$projectIds[0]);
+		$folder->setAclIdInternal(self::$shared->findAclId());
+		$this->assertTrue($folder->save(), $folder->getValidationErrorsAsString());
+		try {
+			$sub = new FileNode();
+			$sub->setValues(['@type' => FileNode::TYPE_DIRECTORY, 'name' => 'Drawings', 'parentId' => $folder->id]);
+			$this->assertTrue($sub->save(), $sub->getValidationErrorsAsString());
+
+			$this->assertContains('Projects', self::webDavAs(self::$reader, ''));
+			$this->assertSame(['2026', '2025'], self::webDavAs(self::$reader, 'Projects/Shared books'));
+			$this->assertSame(['Alpha'], self::webDavAs(self::$reader, 'Projects/Shared books/2025'));
+			$this->assertSame(['Drawings'], self::webDavAs(self::$reader, 'Projects/Shared books/2025/Alpha'));
+			$this->assertSame([], self::webDavAs(self::$reader, 'Projects/Shared books/2026/Beta'), 'a project without a folder');
+
+			$this->assertNotContains(self::$private->name, self::webDavAs(self::$reader, 'Projects'));
+			$this->assertNull(self::webDavAs(self::$reader, 'Projects/' . self::$private->name));
+			$this->assertNull(self::webDavAs(self::$stranger, 'Projects/Shared books'));
+			$this->assertNull(self::webDavAs(self::$stranger, 'Projects/Shared books/2025/Alpha'));
+		} finally {
+			go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
+			FileNode::delete(['id' => $folder->id]);
+		}
+	}
+
+	public function testABookNameWithASlashInWebDav(): void
+	{
+		AvailableProjectNavigation::$active = true;
+		go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
+		$book = self::newBook('Build / repair', [self::$reader->getPersonalGroup()->id => Acl::LEVEL_READ]);
+		try {
+			$this->assertSame([], self::webDavAs(self::$reader, 'Projects/Build - repair'));
+		} finally {
+			go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
+			ProjectBook::delete(['id' => $book->id]);
+		}
 	}
 }

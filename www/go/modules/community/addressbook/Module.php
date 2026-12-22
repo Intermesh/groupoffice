@@ -14,6 +14,7 @@ use go\core\model\Permission;
 use go\core\orm\exception\SaveException;
 use go\core\orm\Mapping;
 use go\core\orm\Property;
+use go\core\util\ArrayObject;
 use go\modules\community\addressbook\convert\VCard;
 use go\modules\community\addressbook\model\Address;
 use go\modules\community\addressbook\model\Contact;
@@ -27,6 +28,7 @@ use go\modules\community\addressbook\model\AddressBook;
 use go\core\model\Group;
 use go\core\model\Acl;
 use go\core\model\Module as GoModule;
+use go\modules\community\files\dav\RootDirectory;
 use go\modules\community\files\service\FilesService;
 use go\modules\community\addressbook\model\Settings;
 use go\modules\community\comments\Module as CommentsModule;
@@ -94,6 +96,15 @@ class Module extends core\Module
 		User::on(Property::EVENT_MAPPING, static::class, 'onMap');
 		User::on(User::EVENT_BEFORE_DELETE, static::class, 'onUserDelete');
 		User::on(User::EVENT_BEFORE_SAVE, static::class, 'onUserBeforeSave');
+		RootDirectory::on(RootDirectory::EVENT_FOLDERS, static::class, 'onWebDavFolders');
+	}
+
+	/**
+	 * Listener of {@see RootDirectory::EVENT_FOLDERS}: the folder of the module in WebDAV
+	 */
+	public static function onWebDavFolders(ArrayObject $folders): void
+	{
+		RootDirectory::addModuleFolder($folders, "community", "addressbook");
 	}
 
 	/**

@@ -3,6 +3,9 @@
 namespace go\modules\community\files\dav;
 
 use go\core\model\Acl;
+use go\core\model\Module;
+use go\core\model\User;
+use go\core\util\ArrayObject;
 use go\modules\community\files\model\FileNode;
 
 require_once __DIR__ . '/DavTestCase.php';
@@ -37,7 +40,6 @@ class DavReadTest extends DavTestCase
 	{
 		$names = $this->listing(self::$reader->id, '');
 		$this->assertSame([self::$reader->username, 'Shared'], array_slice($names, 0, 2));
-		$this->assertSame([], array_diff(array_slice($names, 2), ['addressbook', 'projects2', 'billing', 'tickets']));
 		$this->assertNotContains('trash', $names);
 
 		$this->assertSame(404, $this->dav(self::$reader->id, 'PROPFIND', self::$writer->username, ['Depth' => '0'])['status'],
@@ -197,6 +199,55 @@ class DavReadTest extends DavTestCase
 		if ($path !== '') {
 			$this->assertSame(403, $this->dav(self::$reader->id, 'DELETE', $path)['status']);
 			$this->assertSame(403, $this->dav(self::$reader->id, 'MOVE', $path, ['Destination' => '/webdav/Other'])['status']);
+		}
+	}
+
+	/**
+	 * A module adds its folder with an event. It's there for who may use the module and read the folder.
+	 */
+	public function testAModuleAddsItsFolder(): void
+	{
+		$folders = function (int $userId, string $module): array {
+			self::actAs($userId);
+			$folders = new ArrayObject();
+			RootDirectory::addModuleFolder($folders, 'community', $module);
+			return array_map(fn($folder) => $folder->getName(), $folders->getArray());
+		};
+		// a module that the users may use and that has no folder yet, so the test folder can have its name
+		self::actAs(self::$stranger->id);
+		$free = array_filter(['comments', 'bookmarks', 'history', 'tasks', 'notes'], fn($name) =>
+			Module::isAvailableFor('community', $name) && !FileNode::find()->where(['name' => $name, 'parentId' => null])->single());
+		self::actAs(User::ID_SUPER_ADMIN);
+		$this->assertNotEmpty($free);
+		$module = reset($free);
+		$this->root->name = $module;
+		$this->assertTrue($this->root->save(), $this->root->getValidationErrorsAsString());
+
+		$this->assertSame([$module], $folders(self::$reader->id, $module));
+		$this->assertSame([], $folders(self::$stranger->id, $module), 'may not read the folder');
+		$this->assertSame([], $folders(self::$reader->id, 'nosuchmodule'));
+	}
+
+	public function testTheEventAddsFoldersToTheRoot(): void
+	{
+		// only for this request; it only acts while $folder is set
+		RootDirectory::on(RootDirectory::EVENT_FOLDERS, static::class, 'onFolders');
+		$this->file('a.txt', $this->root->id);
+		self::$folder = $this->root;
+		try {
+			$this->assertContains($this->root->name, $this->listing(self::$reader->id, ''));
+			$this->assertSame(['a.txt'], $this->listing(self::$reader->id, $this->root->name));
+		} finally {
+			self::$folder = null;
+		}
+	}
+
+	private static ?FileNode $folder = null;
+
+	public static function onFolders(ArrayObject $folders): void
+	{
+		if (self::$folder) {
+			$folders[] = new Directory(self::$folder);
 		}
 	}
 }
