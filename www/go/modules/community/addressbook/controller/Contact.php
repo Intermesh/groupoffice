@@ -197,17 +197,18 @@ EOT;
 	/**
 	 * Import one or more VCards from an email attachment
 	 *
-	 * Reads the VCard from a file, or else from a part of an e-mail message, and saves it in the default address book
-	 * of the user.
+	 * Reads the VCard from a blob, a file, or else from a part of an e-mail message, and saves it in the default address
+	 * book of the user.
 	 *
-	 * @apiParam int fileId ID of a file with the VCard
+	 * @apiParam string blobId ID of a blob with the VCard, like an e-mail attachment
+	 * @apiParam int fileId ID of a file with the VCard, when no blobId is given
 	 * @apiParam int account_id E-mail account ID, when no fileId is given
 	 * @apiParam string mailbox Mailbox of the message
 	 * @apiParam int uid UID of the message
 	 * @apiParam string number Number of the message part with the VCard
 	 * @apiParam string encoding Encoding of the message part
 	 * @apiResponse {success: bool, contactId: string} The ID of the imported contact
-	 * @apiPermission Read permission on the file or e-mail account, and create permission on the default address book of the user.
+	 * @apiPermission Read permission on the blob (Blob::findReadable()), file or e-mail account, and create permission on the default address book of the user.
 	 * @param array $params
 	 * @return array
 	 * @throws \Exception
@@ -218,7 +219,13 @@ EOT;
 		$addressBookId = go()->getAuthState()->getUser(['addressBookSettings'])->addressBookSettings->getDefaultAddressBookId();
 		$this->checkPermissionsForAddressBook(['values' => ['addressBookId' => $addressBookId]]);
 
-		if(!empty($params['fileId'])) {
+		if(!empty($params['blobId'])) {
+			$blob = Blob::findReadable($params['blobId']);
+			if(!$blob) {
+				throw new \go\core\exception\NotFound();
+			}
+			$data = $blob->getFile()->getContents();
+		} else if(!empty($params['fileId'])) {
 			$data = \go\modules\community\files\service\FilesService::get()->contents((int) $params['fileId']);
 		} else {
 			$account = Account::model()->findByPk($params['account_id'] ?? 0);
