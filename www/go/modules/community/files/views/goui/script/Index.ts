@@ -65,6 +65,8 @@ export interface FileNode {
 	acl?: Record<EntityID, number | null>,
 	/** Whether a folder has its own permissions, instead of those of the folder that it's in */
 	hasOwnAcl?: boolean,
+	/** Whether a folder has its own permissions, which give access to others than its owner */
+	isShared?: boolean,
 	isFavorite?: boolean,
 	favoriteName?: string | null,
 	comment?: string | null,

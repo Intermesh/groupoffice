@@ -204,4 +204,24 @@ class FileShareWithTest extends FileNodeTestCase
 		$this->assertNull($get(self::$stranger->id, $b));
 		$this->assertNotNull($get(self::$reader->id, $b));
 	}
+
+	public function testAFolderIsSharedWhenOthersThanTheOwnerHaveAccess(): void
+	{
+		$a = $this->folder('a');
+		$b = $this->folder('b', $a);
+		$isShared = fn(string $id) => $this->call(User::ID_SUPER_ADMIN, 'FileNode/get', ['ids' => [$id]])['list'][0]['isShared'];
+		$this->assertTrue($isShared($this->root->id));
+		$this->assertFalse($isShared($a), 'It inherits');
+
+		$groups = array_fill_keys(array_keys($this->groupLevels($this->aclIdOf($a))), null);
+		$owner = User::findById(FileNode::findById($a)->createdBy)->getPersonalGroup()->id;
+		$set = $this->update(User::ID_SUPER_ADMIN, $a, ['acl' => [$owner => Acl::LEVEL_MANAGE, \go\core\model\Group::ID_ADMINS => Acl::LEVEL_MANAGE] + $groups]);
+		$this->assertArrayHasKey($a, $set['updated'] ?? [], json_encode($set));
+		$this->assertFalse($isShared($a), 'Only for the owner and administrators');
+
+		$set = $this->update(User::ID_SUPER_ADMIN, $a, ['acl' => [self::$reader->getPersonalGroup()->id => Acl::LEVEL_READ]]);
+		$this->assertTrue($set['updated'][$a]['isShared'] ?? null, 'The client gets the change: ' . json_encode($set));
+		$this->assertTrue($isShared($a));
+		$this->assertFalse($isShared($b));
+	}
 }

@@ -1,13 +1,23 @@
-import {column, datasourcestore, DataSourceStore, datetimecolumn, Format, t, Table} from "@intermesh/goui";
+import {column, datasourcestore, DataSourceStore, datetimecolumn, Format, MaterialIcon, t, Table} from "@intermesh/goui";
 import {principalDS} from "@intermesh/groupoffice-core";
 import {extension, FileNode, fileNodeDS, isDirectory} from "./Index.js";
+
+/**
+ * The name of the icon of a folder
+ */
+export function folderIcon(node: FileNode): MaterialIcon {
+	if (node.role === "trash") {
+		return "delete";
+	}
+	return node.isShared ? "folder_shared" : "folder";
+}
 
 /**
  * The icon of a node: a folder, or the type of the file by its extension
  */
 export function nodeIcon(node: FileNode): string {
 	if (isDirectory(node)) {
-		return `<i class="icon">${node.role === "trash" ? "delete" : "folder"}</i>`;
+		return `<i class="icon">${folderIcon(node)}</i>`;
 	}
 	return `<i class="icon label filetype filetype-${extension(node.name).htmlEncode()}"></i>`;
 }

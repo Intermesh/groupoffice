@@ -438,7 +438,7 @@ class FileNode extends AclOwnerEntity
 	 */
 	private static array $parentAclIds = [];
 
-	const DIRECTORY_PROPERTIES = ['role', 'myRights', 'hasOwnAcl', 'acl', 'shareWith', 'notify', 'isFavorite', 'favoriteName'];
+	const DIRECTORY_PROPERTIES = ['role', 'myRights', 'hasOwnAcl', 'acl', 'isShared', 'shareWith', 'notify', 'isFavorite', 'favoriteName'];
 
 	/**
 	 * The levels that shareWith can give, from high to low, see {@see rightsForLevel()}
@@ -733,6 +733,25 @@ class FileNode extends AclOwnerEntity
 			$shareWith[$userId] = static::rightsForLevel($level, $this->isEntityAcl());
 		}
 		return $shareWith ?: null;
+	}
+
+	/**
+	 * GroupOffice extension: whether the folder itself is shared, so its own ACL gives access to others than its owner and
+	 * the administrators. It's false for a folder in a shared folder that inherits, for the trash and for the folder of an
+	 * entity.
+	 */
+	public function getIsShared(): bool
+	{
+		if (!$this->hasOwnAcl || !isset($this->aclId) || $this->role === self::ROLE_TRASH || $this->isEntityAcl()) {
+			return false;
+		}
+		return (bool) go()->getDbConnection()->selectSingleValue('ag.groupId')->from('core_acl_group', 'ag')
+			->join('core_acl', 'a', 'a.id = ag.aclId')
+			->join('core_group', 'g', 'g.id = ag.groupId')
+			->where('ag.aclId', '=', $this->aclId)
+			->andWhere('ag.groupId', '!=', \go\core\model\Group::ID_ADMINS)
+			->andWhere('(g.isUserGroupFor IS NULL OR a.ownedBy IS NULL OR g.isUserGroupFor != a.ownedBy)')
+			->limit(1)->single();
 	}
 
 	/**

@@ -1,6 +1,7 @@
 import {EntityID, t, Tree, TreeRecord, Window} from "@intermesh/goui";
 import {client} from "@intermesh/groupoffice-core";
 import {FileNode, fileNodeDS, NavigationItem, TYPE_DIRECTORY} from "./Index.js";
+import {folderIcon} from "./FileTable.js";
 
 /**
  * A node of the tree: a folder, a level of the navigation of a module, or a group like the favourites
@@ -93,7 +94,7 @@ export class FolderTree extends Tree {
 		if (home) {
 			nodes.push({id: "home", text: t("My files"), icon: "home", folderId: home.folderId, node: nodeOf(home.folderId), expanded: true});
 		}
-		nodes.push({id: "shared", text: t("Shared with me"), icon: "folder_shared"});
+		nodes.push({id: "shared", text: t("Shared with me"), icon: "group"});
 		for (const item of navigation.list as NavigationItem[]) {
 			nodes.push({id: "nav:" + item.id, text: item.name, icon: "folder_special", navigationId: item.id});
 		}
@@ -113,7 +114,7 @@ export class FolderTree extends Tree {
 			.map(node => ({node, name: node.favoriteName || node.name}))
 			.sort((a, b) => a.name.localeCompare(b.name))
 			// the folder is elsewhere in the tree too
-			.map(({node, name}) => ({id: "favorite:" + node.id, text: name, icon: "folder", folderId: node.id, node}));
+			.map(({node, name}) => ({id: "favorite:" + node.id, text: name, icon: folderIcon(node), folderId: node.id, node}));
 	}
 
 	private async folderNodes(filter: Record<string, any>, parentNodeId: string): Promise<FolderTreeRecord[]> {
@@ -126,7 +127,7 @@ export class FolderTree extends Tree {
 			// unique in the tree, where a folder can be a favourite too
 			id: parentNodeId + "/" + node.id,
 			text: node.name,
-			icon: node.role === "home" ? "home" : "folder",
+			icon: node.role === "home" ? "home" : folderIcon(node),
 			folderId: node.id,
 			node
 		}));
