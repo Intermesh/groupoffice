@@ -37,6 +37,16 @@ export const EMAIL_OPENED = "community/email/emailOpened";
 export type EmailOpenedHandler = (email: Email) => void | Promise<void>;
 
 /**
+ * The extension point of what another module shows under the headers of a message, like the items that the
+ * savemailas module linked it to: a module adds a function with
+ * `modules.register({..., extensions: {[MESSAGE_DETAILS]: [(email) => component]}})`. It's called when the message is
+ * expanded the first time, and may return nothing.
+ */
+export const MESSAGE_DETAILS = "community/email/messageDetails";
+
+export type MessageDetails = (email: Email) => Component | undefined;
+
+/**
  * The roles of the mailboxes whose messages aren't shown in a thread, unless the opened message is in one
  */
 const HIDDEN_ROLES = ["trash", "junk"];
@@ -492,6 +502,19 @@ class MessageCard extends Component {
 		this.details.hidden = false;
 		this.preview.hidden = true;
 		if (!this.body) {
+			// under the headers, above the other headers and the "Details" button
+			let index = 1;
+			for (const details of modules.getExtensions<MessageDetails>(MESSAGE_DETAILS)) {
+				try {
+					const component = details(this.email);
+					if (component) {
+						this.details.items.insert(index++, component);
+					}
+				} catch (e) {
+					// a module's failure doesn't stop showing the message
+					console.error(e);
+				}
+			}
 			this.body = new MessageBody();
 			this.body.onAttachmentsDeleted = this.onAttachmentsDeleted;
 			this.items.add(this.body);

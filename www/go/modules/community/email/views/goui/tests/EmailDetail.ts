@@ -1,7 +1,7 @@
 import {expect} from "chai";
-import {Button, Menu, root} from "@intermesh/goui";
+import {Button, comp, Menu, root} from "@intermesh/goui";
 import {activeItem, client, listenToMailtoLinks, modules, sharedAddressMenu} from "@intermesh/groupoffice-core";
-import {EmailDetail} from "../script/EmailDetail.js";
+import {EmailDetail, MESSAGE_DETAILS} from "../script/EmailDetail.js";
 import {emailAccountDS, emailDS, mailboxDS, threadDS} from "../script/Index.js";
 
 describe("EmailDetail", () => {
@@ -95,6 +95,29 @@ describe("EmailDetail", () => {
 		await detail.load("11");
 		const icons = cards().map(c => !c.querySelector<HTMLElement>(".email-message-attachment")!.hidden);
 		expect(icons).to.deep.equal([true, false, false]);
+	});
+
+	it("Shows what other modules add under the headers of an expanded message, once", async () => {
+		const called: string[] = [];
+		(modules as any).getExtensions = (point: string) => point === MESSAGE_DETAILS ? [
+			(email: any) => {
+				called.push(email.id);
+				return comp({cls: "test-links", text: "Linked to " + email.id});
+			},
+			() => undefined,
+			() => {
+				throw new Error("A broken module");
+			}
+		] : [];
+		await detail.load("11");
+		const details = cards()[1].querySelector<HTMLElement>(".email-message-details")!;
+		expect(details.querySelector<HTMLElement>(".test-links")!.innerText).to.equal("Linked to 11");
+		expect(details.children[1].classList.contains("test-links"), "right under the headers").to.equal(true);
+		expect(called, "not for the collapsed messages").to.deep.equal(["11"]);
+
+		cards()[1].querySelector<HTMLElement>(".email-message-summary")!.click();
+		cards()[1].querySelector<HTMLElement>(".email-message-summary")!.click();
+		expect(called, "not again when it's expanded again").to.deep.equal(["11"]);
 	});
 
 	it("Expands an older message on a click, loads its body and acts on it", async () => {
