@@ -116,6 +116,16 @@ class EditorControllerTest extends TestCase
 		$this->assertNull(EditorController::blobConfig(self::$blob->id, 'archive.zip'));
 	}
 
+	/**
+	 * The page takes IDs that a module may turn into a blob. One that no module knows opens nothing.
+	 */
+	public function testUnknownRoutedBlobIdGivesNoConfig(): void
+	{
+		$this->assertNull(EditorController::blobConfig('community-nomodule-part-1-2', 'letter.docx'));
+		$this->assertNull(EditorController::blobConfig('core-core-user-1', 'letter.docx'));
+		$this->assertNull(EditorController::blobConfig('not_a_blob', 'letter.docx'));
+	}
+
 	public function testBlobTheUserMayNotReadIsNotFound(): void
 	{
 		self::actAs(self::$stranger->id);

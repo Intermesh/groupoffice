@@ -468,8 +468,15 @@ class Module extends core\Module
 			throw new core\http\Exception(401);
 		}
 
+		$id = '[0-9]+';
+		if ($forBlob) {
+			// The browser may give an ID that a module turns into a blob, like "community-email-part-12-2" for an e-mail
+			// attachment: Blob::findReadable() resolves it. The document server only gets the ID of the stored blob.
+			$id = $forDocumentServer ? '[0-9a-f]{40}' : '[A-Za-z0-9_-]{1,190}';
+		}
+
 		(new core\http\Router())
-			->addRoute('#^community/documentserver/' . $page . '/(' . ($forBlob ? '[0-9a-f]{40}' : '[0-9]+') . ')$#', $httpMethod, $controller, $method)
+			->addRoute('#^community/documentserver/' . $page . '/(' . $id . ')$#', $httpMethod, $controller, $method)
 			->run();
 	}
 }
