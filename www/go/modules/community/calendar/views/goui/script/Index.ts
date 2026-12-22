@@ -207,6 +207,11 @@ export async function itipElement(itip: Itip, tagName: "li" | "div" = "div"): Pr
 		updateBtns = (item: CalendarItem) => {
 
 			btns.innerHTML = '';
+			if(!item.key && item.calendarPrincipal) {
+				// not in the user's calendar, like an invitation of another user in a shared mailbox: there is nothing to
+				// respond to, the feedback says why
+				return;
+			}
 			if(!item.calendarPrincipal){
 				btns.append(
 					E('button', t("Import")).cls('goui-button').on('click', _ => {
