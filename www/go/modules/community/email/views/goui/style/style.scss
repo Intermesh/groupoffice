@@ -345,6 +345,26 @@
 	}
 }
 
+// the recipients of a sent message that aren't in an address book, see UnknownRecipientsWindow
+.email-unknown-recipients {
+	max-height: dp(360);
+	border-top: 1px solid $colorBorder;
+
+	.email-unknown-recipient {
+		align-items: center;
+		padding: dp(4) dp(16);
+		border-bottom: 1px solid $colorBorder;
+
+		h3, h4 {
+			margin: 0;
+		}
+
+		h4 {
+			color: $colorTextSecondary;
+		}
+	}
+}
+
 // the labels of an account, see LabelsPanel
 .email-account-labels {
 	.email-account-label {

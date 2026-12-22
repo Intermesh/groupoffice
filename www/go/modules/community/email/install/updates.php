@@ -275,3 +275,9 @@ $updates['202612222000'][] = "ALTER TABLE `email_user_settings` ADD COLUMN `noti
 $updates['202612222000'][] = function () {
 	\go\modules\community\email\model\UserSettings::copyLegacyNotify();
 };
+
+// offer to add unknown recipients to an address book, see UserSettings::$askUnknownRecipients
+$updates['202612222130'][] = "ALTER TABLE `email_user_settings` ADD COLUMN `askUnknownRecipients` tinyint(1) NOT NULL DEFAULT 1";
+$updates['202612222130'][] = function () {
+	\go\modules\community\email\model\UserSettings::copyLegacySkipUnknown();
+};

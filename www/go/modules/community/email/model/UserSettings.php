@@ -57,6 +57,12 @@ class UserSettings extends Property
 	 */
 	public bool $notifyNewMail = false;
 
+	/**
+	 * After sending, offer to add the recipients who aren't in an address book, like the old module. False is the old
+	 * module's "Don't show this window next time".
+	 */
+	public bool $askUnknownRecipients = true;
+
 	protected static function defineMapping(): Mapping
 	{
 		return parent::defineMapping()->addTable('email_user_settings', 'eus');
@@ -107,5 +113,20 @@ class UserSettings extends Property
 		$db->insertIgnore('email_user_settings', $legacy, ['userId', 'notifyNewMail'])->execute();
 		// the users who had settings already
 		$db->exec("UPDATE email_user_settings e JOIN go_settings s ON s.user_id = e.userId AND s.name = 'notify_new_email' AND s.value = '1' SET e.notifyNewMail = 1");
+	}
+
+	/**
+	 * Copy "Don't show this window next time" of the unknown recipients of the old e-mail module, when this module is
+	 * installed or updated
+	 */
+	public static function copyLegacySkipUnknown(): void
+	{
+		$db = go()->getDbConnection();
+		$legacy = (new Query())->select('s.user_id, 0')->from('go_settings', 's')
+			->join('core_user', 'u', 'u.id = s.user_id')
+			->where(['s.name' => 'email_skip_unknown_recipients', 's.value' => '1']);
+		$db->insertIgnore('email_user_settings', $legacy, ['userId', 'askUnknownRecipients'])->execute();
+		// the users who had settings already
+		$db->exec("UPDATE email_user_settings e JOIN go_settings s ON s.user_id = e.userId AND s.name = 'email_skip_unknown_recipients' AND s.value = '1' SET e.askUnknownRecipients = 0");
 	}
 }

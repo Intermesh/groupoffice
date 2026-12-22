@@ -41,6 +41,7 @@ import {
 	templateSubject
 } from "./compose.js";
 import {editableHtml} from "./MessageHtml.js";
+import {offerUnknownRecipients} from "./UnknownRecipientsWindow.js";
 import {FilledTemplate, fillTemplate, templates} from "./templates.js";
 
 /**
@@ -965,6 +966,7 @@ export class Composer extends Window {
 			this.discard = true;
 			this.close();
 			Notifier.notify({text: t("The message is sent."), category: "status", variant: "success"});
+			void offerUnknownRecipients([...draft.to, ...draft.cc, ...draft.bcc], this.identities.map(i => i.email));
 		} catch (e: any) {
 			void Window.error(e.description ?? e.message ?? e);
 		} finally {

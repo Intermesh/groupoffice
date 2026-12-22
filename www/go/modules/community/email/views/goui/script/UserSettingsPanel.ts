@@ -67,6 +67,12 @@ export class UserSettingsPanel extends AppSettingsPanel {
 							name: "notifyNewMail",
 							label: t("Show a notification of new mail"),
 							hint: t("Also on the desktop. The sound of new mail plays without it, unless you muted it in your settings.")
+						}),
+						checkbox({
+							type: "switch",
+							name: "askUnknownRecipients",
+							label: t("Offer to add unknown recipients to the address book"),
+							hint: t("After sending a message to addresses that aren't in your address book.")
 						})
 					)
 				)

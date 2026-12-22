@@ -32,7 +32,7 @@ class UserSettingsTest extends TestCase
 	protected function tearDown(): void
 	{
 		$ids = array_map(fn(User $user) => $user->id, $this->users);
-		go()->getDbConnection()->delete('go_settings', ['user_id' => $ids, 'name' => 'use_desktop_composer'])->execute();
+		go()->getDbConnection()->delete('go_settings', ['user_id' => $ids, 'name' => ['use_desktop_composer', 'email_skip_unknown_recipients']])->execute();
 		User::delete(['id' => $ids]);
 		$this->users = [];
 	}
@@ -121,5 +121,29 @@ class UserSettingsTest extends TestCase
 		$this->assertSame(UserSettings::CLIENT_DESKTOP, $this->mailClient('desktop'));
 		$this->assertSame(UserSettings::CLIENT_LEGACY, $this->mailClient('composer'));
 		$this->assertSame(UserSettings::CLIENT_EMAIL, $this->mailClient('chosen'));
+	}
+
+	/**
+	 * "Don't show this window next time" of the unknown recipients of the old module is copied, also for users who
+	 * have settings already
+	 */
+	public function testCopyLegacySkipUnknown(): void
+	{
+		$db = go()->getDbConnection();
+		foreach (['desktop' => '1', 'composer' => '0', 'chosen' => '1'] as $name => $value) {
+			$db->replace('go_settings', ['user_id' => $this->users[$name]->id, 'name' => 'email_skip_unknown_recipients', 'value' => $value])->execute();
+		}
+		$chosen = User::findById($this->users['chosen']->id);
+		$chosen->setValues(['mailSettings' => ['mailClient' => UserSettings::CLIENT_EMAIL]]);
+		$this->assertTrue($chosen->save());
+		$db->delete('email_user_settings', ['userId' => [$this->users['desktop']->id, $this->users['composer']->id]])->execute();
+
+		UserSettings::copyLegacySkipUnknown();
+
+		$ask = fn(string $name) => User::findById($this->users[$name]->id)->mailSettings->askUnknownRecipients;
+		$this->assertFalse($ask('desktop'));
+		$this->assertTrue($ask('composer'));
+		$this->assertFalse($ask('chosen'));
+		$this->assertSame(UserSettings::CLIENT_EMAIL, $this->mailClient('chosen'), 'the other settings stay');
 	}
 }

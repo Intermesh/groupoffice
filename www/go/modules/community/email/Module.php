@@ -166,6 +166,7 @@ class Module extends core\Module
 		model\UserSettings::copyLegacyChoice();
 		model\UserSettings::copyLegacyNotify();
 		install\CopyLegacyAccountOrder::run();
+		model\UserSettings::copyLegacySkipUnknown();
 		// An upgrade from an older version installs this module in an update of the old e-mail module, before the core
 		// update that lets e-mail templates have permissions: then the templates are copied after the upgrade.
 		if (self::templatesHaveAcl()) {
