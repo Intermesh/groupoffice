@@ -678,9 +678,9 @@ class AccountSyncTest extends TestCase
 	}
 
 	/**
-	 * The cron job syncs every account that can log in, also those that were never opened in the new module
+	 * The cron job syncs every account of the users of this module that can log in, also those that were never opened
 	 */
-	public function testAllAccountsAreSynced(): void
+	public function testAccountsOfUsersAreSynced(): void
 	{
 		$before = (new Query())->selectSingleValue('emailAccountId')->from('email_account_sync')->all();
 
@@ -694,15 +694,63 @@ class AccountSyncTest extends TestCase
 
 		try {
 			AccountSync::enableAll();
+			$this->assertNull(AccountSync::findState((int) $oauth->id), 'the owner uses the old module');
+
+			self::chooseClient('owner', 'email');
+			AccountSync::enableAll();
 
 			$this->assertNotNull(AccountSync::findState((int) $this->account->id));
 			$this->assertNotNull(AccountSync::findState((int) $oauth->id));
 			$this->assertNull(AccountSync::findState((int) $noPassword->id), 'it can\'t log in');
 		} finally {
+			self::chooseClient('owner', 'legacy');
 			EmailAccount::delete(['id' => [$noPassword->id, $oauth->id]]);
 			// the accounts of other tests are left as they were
 			go()->getDbConnection()->delete('email_account_sync', (new Query())
 				->where('emailAccountId', 'NOT IN', array_merge($before, [$this->account->id])))->execute();
+		}
+	}
+
+	public function testDueAccounts(): void
+	{
+		$id = (int) $this->account->id;
+		AccountSync::enable($id);
+		$set = fn(array $values) => go()->getDbConnection()->update('email_account_sync', $values, ['emailAccountId' => $id])->execute();
+		$this->assertNotContains($id, AccountSync::findDue(), 'nobody uses the module');
+
+		self::chooseClient('owner', 'email');
+		try {
+			$this->assertContains($id, AccountSync::findDue(), 'never synced');
+
+			$set(['lastSyncAt' => new DateTime('-2 minutes')]);
+			$this->assertNotContains($id, AccountSync::findDue(), 'nobody is online');
+
+			$set(['lastSyncAt' => new DateTime('-' . (AccountSync::IDLE_MINUTES + 1) . ' minutes')]);
+			$this->assertContains($id, AccountSync::findDue());
+			$set(['nextAttemptAt' => new DateTime('+5 minutes')]);
+			$this->assertNotContains($id, AccountSync::findDue(), 'waits after a failure');
+
+			$set(['lastSyncAt' => new DateTime('-2 minutes'), 'nextAttemptAt' => null]);
+			go()->getDbConnection()->insert('email_mailbox', ['emailAccountId' => $id, 'name' => 'INBOX', 'imapName' => 'INBOX', 'fillUid' => 5, 'syncedAt' => new DateTime()])->execute();
+			$this->assertContains($id, AccountSync::findDue(), 'not indexed completely');
+		} finally {
+			self::chooseClient('owner', 'legacy');
+		}
+	}
+
+	public function testNumberOfProcesses(): void
+	{
+		$config = go()->getConfig();
+		$this->assertSame(1, AccountSync::processCount());
+		try {
+			foreach ([4 => 4, 0 => 1, 100 => AccountSync::MAX_PROCESSES] as $value => $expected) {
+				$changed = $config;
+				$changed['community']['email']['syncProcesses'] = $value;
+				go()->setConfig($changed);
+				$this->assertSame($expected, AccountSync::processCount());
+			}
+		} finally {
+			go()->setConfig($config);
 		}
 	}
 

@@ -7,10 +7,11 @@ import {showAdvancedSearch} from "./AdvancedSearchWindow.js";
 import {labelItem, mailboxName} from "./emailActions.js";
 import {AdvancedSearch, listFilters, ListState} from "./listFilters.js";
 import {EmailDetail} from "./EmailDetail.js";
-import {Mailbox} from "./Index.js";
+import {emailAccountDS, Mailbox} from "./Index.js";
 import {composeNew} from "./composeActions.js";
 import {addAccount} from "./AccountWindow.js";
 import {DRAG_GROUP, MailboxTree} from "./MailboxTree.js";
+import {usesModule} from "./newMail.js";
 
 export {ACCOUNT_ACTIONS} from "./MailboxTree.js";
 export type {AccountAction} from "./MailboxTree.js";
@@ -47,6 +48,23 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 		super("mail");
 
 		this.setup(this.createCenter(), this.createWest(), this.createEast());
+
+		// the labels of the account of the list changed, see LabelsPanel
+		emailAccountDS.on("change", ({changes}) => {
+			const accountId = this.listState.accountId;
+			if (accountId !== undefined && changes.updated?.some(id => id == accountId)) {
+				void emailAccountDS.single(accountId).then(account => {
+					if (this.listState.accountId == accountId && JSON.stringify(account.labels) != JSON.stringify(this.emailGrid.labels)) {
+						this.emailGrid.labels = account.labels;
+						// the label of the filter was deleted
+						if (this.listState.label && !account.labels.some(l => l.keyword == this.listState.label)) {
+							this.listState.label = undefined;
+						}
+						void this.loadList();
+					}
+				}).catch(() => {});
+			}
+		});
 		this.showNewMessageFab();
 		this.applyCollapseThreads(this.collapseThreads());
 		this.emailGrid.view = this.listView();
@@ -429,6 +447,7 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 					)
 				})
 			),
+			this.createChooseNotice(),
 			comp({
 					cls: "scroll bg-lowest",
 					flex: 1
@@ -451,6 +470,38 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 		}));
 		this.searchButton.searchField.addButton(this.searchActions.button);
 		return center;
+	}
+
+	/**
+	 * Tells a user who still uses the old e-mail module that their mail isn't synced here, with a button to choose this
+	 * module
+	 */
+	private createChooseNotice(): Component {
+		const notice = comp({cls: "hbox gap pad border-bottom email-choose-notice", hidden: usesModule()},
+			comp({
+				flex: 1,
+				text: t("New mail isn't loaded here, because you use the E-mail module. If you choose the Mail module, your mail is synced to it, and e-mail that you start elsewhere and your phone (ActiveSync) use it too. You can change it back in your settings.")
+			}),
+			btn({
+				cls: "filled primary",
+				text: t("Use the Mail module"),
+				handler: async (button) => {
+					button.disabled = true;
+					try {
+						await userDS.update(client.user.id, {mailSettings: {mailClient: "email"}} as any);
+						notice.hidden = true;
+						// asks the server to sync the accounts
+						await this.mailboxTree.load();
+						void this.selectMailbox(this.firstInbox(), true);
+					} catch (e: any) {
+						void Window.error(e.description ?? e);
+					} finally {
+						button.disabled = false;
+					}
+				}
+			})
+		);
+		return notice;
 	}
 
 	protected createEast() {

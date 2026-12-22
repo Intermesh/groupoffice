@@ -42,7 +42,7 @@ export class UserSettingsPanel extends AppSettingsPanel {
 						this.clientField = select({
 							name: "mailClient",
 							label: t("Write e-mail with"),
-							hint: t("For an e-mail that you start elsewhere, like a click on an address or sending a file."),
+							hint: t("For an e-mail that you start elsewhere, like a click on an address or sending a file. Your mail is only synced to the Mail module when you choose it."),
 							options: []
 						}),
 						comp({cls: "hbox gap"},

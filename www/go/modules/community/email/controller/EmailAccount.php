@@ -2,6 +2,7 @@
 
 namespace go\modules\community\email\controller;
 
+use go\core\db\Query;
 use go\core\exception\Forbidden;
 use go\core\exception\NotFound;
 use go\core\mail\AccountDetector;
@@ -290,16 +291,19 @@ class EmailAccount extends EntityController
 	public function syncProgress(array $params): ArrayObject
 	{
 		$db = go()->getDbConnection();
-		$ids = $db->selectSingleValue('DISTINCT emailAccountId')->from('email_mailbox')
-			->where('noSelect', '=', 0)
-			->andWhere('(fillUid IS NOT NULL OR syncedAt IS NULL)')
+		// the permission first: a large installation can have many accounts that aren't complete
+		/** @var int[] $ids */
+		$ids = model\EmailAccount::find()
+			->selectSingleValue('em_accounts.id')
+			->filter(['permissionLevel' => Acl::LEVEL_READ])
+			->andWhere('em_accounts.id', 'IN', (new Query())
+				->selectSingleValue('emailAccountId')
+				->from('email_mailbox')
+				->where('noSelect', '=', 0)
+				->andWhere('(fillUid IS NOT NULL OR syncedAt IS NULL)'))
 			->all();
 		$list = [];
 		foreach ($ids as $id) {
-			$account = model\EmailAccount::findById($id);
-			if (!$account || !$account->hasPermissionLevel(Acl::LEVEL_READ)) {
-				continue;
-			}
 			$total = (int) $db->selectSingleValue('SUM(totalEmails)')->from('email_mailbox')
 				->where(['emailAccountId' => $id, 'noSelect' => 0])->single();
 			$indexed = (int) $db->selectSingleValue('COUNT(*)')->from('email_map', 'm')

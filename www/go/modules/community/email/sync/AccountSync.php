@@ -30,7 +30,7 @@ use Throwable;
  * Only one process syncs an account at a time.
  *
  * The state is in email_account_sync. Only accounts with a row there are synced by the cron job: {@see enable()} adds
- * it. When the sync fails, it tells a refused login from a temporary problem. A refused login stops the sync of the
+ * it. It only syncs those of users who use this module, see {@see SyncedAccounts}. When the sync fails, it tells a refused login from a temporary problem. A refused login stops the sync of the
  * account until its login settings change ({@see EmailAccount::loginFingerprint()}): many mail servers block an IP
  * address after a few failed logins, and all syncs come from the same GroupOffice server. A temporary problem is retried after 1, 2, 4 and up to
  * 60 minutes. The owner of the account gets one alert, at once for a refused login and after a day for temporary ones.
@@ -70,6 +70,16 @@ final class AccountSync
 	 * The roles the account sets, by its property, see {@see accountRoles()}
 	 */
 	private const ACCOUNT_ROLES = ['sent' => 'sent', 'drafts' => 'drafts', 'trash' => 'trash', 'spam' => 'junk'];
+
+	/**
+	 * How {@see run()} ended
+	 */
+	private const RESULT_COMPLETE = 'complete';
+	private const RESULT_INCOMPLETE = 'incomplete';
+	private const RESULT_FAILED = 'failed';
+	private const RESULT_LOCKED = 'locked';
+
+	private ?string $result = null;
 
 	private ?Connection $connection = null;
 
@@ -112,49 +122,149 @@ final class AccountSync
 	const DUE_TIME_LIMIT = 55;
 
 	/**
+	 * How long an account may take before the others get their turn: the first sync of a large account takes hours
+	 */
+	const ACCOUNT_SLICE = 5.0;
+
+	/**
+	 * How often the cron job syncs a complete account while none of its users is online. Opening it syncs it at once.
+	 */
+	const IDLE_MINUTES = 15;
+
+	/**
+	 * The most processes that sync accounts at the same time, see {@see processCount()}
+	 */
+	const MAX_PROCESSES = 16;
+
+	/**
+	 * How many processes the cron job starts, for an installation with more accounts than one process can sync
+	 *
+	 * `$config['community']['email']['syncProcesses'] = 4;`
+	 */
+	public static function processCount(): int
+	{
+		return max(1, min(self::MAX_PROCESSES, (int) (go()->getConfig()['community']['email']['syncProcesses'] ?? 1)));
+	}
+
+	/**
 	 * Sync the accounts that are due, the one that synced longest ago first, until the time is up
 	 *
-	 * Only one process does this at a time. An account that is synced on demand at the same time is skipped.
+	 * Every account gets a slice of the time first ({@see ACCOUNT_SLICE}). What's left goes to the ones that aren't
+	 * indexed completely. As many processes as {@see processCount()} do this at a time: they walk through the same list
+	 * and skip what another one syncs or has synced.
 	 *
 	 * @return int The number of accounts that were synced
 	 */
 	public static function syncDue(float $timeLimit = self::DUE_TIME_LIMIT): int
 	{
-		$lock = new Lock('email-sync-due', false);
-		if (!$lock->lock()) {
-			go()->debug("The e-mail accounts are synced by another process already");
+		$lock = self::lockProcess();
+		if (!$lock) {
+			go()->debug("The e-mail accounts are synced by other processes already");
 			return 0;
 		}
 
+		$start = new DateTime();
 		$deadline = microtime(true) + $timeLimit;
 		self::enableAll();
-		$states = (new Query())
-			->select('*')
-			->from('email_account_sync')
-			->where((new Criteria())
-				->where('nextAttemptAt', 'IS', null)
-				->orWhere('nextAttemptAt', '<=', new DateTime()))
-			// NULL, never synced, comes first
-			->orderBy(['lastSyncAt' => 'ASC'])
-			->fetchMode(\PDO::FETCH_ASSOC)
-			->all();
 
 		$count = 0;
-		foreach ($states as $state) {
+		$incomplete = [];
+		foreach (self::findDue() as $accountId) {
 			$remaining = $deadline - microtime(true);
 			if ($remaining < 1) {
 				break;
 			}
-			$account = EmailAccount::findById($state['emailAccountId']);
-			if (!$account || !self::isDue($state, $account)) {
+			$state = self::findState($accountId);
+			if (isset($state['lastSyncAt']) && new DateTime($state['lastSyncAt'], new \DateTimeZone('UTC')) >= $start) {
+				// by another process, since the list was read
 				continue;
 			}
-			(new self($account))->run($remaining);
-			$count++;
+			$sync = self::runDue($accountId, $state, min($remaining, self::ACCOUNT_SLICE));
+			if ($sync) {
+				$count++;
+				if ($sync->isIncompleteRun()) {
+					$incomplete[] = $accountId;
+				}
+			}
+		}
+
+		// one turn after the other, so a large account doesn't take all the time that's left
+		while ($incomplete && ($remaining = $deadline - microtime(true)) >= 1) {
+			$accountId = array_shift($incomplete);
+			$sync = self::runDue($accountId, self::findState($accountId), min($remaining, self::ACCOUNT_SLICE));
+			if ($sync?->isIncompleteRun()) {
+				$incomplete[] = $accountId;
+			}
 		}
 
 		$lock->unlock();
 		return $count;
+	}
+
+	/**
+	 * Take one of the places for the processes of {@see syncDue()}
+	 *
+	 * @return Lock|null Null when all are taken
+	 */
+	private static function lockProcess(): ?Lock
+	{
+		for ($i = 0; $i < self::processCount(); $i++) {
+			$lock = new Lock('email-sync-due' . ($i ? '-' . $i : ''), false);
+			if ($lock->lock()) {
+				return $lock;
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * Sync an account when it's still due
+	 *
+	 * @return self|null The sync that ran, null when it wasn't due or another process syncs the account
+	 */
+	private static function runDue(int $accountId, ?array $state, float $timeLimit): ?self
+	{
+		$account = EmailAccount::findById((string) $accountId);
+		if (!$account || !self::isDue($state, $account)) {
+			return null;
+		}
+		$sync = new self($account);
+		$sync->run($timeLimit);
+		return $sync->result === self::RESULT_LOCKED ? null : $sync;
+	}
+
+	/**
+	 * The accounts that the cron job syncs now, the one that synced longest ago first
+	 *
+	 * Those of users who are online and those that aren't indexed completely are synced every time, the others every
+	 * {@see IDLE_MINUTES}.
+	 *
+	 * @return int[]
+	 */
+	public static function findDue(): array
+	{
+		$now = new DateTime();
+		$incomplete = (new Query())
+			->selectSingleValue('b.emailAccountId')
+			->from('email_mailbox', 'b')
+			->where('b.noSelect', '=', 0)
+			->andWhere((new Criteria())->where('b.fillUid', 'IS NOT', null)->orWhere('b.syncedAt', 'IS', null));
+
+		return array_map('intval', (new Query())
+			->selectSingleValue('s.emailAccountId')
+			->from('email_account_sync', 's')
+			->where('s.emailAccountId', 'IN', SyncedAccounts::ids())
+			->andWhere((new Criteria())
+				->where('s.nextAttemptAt', 'IS', null)
+				->orWhere('s.nextAttemptAt', '<=', $now))
+			->andWhere((new Criteria())
+				->where('s.lastSyncAt', 'IS', null)
+				->orWhere('s.lastSyncAt', '<=', (clone $now)->modify('-' . self::IDLE_MINUTES . ' minutes'))
+				->orWhere('s.emailAccountId', 'IN', $incomplete)
+				->orWhere('s.emailAccountId', 'IN', SyncedAccounts::ids(true)))
+			// NULL, never synced, comes first
+			->orderBy(['s.lastSyncAt' => 'ASC'])
+			->all());
 	}
 
 	/**
@@ -166,11 +276,13 @@ final class AccountSync
 	}
 
 	/**
-	 * Let the cron job sync every account that can log in: with a password or an OAuth2 client
+	 * Let the cron job sync every account of {@see SyncedAccounts} that can log in: with a password or an OAuth2 client
 	 *
 	 * Accounts without either are left out: they would only fail, and the new module doesn't support them.
+	 *
+	 * @param int|null $accountId Only this account, also when the cron job doesn't sync it
 	 */
-	public static function enableAll(): void
+	public static function enableAll(?int $accountId = null): void
 	{
 		$canLogin = (new Criteria())->where('a.password', '!=', '');
 		if (go()->getModule('community', 'oauth2client')) {
@@ -183,6 +295,11 @@ final class AccountSync
 			->join('email_account_sync', 's', 's.emailAccountId = a.id', 'LEFT')
 			->where('s.emailAccountId', 'IS', null)
 			->andWhere($canLogin);
+		if (isset($accountId)) {
+			$accounts->andWhere('a.id', '=', $accountId);
+		} else {
+			$accounts->andWhere('a.id', 'IN', SyncedAccounts::ids());
+		}
 
 		go()->getDbConnection()->insertIgnore('email_account_sync', $accounts, ['emailAccountId'])->execute();
 	}
@@ -230,7 +347,8 @@ final class AccountSync
 	/**
 	 * Sync the account after the response is sent, eg. when a client opens a mailbox
 	 *
-	 * Nothing happens when it synced less than $minSeconds ago, or when it isn't due ({@see isDue()}).
+	 * Nothing happens when it synced less than $minSeconds ago, when it isn't due ({@see isDue()}), or when the user
+	 * doesn't use this module ({@see SyncedAccounts::mayRequest()}).
 	 */
 	public static function requestSync(EmailAccount $account, int $minSeconds = 30, float $timeLimit = 25, ?int $mailboxId = null): void
 	{
@@ -261,15 +379,18 @@ final class AccountSync
 
 	/**
 	 * Whether a sync of the account on request should run: it's due ({@see isDue()}) and didn't sync in the last
-	 * $minSeconds
+	 * $minSeconds, and the user uses this module ({@see SyncedAccounts::mayRequest()})
 	 */
 	public static function isWanted(EmailAccount $account, int $minSeconds): bool
 	{
+		if (!SyncedAccounts::mayRequest((int) $account->id)) {
+			return false;
+		}
 		$state = self::findState((int) $account->id);
 		if (!isset($state)) {
 			// an account the old module or a login module created: enable it as the cron job would, so it syncs
 			// without waiting for the cron job
-			self::enableAll();
+			self::enableAll((int) $account->id);
 			$state = self::findState((int) $account->id);
 		}
 		if (!self::isDue($state, $account)) {
@@ -289,6 +410,7 @@ final class AccountSync
 	{
 		$lock = new Lock('email-sync-' . $this->accountId, false);
 		if (!$lock->lock()) {
+			$this->result = self::RESULT_LOCKED;
 			return false;
 		}
 
@@ -305,8 +427,10 @@ final class AccountSync
 			$complete = $this->syncMailboxes($deadline, !isset($state['lastSyncAt']));
 			$this->index->flush();
 			$this->succeeded($state);
+			$this->result = $complete ? self::RESULT_COMPLETE : self::RESULT_INCOMPLETE;
 			return $complete;
 		} catch (Throwable $e) {
+			$this->result = self::RESULT_FAILED;
 			$this->failed($state, $e);
 			return false;
 		} finally {
@@ -314,6 +438,14 @@ final class AccountSync
 			$this->connection = null;
 			$lock->unlock();
 		}
+	}
+
+	/**
+	 * Whether {@see run()} stopped because its time was up, so there's more to index
+	 */
+	private function isIncompleteRun(): bool
+	{
+		return $this->result === self::RESULT_INCOMPLETE;
 	}
 
 	/**

@@ -256,8 +256,15 @@ class MailboxEmailTest extends TestCase
 		// the reader opens the mailbox: the account is synced after the response
 		\go\modules\community\email\sync\AccountSync::enable((int) $this->account->id);
 		$this->actAs('reader');
+		self::chooseClient('reader', 'email');
 		(new Email())->query(['filter' => ['inMailbox' => $this->inboxId]]);
+		self::chooseClient('reader', 'legacy');
 		$this->assertCount(2, $this->tasks(), 'the sync and the previews of the listed messages');
+
+		// the previews were asked for already
+		$this->clearTasks();
+		(new Email())->query(['filter' => ['inMailbox' => $this->inboxId]]);
+		$this->assertCount(0, $this->tasks(), 'no sync for a reader who uses the old module');
 	}
 
 	/**

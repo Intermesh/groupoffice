@@ -139,6 +139,14 @@ trait AccountFixtureTrait
 	}
 
 	/**
+	 * Set the mail client of a user, which decides whether their accounts are synced
+	 */
+	private static function chooseClient(string $role, string $client): void
+	{
+		go()->getDbConnection()->replace('email_user_settings', ['userId' => self::$users[$role]->id, 'mailClient' => $client])->execute();
+	}
+
+	/**
 	 * Remove the access of a user to the account, as an administrator
 	 */
 	private function revokeAccess(string $role): void

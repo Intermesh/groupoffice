@@ -371,8 +371,10 @@ class EmailWriterTest extends TestCase
 		go()->getDbConnection()->insert('email_account_sync', ['emailAccountId' => $this->account->id, 'status' => 'ok'])->execute();
 
 		$this->actAs('writer');
+		self::chooseClient('writer', 'email');
 		$state = Email::getState();
 		$result = $this->set(['update' => [$this->emails['first'] => ['mailboxIds' => [$this->archiveId => true]]]]);
+		self::chooseClient('writer', 'legacy');
 		$this->assertReplayComplete();
 
 		$this->assertSame($state, $result['oldState']);

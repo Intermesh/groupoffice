@@ -90,10 +90,10 @@ async function findUnread(mailboxId: EntityID, since: string): Promise<NewEmail[
 }
 
 /**
- * Whether this module tells about new mail. When the user writes with the old e-mail module, that one tells, so it
- * isn't told twice.
+ * Whether the user uses this module: they chose it, or don't have the old e-mail module. Only then the server syncs their
+ * accounts, see SyncedAccounts in PHP.
  */
-export function mayAlert(): boolean {
+export function usesModule(): boolean {
 	return (client.user as any).mailSettings?.mailClient === "email" || !modules.isAvailable("legacy", "email");
 }
 
@@ -101,7 +101,8 @@ export function mayAlert(): boolean {
  * The sound of new mail, which the user can mute, and a notification when the user chose it in the settings
  */
 export function alertNewMail(emails: NewEmail[]) {
-	if (!mayAlert()) {
+	// otherwise the old module tells, so it isn't told twice
+	if (!usesModule()) {
 		return;
 	}
 	main.notifier.playSound("email");

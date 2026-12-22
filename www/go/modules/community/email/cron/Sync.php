@@ -11,7 +11,8 @@ use go\modules\community\email\sync\AccountSync;
  * Syncs the index of the e-mail accounts every minute
  *
  * The cron jobs run one after another, so the sync runs in a process of its own: it may take most of a minute, which
- * would delay the other jobs. Only one such process runs at a time, see {@see AccountSync::syncDue()}.
+ * would delay the other jobs. Only as many as {@see AccountSync::processCount()} run at a time, one by default, see
+ * {@see AccountSync::syncDue()}.
  */
 class Sync extends CronJob
 {
@@ -46,6 +47,8 @@ class Sync extends CronJob
 
 		$cmd = escapeshellarg($php) . ' ' . escapeshellarg(go()->getEnvironment()->getInstallPath() . '/cli.php')
 			. ' community/email/Sync/due -c=' . escapeshellarg(App::findConfigFile()) . ' > /dev/null 2>&1 &';
-		exec($cmd);
+		for ($i = 0; $i < AccountSync::processCount(); $i++) {
+			exec($cmd);
+		}
 	}
 }
