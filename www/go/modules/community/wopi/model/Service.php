@@ -179,6 +179,25 @@ class Service extends AclOwnerEntity
 	}
 
 	/**
+	 * The file extensions that the service opens, for the "Open with" menu of the client
+	 *
+	 * @return string[] In lower case, without the dot
+	 */
+	public function getExtensions(): array
+	{
+		if ($this->isNew()) {
+			return [];
+		}
+
+		return array_values(array_unique(array_map('strtolower', array_filter(go()->getDbConnection()
+			->selectSingleValue('ext')
+			->distinct()
+			->from('wopi_action')
+			->where(['serviceId' => $this->id])
+			->all()))));
+	}
+
+	/**
 	 * Find's actions by file extension
 	 *
 	 * @param string $ext

@@ -4,6 +4,7 @@ use go\core\App;
 use go\core\jmap\State;
 use go\core\http\Router;
 use go\modules\community\wopi\controller\Wopi;
+use go\modules\community\wopi\controller\WopiBlob;
 use go\modules\community\wopi\controller\Edit;
 
 // MS https://ffc-onenote.officeapps.live.com/hosting/discovery
@@ -31,4 +32,19 @@ $router = (new Router())
   ->addRoute('/files\/([0-9]+)\/contents$/', "POST", Wopi::class, 'PutFile')
   ->addRoute('/files\/([0-9]+)\/contents$/', "PUT", Wopi::class, 'PutFile')
 
-  ->run();
+  ;
+
+// A blob, like an e-mail attachment, can only be read
+$router
+  ->addRoute('/edit\/([0-9]+)\/blob\/([0-9a-f]{40})$/', 'GET', Edit::class, 'launchBlob')
+  ->addRoute('/files\/blob-([0-9a-f]{40})$/', "GET", WopiBlob::class, 'checkFileInfo')
+  ->addRoute('/files\/blob-([0-9a-f]{40})\/contents$/', "GET", WopiBlob::class, 'getFile');
+
+foreach (["LOCK", "GET_LOCK", "REFRESH_LOCK", "UNLOCK", "PUT_RELATIVE", "RENAME_FILE", "DELETE", "PUT_USER_INFO"] as $method) {
+  $router->addRoute('/files\/blob-([0-9a-f]{40})$/', $method, WopiBlob::class, 'refuse');
+}
+foreach (["POST", "PUT"] as $method) {
+  $router->addRoute('/files\/blob-([0-9a-f]{40})\/contents$/', $method, WopiBlob::class, 'refuse');
+}
+
+$router->run();
