@@ -1,7 +1,8 @@
 import {btn, Button, comp, Component, EntityID, form, t, tbar, Window} from "@intermesh/goui";
 import {FileNode, fileNodeDS, isDirectory} from "./Index.js";
 import {FileTable} from "./FileTable.js";
-import {addFolder, folderName, folderPath, FolderTree} from "./FolderTree.js";
+import {addFolder, folderPath, FolderTree} from "./FolderTree.js";
+import {PathBar} from "./PathBar.js";
 
 export interface FolderDialogConfig {
 	title: string,
@@ -25,7 +26,7 @@ export abstract class FolderDialog extends Window {
 	protected folder?: FileNode;
 	private readonly folderTree: FolderTree;
 	private opening = 0;
-	private readonly breadcrumb: Component;
+	private readonly pathBar: PathBar;
 	private readonly addFolderButton: Button;
 
 	protected constructor(private readonly config: FolderDialogConfig) {
@@ -68,7 +69,7 @@ export abstract class FolderDialog extends Window {
 				comp({cls: "files-save-tree scroll", hidden: !!config.rootFolderId}, this.folderTree),
 				comp({cls: "vbox bg-lowest files-save-folder"},
 					tbar({cls: "border-bottom"},
-						this.breadcrumb = comp({cls: "hbox files-breadcrumb", flex: 1}),
+						this.pathBar = new PathBar(id => void this.openFolder(id)),
 						this.addFolderButton = btn({
 							type: "button",
 							icon: "create_new_folder",
@@ -151,12 +152,7 @@ export abstract class FolderDialog extends Window {
 		this.folder = folder;
 		this.addFolderButton.disabled = !folder.myRights?.mayAddChildren;
 		this.onFolder(folder);
-		this.breadcrumb.items.replace(...path.map((node, i) => btn({
-			type: "button",
-			text: folderName(node),
-			cls: i === path.length - 1 ? "files-breadcrumb-current" : undefined,
-			handler: () => void this.openFolder(node.id)
-		})));
+		this.pathBar.setPath(path);
 
 		await this.fileTable.openFolder(id);
 		return true;

@@ -18,7 +18,8 @@ import {
 import {client, emptystate, MainThreeColumnPanel} from "@intermesh/groupoffice-core";
 import {FileNode, fileNodeDS, isDirectory, rightsOf} from "./Index.js";
 import {FileTable} from "./FileTable.js";
-import {addFolder, folderName, folderPath, FolderTree, FolderTreeRecord} from "./FolderTree.js";
+import {addFolder, folderPath, FolderTree, FolderTreeRecord} from "./FolderTree.js";
+import {PathBar} from "./PathBar.js";
 import {FileDetail} from "./FileDetail.js";
 import {openNode} from "./FileHandlers.js";
 import {deleteNodes} from "./DeleteNodes.js";
@@ -46,7 +47,7 @@ export interface FilesPanelConfig {
 export class FilesPanel extends MainThreeColumnPanel<Component, Component, FileDetail> {
 	private folderTree!: FolderTree;
 	private fileTable!: FileTable;
-	private breadcrumb!: Component;
+	private pathBar!: PathBar;
 	private addFolderButton!: Button;
 	private uploadButton!: Button;
 	private uploadFolderButton!: Button;
@@ -221,7 +222,7 @@ export class FilesPanel extends MainThreeColumnPanel<Component, Component, FileD
 					cls: "bg-mid border-bottom table-aligned"
 				},
 				...(this.config ? [] : [this.showWestButton(), this.openWestButton()]),
-				this.breadcrumb = comp({cls: "hbox files-breadcrumb", flex: 1}),
+				this.pathBar = new PathBar(id => this.goTo(id)),
 				searchbtn({
 					listeners: {
 						input: ({text}) => {
@@ -533,7 +534,7 @@ export class FilesPanel extends MainThreeColumnPanel<Component, Component, FileD
 		this.config?.onFolder(this.folder);
 		await Promise.all([
 			this.fileTable.openFolder(folderId),
-			this.updateBreadcrumb(this.folder)
+			this.updatePath(this.folder)
 		]);
 	}
 
@@ -551,7 +552,7 @@ export class FilesPanel extends MainThreeColumnPanel<Component, Component, FileD
 			this.folder = folder;
 			this.updateAddButtons(folder);
 			this.updatePasteButton();
-			await this.updateBreadcrumb(folder);
+			await this.updatePath(folder);
 		}
 	}
 
@@ -563,17 +564,13 @@ export class FilesPanel extends MainThreeColumnPanel<Component, Component, FileD
 	/**
 	 * The path to the open folder, as far as the user may read it
 	 */
-	private async updateBreadcrumb(folder: FileNode) {
+	private async updatePath(folder: FileNode) {
 		let path = await folderPath(folder);
 		const root = this.config ? path.findIndex(node => node.id === this.config!.rootFolderId) : -1;
 		if (root !== -1) {
 			path = path.slice(root);
 		}
-		this.breadcrumb.items.replace(...path.map((node, i) => btn({
-			text: folderName(node),
-			cls: i === path.length - 1 ? "files-breadcrumb-current" : undefined,
-			handler: () => this.goTo(node.id)
-		})));
+		this.pathBar.setPath(path);
 	}
 
 	private async addFolder() {

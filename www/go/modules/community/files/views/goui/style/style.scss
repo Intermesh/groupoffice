@@ -1,31 +1,46 @@
 @use '@intermesh/goui/style/util'  as *;
 @use '@intermesh/goui/style/config' as *;
 
-// the path to the open folder, in the toolbar of the table
-.files-breadcrumb {
+// the path to the open folder, see PathBar
+.files-path {
+	min-width: 0;
 	overflow: hidden;
 	align-items: center;
 
-	> .goui-button {
-		flex-shrink: 1;
-		min-width: 0;
-		white-space: nowrap;
-		overflow: hidden;
-		text-overflow: ellipsis;
+	> .files-path-item {
+		flex-shrink: 0;
+		align-items: center;
+
+		> .goui-button {
+			padding: dp(2) dp(4);
+			border-radius: dp(4);
+			font-weight: normal;
+			flex-shrink: 1;
+			min-width: 0;
+		}
+
+		&:not(:last-child)::after {
+			content: "chevron_right";
+			font-family: "Material Symbols Rounded";
+			font-size: dp(18);
+			font-weight: normal;
+			line-height: 1;
+			opacity: 0.6;
+		}
+
+		// the open folder, which gets shorter when even its name doesn't fit
+		&:last-child {
+			min-width: 0;
+			flex-shrink: 1;
+		}
+
+		> .files-path-current {
+			font-weight: bold;
+		}
 	}
 
-	> .goui-button:not(:last-child)::after {
-		content: "chevron_right";
-		font-family: "Material Symbols Rounded";
-		font-size: dp(20);
-		font-weight: normal;
-		line-height: 1;
-		vertical-align: middle;
-		margin-left: dp(4);
-	}
-
-	> .files-breadcrumb-current {
-		font-weight: bold;
+	&.files-path-measure > .files-path-item {
+		flex-shrink: 0;
 	}
 }
 
