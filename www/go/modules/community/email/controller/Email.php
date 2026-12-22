@@ -23,6 +23,7 @@ use go\modules\community\email\sync\EmailIndex;
 use go\modules\community\email\sync\PreviewFill;
 use go\modules\community\email\template\Templates;
 use go\modules\community\email\template\TemplateFiller;
+use go\modules\community\email\write\AttachmentRemover;
 use go\modules\community\email\write\AutoLinkTags;
 use go\modules\community\email\write\DraftBuilder;
 use go\modules\community\email\write\EmailWriter;
@@ -741,6 +742,45 @@ class Email extends EntityController
 	public function parse(array $params): ArrayObject
 	{
 		return new ArrayObject(EmailParser::parse($params));
+	}
+
+	/**
+	 * A copy of a message without its attachments, as a blob
+	 *
+	 * Each attachment is replaced by a short text saying that it was deleted; the headers and the other parts stay, see
+	 * {@see AttachmentRemover}. The message itself isn't changed: to replace it, add the blob with Email/import to the
+	 * mailboxes of the message, with its keywords and receivedAt, and destroy the message with Email/set.
+	 *
+	 * @apiParam string emailId Required. The message
+	 * @apiPermission Checked in Blob::findReadable(): read permission on the message. Replacing it needs the
+	 *   permissions of Email/import and Email/set.
+	 * @apiReadOnly
+	 * @return ArrayObject With blobId, null when the message has no attachments, and removed: the number of attachments
+	 * @throws InvalidArguments When the message is signed or encrypted
+	 * @throws NotFound
+	 */
+	public function withoutAttachments(array $params): ArrayObject
+	{
+		if (array_diff(array_keys($params), ['accountId', 'emailId']) || !isset($params['emailId']) || !ctype_digit((string) $params['emailId'])) {
+			throw new InvalidArguments("Email/withoutAttachments takes emailId");
+		}
+		$message = Blob::findReadable('community-email-message-' . $params['emailId']);
+		if (!$message) {
+			throw new NotFound("Message not found");
+		}
+
+		[$source, $removed] = AttachmentRemover::remove($message->getFile()->getContents());
+		if (!$removed) {
+			return new ArrayObject(['blobId' => null, 'removed' => 0]);
+		}
+
+		$blob = Blob::fromString($source);
+		$blob->name = $message->name;
+		$blob->type = 'message/rfc822';
+		if (!$blob->save()) {
+			throw new \Exception("The message could not be saved");
+		}
+		return new ArrayObject(['blobId' => $blob->id, 'removed' => $removed]);
 	}
 
 	/**

@@ -256,6 +256,22 @@ class MailboxEmailTest extends TestCase
 	}
 
 	/**
+	 * A copy without attachments is made only of a message that the user may read
+	 */
+	public function testStrangerGetsNoCopyWithoutAttachments(): void
+	{
+		$this->actAs('stranger');
+		try {
+			(new Email())->withoutAttachments(['emailId' => $this->emails['first']]);
+			$this->fail('A user who may not read the account got a copy of its message');
+		} catch (\go\core\exception\NotFound) {
+		}
+
+		$this->expectException(\go\core\jmap\exception\InvalidArguments::class);
+		(new Email())->withoutAttachments(['emailId' => 'community-email-message-1']);
+	}
+
+	/**
 	 * A user who can't read the account no longer gets anything after the access was taken away
 	 */
 	public function testAccessRevoked(): void
