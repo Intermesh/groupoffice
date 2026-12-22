@@ -6,6 +6,7 @@ import {handlerItem, handlerTarget} from "./FileHandlers.js";
 import {deleteNodes} from "./DeleteNodes.js";
 import {restoreNodes} from "./RestoreNodes.js";
 import {renameNode} from "./MoveNodes.js";
+import {FileVersions} from "./FileVersions.js";
 
 /**
  * The properties of the selected file or folder, with its actions
@@ -14,6 +15,7 @@ export class FileDetail extends DetailPanel<FileNode> {
 	private header: Component;
 	private preview: Component;
 	private list: DescriptionList;
+	private versions: FileVersions;
 	private downloadButton: Button;
 	private openButton: Button;
 	private favoriteButton: Button;
@@ -27,7 +29,8 @@ export class FileDetail extends DetailPanel<FileNode> {
 		this.scroller.items.add(
 			this.header = comp({cls: "card pad hbox gap files-detail-header"}),
 			this.preview = comp({cls: "files-preview", hidden: true}),
-			this.list = dl({cls: "pad"})
+			this.list = dl({cls: "pad"}),
+			this.versions = new FileVersions()
 		);
 
 		this.toolbar.items.add(
@@ -154,6 +157,7 @@ export class FileDetail extends DetailPanel<FileNode> {
 			// what's in the trash gets its old name back when it's restored
 			this.renameButton.disabled = !rights.mayRename || !!node.role || parent?.role === "trash";
 			this.deleteButton.disabled = !rights.mayDelete || !!node.role;
+			void this.versions.load(directory ? undefined : node, rights.mayModifyContent && !node.trashedFrom);
 		}
 	}
 

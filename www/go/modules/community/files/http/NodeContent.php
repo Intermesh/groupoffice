@@ -9,13 +9,15 @@ use go\core\http\Response;
 use go\core\util\DateTime;
 use go\modules\community\files\model\FileNode;
 use go\modules\community\files\model\FileShareLink;
+use go\modules\community\files\model\FileVersion;
 use go\modules\community\files\service\FileLocked;
 use go\modules\community\files\service\QuotaExceeded;
 
 /**
  * Reads and writes the content of a file through HTTP, at api/download.php?blob=community/files/node/{id}
  *
- * GET and HEAD download the file with its name and media type, with ranges. PUT replaces the content, as the Direct
+ * GET and HEAD download the file with its name and media type, with ranges, or with the parameter "version" an earlier
+ * content of it, see {@see FileVersion}. PUT replaces the content, as the Direct
  * HTTP Write of JMAP FileNode: the body is the new content, Content-Type sets the media type, and If-Match with the
  * blob ID as entity tag only writes when the content is still the one the client has. The old content becomes a version.
  * PATCH isn't supported, as the capability lists no patch types.
@@ -120,7 +122,16 @@ class NodeContent
 
 	private static function download(FileNode $node, string $method): void
 	{
-		$blob = Blob::findReadable($node->blobId);
+		$version = null;
+		if (isset($_GET['version'])) {
+			// who may read the file may read its versions
+			$version = FileVersion::find()->where(['nodeId' => $node->id, 'version' => (int) $_GET['version']])->single();
+			if (!$version) {
+				self::status(404);
+				return;
+			}
+		}
+		$blob = Blob::findReadable($version ? $version->blobId : $node->blobId);
 		if (!$blob) {
 			self::status(404);
 			return;
@@ -129,7 +140,7 @@ class NodeContent
 			self::status(403);
 			return;
 		}
-		self::output($node, $blob, !empty($_GET['inline']));
+		self::output($node, $blob, !empty($_GET['inline']), $version);
 	}
 
 	/**
@@ -156,15 +167,16 @@ class NodeContent
 	/**
 	 * Send the content of a file, with its name and media type, and ranges
 	 *
-	 * @param Blob $blob The content of the node, which the caller checked access to
+	 * @param Blob $blob The content of the node or the version, which the caller checked access to
+	 * @param FileVersion|null $version The version that the content is of, null for the current content
 	 */
-	public static function output(FileNode $node, Blob $blob, bool $inline = false): void
+	public static function output(FileNode $node, Blob $blob, bool $inline = false, ?FileVersion $version = null): void
 	{
 		// the name and type of the node, not those the blob was first saved with
 		$blob->name = $node->name;
-		$blob->type = $node->mediaType ?? 'application/octet-stream';
+		$blob->type = ($version ? $version->mediaType : $node->mediaType) ?? 'application/octet-stream';
 		$headers = $blob->getOutputHeaders($inline);
-		$headers['ETag'] = self::etag($node->blobId);
+		$headers['ETag'] = self::etag($blob->id);
 		// the same URL has other content after a write
 		unset($headers['Expires']);
 		$headers['Cache-Control'] = 'private, no-cache';

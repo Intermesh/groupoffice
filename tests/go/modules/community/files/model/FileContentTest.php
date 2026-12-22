@@ -261,4 +261,20 @@ class FileContentTest extends FileNodeTestCase
 		$this->assertSame($first, FileNode::findById($id)->blobId);
 		$this->assertCount(3, $this->versionsOf($id));
 	}
+
+	public function testOnlyVersionsOfTheFileAreDownloaded(): void
+	{
+		$id = $this->file('a.txt', $this->root->id);
+		$other = $this->file('b.txt', $this->root->id);
+		$this->call(self::$manager->id, 'FileNode/set', ['update' => [$other => ['blobId' => $this->blobId('new', self::$manager->id)]]]);
+		try {
+			$_GET['version'] = '1';
+			$this->assertSame(404, $this->request(self::$reader->id, $id, 'GET')[0], 'The file has no versions');
+			$this->assertSame(404, $this->request(self::$stranger->id, $other, 'GET')[0]);
+			$_GET['version'] = '99';
+			$this->assertSame(404, $this->request(self::$reader->id, $other, 'GET')[0]);
+		} finally {
+			unset($_GET['version']);
+		}
+	}
 }

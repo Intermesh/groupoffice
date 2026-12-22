@@ -20,7 +20,9 @@ return [
 	"The folder has an item with the same name already. Do you want to move the item with a number in its name?" => 'De map bevat al een item met dezelfde naam. Wil je het item verplaatsen met een nummer in de naam?',
 	"A folder can't be copied into itself" => 'Een map kan niet naar zichzelf worden gekopieerd',
 	"The folder has an item with the same name already. Do you want to copy the item with a number in its name?" => 'De map bevat al een item met dezelfde naam. Wil je het item kopiëren met een nummer in de naam?',
+	'Versions' => 'Versies',
 	'Original location' => 'Oorspronkelijke locatie',
 	'Deleted at' => 'Verwijderd op',
 	'Deleted by' => 'Verwijderd door',
+	'Do you want to restore this version? The current content is kept as a version.' => 'Wil je deze versie herstellen? De huidige inhoud wordt als versie bewaard.',
 ];
