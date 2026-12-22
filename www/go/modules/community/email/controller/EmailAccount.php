@@ -5,6 +5,7 @@ namespace go\modules\community\email\controller;
 use go\core\exception\Forbidden;
 use go\core\exception\NotFound;
 use go\core\mail\AccountDetector;
+use go\core\mail\LoginCheck;
 use go\core\jmap\EntityController;
 use go\core\jmap\exception\InvalidArguments;
 use go\core\model\Acl;
@@ -166,6 +167,103 @@ class EmailAccount extends EntityController
 		$result = $detector->detect($password);
 
 		return new ArrayObject(isset($result) ? ['found' => true] + $result : ['found' => false]);
+	}
+
+	/**
+	 * Log in to the IMAP and SMTP server with the settings of an account, before they're saved
+	 *
+	 * The params are the server properties of EmailAccount: "host", "port", "imapEncryption", "imapAllowSelfSigned",
+	 * "username", "password", "smtpHost", "smtpPort", "smtpEncryption", "smtpAllowSelfSigned", "smtpUsername" (null to
+	 * send without a login), "smtpPassword" and "forceSmtpLogin" (log in to SMTP with the IMAP login). With "id" of an
+	 * existing account, a password that isn't given is the stored one. An account that logs in with OAuth isn't
+	 * checked then.
+	 *
+	 * The response has "imapLogin" and "smtpLogin": "ok", "refused", "failed" when the server couldn't be reached, or
+	 * null when it wasn't checked, with the reason in "imapError" and "smtpError".
+	 *
+	 * @apiParam string id An existing account, for its stored passwords
+	 * @apiParam string host Required
+	 * @apiParam int port Required
+	 * @apiParam string username Required
+	 * @apiPermission The "Change accounts" right of the module, and write permission on the account of "id". The server
+	 *   connects to the given hosts, with the stored password of the account when no password is given.
+	 * @throws InvalidArguments|Forbidden|NotFound
+	 */
+	public function verify(array $params): ArrayObject
+	{
+		if (!model\EmailAccount::mayChangeAccounts()) {
+			throw new Forbidden("You may not change the server settings of e-mail accounts");
+		}
+
+		$account = null;
+		if (isset($params['id'])) {
+			$account = $this->getEntity((string) $params['id']);
+			if (!$account) {
+				throw new NotFound();
+			}
+			if (!$account->hasPermissionLevel(Acl::LEVEL_WRITE)) {
+				throw new Forbidden();
+			}
+		}
+
+		$string = function (string $name, bool $required = false) use ($params): ?string {
+			$value = $params[$name] ?? null;
+			if ((isset($value) && !is_string($value)) || ($required && (!isset($value) || trim($value) === ''))) {
+				throw new InvalidArguments($name . " must be a string");
+			}
+			return isset($value) ? trim($value) : null;
+		};
+		$encryption = function (string $name) use ($params): string {
+			$value = strtolower((string) ($params[$name] ?? ''));
+			if (!in_array($value, ['', 'ssl', 'tls'], true)) {
+				throw new InvalidArguments("Invalid " . $name);
+			}
+			return $value;
+		};
+
+		$host = $string('host', true);
+		$username = $string('username', true);
+		$password = $params['password'] ?? null;
+		$smtpHost = $string('smtpHost');
+		$smtpUsername = $string('smtpUsername');
+		$smtpPassword = $params['smtpPassword'] ?? null;
+		if ((isset($password) && !is_string($password)) || (isset($smtpPassword) && !is_string($smtpPassword))) {
+			throw new InvalidArguments("The passwords must be strings");
+		}
+
+		$result = ['imapLogin' => null, 'imapError' => null, 'smtpLogin' => null, 'smtpError' => null];
+
+		$oauth = isset($account) && ($password ?? '') === '' && $account->findOAuth2AccessToken() !== null;
+		if ($oauth) {
+			return new ArrayObject($result);
+		}
+
+		if (($password ?? '') === '' && isset($account)) {
+			$password = $account->decryptPassword();
+		}
+		if (!empty($params['forceSmtpLogin'])) {
+			// the IMAP login, as the mailer uses it
+			$smtpUsername = $username;
+			$smtpPassword = $password;
+		} else if (($smtpPassword ?? '') === '' && isset($account) && $smtpUsername !== null && $smtpUsername !== '') {
+			$smtpPassword = $account->decryptSmtpPassword();
+		}
+
+		go()->getEnvironment()->setMaxExecutionTime(60);
+
+		$imap = LoginCheck::imap($host, (int) ($params['port'] ?? 143), $encryption('imapEncryption'),
+			!empty($params['imapAllowSelfSigned']), [$username], (string) $password);
+		$result['imapLogin'] = $imap['status'];
+		$result['imapError'] = $imap['error'];
+
+		if ($smtpHost !== null && $smtpHost !== '') {
+			$smtp = LoginCheck::smtp($smtpHost, (int) ($params['smtpPort'] ?? 25), $encryption('smtpEncryption'),
+				!empty($params['smtpAllowSelfSigned']), $smtpUsername, $smtpPassword);
+			$result['smtpLogin'] = $smtp['status'];
+			$result['smtpError'] = $smtp['error'];
+		}
+
+		return new ArrayObject($result);
 	}
 
 	/**

@@ -339,6 +339,39 @@ class EmailAccountTest extends TestCase
 	}
 
 	/**
+	 * Verifying connects to servers, so it needs the "Change accounts" right
+	 */
+	public function testVerifyNeedsChangeAccounts(): void
+	{
+		$params = ['id' => $this->account->id, 'host' => '127.0.0.1', 'port' => 1, 'username' => 'owner', 'smtpHost' => '127.0.0.1', 'smtpPort' => 1];
+
+		$this->actAs('owner');
+		try {
+			(new EmailAccount())->verify($params);
+			$this->fail('A user without the "Change accounts" right verified settings');
+		} catch (\go\core\exception\Forbidden) {
+		}
+
+		// the port is closed, so nothing logs in
+		$this->actAs('changer');
+		$result = (new EmailAccount())->verify($params)->getArray();
+		$this->assertSame('failed', $result['imapLogin']);
+		$this->assertSame('failed', $result['smtpLogin']);
+	}
+
+	/**
+	 * The "Change accounts" right alone doesn't give the stored passwords of an account the user can't access
+	 */
+	public function testVerifyNeedsAccessToTheAccount(): void
+	{
+		// before the user reads the account: the permission levels are cached for the rest of the process
+		$this->revokeAccess('changer');
+		$this->actAs('changer');
+		$this->expectException(\go\core\exception\NotFound::class);
+		(new EmailAccount())->verify(['id' => $this->account->id, 'host' => '127.0.0.1', 'port' => 1, 'username' => 'owner']);
+	}
+
+	/**
 	 * A client creates an account and then its identity, which becomes the default one
 	 */
 	public function testFirstIdentityOfNewAccountIsDefault(): void
@@ -349,6 +382,8 @@ class EmailAccountTest extends TestCase
 		]]])->getArray();
 		$this->assertArrayHasKey('new', $result['created'] ?? [], var_export($result['notCreated'] ?? null, true));
 		$accountId = $result['created']['new']['id'];
+		$this->assertNotFalse(go()->getDbConnection()->selectSingleValue('emailAccountId')->from('email_account_sync')->where(['emailAccountId' => $accountId])->single(),
+			'a new account with a password syncs without waiting for the cron job');
 
 		try {
 			$ids = [];
