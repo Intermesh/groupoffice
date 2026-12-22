@@ -34,12 +34,12 @@ class File extends FileSystemObject {
 	 *  file can never be created outside the tmp folder.
 	 * @return static
 	 */
-	public static function tempFile(string $extension): File
+	public static function tempFile(string $extension = ''): File
 	{
 		 if($extension !== '') {
 			 $extension = static::stripInvalidChars($extension);
 		 }
-		 return go()->getTmpFolder()->getFile(uniqid(time()) . '.' . $extension);
+		 return go()->getTmpFolder()->getFile(uniqid(time()) . ($extension === '' ? '' : '.' . $extension));
 	}
 
 

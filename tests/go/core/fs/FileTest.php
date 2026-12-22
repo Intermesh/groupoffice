@@ -18,6 +18,12 @@ class FileTest extends TestCase
 		];
 	}
 
+	public function testTempFileWithoutExtension()
+	{
+		$this->assertStringNotContainsString('.', File::tempFile()->getName());
+		$this->assertSame('txt', File::tempFile('txt')->getExtension());
+	}
+
 	#[DataProvider('hostileNames')]
 	public function testTempFileStaysInTmpFolder(string $name)
 	{
