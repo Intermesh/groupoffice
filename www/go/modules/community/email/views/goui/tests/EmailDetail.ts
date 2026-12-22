@@ -90,6 +90,13 @@ describe("EmailDetail", () => {
 		expect(cards()[0].querySelector<HTMLElement>(".email-message-preview")!.innerText).to.equal("Preview 10");
 	});
 
+	it("Shows the attachment icon in the line of the messages with attachments", async () => {
+		emails["10"].hasAttachment = true;
+		await detail.load("11");
+		const icons = cards().map(c => !c.querySelector<HTMLElement>(".email-message-attachment")!.hidden);
+		expect(icons).to.deep.equal([true, false, false]);
+	});
+
 	it("Expands an older message on a click, loads its body and acts on it", async () => {
 		await detail.load("11");
 		cards()[0].querySelector<HTMLElement>(".email-message-summary")!.click();

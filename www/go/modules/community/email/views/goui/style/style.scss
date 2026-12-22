@@ -28,8 +28,17 @@
 		border-left: dp(3) solid transparent;
 	}
 
-	.email-message-date, .email-message-preview {
+	.email-message-date, .email-message-preview, .email-message-attachment {
 		color: $colorTextSecondary;
+	}
+
+	// like the icons in the list
+	.email-message-attachment {
+		font-size: dp(24 * 0.7);
+		width: dp(24 * 0.7);
+		height: dp(24 * 0.7);
+		line-height: dp(24 * 0.7);
+		align-self: center;
 	}
 
 	.email-message-preview {
@@ -201,6 +210,6 @@
 	text-align: center;
 	font-size: dp(12);
 	font-weight: 600;
-	color: var(--bg-lowest);
+	color: $colorText;
 	background-color: $colorPrimary;
 }

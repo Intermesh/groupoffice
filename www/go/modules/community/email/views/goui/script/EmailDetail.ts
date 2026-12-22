@@ -394,6 +394,7 @@ class MessageCard extends Component {
 		this.summary = comp({cls: "email-message-summary"},
 			comp({cls: "hbox gap"},
 				this.from = comp({cls: "email-message-from", flex: 1, text: formatNames(email.from) || t("Unknown sender")}),
+				comp({tagName: "i", cls: "icon email-message-attachment", text: "attach_file", title: t("Attachment"), hidden: !email.hasAttachment}),
 				comp({cls: "email-message-date", text: Format.smartDateTime(email.receivedAt)})
 			),
 			this.preview = comp({cls: "email-message-preview", text: email.preview ?? ""})
