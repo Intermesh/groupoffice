@@ -104,6 +104,17 @@ export class FileDetail extends DetailPanel<FileNode> {
 		}
 
 		const records: [string, string][] = [];
+		if (node.trashedFrom) {
+			const {path, deletedBy, deletedAt} = node.trashedFrom;
+			if (path.length) {
+				records.push([t("Original location"), path.map(folder => folder.role === "home" ? t("My files") : folder.name).join(" / ")]);
+			}
+			records.push([t("Deleted at"), Format.dateTime(deletedAt)]);
+			const deleter = deletedBy ? await principalDS.single(deletedBy).catch(() => undefined) : undefined;
+			if (deleter) {
+				records.push([t("Deleted by"), deleter.name]);
+			}
+		}
 		if (!directory) {
 			records.push([t("Size"), Format.fileSize(node.size ?? 0)]);
 			if (node.mediaType) {

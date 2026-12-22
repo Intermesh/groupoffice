@@ -249,4 +249,47 @@ class FileTrashTest extends FileNodeTestCase
 		$this->assertSame($this->root->id, $this->node($id)->parentId);
 		$this->assertSame('a.txt', $this->node($new)->name);
 	}
+
+	public function testTheClientGetsWhereANodeWasDeletedFrom(): void
+	{
+		$sub = $this->folder('sub');
+		$folder = $this->folder('folder', $sub);
+		$inside = $this->file('inside.txt', $folder);
+		$get = fn(int $userId, string $id) => $this->call($userId, 'FileNode/get', ['ids' => [$id]])['list'][0];
+		$this->assertArrayNotHasKey('trashedFrom', $get(self::$manager->id, $folder));
+
+		$this->toTrash(self::$manager->id, $folder);
+		$from = $get(self::$manager->id, $folder)['trashedFrom'];
+		$this->assertSame([$this->root->name, 'sub'], array_column($from['path'], 'name'));
+		$this->assertSame((string) self::$manager->id, $from['deletedBy']);
+		$this->assertEqualsWithDelta(time(), strtotime($from['deletedAt']), 60, 'In UTC');
+		$this->assertArrayNotHasKey('trashedFrom', $get(self::$manager->id, $inside));
+
+		// the name of a folder that the user may not read isn't told
+		$node = $this->node($sub);
+		$node->setAcl([self::$reader->getPersonalGroup()->id => Acl::LEVEL_READ]);
+		$this->assertTrue($node->save(), $node->getValidationErrorsAsString());
+		$this->root->setAcl([self::$reader->getPersonalGroup()->id => null]);
+		$this->assertTrue($this->root->save(), $this->root->getValidationErrorsAsString());
+		$file = $this->file('shared.txt', $sub);
+		$this->toTrash(\go\core\model\User::ID_SUPER_ADMIN, $file);
+		$this->assertSame(['sub'], array_column($get(self::$reader->id, $file)['trashedFrom']['path'], 'name'));
+	}
+
+	public function testTheNameOfAGoneFolderIsOnlyForWhoMayReadTheFolderAboveIt(): void
+	{
+		$gone = $this->folder('gone');
+		$node = $this->node($gone);
+		$node->setAcl([self::$stranger->getPersonalGroup()->id => Acl::LEVEL_READ]);
+		$this->assertTrue($node->save(), $node->getValidationErrorsAsString());
+		$file = $this->file('a.txt', $gone);
+		$this->toTrash(self::$manager->id, $file);
+		$path = fn(int $userId) => array_column($this->call($userId, 'FileNode/get', ['ids' => [$file]])['list'][0]['trashedFrom']['path'], 'name');
+		$this->assertSame(['gone'], $path(self::$stranger->id));
+
+		$set = $this->call(self::$manager->id, 'FileNode/set', ['destroy' => [$gone]]);
+		$this->assertSame([$gone], $set['destroyed'], json_encode($set));
+		$this->assertSame([$this->root->name, 'gone'], $path(self::$reader->id));
+		$this->assertSame([], $path(self::$stranger->id));
+	}
 }

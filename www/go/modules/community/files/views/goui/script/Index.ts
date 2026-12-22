@@ -68,7 +68,13 @@ export interface FileNode {
 	modified?: string,
 	createdBy?: string | null,
 	modifiedBy?: string | null,
-	lockedBy?: string | null
+	lockedBy?: string | null,
+	/** Where a node in the trash was deleted from, with the folders that the user may read from the top down */
+	trashedFrom?: {
+		path: {name: string, role: string | null}[],
+		deletedBy: string | null,
+		deletedAt: string
+	}
 }
 
 /**

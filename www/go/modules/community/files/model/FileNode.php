@@ -467,6 +467,9 @@ class FileNode extends AclOwnerEntity
 		foreach ($this->isDirectory() ? self::FILE_PROPERTIES : self::DIRECTORY_PROPERTIES as $name) {
 			unset($arr[$name]);
 		}
+		if (!isset($arr['trashedFrom'])) {
+			unset($arr['trashedFrom']);
+		}
 		if (array_key_exists('role', $arr)) {
 			$arr['role'] = $this->roleFor((int) go()->getUserId());
 		}
@@ -1336,6 +1339,50 @@ class FileNode extends AclOwnerEntity
 		}
 		$row['originalPath'] = json_decode((string) $row['originalPath'], true) ?: [];
 		return $row;
+	}
+
+	/**
+	 * GroupOffice extension: where a node in the trash was deleted from, by whom and when. Only for a node in the trash
+	 * itself, so not for what's in a folder there.
+	 *
+	 * The path has the folders from the top down, as far as the user may read them, starting at the home folder of the
+	 * user when it's in there. "role" is "home" for that one. A folder that's gone is in it with the name it had, when the
+	 * user may read the folder that it was in: restoring creates it there again.
+	 *
+	 * @return array{path: array<array{name: string, role: ?string}>, deletedBy: ?string, deletedAt: string}|null
+	 */
+	public function getTrashedFrom(): ?array
+	{
+		if ($this->parentId === null || (string) $this->parentId !== static::findTrashId() || ($record = $this->findTrashRecord()) === null) {
+			return null;
+		}
+		$path = $gone = [];
+		foreach (array_reverse($record['originalPath']) as $folder) {
+			$existing = static::findById($folder['id']);
+			if (!$existing) {
+				$gone[] = ['name' => $folder['name'], 'role' => null];
+				continue;
+			}
+			if (!$existing->getMyRights()['mayRead']) {
+				$gone = [];
+				break;
+			}
+			$role = $existing->roleFor((int) go()->getUserId());
+			array_push($path, ...$gone, ...[['name' => $existing->name, 'role' => $role]]);
+			$gone = [];
+			if ($role === self::ROLE_HOME) {
+				break;
+			}
+		}
+		if (go()->getAuthState()?->isAdmin()) {
+			array_push($path, ...$gone);
+		}
+		$path = array_reverse($path);
+		return [
+			'path' => $path,
+			'deletedBy' => $record['deletedBy'] === null ? null : (string) $record['deletedBy'],
+			'deletedAt' => (new DateTime($record['deletedAt'], new \DateTimeZone('UTC')))->format(DateTime::FORMAT_API)
+		];
 	}
 
 	/**
