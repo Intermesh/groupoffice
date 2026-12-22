@@ -1,6 +1,7 @@
 import {btn, Button, comp, Component, ComponentEventMap, EntityID, Menu, menu, menucolumn, State, t, Tree, tree, treecolumn, TreeRecord, Window} from "@intermesh/goui";
 import {AclLevel, client, modules} from "@intermesh/groupoffice-core";
 import {LEVEL_USE, mailboxName, transferTo} from "./emailActions.js";
+import {showMoveOldMail} from "./MoveOldMailWindow.js";
 import {Email, EmailAccount, emailAccountDS, emailDS, Mailbox, mailboxDS} from "./Index.js";
 import {showFilters} from "./FilterWindow.js";
 import {showVacation} from "./VacationWindow.js";
@@ -154,6 +155,7 @@ export class MailboxTree extends Component<MailboxTreeEventMap> {
 	private moveUpButton!: Button;
 	private markReadButton!: Button;
 	private emptyButton!: Button;
+	private moveOldButton!: Button;
 	private moveDownButton!: Button;
 	private renameButton!: Button;
 	private deleteButton!: Button;
@@ -415,6 +417,7 @@ export class MailboxTree extends Component<MailboxTreeEventMap> {
 			this.deleteButton = btn({icon: "delete", text: t("Delete"), handler: () => this.deleteMailbox()}),
 			this.markReadButton = btn({icon: "mark_email_read", text: t("Mark all as read"), handler: () => void this.markAllRead()}),
 			this.emptyButton = btn({icon: "delete_sweep", text: t("Empty mailbox"), handler: () => void this.emptyMailbox()}),
+			this.moveOldButton = btn({icon: "archive", text: t("Move old mail"), handler: () => this.moveOldMail()}),
 			"-",
 			this.favoriteButton = btn({icon: "star", text: t("Add to favorites"), handler: () => this.toggleFavorite()}),
 			this.renameFavoriteButton = btn({icon: "edit", text: t("Name in favorites"), hidden: true, handler: () => this.renameFavorite()}),
@@ -518,6 +521,7 @@ export class MailboxTree extends Component<MailboxTreeEventMap> {
 		this.markReadButton.hidden = !mailbox?.unreadEmails || !mailbox.myRights.maySetSeen;
 		// like the old module only the trash and spam, which the user empties now and then
 		this.emptyButton.hidden = !mailbox?.totalEmails || !mailbox.myRights.mayRemoveItems || !["trash", "junk"].includes(mailbox.role ?? "");
+		this.moveOldButton.hidden = !mailbox?.totalEmails || !mailbox.myRights.mayRemoveItems;
 		this.updateAccountActions(this._accounts[accountId]);
 		return true;
 	}
@@ -682,6 +686,16 @@ export class MailboxTree extends Component<MailboxTreeEventMap> {
 		const {mailbox} = this.menuNode;
 		if (mailbox) {
 			await this.changeAll("Mailbox/markRead", mailbox, "notUpdated");
+		}
+	}
+
+	/**
+	 * Move the old messages of the mailbox of the menu to another mailbox of the account
+	 */
+	private moveOldMail() {
+		const {mailbox} = this.menuNode;
+		if (mailbox) {
+			showMoveOldMail(mailbox, Object.values(this._mailboxes).filter(m => m.emailAccountId == mailbox.emailAccountId));
 		}
 	}
 
