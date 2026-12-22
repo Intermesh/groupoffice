@@ -144,10 +144,20 @@ describe("EmailDetail", () => {
 		await (items[1].handler as any)(items[1], new MouseEvent("click"));
 		expect(updates).to.deep.equal([["11", {"keywords/$flagged": true}], ["11", {"keywords/$label1": true}]]);
 		expect(button.icon).to.equal("flag", "a flagged message shows the flag");
+		const chips = () => Array.from(detail.el.querySelectorAll<HTMLElement>(".email-subject .email-label-chip")).map(c => c.innerText);
+		expect(chips(), "the label after the subject").to.deep.equal(["Important"]);
 
 		(detail as any).updateLabelMenu(labelMenu);
 		const again = labelMenu.items.getArray().filter(i => i instanceof Button) as Button[];
 		expect(again.map(i => [i.text, i.icon])).to.deep.equal([["Remove flag", "flag"], ["Important", "check"]]);
+
+		await (again[1].handler as any)(again[1], new MouseEvent("click"));
+		expect(chips(), "removed").to.deep.equal([]);
+
+		// the labels of the message that becomes active
+		emails["10"].keywords = {"$label1": true};
+		cards()[0].querySelector<HTMLElement>(".email-message-summary")!.click();
+		expect(chips()).to.deep.equal(["Important"]);
 	});
 
 	it("Marks an unread message as read when it's expanded", async () => {

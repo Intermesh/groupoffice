@@ -11,6 +11,16 @@
 		h3 {
 			margin: 0 0 dp(8);
 		}
+
+		// the subject with the labels of the active message after it
+		.email-subject {
+			align-items: baseline;
+			flex-wrap: wrap;
+
+			.email-labels {
+				flex-wrap: wrap;
+			}
+		}
 	}
 
 	// a message of a thread in the detail: a line that expands to the headers and the body

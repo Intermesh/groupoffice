@@ -1,4 +1,4 @@
-import {btn, Button, EntityID, t} from "@intermesh/goui";
+import {btn, Button, comp, Component, EntityID, t} from "@intermesh/goui";
 import {Email, EmailLabel, emailDS, Mailbox, threadDS} from "./Index.js";
 
 /**
@@ -106,6 +106,29 @@ export function mailboxName(mailbox: Mailbox): string {
  */
 export function labelColor(color: string | null | undefined): string | undefined {
 	return color && /^[0-9a-f]{6}$/i.test(color) ? "#" + color : undefined;
+}
+
+/**
+ * The labels that a message has, as chips in the colours of the labels
+ *
+ * @param labels The labels of the account
+ * @param keywords The keywords of the message
+ * @return Undefined when the message has none of the labels
+ */
+export function labelChips(labels: EmailLabel[], keywords: Record<string, boolean> | undefined): Component | undefined {
+	const on = labels.filter(l => keywords?.[l.keyword]);
+	if (!on.length) {
+		return undefined;
+	}
+	return comp({cls: "email-labels"}, ...on.map(label => {
+		const chip = comp({tagName: "span", cls: "email-label-chip", text: label.name});
+		const color = labelColor(label.color);
+		if (color) {
+			// the colour comes from the data, it can't be a class
+			chip.el.style.setProperty("--email-label-color", color);
+		}
+		return chip;
+	}));
 }
 
 /**

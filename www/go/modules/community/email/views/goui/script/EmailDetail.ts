@@ -1,7 +1,7 @@
 import {btn, Button, comp, Component, dl, E, EntityID, Format, h3, menu, Menu, router, t, tbar, Toolbar} from "@intermesh/goui";
 import {Email, EmailAddress, emailAccountDS, emailDS, EmailLabel, formatAddress, formatNames, Mailbox, mailboxDS, threadDS} from "./Index.js";
 import {MessageBody} from "./MessageBody.js";
-import {labelItem, mailboxPath} from "./emailActions.js";
+import {labelChips, labelItem, mailboxPath} from "./emailActions.js";
 import {composeForward, composeReply, editDraft} from "./composeActions.js";
 import {activeItem, addressLink, AddressMenu, client, modules} from "@intermesh/groupoffice-core";
 import {EmailContent, loadContent} from "./content.js";
@@ -93,6 +93,8 @@ export class EmailDetail extends Component {
 	/** The mailboxes of the account of the message, for moving it */
 	private accountMailboxes: Mailbox[] = [];
 	private labels: EmailLabel[] = [];
+	/** The labels of the active message, after the subject */
+	private subjectLabels?: Component;
 
 	constructor() {
 		super();
@@ -149,7 +151,9 @@ export class EmailDetail extends Component {
 
 		this.content.items.clear();
 		this.cards = {};
-		this.content.items.add(h3(email.subject || t("No subject")));
+		// the labels of the active message after the subject, see showKeywords()
+		this.subjectLabels = comp({cls: "email-subject-labels"});
+		this.content.items.add(comp({cls: "hbox gap email-subject"}, h3(email.subject || t("No subject")), this.subjectLabels));
 		for (const e of this.threadEmails) {
 			const card = new MessageCard(e, this.mailboxNames(e), () => this.activate(e), this.threadEmails.length > 1,
 				(address) => this.searchSender ? [btn({
@@ -299,6 +303,8 @@ export class EmailDetail extends Component {
 		// a flagged message shows the flag, like the list
 		this.labelButton.icon = keywords["$flagged"] ? "flag" : "label";
 		this.labelButton.el.classList.toggle("email-flagged", !!keywords["$flagged"]);
+		const chips = labelChips(this.labels, keywords);
+		this.subjectLabels?.items.replace(...(chips ? [chips] : []));
 	}
 
 	private setKeyword(keyword: string, value: boolean) {
