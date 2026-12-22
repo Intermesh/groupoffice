@@ -10,7 +10,6 @@ import {
 	fieldset,
 	form,
 	Form,
-	Format,
 	menu,
 	menucolumn,
 	passwordfield,
@@ -79,7 +78,7 @@ export class InviteDialog extends Window {
 						return;
 					}
 					f.reset();
-					void Window.alert(t("The invitation was sent to {email}.", pkg, mod).replace("{email}", Format.escapeHTML(v.email)), t("Invite guests", pkg, mod));
+					void Window.alert(t("The invitation was sent to {email}.", pkg, mod).replace("{email}", v.email), t("Invite guests", pkg, mod));
 					void this.invites.store.reload();
 				}
 			},
@@ -194,7 +193,7 @@ export class InviteDialog extends Window {
 	}
 
 	private async resend(id: string, email: string): Promise<void> {
-		if (!await Window.confirm(t("Send a new link to {email}? The old link stops working.", pkg, mod).replace("{email}", Format.escapeHTML(email)))) {
+		if (!await Window.confirm(t("Send a new link to {email}? The old link stops working.", pkg, mod).replace("{email}", email))) {
 			return;
 		}
 		try {
@@ -211,7 +210,7 @@ export class InviteDialog extends Window {
 	}
 
 	private async revoke(id: string, email: string): Promise<void> {
-		if (!await Window.confirm(t("Revoke the invite of {email}? The guest can't open the document anymore and is disconnected.", pkg, mod).replace("{email}", Format.escapeHTML(email)))) {
+		if (!await Window.confirm(t("Revoke the invite of {email}? The guest can't open the document anymore and is disconnected.", pkg, mod).replace("{email}", email))) {
 			return;
 		}
 		try {
