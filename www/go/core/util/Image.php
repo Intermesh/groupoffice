@@ -43,6 +43,11 @@ class Image {
 		return $this->imageType;
 	}
 
+	/**
+	 * The most pixels {@see canResize()} accepts, also when PHP has no memory limit
+	 */
+	const MAX_PIXELS = 100_000_000;
+
 	const supportedExtensions = ['svg','ico','jpg','jpeg','png','gif','xmind','heic','heif'];
 
 	/**
@@ -78,6 +83,73 @@ class Image {
 	}
 
 
+	/**
+	 * Whether the file is an image of a supported type that fits in the memory
+	 *
+	 * The size of the file says nothing about the memory it takes: that depends on the number of pixels. A PNG of a few
+	 * hundred kilobytes can have hundreds of megapixels, and running out of memory ends PHP. Only the header is read here,
+	 * so call this before resizing a file from a user.
+	 */
+	public function canResize(): bool
+	{
+		// a file that isn't an image gives a notice when it's very small
+		$info = $this->loadSuccess ? @getimagesize($this->originalFilename) : false;
+		if (!$info || $info[0] < 1 || $info[1] < 1) {
+			return false;
+		}
+
+		$supported = in_array($info[2], [IMAGETYPE_JPEG, IMAGETYPE_GIF, IMAGETYPE_PNG])
+			|| ($info[2] === IMAGETYPE_WEBP && self::canReadWebp());
+
+		if (!$supported) {
+			return false;
+		}
+
+		$pixels = $info[0] * $info[1];
+		if ($pixels > self::MAX_PIXELS) {
+			return false;
+		}
+
+		$limit = go()->getEnvironment()->getMemoryLimit();
+
+		// 4 bytes per pixel, twice when fixOrientation() makes a rotated copy
+		$needed = $pixels * 4 * ($this->isRotated($info[2]) ? 2 : 1) + 16 * 1024 * 1024;
+
+		return $limit <= 0 || memory_get_usage() + $needed <= $limit;
+	}
+
+	private function isRotated(int $imageType): bool
+	{
+		if ($imageType !== IMAGETYPE_JPEG || !function_exists("exif_read_data")) {
+			return false;
+		}
+		$exif = @exif_read_data($this->originalFilename);
+
+		return in_array($exif['Orientation'] ?? 1, [3, 6, 8]);
+	}
+
+	private static function canReadWebp(): bool
+	{
+		return function_exists('imagecreatefromwebp') || (extension_loaded('imagick') && \Imagick::queryFormats('WEBP'));
+	}
+
+	/**
+	 * Read a WebP image, with ImageMagick when GD is built without WebP
+	 */
+	private function createFromWebp(): \GdImage|false
+	{
+		if (function_exists('imagecreatefromwebp')) {
+			return imagecreatefromwebp($this->originalFilename);
+		}
+
+		$imagick = new \Imagick();
+		// The prefix makes ImageMagick read it as WebP only, and [0] only the first frame of an animation
+		$imagick->readImage('webp:' . $this->originalFilename . '[0]');
+		$imagick->setImageFormat('png');
+
+		return imagecreatefromstring($imagick->getImageBlob());
+	}
+
 	private function createOriginalImage() {
 		$image_info = getimagesize($this->originalFilename);
 		if(!$image_info) {
@@ -92,6 +164,10 @@ class Image {
 			$this->originalImage = imagecreatefromgif($this->originalFilename);
 		} elseif ($this->imageType == IMAGETYPE_PNG) {
 			$this->originalImage = imagecreatefrompng($this->originalFilename);
+		} elseif ($this->imageType == IMAGETYPE_WEBP && self::canReadWebp()) {
+			$this->originalImage = $this->createFromWebp();
+			// saved as PNG: it keeps the transparency, and GD can't always write WebP
+			$this->imageType = IMAGETYPE_PNG;
 		} else {
 			return false;
 		}
