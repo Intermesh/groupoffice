@@ -111,6 +111,8 @@ export class MailboxTree extends Component<MailboxTreeEventMap> {
 	private accountButton!: Button;
 	private accountSeparator!: Component;
 	private moveUpButton!: Button;
+	private markReadButton!: Button;
+	private emptyButton!: Button;
 	private moveDownButton!: Button;
 	private renameButton!: Button;
 	private deleteButton!: Button;
@@ -314,6 +316,8 @@ export class MailboxTree extends Component<MailboxTreeEventMap> {
 			btn({icon: "create_new_folder", text: t("New mailbox"), handler: () => this.createMailbox()}),
 			this.renameButton = btn({icon: "edit", text: t("Rename"), handler: () => this.renameMailbox()}),
 			this.deleteButton = btn({icon: "delete", text: t("Delete"), handler: () => this.deleteMailbox()}),
+			this.markReadButton = btn({icon: "mark_email_read", text: t("Mark all as read"), handler: () => void this.markAllRead()}),
+			this.emptyButton = btn({icon: "delete_sweep", text: t("Empty mailbox"), handler: () => void this.emptyMailbox()}),
 			"-",
 			this.favoriteButton = btn({icon: "star", text: t("Add to favorites"), handler: () => this.toggleFavorite()}),
 			this.renameFavoriteButton = btn({icon: "edit", text: t("Name in favorites"), hidden: true, handler: () => this.renameFavorite()}),
@@ -414,6 +418,9 @@ export class MailboxTree extends Component<MailboxTreeEventMap> {
 		this.moveDownButton.hidden = !!mailbox || index < 0 || index >= order.length - 1;
 		this.accountSeparator.hidden = this.accountButton.hidden && this.moveUpButton.hidden && this.moveDownButton.hidden;
 		this.renameButton.hidden = this.deleteButton.hidden = !mailbox;
+		this.markReadButton.hidden = !mailbox?.unreadEmails || !mailbox.myRights.maySetSeen;
+		// like the old module only the trash and spam, which the user empties now and then
+		this.emptyButton.hidden = !mailbox?.totalEmails || !mailbox.myRights.mayRemoveItems || !["trash", "junk"].includes(mailbox.role ?? "");
 		this.updateAccountActions(this._accounts[accountId]);
 		return true;
 	}
@@ -572,6 +579,44 @@ export class MailboxTree extends Component<MailboxTreeEventMap> {
 			void Window.error(error.description ?? error.type);
 		}
 		await mailboxDS.updateFromServer();
+	}
+
+	private async markAllRead() {
+		const {mailbox} = this.menuNode;
+		if (mailbox) {
+			await this.changeAll("Mailbox/markRead", mailbox, "notUpdated");
+		}
+	}
+
+	/**
+	 * Delete all messages of the trash or spam mailbox of the menu for good, after the user confirmed it
+	 */
+	private async emptyMailbox() {
+		const {mailbox} = this.menuNode;
+		if (!mailbox || !await Window.confirm(t("Delete all {count} messages in {mailbox} for good?")
+			.replace("{count}", String(mailbox.totalEmails)).replace("{mailbox}", mailboxName(mailbox)))) {
+			return;
+		}
+		await this.changeAll("Mailbox/empty", mailbox, "notDestroyed");
+	}
+
+	/**
+	 * Change all messages of a mailbox on the server, see Mailbox/empty and Mailbox/markRead
+	 */
+	private async changeAll(method: string, mailbox: Mailbox, failed: string) {
+		this.mask();
+		try {
+			const result = await client.jmap(method, {mailboxId: mailbox.id});
+			if (result[failed]) {
+				void Window.error(t("{count} messages could not be changed.").replace("{count}", String(result[failed])));
+			}
+		} catch (e: any) {
+			void Window.error(e.description ?? e.message ?? e);
+		} finally {
+			this.unmask();
+			void emailDS.updateFromServer();
+			void mailboxDS.updateFromServer();
+		}
 	}
 
 	/**

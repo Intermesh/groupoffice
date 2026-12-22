@@ -164,4 +164,25 @@ describe("MailboxTree", () => {
 			(emailAccountDS as any).update = saved.accountUpdate;
 		}
 	});
+
+	it("Has Mark all as read for a mailbox with unread messages, and Empty only for the trash and spam", async () => {
+		await createTree();
+		const t = mailboxTree as any;
+		const shown = (id: string) => {
+			t.updateMailboxMenu(node(id));
+			return {markRead: !t.markReadButton.hidden, empty: !t.emptyButton.hidden};
+		};
+		expect(shown("mailbox-10")).to.deep.equal({markRead: true, empty: false});
+		expect(shown("mailbox-11")).to.deep.equal({markRead: false, empty: false});
+
+		const inbox = mailboxTree.mailboxes["10"] as any;
+		Object.assign(inbox, {role: "trash", totalEmails: 5});
+		try {
+			expect(shown("mailbox-10")).to.deep.equal({markRead: true, empty: true});
+			inbox.totalEmails = 0;
+			expect(shown("mailbox-10").empty, "an empty trash").to.equal(false);
+		} finally {
+			Object.assign(inbox, {role: "inbox", totalEmails: undefined});
+		}
+	});
 });
