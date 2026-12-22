@@ -1,5 +1,5 @@
 import {btn, Button, comp, Component, DescriptionList, dl, Format, h3, Menu, menu, t, Window} from "@intermesh/goui";
-import {DetailPanel, fileHandlers, principalDS} from "@intermesh/groupoffice-core";
+import {DetailPanel, fileHandlers, FilePreviewPanel, filePreviews, principalDS} from "@intermesh/groupoffice-core";
 import {downloadUrl, FileNode, fileNodeDS, isDirectory, rightsOf} from "./Index.js";
 import {nodeIcon} from "./FileTable.js";
 import {handlerItem, handlerTarget} from "./FileHandlers.js";
@@ -15,7 +15,7 @@ import {actionButtons} from "./FileActionButtons.js";
  */
 export class FileDetail extends DetailPanel<FileNode> {
 	private header: Component;
-	private preview: Component;
+	private preview: FilePreviewPanel;
 	private list: DescriptionList;
 	private versions: FileVersions;
 	private downloadButton: Button;
@@ -36,7 +36,7 @@ export class FileDetail extends DetailPanel<FileNode> {
 		this.scroller.items.add(
 			comp({cls: "card"},
 				this.header = comp({cls: "pad hbox gap files-detail-header"}),
-				this.preview = comp({cls: "files-preview", hidden: true}),
+				this.preview = new FilePreviewPanel(filePreviews),
 				this.list = dl({cls: "pad"})
 			),
 			this.versions = new FileVersions()
@@ -99,6 +99,8 @@ export class FileDetail extends DetailPanel<FileNode> {
 		);
 
 		this.on("load", ({entity}) => void this.showNode(entity));
+		// a video that plays stops
+		this.on("reset", () => void this.preview.showFile());
 	}
 
 	private async showNode(node: FileNode) {
@@ -110,16 +112,7 @@ export class FileDetail extends DetailPanel<FileNode> {
 			h3({flex: 1, text: node.name})
 		);
 
-		// a preview of an image, which the browser shows by itself
-		const image = !directory && (node.mediaType ?? "").startsWith("image/");
-		this.preview.hidden = !image;
-		this.preview.items.clear();
-		if (image) {
-			const img = document.createElement("img");
-			img.src = downloadUrl(node, true);
-			img.alt = node.name;
-			this.preview.el.append(img);
-		}
+		void this.preview.showFile(directory ? undefined : handlerItem(node), directory ? undefined : handlerTarget(node));
 
 		const records: [string, string][] = [];
 		if (node.trashedFrom) {
