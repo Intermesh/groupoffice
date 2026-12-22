@@ -2363,4 +2363,12 @@ Sollten Sie kein neues Kennwort angefordert haben, können Sie diese Nachricht e
   '1 day' => '1 Tag',
   '1 month' => '1 Monat',
   '1 year' => '1 Jahr',
+  'Open with' => 'Öffnen mit',
+  'Default program' => 'Standardprogramm',
+  'Automatic' => 'Automatisch',
+  'Files open with the program you choose here. Other files open with the program that suits them best.' => 'Dateien werden mit dem Programm geöffnet, das Sie hier wählen. Andere Dateien werden mit dem am besten passenden Programm geöffnet.',
+  'Image viewer' => 'Bildbetrachter',
+  'Video player' => 'Videoplayer',
+  'Audio player' => 'Audioplayer',
+  'Open in browser' => 'Im Browser öffnen',
 );

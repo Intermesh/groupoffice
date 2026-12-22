@@ -1,7 +1,7 @@
 import {t, translate} from "@intermesh/goui";
 import {Settings} from "./Settings";
 import {InviteDialog} from "./InviteDialog";
-import {moduleSystemSettings, client, modules} from "@intermesh/groupoffice-core";
+import {moduleSystemSettings, client, modules, fileHandlers, fileExtension} from "@intermesh/groupoffice-core";
 
 
 modules.register({
@@ -25,6 +25,8 @@ modules.register({
 
 			addInviteToFilesMenu();
 
+			registerFileHandler();
+
 		});
 	}
 });
@@ -33,6 +35,35 @@ modules.register({
  * The files the editor can open for editing, see Document::EDIT_EXTENSIONS
  */
 const EDIT_EXTENSIONS = ["docx", "dotx", "xlsx", "xlst", "csv", "pptx", "potx", "txt", "ods", "ots", "odt", "ott", "rtf", "odp", "otp"];
+
+/**
+ * The files the editor can open, see filehandler/DocumentServer.php
+ */
+const OPEN_EXTENSIONS = [...new Set([...EDIT_EXTENSIONS, "doc", "xls", "ppt", "pdf"])];
+
+/**
+ * The files the editor opens when the user didn't choose a program. The browser shows these itself.
+ */
+const BROWSER_EXTENSIONS = ["pdf", "txt"];
+
+/**
+ * "Open with" the editor: a file of the files module opens by its ID and saves to it, a blob opens read-only.
+ * The server decides whether the file is editable.
+ */
+function registerFileHandler() {
+	fileHandlers.register({
+		id: "community/documentserver",
+		name: "GroupOffice Docs",
+		icon: "edit_document",
+		supports: item => OPEN_EXTENSIONS.includes(fileExtension(item.name)),
+		isDefault: item => !BROWSER_EXTENSIONS.includes(fileExtension(item.name)),
+		open: (item, target) => {
+			go.util.viewFile(target
+				? client.pageUrl('community/documentserver/editor/' + target.fileId)
+				: client.pageUrl('community/documentserver/blob/' + item.blobId) + "?name=" + encodeURIComponent(item.name));
+		}
+	});
+}
 
 /**
  * Add "Invite guests" to the "Share" menu of a file in the files module, for one file that the editor can edit in a

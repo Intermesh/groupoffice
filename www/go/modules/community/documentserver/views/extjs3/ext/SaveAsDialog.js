@@ -132,7 +132,13 @@ go.modules.community.documentserver.SaveAsDialog = Ext.extend(go.Window, {
                 filename: filename,
                 url: me.fileUrl,
             }
-        }).then(function () {
+        }).then(function (result) {
+
+            // A read-only document, like an e-mail attachment, was saved as a file: open the file, which can be edited
+            if (me.openSavedFile && result && result.fileId) {
+                location.href = location.href.replace(/\/blob\/[0-9a-f]{40}.*$/, '/editor/' + result.fileId);
+                return;
+            }
 
             Ext.MessageBox.alert(
                 t("Success"),
