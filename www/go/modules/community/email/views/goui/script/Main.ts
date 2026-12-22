@@ -1,8 +1,8 @@
 import {btn, Button, CheckboxField, checkbox, comp, Component, EntityID, fab, Menu, menu, router, SearchButton, searchbtn, t, tbar, Window} from "@intermesh/goui";
 import {client, emptystate, modules, MainThreeColumnPanel, TableTitle, tabletitle, userDS} from "@intermesh/groupoffice-core";
 import {EmailGrid, ListView} from "./EmailGrid.js";
-import {AllResults} from "./allResults.js";
 import {EmailListMenu} from "./EmailListMenu.js";
+import {SearchActions} from "./searchActions.js";
 import {labelItem, mailboxName} from "./emailActions.js";
 import {listFilters, ListState} from "./listFilters.js";
 import {EmailDetail} from "./EmailDetail.js";
@@ -23,8 +23,8 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 	/** The name of the mailbox above the number of messages */
 	private tableTitle!: TableTitle;
 	private searchButton!: SearchButton;
-	/** The bar to select all messages of a search or filter, also those the list didn't load */
-	private allResults!: AllResults;
+	/** The menu in the search field with actions on all results */
+	private searchActions!: SearchActions;
 	private filterButton!: Button;
 	/** The floating "New message" button, for when the folders with the "New message" button aren't visible */
 	private newMessageFab!: Button;
@@ -149,6 +149,7 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 	private async loadList() {
 		const run = ++this.listRun;
 		this.setListFilters(listFilters(this.listState));
+		this.searchActions.update();
 		this.updateTitle();
 		this.updateFilterButton();
 		try {
@@ -278,7 +279,6 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 			multiSelect: true,
 			listeners: {
 				selectionchange: ({selected}) => {
-					void this.allResults.selectionChanged(selected.length);
 					// several selected rows are for the actions of the menu of the list
 					const id = selected.length == 1 ? selected[0].record.id : undefined;
 					const mailbox = this.listedMailbox();
@@ -288,10 +288,8 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 				}
 			}
 		};
-		this.allResults = new AllResults(this.emailGrid);
 		// the menu opens with a right click or a swipe, the rows have no menu button
 		new EmailListMenu(this.emailGrid, {
-			allResults: () => this.allResults.get(),
 			mailbox: () => this.listedMailbox(),
 			mailboxes: (accountId) => Object.values(this.mailboxes).filter(m => m.emailAccountId == accountId),
 			account: (accountId) => this.accounts[accountId],
@@ -306,7 +304,16 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 			description: t("Select a mailbox. New messages come in within a minute.")
 		});
 
-		return comp({
+		this.searchActions = new SearchActions({
+			filter: () => this.listState.search ? this.emailGrid.store.queryParams.filter : undefined,
+			mailbox: () => this.listedMailbox(),
+			accountId: () => this.listState.accountId,
+			mailboxes: (accountId) => Object.values(this.mailboxes).filter(m => m.emailAccountId == accountId),
+			account: (accountId) => this.accounts[accountId],
+			mask: (masked) => masked ? this.emailGrid.mask() : this.emailGrid.unmask()
+		});
+
+		const center = comp({
 				// positioned, for the floating "New message" button
 				cls: "vbox bg-lowest email-center"
 			},
@@ -378,7 +385,6 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 					)
 				})
 			),
-			this.allResults.bar,
 			comp({
 					cls: "scroll bg-lowest",
 					flex: 1
@@ -392,6 +398,9 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 				handler: () => composeNew({accountId: this.mailboxTree.selectedNode().accountId, template: true})
 			})
 		);
+		// after the clear button, like the buttons "Move all" and "Delete all" in the search of the old module
+		this.searchButton.searchField.addButton(this.searchActions.button);
+		return center;
 	}
 
 	protected createEast() {

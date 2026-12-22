@@ -1,7 +1,5 @@
 import {expect} from "chai";
-import {Button, Menu, Window} from "@intermesh/goui";
-import {client} from "@intermesh/groupoffice-core";
-import {AllResultsSelection} from "../script/allResults.js";
+import {Button, Menu} from "@intermesh/goui";
 import {EmailGrid} from "../script/EmailGrid.js";
 import {EmailListContext, EmailListMenu} from "../script/EmailListMenu.js";
 import {Email, EmailAccount, emailDS, Mailbox, threadDS} from "../script/Index.js";
@@ -15,10 +13,6 @@ describe("EmailListMenu", () => {
 	let searched: string[];
 	let collapse: boolean;
 	let rights: Mailbox["myRights"];
-	/** All messages of the filter, when selected */
-	let allResults: AllResultsSelection | undefined;
-	let setAllCalls: any[];
-	let confirmed: boolean;
 
 	const allRights = (): Mailbox["myRights"] => ({
 		mayReadItems: true, mayAddItems: true, mayRemoveItems: true, maySetSeen: true, maySetKeywords: true,
@@ -52,17 +46,7 @@ describe("EmailListMenu", () => {
 		destroyed = [];
 		searched = [];
 		collapse = false;
-		allResults = undefined;
-		setAllCalls = [];
-		confirmed = true;
-		Object.assign(saved, {update: emailDS.update, get: emailDS.get, confirmDestroy: emailDS.confirmDestroy, single: threadDS.single,
-			jmap: client.jmap, confirm: Window.confirm, updateFromServer: emailDS.updateFromServer});
-		(client as any).jmap = async (method: string, params: any) => {
-			setAllCalls.push({method, ...params});
-			return {updated: allResults?.total, notUpdated: 0, destroyed: allResults?.total, notDestroyed: 0};
-		};
-		(Window as any).confirm = async () => confirmed;
-		(emailDS as any).updateFromServer = async () => {};
+		Object.assign(saved, {update: emailDS.update, get: emailDS.get, confirmDestroy: emailDS.confirmDestroy, single: threadDS.single});
 		(emailDS as any).update = async (id: string, patch: any) => {
 			updates.push({id, ...patch});
 			return {id};
@@ -79,8 +63,7 @@ describe("EmailListMenu", () => {
 			mailboxes: () => [inbox, trash, archive],
 			account: () => account,
 			collapseThreads: () => collapse,
-			searchSender: (email) => searched.push(email),
-			allResults: () => allResults
+			searchSender: (email) => searched.push(email)
 		};
 
 		grid = new EmailGrid();
@@ -92,9 +75,6 @@ describe("EmailListMenu", () => {
 	afterEach(() => {
 		Object.assign(emailDS, {update: saved.update, get: saved.get, confirmDestroy: saved.confirmDestroy});
 		(threadDS as any).single = saved.single;
-		(client as any).jmap = saved.jmap;
-		(Window as any).confirm = saved.confirm;
-		(emailDS as any).updateFromServer = saved.updateFromServer;
 		listMenu.menu.remove();
 	});
 
@@ -240,60 +220,6 @@ describe("EmailListMenu", () => {
 		grid.rowSelection!.add(grid.store.get(1)!);
 		open(0);
 		expect(listMenu.menu.items.find(i => i instanceof Button && i.text == "Messages from this sender")).to.equal(undefined);
-	});
-
-	describe("with all messages of the filter selected", () => {
-		const filter = {operator: "AND", conditions: [{inMailbox: "10"}, {text: "invoice"}]};
-		beforeEach(() => {
-			allResults = {filter, total: 120};
-			grid.rowSelection!.add(grid.store.get(0)!);
-			grid.rowSelection!.add(grid.store.get(1)!);
-		});
-
-		it("Changes them on the server, not the rows", async () => {
-			open(0);
-			await click(item("Mark as read"));
-			await click(item("Flag"));
-			expect(updates).to.deep.equal([]);
-			expect(setAllCalls).to.deep.equal([
-				{method: "Email/setAll", filter, update: {"keywords/$seen": true}},
-				{method: "Email/setAll", filter, update: {"keywords/$flagged": true}}
-			]);
-			expect(grid.rowSelection!.getSelected().length).to.equal(0, "the selection is cleared");
-		});
-
-		it("Moves them to the trash, after the user confirmed it", async () => {
-			confirmed = false;
-			open(0);
-			await click(item("Delete"));
-			expect(setAllCalls).to.deep.equal([]);
-
-			confirmed = true;
-			await click(item("Delete"));
-			expect(setAllCalls).to.deep.equal([{method: "Email/setAll", filter, update: {mailboxIds: {"11": true}}}]);
-			expect(destroyed).to.deep.equal([]);
-		});
-
-		it("Deletes them for good in the trash", async () => {
-			listed = trash;
-			open(0);
-			await click(item("Delete"));
-			expect(setAllCalls).to.deep.equal([{method: "Email/setAll", filter, destroy: true}]);
-		});
-
-		it("Moves them to a mailbox", async () => {
-			open(0);
-			const move = item("Move to");
-			await click(item("Archive", move.menu as Menu));
-			expect(setAllCalls).to.deep.equal([{method: "Email/setAll", filter, update: {mailboxIds: {"12": true}}}]);
-		});
-
-		it("Changes only the row of the menu when it isn't selected", async () => {
-			open(2);
-			await click(item("Mark as unread"));
-			expect(setAllCalls).to.deep.equal([]);
-			expect(updates.map(u => u.id)).to.deep.equal(["3"]);
-		});
 	});
 
 	it("Doesn't show without a row", () => {

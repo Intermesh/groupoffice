@@ -376,12 +376,6 @@
 	white-space: normal;
 }
 
-// above the list, to select all messages of a search or filter; over the stretch of GOUI's hbox
-.goui.hbox.email-all-results {
-	align-items: center;
-	padding: dp(4) dp(16);
-}
-
 // the request of the sender for a read notification, above the message
 .email-read-notification {
 	background: $colorBackgroundDarker;
