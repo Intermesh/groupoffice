@@ -229,4 +229,24 @@ class FileTrashTest extends FileNodeTestCase
 		$this->assertSame($new, $set['notRestored'][$id]['existingId']);
 		$this->assertTrue($this->node($id)->isInTrash());
 	}
+
+	public function testRestoreCanRename(): void
+	{
+		$id = $this->file('a.txt', $this->root->id);
+		$this->toTrash(self::$manager->id, $id);
+		$new = $this->file('a.txt', $this->root->id);
+		$params = ['ids' => [$id], 'onExists' => 'rename'];
+
+		$set = $this->call(self::$reader->id, 'FileNode/restore', $params);
+		$this->assertSame('forbidden', $set['notRestored'][$id]['type'] ?? null, json_encode($set));
+		$response = $this->callRaw(self::$manager->id, 'FileNode/restore', ['onExists' => 'replace'] + $params);
+		$this->assertSame('error', $response[0], 'Restoring never replaces: ' . json_encode($response));
+		$this->assertTrue($this->node($id)->isInTrash());
+
+		$set = $this->call(self::$manager->id, 'FileNode/restore', $params);
+		$this->assertSame([$id], $set['restored'], json_encode($set));
+		$this->assertSame('a (1).txt', $this->node($id)->name);
+		$this->assertSame($this->root->id, $this->node($id)->parentId);
+		$this->assertSame('a.txt', $this->node($new)->name);
+	}
 }

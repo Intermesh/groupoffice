@@ -4,6 +4,7 @@ import {downloadUrl, FileNode, fileNodeDS, isDirectory} from "./Index.js";
 import {nodeIcon} from "./FileTable.js";
 import {handlerItem, handlerTarget} from "./FileHandlers.js";
 import {deleteNodes} from "./DeleteNodes.js";
+import {restoreNodes} from "./RestoreNodes.js";
 
 /**
  * The properties of the selected file or folder, with its actions
@@ -15,6 +16,7 @@ export class FileDetail extends DetailPanel<FileNode> {
 	private downloadButton: Button;
 	private openButton: Button;
 	private favoriteButton: Button;
+	private restoreButton: Button;
 	private deleteButton: Button;
 
 	constructor() {
@@ -52,6 +54,14 @@ export class FileDetail extends DetailPanel<FileNode> {
 						handler: () => void this.toggleFavorite()
 					}),
 					"-",
+					this.restoreButton = btn({
+						icon: "restore_from_trash",
+						text: t("Restore"),
+						hidden: true,
+						handler: () => {
+							void restoreNodes([this.entity!], this);
+						}
+					}),
 					this.deleteButton = btn({
 						icon: "delete",
 						text: t("Delete"),
@@ -117,6 +127,13 @@ export class FileDetail extends DetailPanel<FileNode> {
 		this.favoriteButton.text = node.isFavorite ? t("Remove from favorites") : t("Add to favorites");
 		this.favoriteButton.icon = node.isFavorite ? "star_border" : "star";
 		this.deleteButton.disabled = !node.myRights.mayDelete || !!node.role;
+
+		// what's in a folder in the trash comes back with that folder
+		this.restoreButton.hidden = true;
+		const parent = node.parentId ? await fileNodeDS.single(node.parentId).catch(() => undefined) : undefined;
+		if (this.entity?.id === node.id) {
+			this.restoreButton.hidden = parent?.role !== "trash";
+		}
 	}
 
 	/**

@@ -132,14 +132,20 @@ class FileNode extends EntityController
 	 * Move nodes from the trash back to where they came from, as GroupOffice extension of JMAP FileNode
 	 *
 	 * Takes "ids", the nodes in the trash, and returns "restored" with their IDs and "notRestored" with a SetError by ID:
-	 * "notFound", "forbidden", or "alreadyExists" with "existingId" when the folder has a node with the name already.
+	 * "notFound", "forbidden", or "alreadyExists" with "existingId" when the folder has a node with the name already. With
+	 * "onExists" set to "rename" the restored node gets a number in its name instead.
 	 *
 	 * @apiParam string[] ids Required. IDs of nodes in the trash
+	 * @apiParam string|null onExists "rename" to add a number to a name that's taken. Default null, which gives "alreadyExists".
 	 * @apiResponse {restored: string[], notRestored: object|null} The IDs that were restored, and a SetError by ID for the others
 	 * @apiPermission Checked in FileNode::restore(): read permission on the node, and permission to add to the folder it goes back to
 	 */
 	public function restore(array $params): ArrayObject
 	{
+		$onExists = $params['onExists'] ?? null;
+		if ($onExists !== null && $onExists !== model\FileNode::ON_EXISTS_RENAME) {
+			throw new InvalidArguments('onExists must be null or "rename"');
+		}
 		$result = new ArrayObject(['restored' => [], 'notRestored' => null]);
 		foreach ($params['ids'] ?? [] as $id) {
 			$id = (string) $id;
@@ -150,7 +156,7 @@ class FileNode extends EntityController
 				continue;
 			}
 			try {
-				$node->restore();
+				$node->restore($onExists === model\FileNode::ON_EXISTS_RENAME);
 				$result['restored'][] = $id;
 			} catch (FileExists $e) {
 				// only who may see it learns that it's there

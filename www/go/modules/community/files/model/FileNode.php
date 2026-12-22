@@ -1335,11 +1335,12 @@ class FileNode extends AclOwnerEntity
 	 *
 	 * The user needs permission to add to the folder it goes back to, or to the nearest folder that's still there.
 	 *
+	 * @param bool $rename Add a number to the name when that folder has a node with the name already
 	 * @throws Forbidden
 	 * @throws FileExists When that folder has a node with the name already
 	 * @throws SaveException
 	 */
-	public function restore(): void
+	public function restore(bool $rename = false): void
 	{
 		$record = $this->findTrashRecord();
 		if ($record === null) {
@@ -1370,7 +1371,9 @@ class FileNode extends AclOwnerEntity
 			}
 			$this->parentId = $targetId;
 			$this->name = $record['originalName'];
-			if ($this->findSibling($this->name) !== null) {
+			if ($rename) {
+				$this->name = $this->uniqueName($this->name);
+			} else if ($this->findSibling($this->name) !== null) {
 				throw new FileExists($this->name);
 			}
 			if (!$this->save()) {

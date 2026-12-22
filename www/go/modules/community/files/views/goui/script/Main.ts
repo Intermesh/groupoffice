@@ -24,6 +24,7 @@ import {FileTable} from "./FileTable.js";
 import {FileDetail} from "./FileDetail.js";
 import {openNode} from "./FileHandlers.js";
 import {deleteNodes} from "./DeleteNodes.js";
+import {restoreNodes} from "./RestoreNodes.js";
 
 /**
  * A node of the tree: a folder, a level of the navigation of a module, or a group like the favourites
@@ -47,6 +48,7 @@ export class Main extends MainThreeColumnPanel<Component, Component, FileDetail>
 	private fileTable!: FileTable;
 	private breadcrumb!: Component;
 	private addMenuButton!: Button;
+	private restoreButton!: Button;
 	private folderId?: EntityID;
 	private folder?: FileNode;
 	private reloadTimeout?: any;
@@ -190,6 +192,15 @@ export class Main extends MainThreeColumnPanel<Component, Component, FileDetail>
 						table: this.fileTable
 					},
 					"->",
+					this.restoreButton = btn({
+						icon: "restore_from_trash",
+						title: t("Restore"),
+						hidden: true,
+						handler: (b) => {
+							void restoreNodes(this.fileTable.rowSelection!.getSelected().map(row => row.record), this.east);
+							b.parent!.hide();
+						}
+					}),
 					btn({
 						icon: "delete",
 						title: t("Delete"),
@@ -375,6 +386,7 @@ export class Main extends MainThreeColumnPanel<Component, Component, FileDetail>
 		this.folderId = folderId;
 		this.folder = folder ?? await fileNodeDS.single(folderId);
 		this.addMenuButton.disabled = !this.folder.myRights.mayAddChildren;
+		this.restoreButton.hidden = this.folder.role !== "trash";
 		await Promise.all([
 			this.fileTable.openFolder(folderId),
 			this.updateBreadcrumb(this.folder)

@@ -14,4 +14,5 @@ return [
 	'There is not enough disk space for this file' => 'Es ist nicht genug Speicherplatz für diese Datei vorhanden',
 	"Are you sure you want to permanently delete the selected items? This can't be undone." => 'Möchten Sie die ausgewählten Elemente wirklich endgültig löschen? Dies kann nicht rückgängig gemacht werden.',
 	'Are you sure you want to move the selected items to the trash?' => 'Möchten Sie die ausgewählten Elemente wirklich in den Papierkorb verschieben?',
+	'The original folder has an item with the same name already. Do you want to restore the item with a number in its name?' => 'Der ursprüngliche Ordner enthält bereits ein Element mit demselben Namen. Möchten Sie das Element mit einer Nummer im Namen wiederherstellen?',
 ];
