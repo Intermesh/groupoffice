@@ -254,6 +254,7 @@ class EmailAccount extends AclOwnerEntity implements SendingAccount
 
 		// new IMAP settings may fix a sync that stopped, eg. after a refused login
 		$resetSync = !$this->isNew() && $this->isModified(self::IMAP_COLUMNS);
+		$enableSync = $this->isNew() && !empty($this->password);
 
 		if (!parent::internalSave()) {
 			return false;
@@ -262,6 +263,11 @@ class EmailAccount extends AclOwnerEntity implements SendingAccount
 		if ($resetSync) {
 			AccountSync::reset((int) $this->id);
 			$this->syncState = null;
+		}
+
+		// the account syncs when it's opened, without waiting for the cron job to enable it
+		if ($enableSync) {
+			AccountSync::enable((int) $this->id);
 		}
 		return true;
 	}
@@ -607,7 +613,8 @@ class EmailAccount extends AclOwnerEntity implements SendingAccount
 	}
 
 	/**
-	 * Users of the account must log in to the SMTP server with their own credentials
+	 * Log in to the SMTP server with the IMAP user name and password, instead of smtpUsername and smtpPassword. The old
+	 * module calls it "Use IMAP credentials".
 	 */
 	public function getForceSmtpLogin(): bool
 	{

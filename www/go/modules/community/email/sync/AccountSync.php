@@ -230,6 +230,12 @@ final class AccountSync
 	public static function isWanted(EmailAccount $account, int $minSeconds): bool
 	{
 		$state = self::findState((int) $account->id);
+		if (!isset($state)) {
+			// an account the old module or a login module created: enable it as the cron job would, so it syncs
+			// without waiting for the cron job
+			self::enableAll();
+			$state = self::findState((int) $account->id);
+		}
 		if (!self::isDue($state, $account)) {
 			return false;
 		}

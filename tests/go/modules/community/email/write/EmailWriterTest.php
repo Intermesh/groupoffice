@@ -366,6 +366,8 @@ class EmailWriterTest extends TestCase
 			$this->select('INBOX'),
 			$this->command('UID MOVE 5 "Archive"', "* 1 EXPUNGE\r\n"),
 		));
+		// a new account with a password has a row already
+		go()->getDbConnection()->delete('email_account_sync', ['emailAccountId' => $this->account->id])->execute();
 		go()->getDbConnection()->insert('email_account_sync', ['emailAccountId' => $this->account->id, 'status' => 'ok'])->execute();
 
 		$this->actAs('writer');

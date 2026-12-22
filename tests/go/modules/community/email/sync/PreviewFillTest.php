@@ -166,6 +166,8 @@ class PreviewFillTest extends TestCase
 	 */
 	public function testNotForAnAccountWhoseLoginFailed(): void
 	{
+		// a new account with a password has a row already
+		go()->getDbConnection()->delete('email_account_sync', ['emailAccountId' => $this->account->id])->execute();
 		go()->getDbConnection()->insert('email_account_sync', [
 			'emailAccountId' => $this->account->id, 'status' => AccountSync::STATUS_NEEDS_ATTENTION,
 		])->execute();
