@@ -92,7 +92,11 @@ class ContactNavigationTest extends FileNodeTestCase
 			$this->contact($this->book, ['firstName' => 'Éva', 'lastName' => 'Émile']),
 			$this->contact($this->book, ['firstName' => 'Only']),
 			$this->contact($this->book, ['firstName' => '1', 'lastName' => '2 / three']),
+			$this->contact($this->book, ['firstName' => 'Dot', 'lastName' => '.dotted']),
+			$this->contact($this->book, ['firstName' => 'Quote', 'lastName' => '"Quoted"']),
+			$this->contact($this->book, ['firstName' => 'Zero', 'lastName' => '0zero']),
 			$this->contact($this->book, ['name' => 'Acme: "Inc"', 'isOrganization' => true]),
+			$this->contact($this->book, ['name' => '"apple"', 'isOrganization' => true]),
 		];
 		$paths = [];
 		foreach ($contacts as $contact) {
@@ -113,8 +117,24 @@ class ContactNavigationTest extends FileNodeTestCase
 		$book = 'addressbook/' . $this->book->name;
 		$this->assertSame(['companies', 'contacts'], $this->names(self::$reader->id, $book));
 		$this->assertSame(['A'], $this->names(self::$reader->id, $book . '/companies'));
-		$this->assertCount(4, $this->names(self::$reader->id, $book . '/contacts'));
-		$this->assertCount(1, $this->names(self::$reader->id, $book . '/contacts/D'), 'the folder is there once');
+		$letters = array_values(array_unique(array_map(fn($p) => explode('/', $p[0])[3], array_filter($paths, fn($p) => !$p[1]->isOrganization))));
+		$this->assertEqualsCanonicalizing($letters, $this->names(self::$reader->id, $book . '/contacts'));
+		$this->assertCount(2, $this->names(self::$reader->id, $book . '/contacts/D'), 'every folder is there once');
+	}
+
+	/**
+	 * Characters that a folder name can't start with, so the letter is the one after it
+	 */
+	public function testManyNamesThatStartWithOtherCharacters(): void
+	{
+		$characters = ['.', '/', ':', '*', '?', '"', '<', '>', '|', '\\', '0'];
+		foreach ($characters as $i => $character) {
+			$this->contact($this->book, ['name' => $character . 'x' . $i, 'isOrganization' => true]);
+		}
+		$companies = 'addressbook/' . $this->book->name . '/companies';
+		$this->assertSame(['0 no last name', 'X'], $this->names(self::$reader->id, $companies));
+		$this->assertCount(count($characters) - 1, $this->names(self::$reader->id, $companies . '/X'));
+		$this->assertCount(1, $this->names(self::$reader->id, $companies . '/0 no last name'));
 	}
 
 	/**
