@@ -276,4 +276,37 @@ class EmailAccount extends EntityController
 	{
 		return $this->defaultChanges($params);
 	}
+
+	/**
+	 * How far the first sync of the accounts is: the messages that are indexed and the messages on the mail server
+	 *
+	 * Only the accounts that the user may read and that have mailboxes that aren't indexed completely are in the list.
+	 * The total counts the mailboxes that were synced at least once, so it grows during the first sync.
+	 *
+	 * @apiPermission Read permission on each account; the others are left out
+	 * @apiReadOnly
+	 * @return ArrayObject With "list": {id, indexed, total}[]
+	 */
+	public function syncProgress(array $params): ArrayObject
+	{
+		$db = go()->getDbConnection();
+		$ids = $db->selectSingleValue('DISTINCT emailAccountId')->from('email_mailbox')
+			->where('noSelect', '=', 0)
+			->andWhere('(fillUid IS NOT NULL OR syncedAt IS NULL)')
+			->all();
+		$list = [];
+		foreach ($ids as $id) {
+			$account = model\EmailAccount::findById($id);
+			if (!$account || !$account->hasPermissionLevel(Acl::LEVEL_READ)) {
+				continue;
+			}
+			$total = (int) $db->selectSingleValue('SUM(totalEmails)')->from('email_mailbox')
+				->where(['emailAccountId' => $id, 'noSelect' => 0])->single();
+			$indexed = (int) $db->selectSingleValue('COUNT(*)')->from('email_map', 'm')
+				->join('email_mailbox', 'b', 'b.id = m.mailboxId')
+				->where('b.emailAccountId', '=', $id)->single();
+			$list[] = ['id' => (string) $id, 'indexed' => min($indexed, $total), 'total' => $total];
+		}
+		return new ArrayObject(['list' => $list]);
+	}
 }
