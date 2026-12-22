@@ -27,7 +27,7 @@ export class FileVersions extends Component {
 
 	constructor() {
 		super();
-		this.cls = "files-versions pad";
+		this.cls = "card pad files-versions";
 		this.hidden = true;
 		this.items.add(
 			h4(t("Versions")),

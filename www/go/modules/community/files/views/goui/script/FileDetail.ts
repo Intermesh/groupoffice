@@ -34,9 +34,11 @@ export class FileDetail extends DetailPanel<FileNode> {
 		super("FileNode");
 
 		this.scroller.items.add(
-			this.header = comp({cls: "card pad hbox gap files-detail-header"}),
-			this.preview = comp({cls: "files-preview", hidden: true}),
-			this.list = dl({cls: "pad"}),
+			comp({cls: "card"},
+				this.header = comp({cls: "pad hbox gap files-detail-header"}),
+				this.preview = comp({cls: "files-preview", hidden: true}),
+				this.list = dl({cls: "pad"})
+			),
 			this.versions = new FileVersions()
 		);
 

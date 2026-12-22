@@ -76,6 +76,20 @@
 	outline-offset: dp(-4);
 }
 
+.files-detail-header {
+	align-items: center;
+
+	h3 {
+		margin: 0;
+		min-width: 0;
+		overflow-wrap: anywhere;
+	}
+}
+
+.files-versions > h4 {
+	margin-top: 0;
+}
+
 .files-detail-icon {
 	.icon {
 		font-size: dp(32);
