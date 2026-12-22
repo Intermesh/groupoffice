@@ -1,70 +1,22 @@
-import {btn, Button, CheckboxField, checkbox, comp, Component, EntityID, fab, Menu, menu, menucolumn, router, SearchButton, searchbtn, t, tbar, Tree, tree, treecolumn, TreeRecord, Window} from "@intermesh/goui";
-import {AclLevel, client, emptystate, MainThreeColumnPanel, modules, TableTitle, tabletitle, userDS} from "@intermesh/groupoffice-core";
+import {btn, Button, CheckboxField, checkbox, comp, Component, EntityID, fab, Menu, menu, router, SearchButton, searchbtn, t, tbar, Window} from "@intermesh/goui";
+import {client, emptystate, MainThreeColumnPanel, TableTitle, tabletitle, userDS} from "@intermesh/groupoffice-core";
 import {EmailGrid, ListView} from "./EmailGrid.js";
 import {EmailListMenu} from "./EmailListMenu.js";
 import {labelItem, mailboxName} from "./emailActions.js";
 import {listFilters, ListState} from "./listFilters.js";
 import {EmailDetail} from "./EmailDetail.js";
-import {Email, EmailAccount, emailAccountDS, emailDS, Mailbox, mailboxDS} from "./Index.js";
-import {showFilters} from "./FilterWindow.js";
-import {showVacation} from "./VacationWindow.js";
+import {Mailbox} from "./Index.js";
 import {composeNew} from "./composeActions.js";
-import {isShown, setSubscriptions, showSubscriptions} from "./SubscriptionsWindow.js";
-import {showShare} from "./ShareWindow.js";
+import {DRAG_GROUP, MailboxTree} from "./MailboxTree.js";
 
-/**
- * The extension point of the actions on an e-mail account, in the menu of its mailboxes: another module adds an action
- * with `modules.register({..., extensions: {[ACCOUNT_ACTIONS]: [{icon, text, handler}]}})`.
- */
-export const ACCOUNT_ACTIONS = "community/email/accountActions";
-
-/**
- * An action of the {@link ACCOUNT_ACTIONS} extension point
- */
-export interface AccountAction {
-	icon?: string,
-	text: string,
-	/** Whether the action applies to the account, eg. by its permissionLevel. Without it, it applies to all. */
-	isAvailable?: (account: EmailAccount) => boolean,
-	handler: (account: EmailAccount) => void
-}
-
-/**
- * The group of drag and drop between the message list and the tree
- */
-const DRAG_GROUP = "community-email-mailbox";
-
-const ROLE_ICONS: Record<string, string> = {
-	inbox: "inbox",
-	sent: "send",
-	drafts: "draft",
-	trash: "delete",
-	junk: "report",
-	archive: "archive",
-	all: "all_inbox"
-};
-
-/**
- * The column of the tree with the name of a mailbox and its unread messages in a badge on the right, in the same cell
- */
-function unreadTreeColumn() {
-	const col = treecolumn({id: "text"});
-	const render = col.renderer!;
-	col.renderer = (v, record, ...rest) => {
-		const node = render(v, record, ...rest);
-		if (record.unread) {
-			node.items.add(comp({tagName: "span", cls: "email-count", text: String(record.unread)}));
-		}
-		return node;
-	};
-	return col;
-}
+export {ACCOUNT_ACTIONS} from "./MailboxTree.js";
+export type {AccountAction} from "./MailboxTree.js";
 
 /**
  * The new e-mail client: the accounts with their mailboxes, the messages of a mailbox and a message
  */
 export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail> {
-	private mailboxTree!: Tree;
+	private readonly mailboxTree = new MailboxTree();
 	private emailGrid!: EmailGrid;
 	/** The name of the mailbox above the number of messages */
 	private tableTitle!: TableTitle;
@@ -78,27 +30,6 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 	private listState: ListState = {allMailboxes: false, unread: false, flagged: false};
 	/** Counts the loads of the list, see {@link loadList} */
 	private listRun = 0;
-	private reloadTimeout?: any;
-	private favoriteButton!: Button;
-	private renameFavoriteButton!: Button;
-	private startPageButton!: Button;
-	private subscribeButton!: Button;
-	private subscriptionsButton!: Button;
-	private shareButton!: Button;
-	/** The mailboxes in the tree, by ID */
-	private mailboxes: Record<string, Mailbox> = {};
-	private accounts: Record<string, EmailAccount> = {};
-	private filtersSeparator!: Component;
-	private filtersButton!: Button;
-	private vacationButton!: Button;
-	/** The menu of a node of the tree, from its button or the context menu */
-	private mailboxMenu!: Menu;
-	/** The node that the menu is open for */
-	private menuNode: {accountId?: EntityID, mailbox?: Mailbox} = {};
-	/** Ctrl or Alt was held at the drop: messages are copied instead of moved */
-	private copyOnDrop = false;
-	/** The buttons of the {@link ACCOUNT_ACTIONS} in the mailbox menu */
-	private accountActionItems: Component[] = [];
 	/** The mailbox of the route, selected once the tree has loaded */
 	private routedMailboxId?: EntityID;
 	private treeLoaded = false;
@@ -114,310 +45,24 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 		this.emailGrid.view = this.listView();
 
 		this.on("render", async () => {
-			await this.mailboxTree.store.load();
+			await this.mailboxTree.load();
 			this.treeLoaded = true;
-			this.selectMailbox(this.routedMailboxId ?? this.firstInbox(), this.routedMailboxId === undefined);
-		});
-
-		// new mail, read in another client: the counts change
-		mailboxDS.on("change", () => {
-			clearTimeout(this.reloadTimeout);
-			this.reloadTimeout = setTimeout(() => this.reloadTree(), 500);
+			void this.selectMailbox(this.routedMailboxId ?? this.firstInbox(), this.routedMailboxId === undefined);
 		});
 	}
 
 	/**
-	 * Load the accounts with their mailboxes, nested by parentId
+	 * The mailboxes of the tree, by ID
 	 */
-	private async loadNodes(): Promise<TreeRecord[]> {
-		const accounts = await emailAccountDS.get((await emailAccountDS.query({sort: [{property: "id", isAscending: true}]})).ids);
-
-		const nodes: TreeRecord[] = [];
-		const favorites: Mailbox[] = [];
-		this.mailboxes = {};
-		this.accounts = {};
-		for (const account of accounts.list) {
-			this.accounts[account.id] = account;
-			const mailboxes = await mailboxDS.get((await mailboxDS.query({filter: {emailAccountId: account.id}} as any)).ids);
-			for (const mailbox of mailboxes.list) {
-				this.mailboxes[mailbox.id] = mailbox;
-				if (mailbox.isFavorite) {
-					favorites.push(mailbox);
-				}
-			}
-			nodes.push({
-				id: "account-" + account.id,
-				accountId: account.id,
-				text: account.username + (account.syncStatus === "needsAttention" ? " ⚠" : ""),
-				icon: "account_circle",
-				expanded: true,
-				children: this.mailboxNodes(mailboxes.list, null)
-			});
-		}
-		if (favorites.length) {
-			nodes.unshift({
-				id: "favorites",
-				text: t("Favorites"),
-				icon: "star",
-				expanded: true,
-				children: favorites
-					.map(m => ({mailbox: m, name: m.favoriteName || mailboxName(m)}))
-					.sort((a, b) => a.name.localeCompare(b.name))
-					.map(({mailbox, name}) => ({
-						// the mailbox is in the tree of its account too
-						id: "favorite-" + mailbox.id,
-						mailboxId: mailbox.id,
-						text: name,
-						unread: mailbox.unreadEmails,
-						icon: (ROLE_ICONS[mailbox.role ?? ""] ?? "folder") as any,
-						children: []
-					}))
-			});
-		}
-		return nodes;
+	private get mailboxes() {
+		return this.mailboxTree.mailboxes;
 	}
 
 	/**
-	 * Add the selected mailbox to the favourites of the user, or remove it. Read permission on the account is enough.
+	 * The accounts of the tree, by ID
 	 */
-	private async toggleFavorite() {
-		const {mailbox} = this.menuNode;
-		if (!mailbox) {
-			return;
-		}
-		try {
-			// a removed favourite forgets its name, like in the old module
-			await mailboxDS.update(mailbox.id, mailbox.isFavorite ? {isFavorite: false, favoriteName: null} : {isFavorite: true});
-		} catch (e: any) {
-			void Window.error(e.description ?? e);
-		}
-	}
-
-	/**
-	 * Show the newest messages of the selected mailbox on the start page of the user, or stop. Read permission on the
-	 * account is enough.
-	 */
-	private async toggleStartPage() {
-		const {mailbox} = this.menuNode;
-		if (!mailbox) {
-			return;
-		}
-		try {
-			await mailboxDS.update(mailbox.id, {showOnStartPage: !mailbox.showOnStartPage});
-		} catch (e: any) {
-			void Window.error(e.description ?? e);
-		}
-	}
-
-	/**
-	 * The name of the selected mailbox in the favourites of the user, without renaming the mailbox
-	 */
-	private async renameFavorite() {
-		const {mailbox} = this.menuNode;
-		if (!mailbox?.isFavorite) {
-			return;
-		}
-		const name = await Window.prompt({title: t("Name in favorites"), inputLabel: t("Name"), defaultValue: mailbox.favoriteName || mailbox.name});
-		if (name === undefined || name === null) {
-			return;
-		}
-		try {
-			await mailboxDS.update(mailbox.id, {favoriteName: name.trim() === "" || name === mailbox.name ? null : name.trim()});
-		} catch (e: any) {
-			void Window.error(e.description ?? e);
-		}
-	}
-
-	/**
-	 * The actions of the mailbox menu for a node of the tree
-	 *
-	 * @return False for a node without actions, like the favourites group itself
-	 */
-	private updateMailboxMenu(record: TreeRecord | undefined): boolean {
-		this.menuNode = record ? this.nodeOf(record) : {};
-		const {accountId, mailbox} = this.menuNode;
-		if (!accountId) {
-			return false;
-		}
-		this.favoriteButton.hidden = !mailbox;
-		this.favoriteButton.text = mailbox?.isFavorite ? t("Remove from favorites") : t("Add to favorites");
-		this.favoriteButton.icon = mailbox?.isFavorite ? "star_border" : "star";
-		this.renameFavoriteButton.hidden = !mailbox?.isFavorite;
-		this.startPageButton.hidden = !mailbox;
-		this.startPageButton.text = mailbox?.showOnStartPage ? t("Remove from start page") : t("Show on start page");
-		// the subscriptions are on the mail server, for who may use the account
-		const usable = this.accounts[accountId]?.permissionLevel >= AclLevel.CREATE;
-		this.subscribeButton.hidden = !usable || !mailbox || !!mailbox.role;
-		this.subscribeButton.text = mailbox?.isSubscribed ? t("Unsubscribe") : t("Subscribe");
-		this.subscriptionsButton.hidden = !usable;
-		// on a mail server with ACL, by who may manage the account
-		this.shareButton.hidden = !mailbox?.mayShare;
-		// the filters are on the ManageSieve server of the account, for who may manage it
-		const managed = this.managedAccount() !== undefined;
-		this.filtersSeparator.hidden = this.filtersButton.hidden = this.vacationButton.hidden = !managed;
-		this.updateAccountActions(this.accounts[accountId]);
-		return true;
-	}
-
-	/**
-	 * The actions of other modules on the account of the selected node, see {@link ACCOUNT_ACTIONS}
-	 */
-	private updateAccountActions(account: EmailAccount | undefined) {
-		this.accountActionItems.forEach(item => item.remove());
-		this.accountActionItems = [];
-		const actions = account ? modules.getExtensions<AccountAction>(ACCOUNT_ACTIONS).filter(a => !a.isAvailable || a.isAvailable(account)) : [];
-		if (!actions.length) {
-			return;
-		}
-		this.accountActionItems.push(comp({tagName: "hr"}));
-		for (const action of actions) {
-			this.accountActionItems.push(btn({icon: action.icon as any, text: action.text, handler: () => action.handler(account!)}));
-		}
-		this.mailboxMenu.items.add(...this.accountActionItems);
-	}
-
-	/**
-	 * The account of the selected node when the user may manage it
-	 */
-	private managedAccount(): EmailAccount | undefined {
-		const account = this.accounts[this.menuNode.accountId ?? ""];
-		return account && account.permissionLevel >= AclLevel.MANAGE ? account : undefined;
-	}
-
-	private withManagedAccount(open: (account: EmailAccount) => unknown) {
-		const account = this.managedAccount();
-		if (account) {
-			open(account);
-		}
-	}
-
-	/**
-	 * The nodes of the mailboxes that show: the subscribed ones and those with a role. An unsubscribed parent of a
-	 * subscribed mailbox shows greyed out.
-	 */
-	private mailboxNodes(mailboxes: Mailbox[], parentId: EntityID | null): TreeRecord[] {
-		return mailboxes
-			.filter(m => (m.parentId ?? null) == parentId && isShown(m, mailboxes))
-			.sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name))
-			.map(m => {
-				const children = this.mailboxNodes(mailboxes, m.id);
-				return {
-					id: "mailbox-" + m.id,
-					mailboxId: m.id,
-					text: mailboxName(m),
-					unread: m.unreadEmails,
-					icon: (ROLE_ICONS[m.role ?? ""] ?? "folder") as any,
-					cls: m.isSubscribed || m.role ? undefined : "email-unsubscribed",
-					expanded: children.length > 0,
-					children
-				};
-			});
-	}
-
-	/**
-	 * The selected node: an account or a mailbox
-	 */
-	private selectedNode(): {accountId?: EntityID, mailbox?: Mailbox} {
-		const record = this.mailboxTree.rowSelection?.getSelected()[0]?.record;
-		return record ? this.nodeOf(record) : {};
-	}
-
-	/**
-	 * The account and mailbox of a node of the tree
-	 */
-	private nodeOf(record: TreeRecord): {accountId?: EntityID, mailbox?: Mailbox} {
-		const mailbox = record.mailboxId ? this.mailboxes[record.mailboxId] : undefined;
-		return {accountId: mailbox?.emailAccountId ?? record.accountId, mailbox};
-	}
-
-	/**
-	 * Create a mailbox in the selected mailbox, or in the root of the selected account
-	 */
-	private async createMailbox() {
-		const {accountId, mailbox} = this.menuNode;
-		if (!accountId) {
-			return;
-		}
-		const name = await Window.prompt({title: t("New mailbox"), inputLabel: t("Name")});
-		if (!name) {
-			return;
-		}
-		try {
-			await mailboxDS.create(mailbox ? {name, parentId: mailbox.id} : {name, emailAccountId: accountId} as any);
-		} catch (e: any) {
-			void Window.error(e.description ?? e);
-		}
-	}
-
-	private async renameMailbox() {
-		const {mailbox} = this.menuNode;
-		if (!mailbox) {
-			return;
-		}
-		if (mailbox.role) {
-			void Window.error(t("A mailbox with a role can't be renamed or deleted."));
-			return;
-		}
-		const name = await Window.prompt({title: t("Rename"), inputLabel: t("Name"), defaultValue: mailbox.name});
-		if (!name || name === mailbox.name) {
-			return;
-		}
-		try {
-			await mailboxDS.update(mailbox.id, {name});
-		} catch (e: any) {
-			void Window.error(e.description ?? e);
-		}
-	}
-
-	/**
-	 * Delete the selected mailbox with its messages, as the old e-mail module does
-	 */
-	/**
-	 * Subscribe to the mailbox of the menu, or unsubscribe: an unsubscribed one is gone from the tree, unless a
-	 * subscribed child keeps it there
-	 */
-	private async toggleSubscription() {
-		const {mailbox} = this.menuNode;
-		if (mailbox) {
-			await setSubscriptions({[mailbox.id]: !mailbox.isSubscribed});
-		}
-	}
-
-	private openSubscriptions() {
-		const accountId = this.menuNode.accountId;
-		const account = this.accounts[accountId ?? ""];
-		if (account) {
-			showSubscriptions(account, Object.values(this.mailboxes).filter(m => m.emailAccountId == accountId));
-		}
-	}
-
-	private openShare() {
-		const {accountId, mailbox} = this.menuNode;
-		const account = this.accounts[accountId ?? ""];
-		if (account && mailbox) {
-			showShare(account, mailbox);
-		}
-	}
-
-	private async deleteMailbox() {
-		const {mailbox} = this.menuNode;
-		if (!mailbox) {
-			return;
-		}
-		if (mailbox.role) {
-			void Window.error(t("A mailbox with a role can't be renamed or deleted."));
-			return;
-		}
-		if (!await Window.confirm(t("Delete the mailbox \"{name}\" and its messages?").replace("{name}", mailboxName(mailbox)))) {
-			return;
-		}
-		// the data source can't pass onDestroyRemoveEmails
-		const result = await client.jmap("Mailbox/set", {destroy: [mailbox.id], onDestroyRemoveEmails: true});
-		const error = result.notDestroyed?.[mailbox.id];
-		if (error) {
-			void Window.error(error.description ?? error.type);
-		}
-		await mailboxDS.updateFromServer();
+	private get accounts() {
+		return this.mailboxTree.accounts;
 	}
 
 	/**
@@ -426,7 +71,7 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 	public showMailbox(mailboxId: EntityID) {
 		this.routedMailboxId = mailboxId;
 		if (this.treeLoaded) {
-			this.selectMailbox(mailboxId);
+			void this.selectMailbox(mailboxId);
 		}
 	}
 
@@ -445,22 +90,19 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 	 * @param mailboxId The mailbox
 	 * @param isDefault The mailbox that opens when the route names none
 	 */
-	private selectMailbox(mailboxId: EntityID | undefined, isDefault = false) {
+	private async selectMailbox(mailboxId: EntityID | undefined, isDefault = false) {
 		const mailbox = this.mailboxes[mailboxId ?? ""];
-		if (!mailbox || this.selectedNode().mailbox?.id == mailbox.id) {
+		if (!mailbox || this.mailboxTree.selectedNode().mailbox?.id == mailbox.id) {
 			return;
 		}
 		if (isDefault && router.getPath() === "mail") {
 			// replaced, so the back button doesn't stop at the panel without a mailbox
 			history.replaceState(history.state, "", "#" + this.mailboxRoute(mailbox));
 		}
-		const record = this.mailboxTree.store.find(r => r.mailboxId == mailbox.id && !String(r.id).startsWith("favorite-"));
 		this.selectingDefault = isDefault;
 		try {
-			if (record) {
-				this.mailboxTree.rowSelection!.replace(record);
-			} else {
-				// in a collapsed folder: the messages are shown without selecting it
+			if (!await this.mailboxTree.select(mailbox.id)) {
+				// not in the tree, like an unsubscribed mailbox: the messages are shown without selecting it
 				this.listMailbox(mailbox.id);
 			}
 		} finally {
@@ -583,187 +225,15 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 		void this.loadList();
 	}
 
-	/**
-	 * What a drop on a node of the tree does, or undefined when it's not allowed there
-	 *
-	 * @param record The node it's dropped on
-	 * @param source The tree, for a mailbox, or the message list
-	 * @param dragDataSet The drag data, with the dragged rows in selectedRowIndexes
-	 */
-	private dropTarget(record: TreeRecord | undefined, source: Component, dragDataSet: Record<string, any>):
-		{mailboxes: Mailbox[], parentId: EntityID | null} | {emails: Email[], mailboxId: EntityID} | undefined {
-		if (!record) {
-			return undefined;
-		}
-		const target = this.nodeOf(record);
-		const dragged: any[] = (dragDataSet.selectedRowIndexes ?? []).map((row: any) => row.record);
-
-		if (source === this.mailboxTree) {
-			// a mailbox into another mailbox of the account, or into the root of the account
-			if (String(record.id).startsWith("favorite-") || record.id === "favorites") {
-				return undefined;
-			}
-			const mailboxes = dragged
-				.filter(r => !String(r.id).startsWith("favorite-"))
-				.map(r => this.mailboxes[r.mailboxId ?? ""])
-				.filter(m => m !== undefined);
-			if (!mailboxes.length || mailboxes.length !== dragged.length) {
-				return undefined;
-			}
-			for (const mailbox of mailboxes) {
-				if (mailbox.role || mailbox.emailAccountId != target.accountId || !mailbox.myRights.mayRename ||
-					(target.mailbox && this.isInside(target.mailbox, mailbox)) ||
-					(mailbox.parentId ?? null) == (target.mailbox?.id ?? null)) {
-					return undefined;
-				}
-			}
-			if (target.mailbox ? !target.mailbox.myRights.mayCreateChild : !(this.accounts[target.accountId!]?.permissionLevel >= AclLevel.CREATE)) {
-				return undefined;
-			}
-			return {mailboxes, parentId: target.mailbox?.id ?? null};
-		}
-
-		if (source === this.emailGrid) {
-			// messages into a mailbox of the same account
-			const mailbox = target.mailbox;
-			if (!mailbox || !mailbox.myRights.mayAddItems || !dragged.length) {
-				return undefined;
-			}
-			const emails = dragged as Email[];
-			for (const email of emails) {
-				const accountId = this.mailboxes[Object.keys(email.mailboxIds)[0] ?? ""]?.emailAccountId;
-				if (accountId != mailbox.emailAccountId || email.mailboxIds[mailbox.id]) {
-					return undefined;
-				}
-			}
-			return {emails, mailboxId: mailbox.id};
-		}
-		return undefined;
-	}
-
-	/**
-	 * Whether a mailbox is the other mailbox or inside it
-	 */
-	private isInside(mailbox: Mailbox, other: Mailbox): boolean {
-		for (let m: Mailbox | undefined = mailbox; m; m = m.parentId ? this.mailboxes[m.parentId] : undefined) {
-			if (m.id == other.id) {
-				return true;
-			}
-		}
-		return false;
-	}
-
-	/**
-	 * Move the dropped mailboxes, or move or copy the dropped messages
-	 */
-	private async drop(record: TreeRecord | undefined, source: Component, dragDataSet: Record<string, any>) {
-		const target = this.dropTarget(record, source, dragDataSet);
-		if (!target) {
-			return;
-		}
-		try {
-			if ("mailboxes" in target) {
-				for (const mailbox of target.mailboxes) {
-					await mailboxDS.update(mailbox.id, {parentId: target.parentId});
-				}
-			} else {
-				for (const email of target.emails) {
-					// Ctrl or Alt copies: the message is in the mailbox too, like the old module
-					await emailDS.update(email.id, this.copyOnDrop
-						? {["mailboxIds/" + target.mailboxId]: true}
-						: {mailboxIds: {[target.mailboxId]: true}});
-				}
-			}
-		} catch (e: any) {
-			void Window.error(e.description ?? e);
-		}
-	}
-
-	private async reloadTree() {
-		const selectedId = this.mailboxTree.rowSelection?.getSelected()[0]?.record.id;
-		await this.mailboxTree.store.reload();
-		if (selectedId) {
-			const record = this.mailboxTree.store.find(r => r.id === selectedId);
-			if (record) {
-				// the list itself reloads on the changes of Email
-				this.mailboxTree.rowSelection!.add(record);
-			}
-		}
-	}
-
 	protected createWest() {
-		this.mailboxMenu = menu({
-				listeners: {
-					beforeshow: ({target}) => this.updateMailboxMenu(this.mailboxTree.store.get(target.dataSet.rowIndex))
-				}
-			},
-			btn({icon: "create_new_folder", text: t("New mailbox"), handler: () => this.createMailbox()}),
-			btn({icon: "edit", text: t("Rename"), handler: () => this.renameMailbox()}),
-			btn({icon: "delete", text: t("Delete"), handler: () => this.deleteMailbox()}),
-			"-",
-			this.favoriteButton = btn({icon: "star", text: t("Add to favorites"), handler: () => this.toggleFavorite()}),
-			this.renameFavoriteButton = btn({icon: "edit", text: t("Name in favorites"), hidden: true, handler: () => this.renameFavorite()}),
-			this.startPageButton = btn({icon: "dashboard", text: t("Show on start page"), handler: () => this.toggleStartPage()}),
-			this.subscribeButton = btn({icon: "visibility_off", text: t("Unsubscribe"), handler: () => this.toggleSubscription()}),
-			this.subscriptionsButton = btn({icon: "checklist", text: t("Subscriptions"), handler: () => this.openSubscriptions()}),
-			this.shareButton = btn({icon: "share", text: t("Share"), handler: () => this.openShare()}),
-			this.filtersSeparator = comp({tagName: "hr"}),
-			this.filtersButton = btn({icon: "filter_list", text: t("Filters"), handler: () => this.withManagedAccount(showFilters)}),
-			this.vacationButton = btn({icon: "beach_access", text: t("Automatic reply"), handler: () => this.withManagedAccount(showVacation)})
-		);
-
-		this.mailboxTree = tree({
-			// replaces the tree's own class, so that's here too
-			cls: "no-row-lines email-tree",
-			// all nodes come with their children, so only the root is asked for
-			nodeProvider: (record) => record ? [] : this.loadNodes(),
-			columns: [
-				unreadTreeColumn(),
-				// the actions of each node, on its own button
-				menucolumn({menu: this.mailboxMenu})
-			],
-			// mailboxes are dragged onto another mailbox or an account, messages from the list onto a mailbox
-			draggableRows: true,
-			dropOn: true,
-			sortableGroup: DRAG_GROUP,
-			listeners: {
-				rowcontextmenu: ({storeIndex, ev}) => {
-					ev.preventDefault();
-					this.mailboxMenu.dataSet.rowIndex = storeIndex;
-					this.mailboxMenu.showAt(ev);
-				},
-				dropallowed: ({toIndex, source, dragDataSet}) =>
-					this.dropTarget(this.mailboxTree.store.get(toIndex), source, dragDataSet) !== undefined,
-				drop: ({toIndex, source, dragDataSet}) => {
-					void this.drop(this.mailboxTree.store.get(toIndex), source, dragDataSet);
-				}
-			},
-			rowSelectionConfig: {
-				multiSelect: false,
-				listeners: {
-					selectionchange: ({selected}) => {
-						const mailbox = this.mailboxes[selected[0]?.record.mailboxId ?? ""];
-						if (!mailbox) {
-							return;
-						}
-						this.routedMailboxId = mailbox.id;
-						// the route of a message in this mailbox stays, and so does a route like mail/email/<id>
-						if (!this.selectingDefault && !router.getPath().startsWith(this.mailboxRoute(mailbox) + "/")) {
-							router.setPath(this.mailboxRoute(mailbox));
-						}
-						this.listMailbox(mailbox.id);
-					}
-				}
+		this.mailboxTree.on("mailboxselect", ({mailbox}) => {
+			this.routedMailboxId = mailbox.id;
+			// the route of a message in this mailbox stays, and so does a route like mail/email/<id>
+			if (!this.selectingDefault && !router.getPath().startsWith(this.mailboxRoute(mailbox) + "/")) {
+				router.setPath(this.mailboxRoute(mailbox));
 			}
+			this.listMailbox(mailbox.id);
 		});
-		// the sort of the tree store would sort the mailboxes by name, the nodes are sorted already
-		this.mailboxTree.store.sort = [];
-		// two columns, the node and its menu, but no header
-		this.mailboxTree.headers = false;
-		// the drop event of the tree doesn't tell which keys were held
-		this.mailboxTree.el.addEventListener("drop", (ev) => {
-			this.copyOnDrop = ev.ctrlKey || ev.altKey;
-		}, {capture: true});
 
 		return comp({
 				cls: "scroll",
@@ -775,7 +245,7 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 					icon: "edit",
 					cls: "filled primary",
 					text: t("New message"),
-					handler: () => composeNew({accountId: this.selectedNode().accountId, template: true})
+					handler: () => composeNew({accountId: this.mailboxTree.selectedNode().accountId, template: true})
 				}),
 
 				this.hideWestButton(),
@@ -791,6 +261,7 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 		// onto a mailbox in the tree
 		this.emailGrid.sortableGroup = DRAG_GROUP;
 		this.emailGrid.draggableRows = true;
+		this.mailboxTree.messageList = this.emailGrid;
 		this.emailGrid.rowSelectionConfig = {
 			multiSelect: true,
 			listeners: {
@@ -898,7 +369,7 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 			this.newMessageFab = fab({
 				icon: "edit",
 				title: t("New message"),
-				handler: () => composeNew({accountId: this.selectedNode().accountId, template: true})
+				handler: () => composeNew({accountId: this.mailboxTree.selectedNode().accountId, template: true})
 			})
 		);
 	}
