@@ -32,6 +32,7 @@ export class FileTable extends Table<DataSourceStore<typeof fileNodeDS, FileNode
 					header: "",
 					width: 48,
 					sticky: true,
+					htmlEncode: false,
 					renderer: (_v, record: FileNode) => nodeIcon(record)
 				}),
 				column({

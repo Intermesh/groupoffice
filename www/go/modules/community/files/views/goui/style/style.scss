@@ -16,7 +16,11 @@
 
 	> .goui-button:not(:last-child)::after {
 		content: "chevron_right";
-		font-family: "Material Symbols Outlined", "Material Icons";
+		font-family: "Material Symbols Rounded";
+		font-size: dp(20);
+		font-weight: normal;
+		line-height: 1;
+		vertical-align: middle;
 		margin-left: dp(4);
 	}
 
