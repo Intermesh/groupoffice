@@ -2069,3 +2069,19 @@ $updates['202612221800'][] = function() {
 	);
 };
 
+// The PDF editor registers its handler in the client now too: take over that choice of the old files module
+$updates['202612221830'][] = function() {
+	if (!go()->getDatabase()->hasTable('fs_filehandlers')) {
+		return;
+	}
+
+	go()->getDbConnection()->exec(
+		"INSERT IGNORE INTO core_user_file_handler (userId, extension, handlerId)
+		SELECT fh.user_id, LOWER(fh.extension), 'community/pdfeditor'
+		FROM fs_filehandlers fh
+		INNER JOIN core_user u ON u.id = fh.user_id
+		WHERE TRIM(LEADING '\\\\' FROM fh.cls) = 'go\\\\modules\\\\community\\\\pdfeditor\\\\filehandler\\\\PdfFileHandler'
+		AND fh.extension REGEXP '^[A-Za-z0-9_-]{1,20}$'"
+	);
+};
+
