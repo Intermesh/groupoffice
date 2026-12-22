@@ -75,27 +75,21 @@ GO.email.LinkAttachmentDialog = Ext.extend(go.links.CreateLinkWindow,{
 			return;
 		}
 
-		GO.request({
-			url:'files/folder/checkModelFolder',
-			params:{								
-				mustExist:true,
-				model:record.data.entity,
-				id:record.data.entityId
-			},
-			success:function(response, options, result){
-				if(GO.util.empty(this.attachmentItem)){
-					if(this.attachmentHandle) {
-						this.attachmentHandle(result);
-						this.hide();
-					} else {
-						this.saveAllToItem(record, result.files_folder_id);
-					}
-					
+		window.groupofficeCore.files.entityFolder(record.data.entity, record.data.entityId).then((folder) => {
+			if(GO.util.empty(this.attachmentItem)){
+				if(this.attachmentHandle) {
+					this.attachmentHandle({files_folder_id: folder.id});
+					this.hide();
 				} else {
-					this.saveToItem(record, result.files_folder_id);
+					this.saveAllToItem(record, folder.id);
 				}
-			},
-			scope:this
+
+			} else {
+				this.saveToItem(record, folder.id);
+			}
+		}).catch((e) => {
+			this.getEl().unmask();
+			GO.errorDialog.show(e.description || e.message || e);
 		});
 	},
 	

@@ -1112,7 +1112,7 @@ GO.email.aliasesStore = new GO.data.JsonStore({
 // Save all attachments of the given email panel to a selected GO folder
 GO.email.saveAllAttachments = function(panel){
 
-	window.groupofficeCore.files.pickFolder().then(function(folder) {
+	window.groupofficeCore.files.pickFolder({writable: true}).then(function(folder) {
 		if(!folder || !folder.id) {
 			return;
 		}

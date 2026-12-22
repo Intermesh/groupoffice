@@ -460,17 +460,10 @@ Ext.extend(GO.base.email.EmailEditorPanel, Ext.Panel, {
 			}
 
 
-			window.groupofficeCore.files.pickFiles({rootFolderId: result ? result.files_folder_id : undefined}).then((files) => {
-				this.attachmentsView.addFiles(files.map((file) => ({
-					human_size: Ext.util.Format.fileSize(file.size),
-					extension: file.extension,
-					size: file.size,
-					type: file.type,
-					name: file.name,
-					fileName: file.name,
-					from_file_storage: true,
-					tmp_file: file.path
-				})));
+			window.groupofficeCore.files.pickBlobs({rootFolderId: result ? result.files_folder_id : undefined}).then((blobs) => {
+				blobs.forEach((blob) => {
+					this.attachmentsView.addBlob({id: blob.blobId, name: blob.name, size: blob.size, type: blob.type});
+				});
 			});
 		}.bind(this);
 
