@@ -71,6 +71,35 @@ describe("MailboxTree", () => {
 	const texts = () => mailboxTree.tree.store.getArray().map(r => r.text);
 	const node = (id: string) => mailboxTree.tree.store.find(r => r.id === id)!;
 
+	it("Updates the rows that changed in place when the structure stays the same", async () => {
+		await createTree();
+		const rows = () => [...mailboxTree.tree.el.getElementsByClassName("data")];
+		const before = rows();
+		const inbox = mailboxes[0];
+		inbox.unreadEmails = 4;
+		try {
+			await mailboxTree.reload();
+			const after = rows();
+			expect(node("mailbox-10").unread).to.equal(4);
+			const index = mailboxTree.tree.store.findIndex(r => r.id === "mailbox-10");
+			expect(after[index]).to.not.equal(before[index], "the changed row is rendered again");
+			expect(after.filter((row, i) => i !== index && row !== before[i])).to.be.empty;
+		} finally {
+			inbox.unreadEmails = 3;
+		}
+	});
+
+	it("Loads the tree again when a mailbox was added", async () => {
+		await createTree();
+		mailboxes.push(mailbox("14", "1", "Gamma"));
+		try {
+			await mailboxTree.reload();
+			expect(texts()).to.include("Gamma");
+		} finally {
+			mailboxes.pop();
+		}
+	});
+
 	it("Shows the favourites and the accounts with their mailboxes, expanded", async () => {
 		await createTree();
 		expect(texts()).to.deep.equal(["Favorites", "Projects", "anne", "Inbox", "Projects", "Alpha", "Beta", "bob", "Inbox"]);
