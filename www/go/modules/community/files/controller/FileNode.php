@@ -14,9 +14,11 @@ use go\modules\community\files\service\FileExists;
 use go\modules\community\files\service\FileLocked;
 use go\modules\community\files\service\FileNodeFilesService;
 use go\modules\community\files\service\FilesService;
+use go\modules\community\files\service\QuotaExceeded;
 use go\core\exception\Forbidden;
 use go\core\exception\NotFound;
 use go\core\orm\EntityType;
+use go\core\orm\exception\SaveException;
 use GO\Base\Db\ActiveRecord;
 
 
@@ -142,10 +144,7 @@ class FileNode extends EntityController
 	 */
 	public function restore(array $params): ArrayObject
 	{
-		$onExists = $params['onExists'] ?? null;
-		if ($onExists !== null && $onExists !== model\FileNode::ON_EXISTS_RENAME) {
-			throw new InvalidArguments('onExists must be null or "rename"');
-		}
+		$rename = self::isRename($params);
 		$result = new ArrayObject(['restored' => [], 'notRestored' => null]);
 		foreach ($params['ids'] ?? [] as $id) {
 			$id = (string) $id;
@@ -156,7 +155,7 @@ class FileNode extends EntityController
 				continue;
 			}
 			try {
-				$node->restore($onExists === model\FileNode::ON_EXISTS_RENAME);
+				$node->restore($rename);
 				$result['restored'][] = $id;
 			} catch (FileExists $e) {
 				// only who may see it learns that it's there
@@ -171,6 +170,88 @@ class FileNode extends EntityController
 			}
 		}
 		return $result;
+	}
+
+	/**
+	 * Copy files and folders, as GroupOffice extension of JMAP FileNode
+	 *
+	 * GroupOffice has one account, so this copies within it. "create" has for each creation ID the "id" of the node to
+	 * copy, the "parentId" of the folder it goes to, null for the top level, and optionally a new "name". A folder is
+	 * copied with what's in it that the user may read. The copies get the permissions of the folder they go to.
+	 *
+	 * Returns "created" with the "id" and "name" of each copy, and "notCreated" with a SetError: "notFound", "forbidden",
+	 * "overQuota", "invalidProperties", or "alreadyExists" with "existingId" when the folder has a node with the name
+	 * already. With "onExists" set to "rename" the copy gets a number in its name instead.
+	 *
+	 * @apiParam object create Required. {id: string, parentId: string|null, name: string|null} by creation ID
+	 * @apiParam string|null onExists "rename" to add a number to a name that's taken. Default null, which gives "alreadyExists".
+	 * @apiResponse {created: object|null, notCreated: object|null} {id: string, name: string} of each copy and a SetError for the others, by creation ID
+	 * @apiPermission Checked in FileNode::mayAddChildrenTo(): read permission on the node, and permission to add to the folder it goes to
+	 */
+	public function copy(array $params): ArrayObject
+	{
+		$rename = self::isRename($params);
+		if (!is_array($params['create'] ?? null)) {
+			throw new InvalidArguments("create is required");
+		}
+		$result = new ArrayObject(['created' => null, 'notCreated' => null]);
+		foreach ($params['create'] as $creationId => $args) {
+			$error = null;
+			if (!is_array($args) || empty($args['id']) || !array_key_exists('parentId', $args)) {
+				throw new InvalidArguments("id and parentId are required");
+			}
+			$parentId = $args['parentId'] === null ? null : (string) $args['parentId'];
+			$name = isset($args['name']) ? (string) $args['name'] : null;
+			/** @var model\FileNode|null $node */
+			$node = $this->getEntity((string) $args['id']);
+			if (!$node) {
+				$error = new SetError('notFound', go()->t("Item not found"));
+			} else if ($node->getRole() === model\FileNode::ROLE_TRASH || !model\FileNode::mayAddChildrenTo($parentId)) {
+				$error = new SetError('forbidden', go()->t("Permission denied"));
+			} else if ($name !== null && !model\FileNode::isValidName($name)) {
+				$error = new SetError('invalidProperties', go()->t("This name can't be used for a file or folder", "community", "files"), ['name']);
+			} else {
+				try {
+					$copy = $node->copyTo($parentId, $name, $rename);
+					$result['created'][$creationId] = ['id' => $copy->id, 'name' => $copy->name];
+				} catch (FileExists $e) {
+					$error = $this->existsError($e, $parentId, $name ?? $node->name);
+				} catch (QuotaExceeded $e) {
+					$error = new SetError('overQuota', $e->getMessage());
+				} catch (\InvalidArgumentException $e) {
+					$error = new SetError('invalidProperties', $e->getMessage(), ['parentId']);
+				} catch (SaveException $e) {
+					$error = new SetError('invalidProperties', $e->getMessage());
+				}
+			}
+			if ($error !== null) {
+				$result['notCreated'][$creationId] = $error;
+			}
+		}
+		return $result;
+	}
+
+	/**
+	 * Whether the onExists argument is "rename", the only value that a restore and a copy know
+	 */
+	private static function isRename(array $params): bool
+	{
+		$onExists = $params['onExists'] ?? null;
+		if ($onExists !== null && $onExists !== model\FileNode::ON_EXISTS_RENAME) {
+			throw new InvalidArguments('onExists must be null or "rename"');
+		}
+		return $onExists !== null;
+	}
+
+	/**
+	 * The error of a name that's taken in a folder. Only who may see the node that has it learns that it's there.
+	 */
+	private function existsError(FileExists $e, ?string $parentId, string $name): SetError
+	{
+		$sibling = model\FileNode::findIdByName($parentId, $name);
+		return $sibling !== null && model\FileNode::findById($sibling)?->getMyRights()['mayRead']
+			? new AlreadyExists($e->getMessage(), $sibling)
+			: new SetError('forbidden', go()->t("Permission denied"));
 	}
 
 	/**

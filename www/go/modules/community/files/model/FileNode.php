@@ -1397,6 +1397,113 @@ class FileNode extends AclOwnerEntity
 		}
 	}
 
+	/**
+	 * Copy the node to a folder. A folder is copied with what's in it that the current user may read.
+	 *
+	 * The copies have the ACL and count for the quota of the folder they go to, also when a folder in it had its own ACL.
+	 * They have no versions, lock, share links or links. A file has the same content, which is stored once.
+	 *
+	 * The caller checks that the user may read the node and may add to the folder.
+	 *
+	 * @param string|null $parentId The folder, or null for the top level
+	 * @param string|null $name The name of the copy, the same name by default
+	 * @param bool $rename Add a number to the name when the folder has a node with the name already
+	 * @throws FileExists When the folder has a node with the name already
+	 * @throws QuotaExceeded
+	 * @throws SaveException
+	 * @throws \InvalidArgumentException When a folder would be copied into itself
+	 */
+	public function copyTo(?string $parentId, ?string $name = null, bool $rename = false): static
+	{
+		if ($this->isDirectory() && $parentId !== null && ($parentId === $this->id || $this->isAncestorOf($parentId))) {
+			throw new \InvalidArgumentException(go()->t("A folder can't be copied into itself", "community", "files"));
+		}
+
+		// before anything is made, as the copy can be in the same folder
+		$children = $this->isDirectory() ? $this->readableTree() : [];
+
+		$parent = $parentId === null ? null : static::findById($parentId);
+		$bytes = $this->size + self::treeSize($children);
+		if (!static::hasRoomFor($parent?->quotaUserId, $bytes)) {
+			throw new QuotaExceeded();
+		}
+
+		$db = go()->getDbConnection();
+		$db->beginTransaction();
+		try {
+			$copy = $this->newCopyIn($parentId);
+			$copy->name = $name ?? $this->name;
+			if ($rename) {
+				$copy->name = $copy->uniqueName($copy->name);
+			} else if ($copy->findSibling($copy->name) !== null) {
+				throw new FileExists($copy->name);
+			}
+			if (!$copy->save()) {
+				throw new SaveException($copy);
+			}
+			self::copyTree($children, $copy->id);
+			$db->commit();
+		} catch (\Throwable $e) {
+			if ($db->inTransaction()) {
+				$db->rollBack();
+			}
+			throw $e;
+		}
+		return $copy;
+	}
+
+	/**
+	 * A new node like this one in a folder, not saved
+	 */
+	private function newCopyIn(?string $parentId): static
+	{
+		$copy = new static();
+		$copy->setValues([
+			'@type' => $this->type,
+			'parentId' => $parentId,
+			'name' => $this->name,
+			'comment' => $this->comment
+		]);
+		if (!$this->isDirectory()) {
+			$copy->blobId = $this->blobId;
+			$copy->mediaType = $this->mediaType;
+			// the content is as old as it was
+			$copy->modified = $this->modified;
+		}
+		return $copy;
+	}
+
+	/**
+	 * What's in the folder that the current user may read
+	 *
+	 * @return array<array{node: static, children: array}>
+	 */
+	private function readableTree(): array
+	{
+		$tree = [];
+		$query = static::applyAclToQuery(static::find()->where('node.parentId', '=', $this->id));
+		foreach ($query->all() as $node) {
+			$tree[] = ['node' => $node, 'children' => $node->isDirectory() ? $node->readableTree() : []];
+		}
+		return $tree;
+	}
+
+	private static function treeSize(array $tree): int
+	{
+		return array_sum(array_map(fn($item) => $item['node']->size + self::treeSize($item['children']), $tree));
+	}
+
+	private static function copyTree(array $tree, string $parentId): void
+	{
+		foreach ($tree as ['node' => $node, 'children' => $children]) {
+			$copy = $node->newCopyIn($parentId);
+			if (!$copy->save()) {
+				throw new SaveException($copy);
+			}
+			self::copyTree($children, $copy->id);
+		}
+	}
+
 	private function ensureFolderIn(?string $parentId, string $name): string
 	{
 		$id = go()->getDbConnection()->selectSingleValue('id')->from('files_node')
@@ -1604,6 +1711,16 @@ class FileNode extends AclOwnerEntity
 		// reported once the node is saved
 		$this->replacedIds = array_map('strval', $ids);
 		$this->replaceId = null;
+	}
+
+	/**
+	 * The ID of the node in a folder, or at the top level, with this name
+	 */
+	public static function findIdByName(?string $parentId, string $name): ?string
+	{
+		$id = go()->getDbConnection()->selectSingleValue('id')->from('files_node')
+			->where('name', '=', $name)->andWhere('parentId', $parentId === null ? 'IS' : '=', $parentId)->single();
+		return $id ? (string) $id : null;
 	}
 
 	public function findSibling(string $name): ?string
