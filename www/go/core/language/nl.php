@@ -2308,5 +2308,7 @@ Als u niet om een nieuw wachtwoord heeft gevraagd verwijder dan deze e-mail.',
   '1 month' => '1 maand',
   '1 year' => '1 jaar',
   'Open with' => 'Openen met',
+  'Default program' => 'Standaardprogramma',
+  'Files open with the program you choose here. Other files open with the program that suits them best.' => 'Bestanden openen met het programma dat u hier kiest. Andere bestanden openen met het programma dat er het beste bij past.',
   'Open in browser' => 'Openen in browser',
 );
