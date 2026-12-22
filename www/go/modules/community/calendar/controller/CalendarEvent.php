@@ -399,20 +399,27 @@ class CalendarEvent extends EntityController {
 	 * calendar of the user, when the user has one. When the event is already in a calendar the user owns, or else in a
 	 * calendar the user can read, that event is returned with its id.
 	 *
-	 * @apiParam int fileId ID of a file with the ICS data
+	 * @apiParam string blobId ID of a blob with the ICS data, like an e-mail attachment
+	 * @apiParam int fileId ID of a file with the ICS data, when no blobId is given
 	 * @apiParam int account_id E-mail account ID, when no fileId is given
 	 * @apiParam string mailbox Mailbox of the message
 	 * @apiParam int uid UID of the message
 	 * @apiParam string number Number of the message part with the ICS data
 	 * @apiParam string encoding Encoding of the message part
 	 * @apiResponse {success: bool, data: CalendarEvent} The event. It is not saved, unless it was already in a calendar the user can read.
-	 * @apiPermission Checked in FilesService::contents() and ActiveRecord::findByPk(): read permission on the folder of the file, or on the e-mail account. The event is parsed but not saved.
+	 * @apiPermission Checked in Blob::findReadable(), FilesService::contents() and ActiveRecord::findByPk(): read permission on the blob, on the folder of the file, or on the e-mail account. The event is parsed but not saved.
 	 * @param array $params
 	 * @return array
 	 */
 	public function loadICS( array $params) :array
 	{
-		if(!empty($params['fileId'])) {
+		if(!empty($params['blobId'])) {
+			$blob = Blob::findReadable($params['blobId']);
+			if(!$blob) {
+				throw new \go\core\exception\NotFound();
+			}
+			$data = $blob->getFile()->getContents();
+		} else if(!empty($params['fileId'])) {
 			$data = \go\modules\community\files\service\FilesService::get()->contents((int) $params['fileId']);
 		} else {
 			$account = Account::model()->findByPk($params['account_id'] ?? 0);

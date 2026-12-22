@@ -240,6 +240,30 @@ class CalendarEventImportTest extends TestCase
 		}
 	}
 
+	/**
+	 * ICS data in a blob, like an e-mail attachment, is only read when the user may read the blob
+	 */
+	public function testLoadIcsFromBlobNeedsReadPermissionOnTheBlob(): void
+	{
+		// an administrator's blob has no grant for other users
+		go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
+		$private = $this->icsBlob(uniqid('fromblob'));
+
+		go()->setAuthState(new TemporaryState($this->user->id));
+		$own = $this->icsBlob(uniqid('fromblob'));
+
+		try {
+			$this->assertSame('Imported', $this->controller()->loadICS(['blobId' => $own->id])['data']->title);
+
+			$this->expectException(\go\core\exception\NotFound::class);
+			$this->controller()->loadICS(['blobId' => $private->id]);
+		} finally {
+			go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
+			go()->getDbConnection()->delete('core_blob_grant', ['blobId' => [$own->id, $private->id]])->execute();
+			\go\core\fs\Blob::delete(['id' => [$own->id, $private->id]]);
+		}
+	}
+
 	public function testLoadIcsFromUnknownFile(): void
 	{
 		go()->setAuthState(new \go\core\auth\TemporaryState(\go\core\model\User::ID_SUPER_ADMIN));
