@@ -1,7 +1,7 @@
 import {t, translate} from "@intermesh/goui";
 import {Settings} from "./Settings";
 import {InviteDialog} from "./InviteDialog";
-import {moduleSystemSettings, client, modules, fileHandlers, fileExtension} from "@intermesh/groupoffice-core";
+import {moduleSystemSettings, client, modules, fileHandlers, fileShare, fileExtension} from "@intermesh/groupoffice-core";
 
 
 modules.register({
@@ -24,6 +24,7 @@ modules.register({
 			}
 
 			addInviteToFilesMenu();
+			registerFileShare();
 
 			registerFileHandler();
 
@@ -66,7 +67,26 @@ function registerFileHandler() {
 }
 
 /**
- * Add "Invite guests" to the "Share" menu of a file in the files module, for one file that the editor can edit in a
+ * "Invite guests" in the "Share" menu of the files module, for one file that the editor can edit and the user may
+ * change. The server checks the permission again.
+ */
+function registerFileShare() {
+	fileShare.register({
+		id: "community/documentserver",
+		get name() {
+			return t("Invite guests", "community", "documentserver");
+		},
+		icon: "person_add",
+		supports: items => items.length === 1 && !items[0].isFolder && items[0].mayWrite
+			&& EDIT_EXTENSIONS.includes(fileExtension(items[0].name)),
+		share: ([item]) => {
+			new InviteDialog(parseInt(item.id), item.name).show();
+		}
+	});
+}
+
+/**
+ * Add "Invite guests" to the "Share" menu of a file in the old files module, for one file that the editor can edit in a
  * folder the user may change. The server checks the permission again.
  */
 function addInviteToFilesMenu() {
