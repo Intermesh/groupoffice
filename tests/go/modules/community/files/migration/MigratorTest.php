@@ -326,6 +326,9 @@ class MigratorTest extends TestCase
 			$db->insert('wopi_token', ['serviceId' => self::$wopiServiceId, 'userId' => User::ID_SUPER_ADMIN, 'fileId' => $fileId,
 				'token' => uniqid('migratortest'), 'expiresAt' => $now])->execute();
 		}
+		// a token for a blob has no file
+		$db->insert('wopi_token', ['serviceId' => self::$wopiServiceId, 'userId' => User::ID_SUPER_ADMIN, 'fileId' => null,
+			'blobId' => sha1('migratortest'), 'blobName' => 'blob.docx', 'token' => uniqid('migratortest'), 'expiresAt' => $now])->execute();
 
 		go()->getDbConnection()->insert('fs_notifications', ['folder_id' => self::$ownId, 'user_id' => User::ID_SUPER_ADMIN])->execute();
 		go()->getDbConnection()->insert('fs_bookmarks', ['folder_id' => self::$subId, 'user_id' => User::ID_SUPER_ADMIN])->execute();
@@ -511,7 +514,13 @@ class MigratorTest extends TestCase
 	private static function wopiTokenFileIds(): array
 	{
 		return array_map('intval', (new Query())->selectSingleValue('fileId')->from('wopi_token')
-			->where('serviceId', '=', self::$wopiServiceId)->orderBy(['fileId' => 'ASC'])->all());
+			->where('serviceId', '=', self::$wopiServiceId)->andWhere('blobId', 'IS', null)->orderBy(['fileId' => 'ASC'])->all());
+	}
+
+	private static function wopiBlobTokens(): int
+	{
+		return (int) (new Query())->selectSingleValue('COUNT(*)')->from('wopi_token')
+			->where('serviceId', '=', self::$wopiServiceId)->andWhere('blobId', 'IS NOT', null)->single();
 	}
 
 	private static function referencedTable(string $table, string $column): ?string
@@ -526,6 +535,7 @@ class MigratorTest extends TestCase
 	{
 		$offset = Migrator::offset();
 		$this->assertSame([self::$docId + $offset], self::wopiTokenFileIds(), 'the token of the missing file is gone');
+		$this->assertSame(1, self::wopiBlobTokens(), 'the token of a blob stays');
 		$this->assertSame('files_node', self::referencedTable('wopi_token', 'fileId'));
 		$this->assertSame('files_node', self::referencedTable('wopi_lock', 'fileId'));
 
@@ -709,6 +719,7 @@ class MigratorTest extends TestCase
 		$everyone = Acl::findById($trashAclId)->findGroup(Group::ID_EVERYONE);
 		$this->assertSame(self::$trashEveryoneLevel, $everyone->level ?? null, 'the old trash is shared as it was');
 		$this->assertSame([self::$docId], self::wopiTokenFileIds(), 'the tokens are of the old files again');
+		$this->assertSame(1, self::wopiBlobTokens(), 'the token of a blob stays');
 		$this->assertSame('fs_files', self::referencedTable('wopi_token', 'fileId'));
 		$this->assertSame('fs_files', self::referencedTable('documentserver_invite', 'fileId'));
 		$this->assertSame(self::$docId, (int) go()->getDbConnection()->selectSingleValue('fileId')->from('documentserver_invite')

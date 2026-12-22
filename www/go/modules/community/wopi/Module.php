@@ -5,6 +5,7 @@ use go\core;
 use go\core\model;
 use go\core\model\Group;
 use go\core\cron\GarbageCollection;
+use go\core\db\Query;
 use go\core\model\User;
 use go\modules\community\files\migration\Migrator;
 use go\modules\community\wopi\model\Service;
@@ -72,6 +73,7 @@ class Module extends core\Module {
 		foreach (self::FILE_TABLES as $table) {
 			Migrator::moveFileReferences($table, 'fileId');
 		}
+		self::deleteEmptyTokens();
 	}
 
 	/**
@@ -84,6 +86,18 @@ class Module extends core\Module {
 		foreach (self::FILE_TABLES as $table) {
 			Migrator::restoreFileReferences($table, 'fileId');
 		}
+		self::deleteEmptyTokens();
+	}
+
+	/**
+	 * The migration empties the reference to a file that's missing. A token without a file is for a blob, so one without
+	 * both opens nothing.
+	 *
+	 * @throws \Exception
+	 */
+	private static function deleteEmptyTokens(): void
+	{
+		go()->getDbConnection()->delete('wopi_token', (new Query())->where('fileId', 'IS', null)->andWhere('blobId', 'IS', null))->execute();
 	}
 
 	/**
