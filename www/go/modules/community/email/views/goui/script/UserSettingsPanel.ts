@@ -1,5 +1,6 @@
 import {
 	btn,
+	checkbox,
 	comp,
 	containerfield,
 	datasourceform,
@@ -60,6 +61,12 @@ export class UserSettingsPanel extends AppSettingsPanel {
 							label: t("Default template"),
 							hint: t("For a new message, a reply and a forward, unless the account has a template of its own."),
 							options: []
+						}),
+						checkbox({
+							type: "switch",
+							name: "notifyNewMail",
+							label: t("Show a notification of new mail"),
+							hint: t("Also on the desktop. The sound of new mail plays without it, unless you muted it in your settings.")
 						})
 					)
 				)
