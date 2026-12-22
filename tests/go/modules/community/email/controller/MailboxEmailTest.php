@@ -252,7 +252,7 @@ class MailboxEmailTest extends TestCase
 		\go\modules\community\email\sync\AccountSync::enable((int) $this->account->id);
 		$this->actAs('reader');
 		(new Email())->query(['filter' => ['inMailbox' => $this->inboxId]]);
-		$this->assertCount(1, $this->tasks());
+		$this->assertCount(2, $this->tasks(), 'the sync and the previews of the listed messages');
 	}
 
 	/**

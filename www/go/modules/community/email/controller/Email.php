@@ -84,6 +84,9 @@ class Email extends EntityController
 		$result = $this->defaultQuery($params);
 		$result['collapseThreads'] = !empty($params['collapseThreads']);
 
+		// the messages of a list: a client that has them in its cache already doesn't call Email/get for them, see get()
+		PreviewFill::request((array) ($result['ids'] ?? []));
+
 		if (!empty($params['filter']['inMailbox'])) {
 			$mailbox = model\Mailbox::findById($params['filter']['inMailbox']);
 			if ($mailbox && $mailbox->hasPermissionLevel(Acl::LEVEL_READ)) {

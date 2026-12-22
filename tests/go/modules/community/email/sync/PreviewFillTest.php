@@ -124,6 +124,22 @@ class PreviewFillTest extends TestCase
 		$this->assertCount(0, $this->tasks());
 	}
 
+	/**
+	 * A client that has the messages in its cache already lists them with Email/query only
+	 */
+	public function testEmailQueryReadsTheMissingPreviewsToo(): void
+	{
+		$this->actAs('reader');
+		$ids = (new EmailController())->query(['filter' => ['emailAccountId' => $this->account->id]])->getArray()['ids'];
+		$this->assertCount(2, $ids);
+		$this->assertCount(1, $this->tasks());
+
+		$this->actAs('stranger');
+		$this->resetTasks();
+		(new EmailController())->query(['filter' => ['emailAccountId' => $this->account->id]]);
+		$this->assertCount(0, $this->tasks(), 'only the messages the user may read');
+	}
+
 	public function testOnlyWhenThePreviewIsAskedFor(): void
 	{
 		$this->actAs('reader');
