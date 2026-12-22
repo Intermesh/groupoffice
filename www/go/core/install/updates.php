@@ -2015,3 +2015,41 @@ $updates['202612171400'][] = "CREATE TABLE `core_blob_grant` (
   KEY `userId` (`userId`),
   CONSTRAINT `core_blob_grant_core_user` FOREIGN KEY (`userId`) REFERENCES `core_user` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB";
+
+// The program that a user opens files of an extension with by default, for every "Open with" menu. See
+// go\core\model\UserFileHandler.
+$updates['202612221700'][] = "CREATE TABLE `core_user_file_handler` (
+  `userId` INT(11) NOT NULL,
+  `extension` VARCHAR(20) NOT NULL,
+  `handlerId` VARCHAR(100) NOT NULL,
+  PRIMARY KEY (`userId`, `extension`),
+  CONSTRAINT `core_user_file_handler_core_user` FOREIGN KEY (`userId`) REFERENCES `core_user` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB";
+
+// Take over the choices that users made in the old files module. Its handlers are PHP classes; those without a
+// handler in the client, like the image viewer, are left out.
+$updates['202612221700'][] = function() {
+	if (!go()->getDatabase()->hasTable('fs_filehandlers')) {
+		return;
+	}
+
+	$handlers = [
+		'GO\\Files\\Filehandler\\Inline' => 'browser',
+		'GO\\Files\\Filehandler\\Download' => 'download',
+		'go\\modules\\community\\documentserver\\filehandler\\DocumentServer' => 'community/documentserver',
+		'go\\modules\\community\\wopi\\filehandler\\Collabora' => 'community/wopi/collabora',
+		'go\\modules\\community\\wopi\\filehandler\\Office365' => 'community/wopi/officeonline'
+	];
+
+	foreach ($handlers as $cls => $handlerId) {
+		go()->getDbConnection()->exec(
+			"INSERT IGNORE INTO core_user_file_handler (userId, extension, handlerId)
+			SELECT fh.user_id, LOWER(fh.extension), " . go()->getDbConnection()->getPDO()->quote($handlerId) . "
+			FROM fs_filehandlers fh
+			INNER JOIN core_user u ON u.id = fh.user_id
+			WHERE TRIM(LEADING '\\\\' FROM fh.cls) = " . go()->getDbConnection()->getPDO()->quote($cls) . "
+			AND fh.extension REGEXP '^[A-Za-z0-9_-]{1,20}$'"
+		);
+	}
+};
+
