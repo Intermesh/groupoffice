@@ -304,3 +304,8 @@
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
 }
+
+.email-autosave-status {
+	font-size: dp(12);
+	color: $colorTextSecondary;
+}

@@ -1,6 +1,6 @@
 import {expect} from "chai";
 import {Button} from "@intermesh/goui";
-import {files} from "@intermesh/groupoffice-core";
+import {client, files} from "@intermesh/groupoffice-core";
 import {Composer} from "../script/Composer.js";
 
 describe("Composer", () => {
@@ -87,5 +87,88 @@ describe("Composer", () => {
 		subject.dispatchEvent(new KeyboardEvent("keydown", {key: "Enter", metaKey: true, bubbles: true}));
 		expect(sent).to.equal(2);
 		expect(ctrl.defaultPrevented).to.equal(true);
+	});
+
+	describe("autosave", () => {
+		let calls: any[];
+		let jmap: any;
+		let created: number;
+
+		beforeEach(() => {
+			calls = [];
+			created = 0;
+			jmap = client.jmap;
+			(client as any).jmap = async (method: string, params: any) => {
+				calls.push([method, params]);
+				if (params.create) {
+					return {created: {draft: {id: "d" + (++created)}}};
+				}
+				return {};
+			};
+			(composer as any).mailboxes = async () => ({drafts: {id: "m1"}});
+			(composer as any).replaceDraft = async (id: string) => { (composer as any).draftId = id; };
+		});
+
+		afterEach(() => {
+			(client as any).jmap = jmap;
+		});
+
+		const c = () => composer as any;
+
+		it("Saves a changed message without asking, and nothing when it didn't change", async () => {
+			c().savedState = c().state();
+			await c().autosave();
+			expect(calls).to.have.length(0);
+
+			c().subjectField.value = "Plans";
+			await c().autosave();
+			expect(calls).to.have.length(1);
+			expect(calls[0][1].create.draft.subject).to.equal("Plans");
+			expect(c().savedState).to.equal(c().state());
+			expect(c().autosaveStatus.text).to.match(/./);
+		});
+
+		it("Leaves what is typed in an address field, while the user may still be typing", async () => {
+			let typed = 0;
+			c().toField.addTyped = () => typed++;
+			c().subjectField.value = "Plans";
+			await c().autosave();
+			expect(typed).to.equal(0);
+		});
+
+		it("Doesn't save after sending started, and drops a draft that was being saved", async () => {
+			c().subjectField.value = "Plans";
+			const saving = c().saveDraft(false);
+			c().sending = true;
+			expect(await saving).to.equal(false);
+			expect(calls.map(([, params]) => Object.keys(params)[0])).to.deep.equal(["create", "destroy"]);
+			expect(calls[1][1].destroy).to.deep.equal(["d1"]);
+
+			calls = [];
+			c().subjectField.value = "More plans";
+			await c().autosave();
+			expect(calls).to.have.length(0);
+		});
+
+		it("Saves after the user stopped typing, and at least once a minute while typing", () => {
+			const timers: number[] = [];
+			const setTimeout = globalThis.setTimeout;
+			(globalThis as any).setTimeout = (_fn: () => void, delay: number) => timers.push(delay);
+			try {
+				Object.defineProperty(composer, "rendered", {value: true, configurable: true});
+				c().subjectField.value = "Plans";
+				c().scheduleAutosave();
+				c().changedSince = Date.now() - 58000;
+				c().scheduleAutosave();
+				c().changedSince = Date.now() - 70000;
+				c().scheduleAutosave();
+			} finally {
+				(globalThis as any).setTimeout = setTimeout;
+				delete (composer as any).rendered;
+			}
+			expect(timers[0]).to.equal(5000);
+			expect(timers[1]).to.be.within(1900, 2000);
+			expect(timers[2]).to.equal(0);
+		});
 	});
 });

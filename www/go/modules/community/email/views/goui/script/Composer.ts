@@ -54,6 +54,11 @@ const LEVEL_USE = 20;
  */
 export const COMPOSER_EXTENSIONS = "community/email/composerExtensions";
 
+/** The draft is saved this long after the user stopped typing, in milliseconds */
+export const AUTOSAVE_DELAY = 5000;
+/** And at least this often while the user keeps typing */
+export const AUTOSAVE_MAX_DELAY = 60000;
+
 export interface ComposerExtension {
 	create(): ComposerPlugin
 }
@@ -299,6 +304,15 @@ export class Composer extends Window {
 	 */
 	private imageUrls: string[] = [];
 	private uploads = 0;
+	/** The draft is saved after the user stopped typing for a while, see {@link scheduleAutosave} */
+	private autosaveTimer?: ReturnType<typeof setTimeout>;
+	/** When the first unsaved change was made, so that typing without a pause saves too */
+	private changedSince?: number;
+	/** The save in progress, which sending waits for */
+	private saving?: Promise<boolean>;
+	/** Sending started: nothing is saved anymore */
+	private sending = false;
+	private autosaveStatus!: Component;
 	/** The template that was chosen last */
 	private template?: FilledTemplate;
 	/** The part that the template filled, as it was filled, to see whether the user changed it */
@@ -368,6 +382,7 @@ export class Composer extends Window {
 						handler: () => this.setReadNotification(!this.readNotification)
 					}),
 					"->",
+					this.autosaveStatus = comp({cls: "email-autosave-status"}),
 					btn({icon: "save", title: t("Save draft"), handler: () => void this.save()}),
 					btn({icon: "send", cls: "filled primary", text: t("Send"), handler: () => void this.send()})
 				)
@@ -386,10 +401,14 @@ export class Composer extends Window {
 			}
 		});
 		this.on("close", () => {
+			clearTimeout(this.autosaveTimer);
 			this.imageUrls.forEach(url => URL.revokeObjectURL(url));
 		});
 		// Ctrl+Enter, or Cmd+Enter on a Mac, sends. Captured, before the editor adds a line.
 		this.on("render", () => {
+			// typing in the fields and the editor, and choosing another identity
+			this.el.addEventListener("input", () => this.scheduleAutosave());
+			this.el.addEventListener("change", () => this.scheduleAutosave());
 			this.el.addEventListener("keydown", (ev: KeyboardEvent) => {
 				if (ev.key === "Enter" && (ev.ctrlKey || ev.metaKey)) {
 					ev.preventDefault();
@@ -407,12 +426,14 @@ export class Composer extends Window {
 		this.priorityButton.icon = priority === "5" ? "low_priority" : "priority_high";
 		this.priorityButton.title = priority === "1" ? t("High priority") : priority === "5" ? t("Low priority") : t("Normal priority");
 		this.priorityButton.el.classList.toggle("accent", priority !== "3");
+		this.scheduleAutosave();
 	}
 
 	private setReadNotification(on: boolean) {
 		this.readNotification = on;
 		this.readNotificationButton.title = on ? t("A read notification is requested") : t("Request a read notification");
 		this.readNotificationButton.el.classList.toggle("accent", on);
+		this.scheduleAutosave();
 	}
 
 	/**
@@ -673,6 +694,7 @@ export class Composer extends Window {
 	}
 
 	private renderAttachments() {
+		this.scheduleAutosave();
 		this.attachmentList.items.clear();
 		this.attachmentList.hidden = !this.attachments.length;
 		for (const attachment of this.attachments) {
@@ -688,9 +710,14 @@ export class Composer extends Window {
 		}
 	}
 
-	private draft(): Draft {
-		for (const field of [this.toField, this.ccField, this.bccField]) {
-			field.addTyped();
+	/**
+	 * @param addTyped Make an address of what is typed in the recipient fields. Not while the user may be typing.
+	 */
+	private draft(addTyped = true): Draft {
+		if (addTyped) {
+			for (const field of [this.toField, this.ccField, this.bccField]) {
+				field.addTyped();
+			}
 		}
 		const identity = this.identity();
 		return {
@@ -748,28 +775,102 @@ export class Composer extends Window {
 		if (!await this.checkUploads()) {
 			return;
 		}
-		const {drafts} = await this.mailboxes();
-		if (!drafts) {
-			void Window.error(t("The account has no mailbox for drafts."));
-			return;
-		}
-		const state = this.state();
+		clearTimeout(this.autosaveTimer);
+		await this.saving;
 		this.mask();
 		try {
-			const response = await client.jmap("Email/set", {create: {draft: draftProperties(this.draft(), drafts.id)}});
-			const error = response.notCreated?.draft;
-			if (error) {
-				void Window.error(error.description ?? error.type);
-				return;
+			if (await this.saveDraft(true)) {
+				Notifier.notify({text: t("The draft is saved."), category: "status", variant: "success"});
 			}
-			await this.replaceDraft(response.created.draft.id);
-			this.savedState = state;
-			Notifier.notify({text: t("The draft is saved."), category: "status", variant: "success"});
-		} catch (e: any) {
-			void Window.error(e.description ?? e.message ?? e);
 		} finally {
 			this.unmask();
 		}
+	}
+
+	/**
+	 * Save the draft a while after the user changed something: {@link AUTOSAVE_DELAY} after the last change, and at
+	 * least every {@link AUTOSAVE_MAX_DELAY} while the user keeps typing
+	 */
+	private scheduleAutosave() {
+		if (this.sending || this.discard || !this.rendered) {
+			return;
+		}
+		clearTimeout(this.autosaveTimer);
+		if (this.state() === this.savedState) {
+			this.changedSince = undefined;
+			return;
+		}
+		this.changedSince ??= Date.now();
+		const delay = Math.max(0, Math.min(AUTOSAVE_DELAY, this.changedSince + AUTOSAVE_MAX_DELAY - Date.now()));
+		this.autosaveTimer = setTimeout(() => void this.autosave(), delay);
+	}
+
+	private async autosave() {
+		if (this.sending || this.discard || this.saving) {
+			return;
+		}
+		// later, when the uploads are done
+		if (this.uploads > 0) {
+			this.scheduleAutosave();
+			return;
+		}
+		if (this.state() === this.savedState) {
+			return;
+		}
+		if (await this.saveDraft(false)) {
+			this.autosaveStatus.text = t("Saved") + " " + Format.time(new Date());
+		}
+		// changes made while saving
+		this.scheduleAutosave();
+	}
+
+	/**
+	 * Save the draft, replacing the previous one
+	 *
+	 * @param byUser The user clicked save: errors are shown. An automatic save only logs them and tries again later.
+	 * @return Whether it was saved
+	 */
+	private saveDraft(byUser: boolean): Promise<boolean> {
+		const saving = (async () => {
+			try {
+				const {drafts} = await this.mailboxes();
+				if (!drafts) {
+					if (byUser) {
+						void Window.error(t("The account has no mailbox for drafts."));
+					}
+					return false;
+				}
+				const state = this.state();
+				const response = await client.jmap("Email/set", {create: {draft: draftProperties(this.draft(byUser), drafts.id)}});
+				const error = response.notCreated?.draft;
+				if (error) {
+					throw error;
+				}
+				if (this.sending) {
+					// sending replaces the draft itself: this one goes
+					await client.jmap("Email/set", {destroy: [response.created.draft.id]});
+					return false;
+				}
+				await this.replaceDraft(response.created.draft.id);
+				this.savedState = state;
+				this.changedSince = undefined;
+				return true;
+			} catch (e: any) {
+				if (byUser) {
+					void Window.error(e.description ?? e.message ?? e);
+				} else {
+					console.error(e);
+				}
+				return false;
+			}
+		})();
+		this.saving = saving;
+		void saving.then(() => {
+			if (this.saving === saving) {
+				this.saving = undefined;
+			}
+		});
+		return saving;
 	}
 
 	/**
@@ -810,11 +911,17 @@ export class Composer extends Window {
 			}
 		}
 
+		// an automatic save that runs now finishes first, so that its draft is replaced by the one that is sent
+		clearTimeout(this.autosaveTimer);
+		this.sending = true;
+		await this.saving;
+
 		const identity = this.identity();
 		const account = this.accounts[identity.emailAccountId];
 		const {drafts, sent} = await this.mailboxes();
 		const draftMailbox = drafts ?? sent;
 		if (!draftMailbox) {
+			this.sending = false;
 			void Window.error(t("The account has no mailbox for drafts or sent messages."));
 			return;
 		}
@@ -866,6 +973,10 @@ export class Composer extends Window {
 			void Window.error(e.description ?? e.message ?? e);
 		} finally {
 			this.unmask();
+			// not sent: the user goes on writing
+			if (!this.discard) {
+				this.sending = false;
+			}
 		}
 		if (sendAgain) {
 			await this.send();
