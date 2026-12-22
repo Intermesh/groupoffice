@@ -282,8 +282,9 @@ class EventHandlers {
 				}
 			}
 
-			if (count($failed))
-				throw new \Exception(sprintf(GO::t("Could not encrypt message because you don't have the public certificate for %s. Open a signed message of the recipient and verify the signature to import the public key.", "smime"), implode(', ', $failed)));
+			if (count($failed)) {
+				throw new UserMessage(sprintf(GO::t("Could not encrypt message because you don't have the public certificate for %s. Open a signed message of the recipient and verify the signature to import the public key.", "smime"), implode(', ', $failed)));
+			}
 
 			$message->setEncryptParams($publicCerts);
 		}

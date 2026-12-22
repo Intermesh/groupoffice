@@ -1,3 +1,10 @@
+22-12-2026: 26.0.70
+- Contracts: Creating or opening a contract failed with "Cannot read properties of null (reading 'decimals')" in the browser console, because the module settings were missing
+
+21-12-2026: 26.0.69
+- Multi instance: A hostname like "-.example.com" is refused. Every part between the dots must start and end with a letter or digit
+- Quicktimeentry: translate 'Quick entry' button
+- Quicktimeentry: hide button if user has no access to module
 - Calendar: A reminder relative to the end of an event was saved as relative to the start. CalDAV clients now also get and send RELATED=END
 - Core: Expired reminders, like a reminder of a calendar event that has ended, are no longer shown at login while they wait for the nightly clean up #1666
 - Calendar: A reminder that is shown after the event started, for example at the next login, says "Started: ..." instead of looking like a reminder for an upcoming event #1666

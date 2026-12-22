@@ -5,7 +5,7 @@ description: Adding, fixing or translating GroupOffice UI strings - t() argument
 
 # Translations
 
-The basic rules (never hardcode UI text, English is the key, add new strings to `en.php`) are in the root CLAUDE.md.
+The basic rules (never hardcode UI text, English is the key, no `en.php` entry for new strings) are in the root CLAUDE.md.
 
 - Argument order differs: `go()->t($text, $package, $module)`, legacy `GO::t($text, $module, $package)`, ExtJS (`.js`) `t($text, $module, $package)` and GOUI (`.ts`) `t($text, $package, $module)`. Both default to the current module. Swapped arguments fall back to core without an error, so the module's translations are silently unused; the language export lists them as "Unknown package/module".
 - Lookup falls back from the module to core. A string that two or more modules use, or that core already translates (check the Dutch core file `www/go/core/language/nl.php`), belongs in the core language file instead of each module.
