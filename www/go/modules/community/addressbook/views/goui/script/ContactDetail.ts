@@ -6,7 +6,8 @@ import {
 	filesbutton,
 	img,
 	linkbrowsebutton,
-	modules
+	modules,
+	sharedAddressMenu
 } from "@intermesh/groupoffice-core";
 import {addressBookDS, addressBookGroupDS, Contact, contactDS, ContactUrl} from "./Index.js";
 import {
@@ -253,13 +254,11 @@ export class ContactDetail extends DetailPanel<Contact> {
 								}),
 								comp({text: value.email})
 							),
-							() => {
-								go.showComposer({
-									to: value.email,
-									name: this.entity!.name,
-									entity: "Contact",
-									entityId: this.entity!.id
-								});
+							(ev) => {
+								// the menu of the address, like in the e-mail module. Compose links the message to the contact.
+								sharedAddressMenu().extraItems = undefined;
+								sharedAddressMenu().showForAddress(ev, {email: value.email, name: this.entity!.name}, undefined,
+									{entity: "Contact", entityId: this.entity!.id});
 							}
 						)
 					)
@@ -371,13 +370,13 @@ export class ContactDetail extends DetailPanel<Contact> {
 	/**
 	 * Runs the handler when the component is clicked, unless the user selected text in it
 	 */
-	private clickable(cmp: Component, handler: () => void): Component {
+	private clickable(cmp: Component, handler: (ev: MouseEvent) => void): Component {
 		cmp.el.addEventListener("click", (ev) => {
 			ev.preventDefault();
 			if (window.getSelection()!.toString().length > 0) {
 				return;
 			}
-			handler();
+			handler(ev);
 		});
 		return cmp;
 	}
