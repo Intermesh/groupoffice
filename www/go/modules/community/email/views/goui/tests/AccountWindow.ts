@@ -1,4 +1,5 @@
 import {expect} from "chai";
+import {Window} from "@intermesh/goui";
 import {client, entities, modules} from "@intermesh/groupoffice-core";
 import {AccountWindow} from "../script/AccountWindow.js";
 import {EmailAccount, emailAccountDS} from "../script/Index.js";
@@ -67,8 +68,12 @@ describe("AccountWindow", () => {
 		const account = calls.find(c => c[0] == "EmailAccount/set")![1].create.account;
 		expect(account).to.include({
 			host: "imap.example.com", port: 993, imapEncryption: "ssl", username: "jane", password: "secret",
-			smtpHost: "smtp.example.com", smtpPort: 587, smtpEncryption: "tls", smtpUsername: "jane", smtpPassword: "secret"
+			smtpHost: "smtp.example.com", smtpPort: 587, smtpEncryption: "tls", forceSmtpLogin: true
 		});
+		// the SMTP server takes the IMAP login, so the account doesn't need one of its own
+		expect(account).not.to.have.property("smtpUsername");
+		expect(account).not.to.have.property("smtpPassword");
+		expect(calls.map(c => c[0])).not.to.include("EmailAccount/verify", "the detect step checked the logins already");
 		expect(account).not.to.have.property("identity");
 		expect(calls.find(c => c[0] == "Identity/set")![1]).to.deep.equal({
 			create: {identity: {emailAccountId: "#account", name: "Jane Doe", email: "jane@example.com"}}
@@ -116,5 +121,46 @@ describe("AccountWindow", () => {
 		const data: Record<string, any> = {password: "", smtpPassword: "", identity: {name: "x"}, imapEncryption: "", saveSent: false};
 		(win as any).cleanValues(data);
 		expect(data).to.deep.equal({imapEncryption: null, saveSent: false});
+	});
+	it("Uses its own SMTP login when the server has another username", async () => {
+		responses["EmailAccount/detect"] = detected({smtpUsername: "jane@example.com"});
+		const win = newWindow();
+		await (win as any).detect();
+
+		const account = calls.find(c => c[0] == "EmailAccount/set")![1].create.account;
+		expect(account).to.include({forceSmtpLogin: false, smtpUsername: "jane@example.com", smtpPassword: "secret"});
+	});
+
+	it("Checks the login before saving changed server settings, and saves only when the user wants to after a refusal", async () => {
+		const win = new AccountWindow({id: "5", username: "jane", permissionLevel: 50} as EmailAccount, []);
+		(win as any).mask = () => {};
+		(win as any).unmask = () => {};
+		win.form.value = {host: "mail.example.com", port: 143, imapEncryption: "", username: "jane", smtpHost: "mail.example.com", smtpPort: 25, smtpEncryption: "", forceSmtpLogin: true} as any;
+		(win as any).smtpAuthField.value = true;
+		(win as any).updateSmtpAuth();
+		win.form.trackReset();
+		(win as any).smtpAuthField.trackReset();
+		expect((win as any).serverSettingsModified()).to.equal(false);
+
+		win.form.findField("host")!.value = "imap.example.com";
+		expect((win as any).serverSettingsModified()).to.equal(true);
+
+		responses["EmailAccount/verify"] = {imapLogin: "refused", imapError: "NO [AUTHENTICATIONFAILED]", smtpLogin: "ok", smtpError: null};
+		let asked = "";
+		const confirm = (Window as any).confirm;
+		(Window as any).confirm = async (text: string) => {
+			asked = text;
+			return false;
+		};
+		try {
+			expect(await (win as any).verifyLogin()).to.equal(false);
+		} finally {
+			(Window as any).confirm = confirm;
+		}
+		expect(asked).to.contain("NO [AUTHENTICATIONFAILED]");
+		// the stored password is used on the server; the SMTP server gets the IMAP login
+		expect(calls.find(c => c[0] == "EmailAccount/verify")![1]).to.include({
+			id: "5", host: "imap.example.com", username: "jane", password: undefined, smtpUsername: null, forceSmtpLogin: true
+		});
 	});
 });

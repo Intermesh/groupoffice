@@ -49,6 +49,10 @@ interface Detected {
 const IMAP_PORTS: Record<string, number> = {ssl: 993, tls: 143, "": 143};
 const SMTP_PORTS: Record<string, number> = {ssl: 465, tls: 587, "": 25};
 
+/** The fields of the server settings, which the login depends on */
+const SERVER_FIELDS = ["host", "port", "imapEncryption", "imapAllowSelfSigned", "username", "password", "smtpHost",
+	"smtpPort", "smtpEncryption", "smtpAllowSelfSigned", "smtpUsername", "smtpPassword", "forceSmtpLogin"];
+
 /** The value of the template select for the default template of the user, and for no template */
 const DEFAULT_TEMPLATE = "default", NO_TEMPLATE = "none";
 
@@ -73,6 +77,7 @@ export class AccountWindow extends FormWindow<EmailAccount> {
 	private readonly templateField: SelectField;
 	private readonly passwordField: TextField;
 	private readonly smtpAuthField: CheckboxField;
+	private readonly sameLoginField: CheckboxField;
 	private readonly smtpUsernameField: TextField;
 	private readonly smtpPasswordField: TextField;
 	private readonly serverCards: Component[];
@@ -104,7 +109,8 @@ export class AccountWindow extends FormWindow<EmailAccount> {
 			autocomplete: "new-password",
 			required: isNew,
 			readOnly,
-			placeholder: isNew ? undefined : t("Unchanged")
+			// GOUI shows undefined as text
+			placeholder: isNew ? "" : t("Unchanged")
 		});
 
 		this.generalTab.items.add(
@@ -162,6 +168,15 @@ export class AccountWindow extends FormWindow<EmailAccount> {
 					readOnly,
 					listeners: {change: () => this.updateSmtpAuth()}
 				}),
+				// "Use IMAP credentials" in the old module
+				this.sameLoginField = checkbox({
+					name: "forceSmtpLogin",
+					type: "switch",
+					label: t("Use the login of the incoming mail"),
+					value: isNew,
+					readOnly,
+					listeners: {change: () => this.updateSmtpAuth()}
+				}),
 				this.smtpUsernameField = textfield({name: "smtpUsername", label: t("Username"), readOnly, autocomplete: "off"}),
 				this.smtpPasswordField = textfield({
 					name: "smtpPassword",
@@ -170,12 +185,12 @@ export class AccountWindow extends FormWindow<EmailAccount> {
 					autocomplete: "new-password",
 					readOnly,
 					placeholder: isNew ? t("The password of the account") : t("Unchanged")
-				}),
-				checkbox({name: "forceSmtpLogin", type: "switch", label: t("Users of the account log in with their own credentials"), readOnly})
+				})
 			)
 		);
 
 		this.serverCards = [incoming, outgoing];
+		this.updateSmtpAuth();
 
 		if (!isNew) {
 			// the mailboxes with a role are found on the server; the account remembers them for the old module too
@@ -223,7 +238,7 @@ export class AccountWindow extends FormWindow<EmailAccount> {
 			d.smtpEncryption ??= "";
 		});
 		this.form.on("load", ({data}) => {
-			this.smtpAuthField.value = !!data.smtpUsername;
+			this.smtpAuthField.value = !!data.smtpUsername || !!data.forceSmtpLogin;
 			this.smtpAuthField.trackReset();
 			this.updateSmtpAuth();
 		});
@@ -232,7 +247,10 @@ export class AccountWindow extends FormWindow<EmailAccount> {
 		const save = this.form.handler!;
 		this.form.handler = async (form) => {
 			if (isNew) {
-				return this.step === "address" ? this.detect() : this.create();
+				return this.step === "address" ? this.detect() : this.create(true);
+			}
+			if (this.serverSettingsModified() && !await this.verifyLogin()) {
+				return;
 			}
 			await this.saveIdentity();
 			return save(form);
@@ -269,10 +287,79 @@ export class AccountWindow extends FormWindow<EmailAccount> {
 		});
 	}
 
+	/**
+	 * The SMTP login fields: hidden without a login and when the login of the incoming mail is used. Disabled fields
+	 * aren't saved.
+	 */
 	private updateSmtpAuth() {
 		const auth = !!this.smtpAuthField.value;
-		this.smtpUsernameField.disabled = this.smtpPasswordField.disabled = !auth;
-		this.smtpUsernameField.required = auth;
+		const own = auth && !this.sameLoginField.value;
+		this.sameLoginField.hidden = !auth;
+		this.smtpUsernameField.hidden = this.smtpPasswordField.hidden = !own;
+		this.smtpUsernameField.disabled = this.smtpPasswordField.disabled = !own;
+		this.smtpUsernameField.required = own;
+	}
+
+	/**
+	 * Whether the user changed a setting that the login depends on
+	 */
+	private serverSettingsModified(): boolean {
+		return this.mayChangeServer && (this.smtpAuthField.isModified() || this.form.findFields().some(f => f.name && SERVER_FIELDS.includes(f.name) && f.isModified()));
+	}
+
+	/**
+	 * Log in to the servers with the settings of the form before saving, see EmailAccount/verify
+	 *
+	 * @return Whether to save: the logins worked, or the user wants to save anyway
+	 */
+	private async verifyLogin(): Promise<boolean> {
+		const v = this.form.value as Record<string, any>;
+		const auth = !!this.smtpAuthField.value, same = auth && !!this.sameLoginField.value;
+		const password = (this.passwordField.value as string) || undefined;
+		const params = {
+			id: this.account?.id,
+			host: v.host,
+			port: v.port,
+			imapEncryption: v.imapEncryption,
+			imapAllowSelfSigned: v.imapAllowSelfSigned,
+			username: v.username,
+			password,
+			smtpHost: v.smtpHost,
+			smtpPort: v.smtpPort,
+			smtpEncryption: v.smtpEncryption,
+			smtpAllowSelfSigned: v.smtpAllowSelfSigned,
+			smtpUsername: auth && !same ? this.smtpUsernameField.value : null,
+			// a new account sends with its password when no other is given, see create()
+			smtpPassword: auth && !same ? ((this.smtpPasswordField.value as string) || (this.account ? undefined : password)) : undefined,
+			forceSmtpLogin: same
+		};
+
+		let result: {imapLogin: string | null, imapError: string | null, smtpLogin: string | null, smtpError: string | null};
+		try {
+			this.mask();
+			result = await client.jmap("EmailAccount/verify", params);
+		} catch (e: any) {
+			void Window.error(e.description ?? e.message ?? e);
+			return false;
+		} finally {
+			this.unmask();
+		}
+
+		const problems: string[] = [];
+		if (result.imapLogin === "refused") {
+			problems.push(t("The incoming mail server refused the login.") + this.reason(result.imapError));
+		} else if (result.imapLogin === "failed") {
+			problems.push(t("The incoming mail server could not be reached.") + this.reason(result.imapError));
+		}
+		if (result.smtpLogin === "refused") {
+			problems.push(t("The SMTP server refused the login.") + this.reason(result.smtpError));
+		} else if (result.smtpLogin === "failed") {
+			problems.push(t("The SMTP server could not be reached.") + this.reason(result.smtpError));
+		}
+		if (!problems.length) {
+			return true;
+		}
+		return Window.confirm(problems.map(p => p.htmlEncode()).join("<br><br>") + "<br><br>" + t("Do you want to save the settings anyway?"), t("Login failed"));
 	}
 
 	/**
@@ -324,6 +411,7 @@ export class AccountWindow extends FormWindow<EmailAccount> {
 		if (!this.smtpAuthField.value && (!this.account || this.smtpAuthField.isModified())) {
 			data.smtpUsername = null;
 			data.smtpPassword = "";
+			data.forceSmtpLogin = false;
 		}
 		for (const name of ["imapEncryption", "smtpEncryption"]) {
 			if (data[name] === "") {
@@ -358,7 +446,8 @@ export class AccountWindow extends FormWindow<EmailAccount> {
 
 		this.showSettings(detected);
 		if (loggedIn) {
-			await this.create();
+			// the logins were checked already
+			await this.create(false);
 		}
 	}
 
@@ -397,7 +486,9 @@ export class AccountWindow extends FormWindow<EmailAccount> {
 			smtpHost: detected.smtpHost ?? "",
 			smtpPort: detected.smtpPort ?? 587,
 			smtpEncryption: detected.smtpEncryption ?? "",
-			smtpUsername: detected.smtpUsername ?? ""
+			smtpUsername: detected.smtpUsername ?? "",
+			// usually the SMTP server takes the login of the IMAP server
+			forceSmtpLogin: detected.smtpUsername === detected.username
 		} as any);
 		this.smtpAuthField.value = detected.smtpUsername !== null || !detected.smtpHost;
 		this.updateSmtpAuth();
@@ -435,15 +526,18 @@ export class AccountWindow extends FormWindow<EmailAccount> {
 	 * Create the account and its default identity in one request: the identity refers to the account with its creation
 	 * id
 	 */
-	private async create() {
+	private async create(verify: boolean) {
 		if (!this.form.isValid()) {
 			// the invalid field is shown when the user saves
+			return;
+		}
+		if (verify && !await this.verifyLogin()) {
 			return;
 		}
 		const values = this.form.value as Record<string, any>;
 		const identity = values.identity as {name: string, email: string};
 		this.cleanValues(values);
-		if (this.smtpAuthField.value && !values.smtpPassword) {
+		if (this.smtpAuthField.value && !values.forceSmtpLogin && !values.smtpPassword) {
 			values.smtpPassword = values.password;
 		}
 

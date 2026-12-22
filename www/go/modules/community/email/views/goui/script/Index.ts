@@ -87,7 +87,7 @@ export interface EmailAccount extends AclItemEntity {
 	smtpAllowSelfSigned: boolean,
 	/** Null to send without a login */
 	smtpUsername: string | null,
-	/** Users of the account log in to the SMTP server with their own credentials */
+	/** Log in to the SMTP server with the IMAP username and password ("Use IMAP credentials" in the old module) */
 	forceSmtpLogin: boolean,
 	sievePort: number,
 	sieveUseTls: boolean,
