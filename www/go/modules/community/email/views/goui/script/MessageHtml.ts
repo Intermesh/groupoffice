@@ -170,7 +170,10 @@ export function frameDocument(html: string, style: string, allowExternal: boolea
 		'<meta http-equiv="Content-Security-Policy" content="' + contentSecurityPolicy(allowExternal) + '">' +
 		'<meta charset="utf-8"><base target="_blank">' +
 		'<style>body{margin:0;padding:16px;font-family:system-ui,sans-serif;font-size:14px;line-height:1.4;color:#000;background:#fff;overflow-wrap:anywhere}' +
-		'img{max-width:100%;height:auto}.text-part{white-space:pre-wrap}</style>' +
+		'img{max-width:100%;height:auto}.text-part{white-space:pre-wrap}' +
+		// the calendar puts its Accept and Decline links in invitations in .go-hidden: they are for other mail clients,
+		// GroupOffice shows its own buttons above the message
+		'.go-hidden{display:none!important}</style>' +
 		(style ? '<style>' + style + '</style>' : '') +
 		'</head><body>' + html + '</body></html>';
 }

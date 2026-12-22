@@ -127,6 +127,12 @@ describe("MessageHtml", () => {
 			expect(doc.startsWith('<!DOCTYPE html><html><head><meta http-equiv="Content-Security-Policy" content="' + contentSecurityPolicy(false) + '">')).to.be.true;
 		});
 
+		it("Hides the reply links of a calendar invitation, before the styles of the message", () => {
+			const doc = frameDocument('<div class="foot go-hidden"><a href="https://example.com/">Accept</a></div>', ".foot{display:block}", false);
+			expect(doc.indexOf(".go-hidden{display:none!important}")).to.be.greaterThan(-1);
+			expect(doc.indexOf(".go-hidden{display:none!important}")).to.be.lessThan(doc.indexOf(".foot{display:block}"));
+		});
+
 		it("Allows no scripts, also with images from other servers allowed", () => {
 			for (const allowExternal of [false, true]) {
 				const directives = contentSecurityPolicy(allowExternal).split(";").map(d => d.trim());
