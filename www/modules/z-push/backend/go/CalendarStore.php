@@ -187,7 +187,7 @@ class CalendarStore extends Store {
 		return $r;
 	}
 
-	public function MeetingResponse($requestid, $folderid, $response, $instanceId) {
+	public function MeetingResponse($requestid, $folderid, $response, $instanceId = null) {
 
 		ZLog::Write(LOGLEVEL_DEBUG, "MeetingResponse($requestid, $folderid, $response, $instanceId)");
 

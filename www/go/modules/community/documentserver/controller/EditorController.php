@@ -5,6 +5,7 @@ namespace go\modules\community\documentserver\controller;
 use Firebase\JWT\JWT;
 use GO\Base\Model\Setting;
 use go\core\App;
+use go\core\fs\Blob;
 use go\core\http\Request;
 use go\core\http\Response;
 use go\core\model\Acl;
@@ -120,53 +121,7 @@ class EditorController extends Controller
 					"change" => true
 
 				],
-				"customization" => [
-					"uiTheme" => EditorTheme::uiTheme($userEntity->themeColorScheme),
-					"chat" => Settings::get()->customizationChat,
-					"commentAuthorOnly" => Settings::get()->customizationCommentAuthorOnly,
-					"comments" => Settings::get()->customizationComments,
-					"compactHeader" => Settings::get()->customizationCompactHeader,
-					"compactToolbar" => Settings::get()->customizationCompactToolbar,
-					"compatibleFeatures" => Settings::get()->customizationCompatibleFeatures,
-					"feedback" => [
-						"url" => Settings::get()->customizationFeedback,
-						"visible" => true,
-					],
-					"autosave" => $autoSave,
-					"forcesave" => (bool)Settings::get()->customizationForceSave,
-					"goback" => [
-						"blank" => true,
-						"requestClose" => true,
-						"text" => App::get()->getSettings()->title,
-						"url" => App::get()->getSettings()->URL,
-					],
-					"help" => Settings::get()->customizationHelp,
-					"hideRightMenu" => Settings::get()->customizationHideRightMenu,
-					"logo" => [
-						"image" => DocumentServerModule::logoUrl(),
-						"imageDark" => DocumentServerModule::logoUrl(),
-						"imageEmbedded" => DocumentServerModule::logoUrl(),
-						"url" => App::get()->getSettings()->URL,
-					],
-					"macros" => Settings::get()->customizationMacros,
-					"macrosMode" => Settings::get()->customizationMacrosMode,
-					"mentionShare" => Settings::get()->customizationMentionShare,
-					"plugins" => Settings::get()->customizationPlugins,
-					"reviewDisplay" => Settings::get()->customizationReviewDisplay,//deprecated
-					"showReviewChanges" => Settings::get()->customizationShowReviewChanges,//deprecated
-					"review" => [
-						"showReviewChanges" => Settings::get()->customizationShowReviewChanges,
-						"reviewDisplay" => Settings::get()->customizationReviewDisplay,
-					],
-					"features" => [
-						"spellcheck" => Settings::get()->customizationSpellcheck,
-					],
-					"spellcheck" => Settings::get()->customizationSpellcheck, //deprecated
-					"toolbarNoTabs" => Settings::get()->customizationToolbarNoTabs,
-					"unit" => Settings::get()->customizationUnit,
-					"zoom" => Settings::get()->customizationZoom,
-					"about" => true,
-				]
+				"customization" => self::customization($userEntity, $autoSave)
 			],
 		];
 
@@ -177,11 +132,185 @@ class EditorController extends Controller
 			$config['editorConfig']['plugins'] = AgentService::editorPlugins();
 		}
 
+		go()->debug("Config is generated for: $fileId (" . $fileRecord->version . ") with key $key");
+
+		$this->render($config, $userEntity, $assistant ? [
+			'fileId' => (string) $fileRecord->id,
+			'activeItem' => [
+				'entity' => AgentService::ACTIVE_ITEM_ENTITY,
+				'id' => ['fileId' => (int) $fileRecord->id],
+				'title' => $fileRecord->name
+			],
+			'apiUrl' => go()->getAuthState()->getApiUrl(),
+			'sseUrl' => go()->getAuthState()->getEventSourceUrl(),
+			'csrfToken' => go()->getAuthState()->getToken()->CSRFToken,
+			'timeout' => AgentService::TAB_TIMEOUT - 2
+		] : null);
+	}
+
+	/**
+	 * The editor for a blob, like an e-mail attachment or the value of an attachment field. It opens read-only: there's
+	 * no file to save the changes to.
+	 *
+	 * @apiPermission Checked in EditorController::blobConfig(): read permission on the blob
+	 * @apiReadOnly
+	 * @param string $blobId
+	 * @throws \go\core\http\Exception 404 when the blob doesn't exist, the user may not read it, or the editor can't open it
+	 */
+	public function openBlob($blobId)
+	{
+		$name = Request::get()->getQueryParam('name');
+		$config = self::blobConfig((string) $blobId, is_string($name) ? $name : null);
+		if (!$config) {
+			if (!headers_sent()) {
+				Response::get()->setStatus(404, 'Not Found');
+			}
+			throw new \go\core\http\Exception(404);
+		}
+
+		// "Save copy as" saves the document as a file in a folder of the files module, and opens that file to edit it
+		$this->render($config, App::get()->getAuthState()->getUser(), null, Module::isAvailableFor('legacy', 'files'), true);
+	}
+
+	/**
+	 * The editor config that shows a blob read-only
+	 *
+	 * It has no callback URL, and the download URL has a token that only works for this blob, so nothing can be saved.
+	 *
+	 * @param string $blobId
+	 * @param string|null $name The file name to show, like the name of the attachment. The name of the blob when not
+	 *   given. Its extension decides which editor opens.
+	 * @return array|null Null when the blob doesn't exist, the current user may not read it, or the editor can't open it
+	 */
+	public static function blobConfig(string $blobId, ?string $name = null): ?array
+	{
+		$blob = Blob::findReadable($blobId);
+		if (!$blob) {
+			return null;
+		}
+
+		$name = basename(str_replace('\\', '/', trim((string) $name)));
+		if ($name === '') {
+			$name = (string) $blob->name;
+		}
+		$extension = strtolower(pathinfo($name, PATHINFO_EXTENSION));
+		$documentType = Document::documentTypeForExtension($extension);
+		if ($documentType === '') {
+			return null;
+		}
+
+		$userEntity = App::get()->getAuthState()->getUser();
+
+		$mobileDetect = new \go\modules\community\documentserver\model\MobileDetect();
+
+		return [
+			"type" => $mobileDetect->isTablet() ? 'mobile' : 'desktop',
+			"documentType" => $documentType,
+			"document" => [
+				"title" => $name,
+				"url" => DocumentServerModule::blobDownloadUrl($blob->id, $userEntity->id),
+				"fileType" => $extension,
+				// The content of a blob never changes, so everyone who opens it shares the converted document. The
+				// extension is part of it, because it decides how the content is read.
+				"key" => 'blob-' . $blob->id . '-' . $extension,
+				"info" => [
+					"owner" => '',
+					"uploaded" => $blob->createdAt->format('c'),
+				],
+				"permissions" => [
+					"chat" => false,
+					"copy" => true,
+					"comment" => false,
+					"download" => true,
+					"edit" => false,
+					"fillForms" => false,
+					"modifyFilter" => false,
+					"modifyContentControl" => false,
+					"review" => false
+				]
+			],
+			"editorConfig" => [
+				"actionLink" => null,
+				"mode" => 'view',
+				"lang" => $userEntity->language,
+				"user" => [
+					"id" => (string)$userEntity->id, //Has to be string! Very important for the document server to function
+					"name" => $userEntity->displayName,
+				],
+				"customization" => self::customization($userEntity, false)
+			],
+		];
+	}
+
+	/**
+	 * The "customization" of the editor config: the settings of the module and the theme of the user
+	 */
+	private static function customization(User $user, bool $autoSave): array
+	{
+		return [
+			"uiTheme" => EditorTheme::uiTheme($user->themeColorScheme),
+			"chat" => Settings::get()->customizationChat,
+			"commentAuthorOnly" => Settings::get()->customizationCommentAuthorOnly,
+			"comments" => Settings::get()->customizationComments,
+			"compactHeader" => Settings::get()->customizationCompactHeader,
+			"compactToolbar" => Settings::get()->customizationCompactToolbar,
+			"compatibleFeatures" => Settings::get()->customizationCompatibleFeatures,
+			"feedback" => [
+				"url" => Settings::get()->customizationFeedback,
+				"visible" => true,
+			],
+			"autosave" => $autoSave,
+			"forcesave" => (bool)Settings::get()->customizationForceSave,
+			"goback" => [
+				"blank" => true,
+				"requestClose" => true,
+				"text" => App::get()->getSettings()->title,
+				"url" => App::get()->getSettings()->URL,
+			],
+			"help" => Settings::get()->customizationHelp,
+			"hideRightMenu" => Settings::get()->customizationHideRightMenu,
+			"logo" => [
+				"image" => DocumentServerModule::logoUrl(),
+				"imageDark" => DocumentServerModule::logoUrl(),
+				"imageEmbedded" => DocumentServerModule::logoUrl(),
+				"url" => App::get()->getSettings()->URL,
+			],
+			"macros" => Settings::get()->customizationMacros,
+			"macrosMode" => Settings::get()->customizationMacrosMode,
+			"mentionShare" => Settings::get()->customizationMentionShare,
+			"plugins" => Settings::get()->customizationPlugins,
+			"reviewDisplay" => Settings::get()->customizationReviewDisplay,//deprecated
+			"showReviewChanges" => Settings::get()->customizationShowReviewChanges,//deprecated
+			"review" => [
+				"showReviewChanges" => Settings::get()->customizationShowReviewChanges,
+				"reviewDisplay" => Settings::get()->customizationReviewDisplay,
+			],
+			"features" => [
+				"spellcheck" => Settings::get()->customizationSpellcheck,
+			],
+			"spellcheck" => Settings::get()->customizationSpellcheck, //deprecated
+			"toolbarNoTabs" => Settings::get()->customizationToolbarNoTabs,
+			"unit" => Settings::get()->customizationUnit,
+			"zoom" => Settings::get()->customizationZoom,
+			"about" => true,
+		];
+	}
+
+	/**
+	 * Send the page with the editor
+	 *
+	 * @param array $config The editor config. It's signed here for the document server.
+	 * @param User $userEntity The current user
+	 * @param array|null $assistantConfig The config of the plugin for AI assistants, null without the plugin
+	 * @param bool $saveAs Whether "Save copy as" saves to the files module
+	 * @param bool $openSavedFile Whether the file that "Save copy as" made opens in this window. For a blob: the
+	 *   file can be edited.
+	 */
+	private function render(array $config, User $userEntity, ?array $assistantConfig, bool $saveAs = true, bool $openSavedFile = false): void
+	{
 		if (!empty(Settings::get()->documentServerSecret)) {
 			$config["token"] = JWT::encode($config, Settings::get()->jwtSecret(), 'HS256');
 		}
-
-		go()->debug("Config is generated for: $fileId (" . $fileRecord->version . ") with key $key");
 
 
 		CSP::get()->add("frame-src", trim(Settings::get()->documentServerUrl, '/'))
@@ -377,20 +506,9 @@ class EditorController extends Controller
 
           <script type="text/javascript"
                   src="<?php echo Settings::get()->documentServerUrl ?>/web-apps/apps/api/documents/api.js"></script>
-				<?php if ($assistant): ?>
+				<?php if ($assistantConfig): ?>
           <script type="text/javascript">
-						window.goAssistantConfig = <?= json_encode([
-							'fileId' => (string) $fileRecord->id,
-							'activeItem' => [
-								'entity' => AgentService::ACTIVE_ITEM_ENTITY,
-								'id' => ['fileId' => (int) $fileRecord->id],
-								'title' => $fileRecord->name
-							],
-							'apiUrl' => go()->getAuthState()->getApiUrl(),
-							'sseUrl' => go()->getAuthState()->getEventSourceUrl(),
-							'csrfToken' => go()->getAuthState()->getToken()->CSRFToken,
-							'timeout' => AgentService::TAB_TIMEOUT - 2
-						], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_SLASHES) ?>;
+						window.goAssistantConfig = <?= json_encode($assistantConfig, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_SLASHES) ?>;
           </script>
           <script type="text/javascript" src="<?= htmlspecialchars(AgentService::moduleUrl(), ENT_QUOTES) ?>views/editor/assistant.js?v=<?= filemtime(__DIR__ . '/../views/editor/assistant.js') ?>"></script>
 				<?php endif; ?>
@@ -398,8 +516,8 @@ class EditorController extends Controller
           <script type="text/javascript">
 
 						var docEditor;
-						var fileName = <?= json_encode($fileRecord->name, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
-						var fileType = <?= json_encode($fileRecord->extension(), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+						var fileName = <?= json_encode($config['document']['title'], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+						var fileType = <?= json_encode($config['document']['fileType'], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
 
 						var innerAlert = function (message) {
 							if (console && console.log)
@@ -423,7 +541,9 @@ class EditorController extends Controller
 
 							var saveAsDialog = new go.modules.community.documentserver.SaveAsDialog({
 								stateId: 'documentserver-save-as',
-								stateful: true
+								stateful: true,
+								openSavedFile: <?= $openSavedFile ? 'true' : 'false' ?>
+
 							});
 
 							saveAsDialog.show({
@@ -476,11 +596,14 @@ class EditorController extends Controller
 								'onAppReady': onAppReady,
 								'onDocumentStateChange': onDocumentStateChange,
 								'onRequestEditRights': onRequestEditRights,
-								'onRequestSaveAs': onRequestSaveAs,
 								'onError': onError,
 								'onOutdatedVersion': onOutdatedVersion,
 								'onMakeActionLink': onMakeActionLink,
 							};
+
+							<?php if ($saveAs): ?>
+							config.events.onRequestSaveAs = onRequestSaveAs;
+							<?php endif; ?>
 
 							<?php
 							/*

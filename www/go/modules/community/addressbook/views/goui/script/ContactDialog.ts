@@ -22,9 +22,10 @@ import {
 	textarea,
 	textfield
 } from "@intermesh/goui";
-import {client, FormWindow, imagefield, languagefield} from "@intermesh/groupoffice-core";
+import {client, customFields, FormFieldset, FormWindow, imagefield, languagefield} from "@intermesh/groupoffice-core";
 import {addressbookcombo, contactDS, typeStoreData} from "./Index.js";
 import {icdselect, ICDSelectField} from "./ICDSelectField.js";
+import {matchesFieldSetFilter} from "./CustomFieldSetFilter.js";
 
 export class ContactDialog extends FormWindow {
 	constructor(isOrganization: boolean = false) {
@@ -355,6 +356,41 @@ export class ContactDialog extends FormWindow {
 				})
 			)
 		);
+
+		this.addContactCustomFields(isOrganization);
+	}
+
+	/**
+	 * Add the custom field sets that are meant for an organization or a person. Those that are limited to address
+	 * books are shown when the contact is in one of them.
+	 */
+	private addContactCustomFields(isOrganization: boolean) {
+		const fieldsets = customFields.getFieldSets(this.entityName)
+			.filter(fs => matchesFieldSetFilter(fs, {isOrganization}, ["isOrganization"]))
+			.map(fs => new FormFieldset(fs));
+
+		fieldsets.forEach(fs => {
+			if (fs.fieldSet.isTab) {
+				fs.title = fs.fieldSet.name;
+				fs.legend = "";
+				this.cards.items.add(fs);
+			} else {
+				this.generalTab.items.add(fs);
+			}
+		});
+
+		const filter = () => {
+			const addressBookId = this.form.findField("addressBookId")?.value;
+			fieldsets.forEach(fs => {
+				const visible = matchesFieldSetFilter(fs.fieldSet, {addressBookId}, ["addressBookId"]);
+				fs.hidden = !visible;
+				// the values of a disabled field aren't validated or saved
+				fs.findChildrenByType(ContainerField).forEach(c => c.disabled = !visible);
+			});
+		};
+
+		this.form.findField("addressBookId")?.on("setvalue", filter);
+		filter();
 	}
 
 	/**

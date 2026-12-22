@@ -177,14 +177,14 @@ class CallbackController extends Controller
 		try {
 			$this->download($params['url'], $tmp);
 			// Needs create permission on the folder
-			FilesService::get()->add($folder->id, $tmp, $name, OnExists::Rename);
+			$file = FilesService::get()->add($folder->id, $tmp, $name, OnExists::Rename);
 		} finally {
 			if ($tmp->exists()) {
 				$tmp->delete();
 			}
 		}
 
-		return ['success' => true];
+		return ['success' => true, 'fileId' => $file->id];
 	}
 
 	/**
@@ -229,6 +229,24 @@ class CallbackController extends Controller
 		} catch (Forbidden) {
 			throw self::httpError(403);
 		}
+	}
+
+	/**
+	 * Download a blob for the document server, which shows it read-only
+	 *
+	 * @apiPermission Checked in Blob::findReadable(): read permission on the blob
+	 */
+	public function downloadBlob($blobId)
+	{
+		$blob = \go\core\fs\Blob::findReadable($blobId);
+		if (!$blob) {
+			throw self::httpError(404);
+		}
+
+		Response::get()->setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+		Response::get()->setHeader('Pragma', 'no-cache');
+
+		$blob->output();
 	}
 
 	private function uploadFile(FileInfo $fileRecord)

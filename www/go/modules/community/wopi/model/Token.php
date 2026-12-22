@@ -9,7 +9,17 @@ class Token extends Entity {
   protected ?int $id;
   public ?string $serviceId;
   public ?string $userId;
-  public ?int $fileId;
+  public ?int $fileId = null;
+
+  /**
+   * The blob that the token works for instead of a file, like an e-mail attachment. It can only be read.
+   */
+  public ?string $blobId = null;
+
+  /**
+   * The file name that the blob is shown with, like the name of the attachment
+   */
+  public ?string $blobName = null;
   protected string $token;
 
   protected ?DateTime $expiresAt = null;
@@ -106,17 +116,79 @@ class Token extends Entity {
     }
 
     $model = self::find()->where(['token' => $token])->single();
-    if(!$model || $model->isExpired() || (int) $model->fileId !== $fileId) {
+    if(!$model || $model->isExpired() || isset($model->blobId) || (int) $model->fileId !== $fileId) {
       return null;
     }
 
-    $enabled = go()->getDbConnection()
-      ->selectSingleValue('enabled')
-      ->from('core_user')
-      ->where('id', '=', $model->userId)
+    return $model->isUserEnabled() ? $model : null;
+  }
+
+  /**
+   * Get a token for one blob. The WOPI client may only read this blob with it.
+   *
+   * @param int $serviceId
+   * @param int $userId
+   * @param string $blobId
+   * @param string $name The file name that the blob is shown with
+   * @return static
+   * @throws \Exception
+   */
+  public static function getForBlob(int $serviceId, int $userId, string $blobId, string $name): static {
+    $minExpiry = new DateTime();
+    $minExpiry->add(new \DateInterval(self::REUSE_MIN_REMAINING));
+
+    $token = self::find()
+      ->where([
+        'serviceId' => $serviceId,
+        'userId' => $userId,
+        'blobId' => $blobId,
+        'blobName' => $name])
+      ->andWhere('expiresAt', '>', $minExpiry)
       ->single();
 
-    return $enabled ? $model : null;
+    if(!$token) {
+      $token = new self();
+      $token->serviceId = $serviceId;
+      $token->userId = $userId;
+      $token->blobId = $blobId;
+      $token->blobName = $name;
+
+      if(!$token->save()) {
+        throw new \Exception("Failed to create WOPI token");
+      }
+    }
+
+    return $token;
+  }
+
+  /**
+   * Find the token for a WOPI request on a blob.
+   *
+   * Returns null when the token doesn't exist, has expired, belongs to a file or another blob, or its user is disabled.
+   *
+   * @param string $token The access_token sent by the WOPI client
+   * @param string $blobId The blob ID of the WOPI request
+   * @return static|null
+   */
+  public static function findValidForBlob(string $token, string $blobId): ?static {
+    if($token === "") {
+      return null;
+    }
+
+    $model = self::find()->where(['token' => $token])->single();
+    if(!$model || $model->isExpired() || !isset($model->blobId) || isset($model->fileId) || !hash_equals($model->blobId, $blobId)) {
+      return null;
+    }
+
+    return $model->isUserEnabled() ? $model : null;
+  }
+
+  private function isUserEnabled(): bool {
+    return (bool) go()->getDbConnection()
+      ->selectSingleValue('enabled')
+      ->from('core_user')
+      ->where('id', '=', $this->userId)
+      ->single();
   }
 
   /**

@@ -275,6 +275,26 @@ class Module extends core\Module
 	}
 
 	/**
+	 * The editor for a blob, like an e-mail attachment, read-only: /api/page.php/community/documentserver/blob/{blobId}
+	 *
+	 * @apiPermission Checked in EditorController::openBlob(): read permission on the blob
+	 */
+	public function pageBlob(string $blobId): void
+	{
+		$this->runRoute('blob', 'GET', EditorController::class, 'openBlob', $blobId, false, true);
+	}
+
+	/**
+	 * Download of a blob by the document server: /api/page.php/community/documentserver/blobdownload/{blobId}
+	 *
+	 * @apiPermission Checked in CallbackController::downloadBlob(): a blob file token, and read permission on the blob
+	 */
+	public function pageBlobdownload(string $blobId): void
+	{
+		$this->runRoute('blobdownload', 'GET', CallbackController::class, 'downloadBlob', $blobId, true, true);
+	}
+
+	/**
 	 * The page where a guest opens the file of an invite: /api/page.php/community/documentserver/guest/{inviteId}
 	 *
 	 * @apiPermission Checked in GuestPage::run(): the token of the invite's link, its password, and the cookie that the page sets after that
@@ -381,6 +401,41 @@ class Module extends core\Module
 	}
 
 	/**
+	 * Absolute URL that the document server downloads a blob from, with a {@see FileToken} for the blob and the user
+	 */
+	public static function blobDownloadUrl(string $blobId, int $userId): string
+	{
+		return go()->getAuthState()->getPageUrl() . '/community/documentserver/blobdownload/' . $blobId
+			. '?token=' . urlencode(FileToken::createForBlob($blobId, $userId));
+	}
+
+	/**
+	 * Authenticate the request of the document server for a blob with the "token" parameter of its URL
+	 *
+	 * @param string $blobId The blob in the URL
+	 * @param string $tokenStr The "token" parameter
+	 * @return core\auth\TemporaryState|null Null when the token is invalid
+	 */
+	public static function authenticateDocumentServerForBlob(string $blobId, string $tokenStr): ?core\auth\TemporaryState
+	{
+		self::$fileToken = null;
+
+		$fileToken = FileToken::verifyBlob($tokenStr, $blobId);
+		if (!$fileToken) {
+			core\ErrorHandler::log("Document server: invalid or expired file token for blob " . $blobId);
+			return null;
+		}
+
+		$user = model\User::findById($fileToken->userId, ['id', 'enabled']);
+		if (!$user || !$user->enabled) {
+			return null;
+		}
+
+		self::$fileToken = $fileToken;
+		return new core\auth\TemporaryState($fileToken->userId);
+	}
+
+	/**
 	 * Authenticate the user and run the controller method of a page
 	 *
 	 * The browser of the user is authenticated by its session. The document server has no session, so it passes a
@@ -388,14 +443,19 @@ class Module extends core\Module
 	 *
 	 * @param bool $forDocumentServer Whether the document server calls the page. Only then is the "token" parameter
 	 *   used, and only then may it be the only authentication.
+	 * @param bool $forBlob Whether the ID in the URL is a blob ID instead of a file ID
 	 * @throws core\http\Exception 401 when the user isn't authenticated
 	 */
-	private function runRoute(string $page, string $httpMethod, string $controller, string $method, string $fileId, bool $forDocumentServer): void
+	private function runRoute(string $page, string $httpMethod, string $controller, string $method, string $fileId, bool $forDocumentServer, bool $forBlob = false): void
 	{
 		$state = new core\jmap\State();
 		$tokenStr = core\http\Request::get()->getQueryParam('token');
-		if ($forDocumentServer && is_string($tokenStr) && $tokenStr !== '' && ctype_digit($fileId)) {
-			$state = self::authenticateDocumentServer($page, (int) $fileId, $tokenStr) ?? $state;
+		if ($forDocumentServer && is_string($tokenStr) && $tokenStr !== '') {
+			if ($forBlob) {
+				$state = self::authenticateDocumentServerForBlob($fileId, $tokenStr) ?? $state;
+			} else if (ctype_digit($fileId)) {
+				$state = self::authenticateDocumentServer($page, (int) $fileId, $tokenStr) ?? $state;
+			}
 		}
 
 		go()->setAuthState($state);
@@ -409,7 +469,7 @@ class Module extends core\Module
 		}
 
 		(new core\http\Router())
-			->addRoute('#^community/documentserver/' . $page . '/([0-9]+)$#', $httpMethod, $controller, $method)
+			->addRoute('#^community/documentserver/' . $page . '/(' . ($forBlob ? '[0-9a-f]{40}' : '[0-9]+') . ')$#', $httpMethod, $controller, $method)
 			->run();
 	}
 }

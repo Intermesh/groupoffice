@@ -2,14 +2,19 @@ import {
 	AclLevel,
 	addbutton,
 	client,
+	CustomFieldDetailFieldset,
+	customFields,
 	DetailPanel,
 	filesbutton,
 	img,
 	linkbrowsebutton,
-	modules
+	modules,
+	streetAddressLink,
+	StreetAddressParts
 } from "@intermesh/groupoffice-core";
 import {addressBookDS, addressBookGroupDS, Contact, contactDS, ContactUrl} from "./Index.js";
 import {
+	a,
 	arrayfield,
 	avatar,
 	btn,
@@ -35,6 +40,7 @@ import {
 } from "@intermesh/goui";
 import {CommentsPanel} from "@intermesh/community-comments";
 import {ContactDialog} from "./ContactDialog.js";
+import {matchesFieldSetFilter} from "./CustomFieldSetFilter.js";
 
 /**
  * Translated text of a gender value
@@ -245,22 +251,13 @@ export class ContactDetail extends DetailPanel<Contact> {
 					flex: 1,
 					name: "emailAddresses",
 					buildField: (value) => containerfield({},
-						this.clickable(
-							comp({cls: "vbox addressbook-detail-link"},
-								comp({
-									tagName: "h5",
-									text: t("emailTypes", "community", "addressbook")[value.type] ?? value.type
-								}),
-								comp({text: value.email})
-							),
-							() => {
-								go.showComposer({
-									to: value.email,
-									name: this.entity!.name,
-									entity: "Contact",
-									entityId: this.entity!.id
-								});
-							}
+						// the old e-mail module opens the menu of the address for it
+						a({cls: "vbox addressbook-detail-link", href: "mailto:" + value.email},
+							comp({
+								tagName: "h5",
+								text: t("emailTypes", "community", "addressbook")[value.type] ?? value.type
+							}),
+							comp({text: value.email})
 						)
 					)
 				})
@@ -272,17 +269,12 @@ export class ContactDetail extends DetailPanel<Contact> {
 					flex: 1,
 					name: "phoneNumbers",
 					buildField: (value) => containerfield({},
-						this.clickable(
-							comp({cls: "vbox addressbook-detail-link"},
-								comp({
-									tagName: "h5",
-									text: t("phoneTypes", "community", "addressbook")[value.type] ?? value.type
-								}),
-								comp({text: value.number})
-							),
-							() => {
-								window.location.href = `tel:${value.number.replace(/[^0-9+]/g, '')}`;
-							}
+						a({cls: "vbox addressbook-detail-link", href: "tel:" + value.number.replace(/[^0-9+]/g, "")},
+							comp({
+								tagName: "h5",
+								text: t("phoneTypes", "community", "addressbook")[value.type] ?? value.type
+							}),
+							comp({text: value.number})
 						)
 					)
 				})
@@ -295,17 +287,12 @@ export class ContactDetail extends DetailPanel<Contact> {
 					flex: 1,
 					name: "addresses",
 					buildField: (value) => containerfield({},
-						this.clickable(
-							comp({cls: "vbox addressbook-detail-link"},
-								comp({
-									tagName: "h5",
-									text: t("addressTypes", "community", "addressbook")[value.type] ?? value.type
-								}),
-								comp({cls: "addressbook-detail-address", text: value.formatted})
-							),
-							() => {
-								go.util.streetAddress(value);
-							}
+						a({cls: "vbox addressbook-detail-link", ...ContactDetail.mapLink(value)},
+							comp({
+								tagName: "h5",
+								text: t("addressTypes", "community", "addressbook")[value.type] ?? value.type
+							}),
+							comp({cls: "addressbook-detail-address", text: value.formatted})
 						)
 					)
 				})
@@ -369,6 +356,14 @@ export class ContactDetail extends DetailPanel<Contact> {
 	}
 
 	/**
+	 * The href and target of a link that shows an address on a map
+	 */
+	private static mapLink(address: StreetAddressParts): {href: string, target?: string} {
+		const {href, newWindow} = streetAddressLink(address);
+		return newWindow ? {href, target: "_blank"} : {href};
+	}
+
+	/**
 	 * Runs the handler when the component is clicked, unless the user selected text in it
 	 */
 	private clickable(cmp: Component, handler: () => void): Component {
@@ -382,8 +377,27 @@ export class ContactDetail extends DetailPanel<Contact> {
 		return cmp;
 	}
 
+	/**
+	 * The custom field sets, each in a component that is hidden when the field set isn't meant for the contact. The
+	 * field set hides itself when it has no values.
+	 */
+	private customFieldSets: {fieldSet: CustomFieldDetailFieldset, cmp: Component}[] = [];
+
+	protected addCustomFields() {
+		this.customFieldSets = customFields.getFieldSets(this.entityName).map(fs => {
+			const fieldSet = new CustomFieldDetailFieldset(fs);
+			return {fieldSet, cmp: comp({}, fieldSet)};
+		});
+
+		this.form.items.add(...this.customFieldSets.map(fs => fs.cmp));
+	}
+
 	private async onEntityLoad(entity: Contact) {
 		const loadCount = ++this.loadCount;
+
+		this.customFieldSets.forEach(fs => {
+			fs.cmp.hidden = !matchesFieldSetFilter(fs.fieldSet.fieldSet, entity);
+		});
 
 		this.photo.items.replace(
 			entity.photoBlobId

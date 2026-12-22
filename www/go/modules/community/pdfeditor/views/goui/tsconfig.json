@@ -1,0 +1,7 @@
+{
+  "extends": "../../../../../../views/goui/tsconfig.module.json",
+  "compilerOptions": {
+    "outDir": "./dist",
+    "rootDir": "script"
+  }
+}

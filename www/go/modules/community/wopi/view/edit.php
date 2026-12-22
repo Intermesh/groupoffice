@@ -2,7 +2,7 @@
 /**
  * @var string $origin
  * @var string $action
- * @var \go\modules\community\files\service\FileInfo $file
+ * @var string $fileName
  * @var \go\modules\community\wopi\model\Token $token
  * @var \go\modules\community\wopi\model\Service $service
  */
@@ -141,9 +141,9 @@
 
 			case 'UI_SaveAs':
 
-				const extension = (msg.Values && msg.Values.format) ? msg.Values.format : <?= json_encode($file->extension()); ?>;
+				const extension = (msg.Values && msg.Values.format) ? msg.Values.format : <?= json_encode(strtolower(pathinfo($fileName, PATHINFO_EXTENSION))); ?>;
 				// TODO make this a nice dialog
-				const filename = prompt("Please enter the filename you want to save as:", <?= json_encode(pathinfo($file->name, PATHINFO_FILENAME)); ?> + "." + extension);
+				const filename = prompt("Please enter the filename you want to save as:", <?= json_encode(pathinfo($fileName, PATHINFO_FILENAME)); ?> + "." + extension);
 
 				post(
 					'Action_SaveAs',

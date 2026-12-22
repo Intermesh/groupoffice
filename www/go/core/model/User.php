@@ -377,6 +377,13 @@ class User extends AclItemEntity {
 
 	public $clients;
 
+	/**
+	 * The program that the user opens files with by default, per file extension: ['docx' => UserFileHandler]
+	 *
+	 * @var UserFileHandler[]|null
+	 */
+	public ?array $fileHandlers = null;
+
 
 	public function isPasswordVerified() : ?bool {
 		return $this->passwordVerified;
@@ -391,6 +398,8 @@ class User extends AclItemEntity {
 				->keys(['id' => 'userId'])
 				->orderBy(['createdAt' => 'DESC']))
 			->add('groups', Relation::scalar('core_user_group')
+				->keys(['id' => 'userId']))
+			->add('fileHandlers', Relation::map(UserFileHandler::class)
 				->keys(['id' => 'userId']));
 	}
 

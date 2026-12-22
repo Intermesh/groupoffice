@@ -1428,8 +1428,15 @@ GO.email.extraTreeContextMenuItems = [];
 
 	function checkForMailto(e, target) {
 
-		if(target.tagName=='A' && target.attributes.href) {
-			var href=target.attributes.href.value;
+		// handled already by another listener
+		if(e.browserEvent && e.browserEvent.defaultPrevented) {
+			return;
+		}
+
+		// the link, also for a click on the text or icon in it
+		var link = e.getTarget('a');
+		if(link && link.attributes.href) {
+			var href=link.attributes.href.value;
 
 			if(href.substr(0,6)=='mailto') {
 				launchAddressContextMenu(e, href);

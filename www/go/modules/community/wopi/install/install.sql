@@ -26,7 +26,9 @@ CREATE TABLE `wopi_token` (
   `id` int(11) NOT NULL,
   `serviceId` int(11) NOT NULL,
   `userId` int(11) NOT NULL,
-  `fileId` int(11) NOT NULL,
+  `fileId` int(11) NULL,
+  `blobId` binary(40) NULL,
+  `blobName` varchar(190) COLLATE utf8mb4_unicode_ci NULL,
   `token` varchar(190) COLLATE utf8mb4_unicode_ci NOT NULL,
   `expiresAt` datetime NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

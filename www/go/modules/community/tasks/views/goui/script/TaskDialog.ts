@@ -19,6 +19,7 @@ import {
 	containerfield,
 	DateField,
 	datefield,
+	datetimefield,
 	DateInterval,
 	DateTime,
 	durationfield,
@@ -291,7 +292,7 @@ export class TaskDialog extends FormWindow {
 									name: "trigger",
 									cls: "group"
 								},
-								datefield({
+								datetimefield({
 									name: "when",
 									withTime: true,
 									flex: 2,
