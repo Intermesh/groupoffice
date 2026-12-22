@@ -36,7 +36,9 @@ $router = (new Router())
 
 // A blob, like an e-mail attachment, can only be read
 $router
-  ->addRoute('/edit\/([0-9]+)\/blob\/([0-9a-f]{40})$/', 'GET', Edit::class, 'launchBlob')
+  // The blob ID may be one that a module turns into a blob, like "community-email-part-12-2": Blob::findReadable()
+  // resolves it. The WOPI service only gets the ID of the stored blob.
+  ->addRoute('/edit\/([0-9]+)\/blob\/([A-Za-z0-9_-]{1,190})$/', 'GET', Edit::class, 'launchBlob')
   ->addRoute('/files\/blob-([0-9a-f]{40})$/', "GET", WopiBlob::class, 'checkFileInfo')
   ->addRoute('/files\/blob-([0-9a-f]{40})\/contents$/', "GET", WopiBlob::class, 'getFile');
 
