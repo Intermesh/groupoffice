@@ -71,6 +71,24 @@
 		> dl.horizontal {
 			grid-template-columns: subgrid;
 		}
+
+		// after the sender, no higher than the line of the text
+		.email-message-more {
+			display: inline-flex;
+			min-height: 0;
+			height: dp(16);
+			line-height: 1;
+			padding: 0 dp(4);
+			margin-left: dp(4);
+			vertical-align: middle;
+
+			i.icon {
+				font-size: dp(16);
+				width: dp(16);
+				height: dp(16);
+				line-height: dp(16);
+			}
+		}
 	}
 }
 
