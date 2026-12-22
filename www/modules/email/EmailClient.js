@@ -1474,6 +1474,8 @@ GO.newMenuItems.push({
 				},
 				scope: this
 			});
+		} else if (window.groupofficeCore.files.provider) {
+			GO.email.emailFilesOfItem(panel);
 		} else {
 			GO.request({
 				url:'files/folder/checkModelFolder',
@@ -1513,13 +1515,14 @@ GO.email.emailFiles = function(files, detailView) {
 			for (var i = 0; i < files.length; i++) {
 				items.push({
 					human_size: Ext.util.Format.fileSize(files[i].size),
-					extension: files[i].extension,
+					extension: files[i].extension || files[i].name.split('.').pop().toLowerCase(),
 					size: files[i].size,
 					type: files[i].type,
 					name: files[i].name,
 					fileName: files[i].name,
-					from_file_storage: true,
-					tmp_file: files[i].path
+					from_file_storage: !files[i].blobId,
+					tmp_file: files[i].path,
+					blobId: files[i].blobId
 				});
 			}
 			c.emailEditor.attachmentsView.addFiles(items);
@@ -1531,7 +1534,33 @@ GO.email.emailFiles = function(files, detailView) {
 	});
 }
 
+/**
+ * Let the user pick files from the folder of an item and write an e-mail with them
+ *
+ * @param {object} detailView The detail panel of the item
+ */
+GO.email.emailFilesOfItem = function(detailView) {
+	const entity = (detailView.entity || detailView.model_name || detailView.entityStore.entity.name).split("\\").pop(),
+		folderId = detailView.data.filesFolderId || detailView.data.files_folder_id;
+
+	// the folder is made when the item has none, so the user can upload a file in the dialog
+	(folderId ? Promise.resolve({id: folderId}) : window.groupofficeCore.files.entityFolder(entity, detailView.data.id)).then((folder) => {
+		GO.email.openFolderTree(folder.id, 0, detailView);
+	}).catch((e) => {
+		GO.errorDialog.show(e.description || e.message || e);
+	});
+}
+
 GO.email.openFolderTree = function(id, folder_id, detailView) {
+
+	if (window.groupofficeCore.files.provider) {
+		window.groupofficeCore.files.pickBlobs({rootFolderId: id, folderId: folder_id || id}).then((blobs) => {
+			if (blobs.length) {
+				GO.email.emailFiles(blobs, detailView);
+			}
+		});
+		return;
+	}
 
 	if (!GO.email.treeFileBrowser) {
 		GO.email.treeFileBrowser = new GO.Window({

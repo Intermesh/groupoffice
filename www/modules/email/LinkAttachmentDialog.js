@@ -28,6 +28,26 @@ GO.email.LinkAttachmentDialog = Ext.extend(go.links.CreateLinkWindow,{
 		
 		this.getEl().mask();
 
+		if (record.data.entity === "FileNode") {
+			go.Db.store("FileNode").single(record.data.entityId).then((node) => {
+				if (node["@type"] !== "File") {
+					this.useFolder(record, node.id);
+				} else {
+					this.useFile({
+						entity: "File",
+						blobId: node.blobId,
+						name: node.name,
+						size: node.size,
+						type: node.mediaType
+					});
+				}
+			}).catch((e) => {
+				this.getEl().unmask();
+				GO.errorDialog.show(e.description || e.message || e);
+			});
+			return;
+		}
+
 		if(record.data.entity == "Folder") {
 			if(this.attachmentHandle) {
 				record.data.files_folder_id = record.data.entityId;
@@ -76,23 +96,41 @@ GO.email.LinkAttachmentDialog = Ext.extend(go.links.CreateLinkWindow,{
 		}
 
 		window.groupofficeCore.files.entityFolder(record.data.entity, record.data.entityId).then((folder) => {
-			if(GO.util.empty(this.attachmentItem)){
-				if(this.attachmentHandle) {
-					this.attachmentHandle({files_folder_id: folder.id});
-					this.hide();
-				} else {
-					this.saveAllToItem(record, folder.id);
-				}
-
-			} else {
-				this.saveToItem(record, folder.id);
-			}
+			this.useFolder(record, folder.id);
 		}).catch((e) => {
 			this.getEl().unmask();
 			GO.errorDialog.show(e.description || e.message || e);
 		});
 	},
 	
+	/**
+	 * Pick files from a folder for the message that the user writes, or save the attachments of a message in it
+	 */
+	useFolder: function (record, folderId) {
+		if (this.attachmentHandle) {
+			this.attachmentHandle({files_folder_id: folderId});
+			this.hide();
+		} else if (GO.util.empty(this.attachmentItem)) {
+			this.saveAllToItem(record, folderId);
+		} else {
+			this.saveToItem(record, folderId);
+		}
+	},
+
+	/**
+	 * Attach the file to the message that the user writes
+	 */
+	useFile: function (file) {
+		if (this.attachmentHandle) {
+			this.attachmentHandle(file);
+			this.hide();
+			return;
+		}
+		// attachments can't be saved in a file
+		this.getEl().unmask();
+		GO.errorDialog.show(t("Select a folder please"));
+	},
+
 	show : function(attachmentItem,messagePanel){
 		this.attachmentItem = attachmentItem;
 		this.messagePanel = messagePanel;

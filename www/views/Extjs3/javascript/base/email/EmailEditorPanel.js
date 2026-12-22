@@ -441,6 +441,11 @@ Ext.extend(GO.base.email.EmailEditorPanel, Ext.Panel, {
 
 		var fileBrowserHandle = function(result) {
 
+			if(result.entity === 'File' && result.blobId) {
+				this.attachmentsView.addBlob({id: result.blobId, name: result.name, size: result.size, type: result.type});
+				return;
+			}
+
 			if(result.entity === 'File') {
 
 				this.attachmentsView.addFiles([

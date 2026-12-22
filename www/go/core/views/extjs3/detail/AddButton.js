@@ -253,6 +253,10 @@ go.detail.addButton = Ext.extend(Ext.Button, {
 					text: t("E-mail files"),
 					handler: function () {
 						var dv = this.detailView;
+						if (window.groupofficeCore.files.provider) {
+							GO.email.emailFilesOfItem(dv);
+							return;
+						}
 						this.folderId = dv.data.filesFolderId || dv.data.files_folder_id;
 						GO.email.openFolderTree(this.folderId, this.folderId, dv);
 					},
