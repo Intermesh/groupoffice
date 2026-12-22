@@ -91,6 +91,22 @@ final class AccountSync
 	}
 
 	/**
+	 * Seconds that a mailbox gets in the first pass of a run, see {@see syncMailboxes()}. It always gets at least one
+	 * batch of messages.
+	 */
+	const MAILBOX_SLICE = 2.0;
+
+	/**
+	 * Seconds that a mailbox gets in the first pass, see {@see MAILBOX_SLICE}
+	 */
+	public float $mailboxSlice = self::MAILBOX_SLICE;
+
+	/**
+	 * The mailbox that a user opened: it's synced first, see {@see requestSync()}
+	 */
+	public ?int $priorityMailboxId = null;
+
+	/**
 	 * How long one run of {@see syncDue()} may take: a new one starts every minute
 	 */
 	const DUE_TIME_LIMIT = 55;
@@ -216,11 +232,29 @@ final class AccountSync
 	 *
 	 * Nothing happens when it synced less than $minSeconds ago, or when it isn't due ({@see isDue()}).
 	 */
-	public static function requestSync(EmailAccount $account, int $minSeconds = 30, float $timeLimit = 25): void
+	public static function requestSync(EmailAccount $account, int $minSeconds = 30, float $timeLimit = 25, ?int $mailboxId = null): void
 	{
-		if (self::isWanted($account, $minSeconds)) {
-			PostResponseProcessor::get()->addTask(fn() => (new self($account))->run($timeLimit));
+		// a mailbox that isn't complete yet, like one that waited for a large inbox, doesn't wait for the next minute
+		if (isset($mailboxId) && self::isIncomplete($mailboxId)) {
+			$minSeconds = 0;
 		}
+		if (self::isWanted($account, $minSeconds)) {
+			PostResponseProcessor::get()->addTask(function () use ($account, $timeLimit, $mailboxId) {
+				$sync = new self($account);
+				$sync->priorityMailboxId = $mailboxId;
+				return $sync->run($timeLimit);
+			});
+		}
+	}
+
+	/**
+	 * Whether the messages of a mailbox weren't all indexed yet
+	 */
+	private static function isIncomplete(int $mailboxId): bool
+	{
+		$row = go()->getDbConnection()->select('fillUid, syncedAt')->from('email_mailbox')->where('id', '=', $mailboxId)
+			->fetchMode(\PDO::FETCH_ASSOC)->single();
+		return $row && (isset($row['fillUid']) || !isset($row['syncedAt']));
 	}
 
 	/**
@@ -347,36 +381,74 @@ final class AccountSync
 		$this->updateRights($rows);
 		$this->index->flush();
 
-		$complete = true;
+		$rows = array_filter($rows, fn(array $r) => !$r['row']['noSelect'] && $this->needsSync($r['row'], $r['imap'], $condStore));
+		uasort($rows, fn(array $a, array $b) => $this->compareMailboxes($a['row'], $b['row']));
+
+		// First every mailbox gets its new messages and a slice of the ones that weren't indexed yet, so a large mailbox
+		// doesn't keep the others waiting. Then the time that's left goes to the mailboxes that aren't complete.
+		$incomplete = [];
 		$synced = 0;
-		// the inbox first
-		uasort($rows, fn(array $a, array $b) => ($a['row']['role'] === 'inbox' ? 0 : 1) <=> ($b['row']['role'] === 'inbox' ? 0 : 1));
-		foreach ($rows as ['row' => $row, 'imap' => $imap]) {
-			if ($row['noSelect'] || !$this->needsSync($row, $imap, $condStore)) {
-				continue;
-			}
+		foreach ($rows as $key => ['row' => $row, 'imap' => $imap]) {
 			// at least one mailbox per run, so every run makes progress
 			if ($synced++ > 0 && microtime(true) > $deadline) {
 				return false;
 			}
-
-			try {
-				$sync = new MailboxSync($this->connection, $this->index, $row, $deadline, $this->batchSize);
-				if (!$sync->run()) {
-					$complete = false;
-				}
-				$this->updateStatus($sync->getRow(), $imap);
-			} catch (ConnectionLostException $e) {
-				throw $e;
-			} catch (Exception $e) {
-				// eg. a mailbox that was deleted by another client in the meantime. The others can still be synced.
-				ErrorHandler::logException($e, "Sync of mailbox " . $row['imapName'] . " of e-mail account " . $this->accountId . " failed");
-				$complete = false;
+			$slice = (int) $row['id'] === $this->priorityMailboxId ? $deadline : min($deadline, microtime(true) + $this->mailboxSlice);
+			if (!$this->syncMailbox($row, $imap, $slice)) {
+				$incomplete[] = $key;
 			}
-			$this->index->flush();
 		}
+		foreach ($incomplete as $key) {
+			if (microtime(true) > $deadline) {
+				return false;
+			}
+			// the row as the first pass left it
+			$row = $this->findMailboxRow((int) $rows[$key]['row']['id']);
+			if (!$row || !$this->syncMailbox($row, $rows[$key]['imap'], $deadline)) {
+				return false;
+			}
+		}
+		return true;
+	}
 
+	/**
+	 * The order in which mailboxes are synced: the one a user opened, the inbox, then the one that synced longest ago,
+	 * so that a run that runs out of time continues with the others next time
+	 */
+	private function compareMailboxes(array $a, array $b): int
+	{
+		$rank = fn(array $row) => (int) $row['id'] === $this->priorityMailboxId ? 0 : ($row['role'] === 'inbox' ? 1 : 2);
+		return $rank($a) <=> $rank($b)
+			?: strcmp((string) $a['syncedAt'], (string) $b['syncedAt'])
+			?: strcmp((string) $a['imapName'], (string) $b['imapName']);
+	}
+
+	/**
+	 * @return bool Whether all messages of the mailbox are indexed
+	 * @throws ConnectionLostException
+	 */
+	private function syncMailbox(array $row, ImapMailbox $imap, float $deadline): bool
+	{
+		try {
+			$sync = new MailboxSync($this->connection, $this->index, $row, $deadline, $this->batchSize);
+			$complete = $sync->run();
+			$this->updateStatus($sync->getRow(), $imap);
+		} catch (ConnectionLostException $e) {
+			throw $e;
+		} catch (Exception $e) {
+			// eg. a mailbox that was deleted by another client in the meantime. The others can still be synced.
+			ErrorHandler::logException($e, "Sync of mailbox " . $row['imapName'] . " of e-mail account " . $this->accountId . " failed");
+			$complete = false;
+		}
+		$this->index->flush();
 		return $complete;
+	}
+
+	private function findMailboxRow(int $id): ?array
+	{
+		$row = go()->getDbConnection()->select('*')->from('email_mailbox')->where('id', '=', $id)
+			->fetchMode(\PDO::FETCH_ASSOC)->single();
+		return $row ?: null;
 	}
 
 	/**

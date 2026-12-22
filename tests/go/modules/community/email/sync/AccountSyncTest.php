@@ -113,7 +113,7 @@ class AccountSyncTest extends TestCase
 	 *
 	 * @param \Closure(): array $transcript Returns the commands after the login, see {@see command()}
 	 */
-	private function sync(\Closure $transcript, string $capabilities = self::DOVECOT_CAPABILITIES, float $timeLimit = 60, int $batchSize = 100, ?string $loginStatus = null, string $password = 'imap-secret'): bool
+	private function sync(\Closure $transcript, string $capabilities = self::DOVECOT_CAPABILITIES, float $timeLimit = 60, int $batchSize = 100, ?string $loginStatus = null, string $password = 'imap-secret', ?\Closure $configure = null): bool
 	{
 		$this->tag = 1;
 		$entries = array_merge(
@@ -127,7 +127,11 @@ class AccountSyncTest extends TestCase
 		$account = EmailAccount::findById($this->account->id);
 
 		$this->actAs('admin');
-		$complete = (new AccountSync($account, null, $batchSize))->run($timeLimit);
+		$sync = new AccountSync($account, null, $batchSize);
+		if ($configure) {
+			$configure($sync);
+		}
+		$complete = $sync->run($timeLimit);
 
 		$log = $this->server->finish();
 		$this->server = null;
@@ -301,6 +305,58 @@ class AccountSyncTest extends TestCase
 		$this->assertSame([1, 2], array_keys($emails));
 		$this->assertSame($emails[1]['threadId'], $emails[2]['threadId'], 'the reply that came first is in the thread');
 		$this->assertNull($this->mailbox('INBOX')['fillUid']);
+	}
+
+	/**
+	 * A large INBOX doesn't keep the other mailboxes waiting: each gets its newest messages first, then the rest of the
+	 * INBOX is indexed
+	 */
+	public function testLargeMailboxDoesntKeepTheOthersWaiting(): void
+	{
+		$selectInbox = fn(string $arguments = '') => $this->command('SELECT "INBOX"' . $arguments, "* 2 EXISTS\r\n* OK [UIDVALIDITY 100] Ok\r\n* OK [UIDNEXT 3] Ok\r\n* OK [HIGHESTMODSEQ 10] Ok\r\n", 'OK [READ-WRITE] Select completed');
+		$this->assertTrue($this->sync(fn() => array_merge(
+			$this->command('ENABLE QRESYNC CONDSTORE', "* ENABLED QRESYNC CONDSTORE\r\n"),
+			$this->command(self::DOVECOT_LIST, self::dovecotList("MESSAGES 2 UNSEEN 1 UIDNEXT 3 UIDVALIDITY 100 HIGHESTMODSEQ 10", "MESSAGES 1 UNSEEN 0 UIDNEXT 2 UIDVALIDITY 101 HIGHESTMODSEQ 3")),
+			// the newest message of the INBOX, and its slice is over
+			$selectInbox(),
+			$this->command('UID SEARCH ALL', "* SEARCH 1 2\r\n"),
+			$this->command('UID FETCH 2 (' . self::FETCH . ')', self::fetch(2, 2, '', 10, "Subject: Newest\nMessage-ID: <m2@x>")),
+			$this->previews('2'),
+			// the Trash
+			$this->command('SELECT "Trash"', "* 1 EXISTS\r\n* OK [UIDVALIDITY 101] Ok\r\n* OK [UIDNEXT 2] Ok\r\n* OK [HIGHESTMODSEQ 3] Ok\r\n", 'OK [READ-WRITE] Select completed'),
+			$this->command('UID SEARCH ALL', "* SEARCH 1\r\n"),
+			$this->command('UID FETCH 1 (' . self::FETCH . ')', self::fetch(1, 1, '\\Seen', 3, "Subject: Deleted\nMessage-ID: <t1@x>")),
+			$this->previews('1'),
+			// then the rest of the INBOX
+			$selectInbox(' (QRESYNC (100 10))'),
+			$this->command('UID SEARCH UID 1:1', "* SEARCH 1\r\n"),
+			$this->command('UID FETCH 1 (' . self::FETCH . ')', self::fetch(1, 1, '\\Seen', 9, "Subject: Oldest\nMessage-ID: <m1@x>")),
+			$this->previews('1'),
+		), batchSize: 1, configure: function (AccountSync $sync) {
+			$sync->mailboxSlice = 0;
+		}));
+
+		$this->assertSame([1, 2], array_keys($this->emails('INBOX')));
+		$this->assertSame([1], array_keys($this->emails('Trash')));
+		$this->assertNull($this->mailbox('INBOX')['fillUid']);
+	}
+
+	/**
+	 * The mailbox that a user opened comes first, then the INBOX, then the one that synced longest ago
+	 */
+	public function testOrderOfTheMailboxes(): void
+	{
+		$sync = new AccountSync(EmailAccount::findById($this->account->id));
+		$sync->priorityMailboxId = 4;
+		$rows = [
+			['id' => 1, 'role' => 'inbox', 'syncedAt' => '2026-12-22 10:00:00', 'imapName' => 'INBOX'],
+			['id' => 2, 'role' => null, 'syncedAt' => '2026-12-22 09:00:00', 'imapName' => 'B'],
+			['id' => 3, 'role' => null, 'syncedAt' => null, 'imapName' => 'C'],
+			['id' => 4, 'role' => null, 'syncedAt' => '2026-12-22 11:00:00', 'imapName' => 'D'],
+		];
+		$compare = new \ReflectionMethod(AccountSync::class, 'compareMailboxes');
+		usort($rows, fn(array $a, array $b) => $compare->invoke($sync, $a, $b));
+		$this->assertSame([4, 1, 3, 2], array_column($rows, 'id'));
 	}
 
 	/**

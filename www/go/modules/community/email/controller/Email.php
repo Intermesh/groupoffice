@@ -95,7 +95,8 @@ class Email extends EntityController
 			if ($mailbox && $mailbox->hasPermissionLevel(Acl::LEVEL_READ)) {
 				$account = model\EmailAccount::findById($mailbox->emailAccountId);
 				if ($account) {
-					AccountSync::requestSync($account);
+					// the opened mailbox first, see AccountSync::syncMailboxes()
+					AccountSync::requestSync($account, mailboxId: (int) $mailbox->id);
 				}
 			}
 		}
