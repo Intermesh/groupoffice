@@ -4,6 +4,7 @@ import {EntityID, t} from "@intermesh/goui";
 import {Main} from "./Main.js";
 import {composeFromConfig} from "./composeActions.js";
 import {MessagePanel, showMessageBlob} from "./MessageWindow.js";
+import {showUnreadBadge} from "./badge.js";
 
 modules.register({
 	package: "community",
@@ -16,6 +17,8 @@ modules.register({
 		go.showEmailBlob = showMessageBlob;
 		// the same as a panel, like for the link windows of a linked e-mail
 		go.createEmailBlobPanel = (blobOf?: (id: string) => Promise<string | undefined>) => new MessagePanel(blobOf);
+		// the unread messages of the inboxes on the launcher, also before the panel is opened
+		void showUnreadBadge("mail");
 	},
 	panels: {
 		// not "email": that is the panel of the old e-mail module, which runs next to this one
