@@ -58,17 +58,11 @@ export class Main extends MainThreeColumnPanel<Component, Component, FileDetail>
 	private folderId?: EntityID;
 	private folder?: FileNode;
 	private reloadTimeout?: any;
-	/** Whether the browser reported a drop. GOUI fires "drop" for a cancelled drag too, with the row it was over last. */
-	private dropped = false;
 
 	constructor() {
 		super("files");
 
 		this.setup(this.createCenter(), this.createWest(), this.createEast());
-
-		// before the listeners of the table and the tree
-		this.el.addEventListener("dragstart", () => this.dropped = false, true);
-		this.el.addEventListener("drop", () => this.dropped = true, true);
 
 		this.on("render", async () => {
 			await this.folderTree.store.load();
@@ -317,7 +311,7 @@ export class Main extends MainThreeColumnPanel<Component, Component, FileDetail>
 	}
 
 	private drop(dragDataSet: Record<string, any>, target?: FileNode) {
-		if (this.dropped && this.mayDrop(dragDataSet, target)) {
+		if (this.mayDrop(dragDataSet, target)) {
 			void moveNodes(this.draggedNodes(dragDataSet), target!, this.east);
 		}
 	}
