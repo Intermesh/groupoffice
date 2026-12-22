@@ -154,6 +154,7 @@ export class MessageBody extends Component {
 			this.quoteButton = btn({
 				cls: "small email-quote-button",
 				icon: "more_horiz",
+				text: t("Show more..."),
 				title: t("Show quoted text"),
 				hidden: true,
 				handler: () => {
