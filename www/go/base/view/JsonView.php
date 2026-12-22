@@ -1,6 +1,11 @@
 <?php
 namespace GO\Base\View;
 
+use go\core\exception\Forbidden;
+use go\core\exception\NotFound;
+use go\modules\community\files\service\FileInfo;
+use go\modules\community\files\service\FilesService;
+
 class JsonView extends AbstractView{
 	public function render($viewName, $data) {
 		
@@ -440,11 +445,20 @@ class JsonView extends AbstractView{
 	}
 
 	private function _processFilesDisplay($model, $response) {
-		if (isset(\GO::modules()->files) && $model->hasFiles() && $response['data']['files_folder_id'] > 0) {
+		if (FilesService::isAvailable() && $model->hasFiles() && $response['data']['files_folder_id'] > 0) {
 
-			$fc = new \GO\Files\Controller\FolderController();
-			$listResponse = $fc->run("list", array('skip_fs_sync'=>true, 'folder_id' => $response['data']['files_folder_id'], "limit" => 20, "sort" => 'mtime', "dir" => 'DESC'), false);
-			$response['data']['files'] = $listResponse['results'];
+			try {
+				$files = FilesService::get()->listFiles((int) $response['data']['files_folder_id']);
+			} catch (NotFound | Forbidden) {
+				$files = [];
+			}
+			$response['data']['files'] = array_map(fn(FileInfo $file) => [
+				'id' => $file->id,
+				'name' => $file->name,
+				'extension' => $file->extension(),
+				'size' => $file->size,
+				'mtime' => $file->modifiedAt->getTimestamp()
+			], $files);
 		} else {
 			$response['data']['files'] = array();
 		}

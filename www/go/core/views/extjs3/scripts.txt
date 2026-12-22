@@ -46,6 +46,7 @@ form/DurationField.js
 form/FileField.js
 form/ImageField.js
 form/FileButtonField.js
+form/FolderField.js
 form/ComboBox.js
 form/ComboBoxReset.js
 form/multiselect/Field.js
@@ -116,6 +117,7 @@ detail/AddButton.js
 detail/Property.js
 detail/CreateModifyPanel.js
 detail/FilesPanel.js
+detail/FilesButton.js
 
 
 permissions/SharePanel.js

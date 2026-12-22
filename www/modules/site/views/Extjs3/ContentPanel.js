@@ -144,7 +144,7 @@ GO.site.ContentPanel = Ext.extend(Ext.form.FormPanel, {
 		});
 
 		if(go.Modules.isAvailable("legacy", "files")) {
-			config.tbar.add(this.fileBrowseButton = new GO.files.FileBrowserButton({
+			config.tbar.add(this.fileBrowseButton = new go.detail.FilesButton({
 				model_name: "GO\\Site\\Model\\Site"
 			}));
 		}
