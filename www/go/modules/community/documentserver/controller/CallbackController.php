@@ -231,6 +231,24 @@ class CallbackController extends Controller
 		}
 	}
 
+	/**
+	 * Download a blob for the document server, which shows it read-only
+	 *
+	 * @apiPermission Checked in Blob::findReadable(): read permission on the blob
+	 */
+	public function downloadBlob($blobId)
+	{
+		$blob = \go\core\fs\Blob::findReadable($blobId);
+		if (!$blob) {
+			throw self::httpError(404);
+		}
+
+		Response::get()->setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+		Response::get()->setHeader('Pragma', 'no-cache');
+
+		$blob->output();
+	}
+
 	private function uploadFile(FileInfo $fileRecord)
 	{
 		return [];

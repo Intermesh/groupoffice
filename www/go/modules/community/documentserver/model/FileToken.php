@@ -9,7 +9,8 @@ use go\core\util\Crypt;
  *
  * The document server has no session of the user. Before, the URLs contained the access token of the user's session,
  * which gave the document server a full session, and broke saving when the user logged out. This token only works for
- * one purpose and one file, and runs the request as the user it was made for.
+ * one purpose and one file, and runs the request as the user it was made for. A token for a blob
+ * ({@see createForBlob()}) only works for the download of that blob.
  *
  * It's signed with a key derived from the private server key ({@see Crypt::hmac()}), not with the JWT secret that the
  * document server shares, so only GroupOffice can make one.
@@ -24,6 +25,12 @@ final class FileToken
 	 * {@see \go\modules\community\documentserver\agent\BuilderJob}
 	 */
 	public const PURPOSE_BUILDER = 'builder';
+
+	/**
+	 * Download of a blob that the editor shows read-only, see {@see createForBlob()}. There's no callback for a blob,
+	 * so it can't be saved.
+	 */
+	public const PURPOSE_BLOB = 'blob';
 
 	/**
 	 * Seconds that a download token works. The document server downloads the file when the first person opens it.
@@ -50,7 +57,8 @@ final class FileToken
 		public readonly int $expiresAt,
 		public readonly ?int $inviteId = null,
 		public readonly ?string $inviteGeneration = null,
-		public readonly ?int $jobId = null
+		public readonly ?int $jobId = null,
+		public readonly ?string $blobId = null
 	) {
 	}
 
@@ -127,6 +135,52 @@ final class FileToken
 		}
 
 		return new self($data['p'], $data['f'], $data['u'], $data['s'] ?? null, $data['e'], $data['i'] ?? null, $data['g'] ?? null, $data['j'] ?? null);
+	}
+
+	/**
+	 * Make a token for the download of a blob by the document server
+	 *
+	 * It only works for {@see verifyBlob()} with this blob: not for a file, and not for the callback that saves.
+	 *
+	 * @param string $blobId The blob it works for
+	 * @param int $userId The user the request runs as. This user must be able to read the blob.
+	 */
+	public static function createForBlob(string $blobId, int $userId): string
+	{
+		$body = self::base64UrlEncode(json_encode([
+			'p' => self::PURPOSE_BLOB,
+			'b' => $blobId,
+			'u' => $userId,
+			'e' => time() + self::DOWNLOAD_LIFETIME
+		], JSON_THROW_ON_ERROR));
+
+		return $body . '.' . self::sign($body);
+	}
+
+	/**
+	 * Check a token for the download of a blob
+	 *
+	 * @param string $token The token from the URL
+	 * @param string $blobId The blob of the page that is called
+	 * @return self|null Null when the token is invalid, expired, or for a file or another blob
+	 */
+	public static function verifyBlob(string $token, string $blobId): ?self
+	{
+		$parts = explode('.', $token);
+		if (count($parts) !== 2 || !hash_equals(self::sign($parts[0]), $parts[1])) {
+			return null;
+		}
+
+		$data = json_decode(self::base64UrlDecode($parts[0]), true);
+		if (!is_array($data) || !is_string($data['b'] ?? null) || !is_int($data['u'] ?? null) || !is_int($data['e'] ?? null)) {
+			return null;
+		}
+
+		if (($data['p'] ?? null) !== self::PURPOSE_BLOB || !hash_equals($data['b'], $blobId) || $data['e'] < time()) {
+			return null;
+		}
+
+		return new self(self::PURPOSE_BLOB, 0, $data['u'], null, $data['e'], null, null, null, $data['b']);
 	}
 
 	/**

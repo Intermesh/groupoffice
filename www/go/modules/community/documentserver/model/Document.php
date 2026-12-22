@@ -46,7 +46,18 @@ class Document
      */
     public static function getDocumentType(FileInfo $file)
     {
-        $ext = '.' . $file->extension();
+        return static::documentTypeForExtension($file->extension());
+    }
+
+    /**
+     * The editor that opens a file with this extension
+     *
+     * @param string $extension In lower case, without the dot
+     * @return string "word", "cell", "slide", or "" when the document server can't open it
+     */
+    public static function documentTypeForExtension(string $extension): string
+    {
+        $ext = '.' . $extension;
         if (in_array($ext, static::DOCUMENT_EXTENSION)) {
             return "word";
         }
