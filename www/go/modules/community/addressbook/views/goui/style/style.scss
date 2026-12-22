@@ -73,6 +73,12 @@
   cursor: pointer;
 }
 
+// the e-mail addresses, phone numbers and addresses are links, but look like the other values
+a.addressbook-detail-link {
+  color: inherit;
+  text-decoration: none;
+}
+
 .addressbook-detail-address {
   white-space: pre-line;
 }
