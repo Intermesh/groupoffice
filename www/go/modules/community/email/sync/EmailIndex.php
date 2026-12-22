@@ -4,6 +4,7 @@ namespace go\modules\community\email\sync;
 
 use go\core\db\Expression;
 use go\core\db\Query;
+use go\core\imap\BodyParts;
 use go\core\imap\Message;
 use go\core\mail\Address;
 use go\core\orm\EntityType;
@@ -219,13 +220,18 @@ final class EmailIndex
 
 	/**
 	 * Whether a message has attachments: parts with a file name, as the old module shows them, but not the parts of
-	 * S/MIME. The attachments of an encrypted message can't be seen, so it has none.
+	 * S/MIME and not the images in the text, like a logo in a signature. The attachments of an encrypted message can't
+	 * be seen, so it has none.
+	 *
+	 * An image in the text has a Content-ID and isn't marked as an attachment, as the message view decides it (see
+	 * MessageBody.ts of the GOUI client).
 	 */
 	public static function hasAttachment(Message $message): bool
 	{
 		try {
 			foreach ($message->getAttachments() as $part) {
-				if (!in_array(strtolower($part->getContentType()), self::SMIME_TYPES, true)) {
+				$inText = !empty($part->id) && BodyParts::dispositionType($part) !== 'attachment';
+				if (!$inText && !in_array(strtolower($part->getContentType()), self::SMIME_TYPES, true)) {
 					return true;
 				}
 			}

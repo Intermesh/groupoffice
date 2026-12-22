@@ -27,8 +27,15 @@ class HasAttachmentTest extends TestCase
 		$pdf = "Content-Type: application/pdf; name=\"order.pdf\"\r\nContent-Disposition: attachment; filename=\"order.pdf\"\r\n\r\nJVBERi0xLjQK";
 		$signature = "Content-Type: application/pkcs7-signature; name=\"smime.p7s\"\r\nContent-Disposition: attachment; filename=\"smime.p7s\"\r\n\r\nMIIB";
 		$oldSignature = "Content-Type: application/x-pkcs7-signature; name=\"smime.p7s\"\r\n\r\nMIIB";
+		$logo = "Content-Type: image/png; name=\"logo.png\"\r\nContent-ID: <logo@example.com>\r\nContent-Disposition: inline; filename=\"logo.png\"\r\n\r\niVBO";
+		$attachedImage = "Content-Type: image/png; name=\"photo.png\"\r\nContent-ID: <photo@example.com>\r\nContent-Disposition: attachment; filename=\"photo.png\"\r\n\r\niVBO";
+		$image = "Content-Type: image/png; name=\"photo.png\"\r\nContent-Disposition: inline; filename=\"photo.png\"\r\n\r\niVBO";
 		return [
 			'text only' => [self::message(), false],
+			'a logo in the text' => [self::message($logo), false],
+			'an image with a Content-ID, marked as attachment' => [self::message($attachedImage), true],
+			'an inline image without a Content-ID: not in the text' => [self::message($image), true],
+			'a logo and a file' => [self::message($logo, $pdf), true],
 			'a file' => [self::message($pdf), true],
 			'a signature only' => [self::message($signature), false],
 			'a signature of an old program' => [self::message($oldSignature), false],
