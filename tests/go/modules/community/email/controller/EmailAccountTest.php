@@ -320,6 +320,51 @@ class EmailAccountTest extends TestCase
 		$this->assertEmpty($this->storedIdentitiesOfAccount(), 'the identities are deleted with the account');
 	}
 
+	/**
+	 * Detecting the settings of an address connects to servers, so it needs the right that creating accounts needs
+	 */
+	public function testDetectNeedsChangeAccounts(): void
+	{
+		$this->actAs('owner');
+		try {
+			(new EmailAccount())->detect(['email' => 'someone@example.com']);
+			$this->fail('A user without the "Change accounts" right detected settings');
+		} catch (\go\core\exception\Forbidden) {
+		}
+
+		// the right passes the guard; an invalid address stops before anything connects
+		$this->actAs('changer');
+		$this->expectException(\go\core\jmap\exception\InvalidArguments::class);
+		(new EmailAccount())->detect(['email' => 'not an address']);
+	}
+
+	/**
+	 * A client creates an account and then its identity, which becomes the default one
+	 */
+	public function testFirstIdentityOfNewAccountIsDefault(): void
+	{
+		$this->actAs('changer');
+		$result = (new EmailAccount())->set(['create' => ['new' => [
+			'host' => '127.0.0.1', 'port' => 1, 'username' => 'changer', 'password' => 'secret'
+		]]])->getArray();
+		$this->assertArrayHasKey('new', $result['created'] ?? [], var_export($result['notCreated'] ?? null, true));
+		$accountId = $result['created']['new']['id'];
+
+		try {
+			$ids = [];
+			foreach (['first@example.com', 'second@example.com'] as $email) {
+				$result = (new Identity())->set(['create' => ['i' => ['emailAccountId' => $accountId, 'name' => 'Changer', 'email' => $email]]])->getArray();
+				$this->assertArrayHasKey('i', $result['created'] ?? [], var_export($result['notCreated'] ?? null, true));
+				$ids[] = $result['created']['i']['id'];
+			}
+			$list = array_column((new Identity())->get(['ids' => $ids])->getArray()['list'], 'isDefault', 'email');
+			$this->assertSame(['first@example.com' => true, 'second@example.com' => false], $list);
+		} finally {
+			$this->actAs('admin');
+			EmailAccountModel::delete(['id' => $accountId]);
+		}
+	}
+
 	private function storedIdentitiesOfAccount(): array
 	{
 		return go()->getDbConnection()->select('*')->from('em_aliases')->where(['account_id' => $this->account->id])->all();

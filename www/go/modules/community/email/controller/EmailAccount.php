@@ -2,7 +2,9 @@
 
 namespace go\modules\community\email\controller;
 
+use go\core\exception\Forbidden;
 use go\core\exception\NotFound;
+use go\core\mail\AccountDetector;
 use go\core\jmap\EntityController;
 use go\core\jmap\exception\InvalidArguments;
 use go\core\model\Acl;
@@ -122,6 +124,48 @@ class EmailAccount extends EntityController
 			$update[$id] = $values;
 		}
 		return $this->defaultSet(['update' => $update]);
+	}
+
+	/**
+	 * Find the IMAP and SMTP settings of an e-mail address, for a new account
+	 *
+	 * See {@see AccountDetector} for where it looks. With a password it logs in to check the settings and to find the
+	 * user name. The response has the properties of EmailAccount, so a client puts them in its form:
+	 * "found", "source" ("autoconfig", "dns" or "guess"), "host", "port", "imapEncryption", "username", "smtpHost",
+	 * "smtpPort", "smtpEncryption", "smtpUsername" (null to send without a login), and "imapLogin" and "smtpLogin":
+	 * "ok", "refused", "failed" when the server couldn't be reached, or null when no login was tried, with the reason
+	 * in "imapError" and "smtpError".
+	 *
+	 * @apiParam string email Required. The e-mail address
+	 * @apiParam string password The password, to check the settings
+	 * @apiPermission The "Change accounts" right of the module, which creating accounts needs too. The server connects
+	 *   to the hosts the domain of the address points to.
+	 * @throws InvalidArguments|Forbidden
+	 */
+	public function detect(array $params): ArrayObject
+	{
+		if (!model\EmailAccount::mayChangeAccounts()) {
+			throw new Forbidden("You may not create e-mail accounts");
+		}
+		if (!isset($params['email']) || !is_string($params['email'])) {
+			throw new InvalidArguments("email is required");
+		}
+		$password = $params['password'] ?? null;
+		if (isset($password) && !is_string($password)) {
+			throw new InvalidArguments("password must be a string");
+		}
+
+		try {
+			$detector = new AccountDetector(trim($params['email']));
+		} catch (\InvalidArgumentException) {
+			throw new InvalidArguments("Invalid e-mail address");
+		}
+
+		// the logins may take a while
+		go()->getEnvironment()->setMaxExecutionTime(120);
+		$result = $detector->detect($password);
+
+		return new ArrayObject(isset($result) ? ['found' => true] + $result : ['found' => false]);
 	}
 
 	/**

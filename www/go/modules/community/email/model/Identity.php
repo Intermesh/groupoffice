@@ -97,6 +97,11 @@ class Identity extends AclItemEntity
 
 	protected function internalSave(): bool
 	{
+		// The first identity of an account is its default one, like the alias the old module creates with an account
+		if ($this->isNew() && !go()->getDbConnection()->selectSingleValue('id')->from('em_aliases')->where(['account_id' => $this->account_id])->single()) {
+			$this->default = true;
+		}
+
 		if (!parent::internalSave()) {
 			return false;
 		}
