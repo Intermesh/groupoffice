@@ -114,18 +114,6 @@ function unreadTreeColumn(progressOf: (accountId: EntityID) => SyncProgress | un
 }
 
 /**
- * The properties of a node that change without changing the structure of the tree, see {@link MailboxTree.reload}
- */
-const NODE_PROPERTIES = ["text", "unread", "icon", "cls"] as const;
-
-/**
- * The IDs of the nodes and their children, which are the same while the structure of the tree is
- */
-export function structureKey(nodes: TreeRecord[]): string {
-	return nodes.map(n => n.id + (n.children?.length ? "(" + structureKey(n.children) + ")" : "")).join(",");
-}
-
-/**
  * The e-mail accounts of the user with their mailboxes, and the favourite mailboxes
  *
  * The menu of a node has the actions on the mailbox and its account. Mailboxes are dragged onto another mailbox of
@@ -148,10 +136,6 @@ export class MailboxTree extends Component<MailboxTreeEventMap> {
 	/** Ctrl or Alt was held at the drop: messages are copied instead of moved */
 	private copyOnDrop = false;
 	private reloadTimeout?: any;
-	/** The nodes in the tree, see {@link reload} */
-	private nodes?: TreeRecord[];
-	/** Nodes that {@link reload} loaded for the store to load */
-	private loadedNodes?: TreeRecord[];
 	/** The accounts that aren't synced completely, by ID, see {@link pollSyncProgress} */
 	private syncProgress: Record<string, SyncProgress> = {};
 	private syncProgressTimeout?: any;
@@ -271,15 +255,8 @@ export class MailboxTree extends Component<MailboxTreeEventMap> {
 	 * Load the tree again and keep the selected node
 	 */
 	public async reload() {
-		const nodes = await this.loadNodes();
-		// the same accounts and mailboxes in the same places: only the rows that changed are rendered again, so the tree
-		// doesn't flicker
-		if (this.nodes && this.tree.rendered && structureKey(nodes) === structureKey(this.nodes)) {
-			this.updateNodes(this.nodes, nodes);
-			return;
-		}
 		const selectedId = this.tree.rowSelection?.getSelected()[0]?.record.id;
-		this.loadedNodes = nodes;
+		// with the same accounts and mailboxes only the rows that changed are rendered again, see TreeStore.reload()
 		await this.tree.store.reload();
 		if (selectedId) {
 			const record = this.tree.store.find(r => r.id === selectedId);
@@ -288,29 +265,6 @@ export class MailboxTree extends Component<MailboxTreeEventMap> {
 				this.tree.rowSelection!.add(record);
 			}
 		}
-	}
-
-	/**
-	 * Copy what the new nodes show into the nodes of the tree, which have the same structure, and render the rows of the
-	 * changed ones that show again. The collapsed ones show it when they're expanded.
-	 */
-	private updateNodes(nodes: TreeRecord[], fresh: TreeRecord[]) {
-		nodes.forEach((node, i) => {
-			const update = fresh[i];
-			const changed = NODE_PROPERTIES.some(p => node[p] !== update[p]);
-			if (changed) {
-				for (const p of NODE_PROPERTIES) {
-					node[p] = update[p];
-				}
-				const index = this.tree.store.findIndex(r => r === node);
-				const row = index > -1 ? this.tree.el.getElementsByClassName("data")[index] : undefined;
-				if (row) {
-					// renderRow() is protected: there is no other way to render one row again
-					row.replaceWith((this.tree as any).renderRow(node, index));
-				}
-			}
-			this.updateNodes(node.children ?? [], update.children ?? []);
-		});
 	}
 
 	/**
@@ -480,15 +434,7 @@ export class MailboxTree extends Component<MailboxTreeEventMap> {
 			cls: "no-row-lines email-tree",
 			stateId: STATE_ID,
 			// all nodes come with their children, so only the root is asked for
-			nodeProvider: async (record) => {
-				if (record) {
-					return [];
-				}
-				// the nodes that reload() loaded already
-				const nodes = this.loadedNodes ?? await this.loadNodes();
-				this.loadedNodes = undefined;
-				return this.nodes = nodes;
-			},
+			nodeProvider: (record) => record ? [] : this.loadNodes(),
 			columns: [
 				unreadTreeColumn(accountId => this.syncProgress[accountId]),
 				// the actions of each node, on its own button
