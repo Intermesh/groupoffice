@@ -193,6 +193,17 @@ CREATE TABLE IF NOT EXISTS `email_mailbox_user` (
   CONSTRAINT `email_mailbox_user_user` FOREIGN KEY (`userId`) REFERENCES `core_user` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS `email_account_user` (
+  `emailAccountId` int(11) NOT NULL,
+  `userId` int(11) NOT NULL,
+  `sortOrder` int(11) DEFAULT NULL,
+  `modSeq` int(11) NOT NULL DEFAULT 0,
+  PRIMARY KEY (`emailAccountId`, `userId`),
+  KEY `userId` (`userId`),
+  CONSTRAINT `email_account_user_account` FOREIGN KEY (`emailAccountId`) REFERENCES `em_accounts` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `email_account_user_user` FOREIGN KEY (`userId`) REFERENCES `core_user` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS `email_account_sync` (
   `emailAccountId` int(11) NOT NULL,
   `status` varchar(20) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT 'ok',

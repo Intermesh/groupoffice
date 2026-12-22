@@ -84,6 +84,12 @@ class EmailAccount extends AclOwnerEntity implements SendingAccount
 	 */
 	public ?AccountTemplate $template = null;
 
+	/**
+	 * The place of the account in the tree of the user, from 1, or null for one that the user didn't place. The order
+	 * is per user, so a user who may only read the account can change it. GroupOffice extension.
+	 */
+	public ?int $sortOrder = null;
+
 	protected ?int $user_id = null;
 
 	protected ?int $acl_id = null;
@@ -161,6 +167,7 @@ class EmailAccount extends AclOwnerEntity implements SendingAccount
 			->addTable('em_accounts')
 			// AclOwnerEntity has the property aclId, which the ACL column of this table isn't called
 			->addQuery((new \go\core\db\Query)->select('acl_id AS aclId'))
+			->addUserTable('email_account_user', 'au', ['id' => 'emailAccountId'], ['sortOrder'])
 			->addHasOne('template', AccountTemplate::class, ['id' => 'accountId']);
 	}
 

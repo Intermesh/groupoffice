@@ -244,3 +244,25 @@ $updates['202612212100'][] = "ALTER TABLE `email_account_sync` ADD COLUMN `right
 
 // whether the IMAP server searches the bodies with a full-text index, see AccountSync::hasFullTextSearch()
 $updates['202612221500'][] = "ALTER TABLE `email_account_sync` ADD COLUMN `fullTextSearch` tinyint(1) DEFAULT NULL";
+
+// The order of the accounts per user, see EmailAccount::$sortOrder. It starts as the order of the old module, which
+// numbered the accounts from the bottom.
+$updates['202612221800'][] = "CREATE TABLE IF NOT EXISTS `email_account_user` (
+  `emailAccountId` int(11) NOT NULL,
+  `userId` int(11) NOT NULL,
+  `sortOrder` int(11) DEFAULT NULL,
+  `modSeq` int(11) NOT NULL DEFAULT 0,
+  PRIMARY KEY (`emailAccountId`, `userId`),
+  KEY `userId` (`userId`),
+  CONSTRAINT `email_account_user_account` FOREIGN KEY (`emailAccountId`) REFERENCES `em_accounts` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `email_account_user_user` FOREIGN KEY (`userId`) REFERENCES `core_user` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci";
+$updates['202612221800'][] = "INSERT IGNORE INTO `email_account_user` (`emailAccountId`, `userId`, `sortOrder`)
+  SELECT s.`account_id`, s.`user_id`, ROW_NUMBER() OVER (PARTITION BY s.`user_id` ORDER BY s.`order` DESC, s.`account_id`)
+  FROM `em_accounts_sort` s
+  INNER JOIN `em_accounts` a ON a.`id` = s.`account_id`
+  INNER JOIN `core_user` u ON u.`id` = s.`user_id`";
+$updates['202612221800'][] = function () {
+	// clients keep accounts without the new property
+	\go\modules\community\email\model\EmailAccount::entityType()->resetSyncState();
+};
