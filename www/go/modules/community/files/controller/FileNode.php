@@ -258,6 +258,20 @@ class FileNode extends EntityController
 	}
 
 	/**
+	 * The trash folder, as GroupOffice extension of JMAP FileNode
+	 *
+	 * Returns "folderId" of the trash, which is made when it's missing. A client deletes a node by setting its "parentId" to
+	 * this folder with FileNode/set; "destroy" deletes it for good.
+	 *
+	 * @apiResponse {folderId: string} The ID of the trash folder
+	 * @apiPermission Module access: everyone may read the trash folder, but only sees the nodes in it that they had access to. Moving a node there is checked in FileNode/set
+	 */
+	public function trashFolder(array $params): ArrayObject
+	{
+		return new ArrayObject(['folderId' => (string) model\FileNode::trash()->id]);
+	}
+
+	/**
 	 * Handles FileNode/changes
 	 */
 	public function changes(array $params): ArrayObject

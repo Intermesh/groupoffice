@@ -53,6 +53,29 @@ class FileTrashTest extends FileNodeTestCase
 		return FileNode::findById($id);
 	}
 
+	public function testAClientFindsTheTrashFolder(): void
+	{
+		foreach ([self::$manager->id, self::$stranger->id] as $userId) {
+			$this->assertSame(['folderId' => $this->trashId], $this->call($userId, 'FileNode/trashFolder', []));
+		}
+	}
+
+	public function testTheTrashFolderIsMadeForAUserWhoIsNoAdministrator(): void
+	{
+		if (FileNode::findById($this->trashId)->hasChildren()) {
+			$this->markTestSkipped('The trash folder of the database has nodes in it');
+		}
+		go()->getDbConnection()->delete('files_node', ['id' => $this->trashId])->execute();
+		(new \ReflectionProperty(FileNode::class, 'trashId'))->setValue(null, null);
+
+		$id = $this->file('deleted.txt', $this->folder('sub'));
+		$trashId = $this->call(self::$manager->id, 'FileNode/trashFolder', [])['folderId'];
+		$this->assertSame($trashId, FileNode::findTrashId());
+		$set = $this->call(self::$manager->id, 'FileNode/set', ['update' => [$id => ['parentId' => $trashId]]]);
+		$this->assertArrayHasKey($id, $set['updated'] ?? [], json_encode($set));
+		$this->assertTrue($this->node($id)->isInTrash());
+	}
+
 	public function testAFileInTheTrashKeepsItsAclAndQuota(): void
 	{
 		$sub = $this->folder('sub');

@@ -3,6 +3,7 @@ import {DetailPanel, fileHandlers, principalDS} from "@intermesh/groupoffice-cor
 import {downloadUrl, FileNode, fileNodeDS, isDirectory} from "./Index.js";
 import {nodeIcon} from "./FileTable.js";
 import {handlerItem, handlerTarget} from "./FileHandlers.js";
+import {deleteNodes} from "./DeleteNodes.js";
 
 /**
  * The properties of the selected file or folder, with its actions
@@ -55,7 +56,7 @@ export class FileDetail extends DetailPanel<FileNode> {
 						icon: "delete",
 						text: t("Delete"),
 						handler: () => {
-							void fileNodeDS.confirmDestroy([this.entity!.id]);
+							void deleteNodes([this.entity!], this);
 						}
 					})
 				)

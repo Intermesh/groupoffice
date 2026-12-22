@@ -12,4 +12,6 @@ return [
 	"The file or folder wasn't found." => 'Die Datei oder der Ordner wurde nicht gefunden.',
 	'A file or folder with this name exists already.' => 'Eine Datei oder ein Ordner mit diesem Namen existiert bereits.',
 	'There is not enough disk space for this file' => 'Es ist nicht genug Speicherplatz für diese Datei vorhanden',
+	"Are you sure you want to permanently delete the selected items? This can't be undone." => 'Möchten Sie die ausgewählten Elemente wirklich endgültig löschen? Dies kann nicht rückgängig gemacht werden.',
+	'Are you sure you want to move the selected items to the trash?' => 'Möchten Sie die ausgewählten Elemente wirklich in den Papierkorb verschieben?',
 ];

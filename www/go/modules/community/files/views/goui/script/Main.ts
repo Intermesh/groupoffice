@@ -23,6 +23,7 @@ import {FileNode, fileNodeDS, isDirectory, NavigationItem, TYPE_DIRECTORY, TYPE_
 import {FileTable} from "./FileTable.js";
 import {FileDetail} from "./FileDetail.js";
 import {openNode} from "./FileHandlers.js";
+import {deleteNodes} from "./DeleteNodes.js";
 
 /**
  * A node of the tree: a folder, a level of the navigation of a module, or a group like the favourites
@@ -128,7 +129,7 @@ export class Main extends MainThreeColumnPanel<Component, Component, FileDetail>
 			}
 		});
 		this.fileTable.on("delete", () => {
-			void fileNodeDS.confirmDestroy(this.fileTable.rowSelection!.getSelected().map(row => row.record.id));
+			void deleteNodes(this.fileTable.rowSelection!.getSelected().map(row => row.record), this.east);
 		});
 
 		this.fileTable.emptyState = emptystate({

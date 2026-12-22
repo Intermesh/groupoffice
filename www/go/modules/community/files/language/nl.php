@@ -12,4 +12,6 @@ return [
 	"The file or folder wasn't found." => 'Het bestand of de map is niet gevonden.',
 	'A file or folder with this name exists already.' => 'Er bestaat al een bestand of map met deze naam.',
 	'There is not enough disk space for this file' => 'Er is niet genoeg schijfruimte voor dit bestand',
+	"Are you sure you want to permanently delete the selected items? This can't be undone." => 'Weet je zeker dat je de geselecteerde items definitief wilt verwijderen? Dit kan niet ongedaan worden gemaakt.',
+	'Are you sure you want to move the selected items to the trash?' => 'Weet je zeker dat je de geselecteerde items naar de prullenbak wilt verplaatsen?',
 ];
