@@ -67,7 +67,7 @@ class NavigationDirectory extends VirtualDirectory
 				$children[] = new NavigationDirectory($item['id'], $name, $atPath);
 			} else {
 				$folder = $folders[$item['folderId'] ?? ''] ?? $atPath;
-				$children[] = $folder ? new Directory($folder, $name) : new EmptyDirectory($name);
+				$children[] = $folder ? new Directory($folder, $name) : new EntityDirectory($name, $item['entity'], $item['entityId']);
 			}
 		}
 		return [...$children, ...array_map(Directory::wrap(...), array_values($stored))];

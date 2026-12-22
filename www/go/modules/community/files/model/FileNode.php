@@ -2114,6 +2114,10 @@ class FileNode extends AclOwnerEntity
 		if (static::maxVersions() === 0 || $old['blobId'] === null || $old['blobId'] === $this->blobId) {
 			return;
 		}
+		if ((int) $old['version'] === 1 && (int) $old['size'] === 0) {
+			// many programs make an empty file first and then upload the content
+			return;
+		}
 
 		$version = new FileVersion();
 		$version->nodeId = $this->id;
@@ -2140,6 +2144,10 @@ class FileNode extends AclOwnerEntity
 				->orderBy(['version' => 'DESC'])
 				->limit($max)
 				->all();
+			if (!$keep) {
+				// an empty first content isn't kept
+				return;
+			}
 			FileVersion::delete(
 				(new Query())->where('nodeId', '=', $this->id)->andWhere('id', 'NOT IN', $keep)
 			);

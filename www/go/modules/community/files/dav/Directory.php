@@ -4,10 +4,13 @@ namespace go\modules\community\files\dav;
 
 use go\core\model\Acl;
 use go\modules\community\files\model\FileNode;
+use go\modules\community\files\service\FilesService;
+use go\modules\community\files\service\OnExists;
 use Normalizer;
 use Sabre\DAV\Exception\Forbidden;
 use Sabre\DAV\Exception\NotFound;
-use Sabre\DAV\ICollection;
+use Sabre\DAV\ICopyTarget;
+use Sabre\DAV\IMoveTarget;
 use Sabre\DAV\INode;
 use Sabre\DAV\IQuota;
 
@@ -16,7 +19,7 @@ use Sabre\DAV\IQuota;
  *
  * What the current user can't read isn't there: it's not in the listing, and asking for it by name gives "not found".
  */
-class Directory extends Node implements ICollection, IQuota
+class Directory extends Node implements IMoveTarget, ICopyTarget, IQuota
 {
 	/**
 	 * The name as the files module stores it. macOS sends names with separate characters for accents.
@@ -89,12 +92,66 @@ class Directory extends Node implements ICollection, IQuota
 
 	public function createFile($name, $data = null): ?string
 	{
-		throw new Forbidden("Adding files isn't possible");
+		$name = $this->newName($name);
+		$blob = Writes::upload($data, $name);
+		$file = Writes::run(fn() => FilesService::get()->add((int) $this->node->id, $blob, $name, OnExists::Fail));
+
+		// without one when it got another name because someone else was first
+		return $file->name === $name ? '"' . $blob->id . '"' : null;
 	}
 
 	public function createDirectory($name): void
 	{
-		throw new Forbidden("Adding folders isn't possible");
+		$folder = new FileNode();
+		$folder->setValues(['@type' => FileNode::TYPE_DIRECTORY, 'name' => $this->newName($name), 'parentId' => $this->node->id]);
+		Writes::save($folder);
+	}
+
+	/**
+	 * A valid name for something new in this folder
+	 *
+	 * @throws Forbidden When the user may not add to the folder
+	 */
+	private function newName(string $name): string
+	{
+		if (!$this->node->getMyRights()['mayAddChildren']) {
+			throw new Forbidden(go()->t("Permission denied"));
+		}
+		return Writes::validName($name);
+	}
+
+	/**
+	 * Move a file or folder here, with its versions, links and share links
+	 */
+	public function moveInto($targetName, $sourcePath, INode $sourceNode): bool
+	{
+		$name = $this->newName($targetName);
+		// a level of a navigation can't be moved
+		if (!$sourceNode instanceof Node || $sourceNode->node->isProtected() || !$sourceNode->node->getMyRights()['mayDelete']) {
+			throw new Forbidden(go()->t("Permission denied"));
+		}
+		$sourceNode->node->parentId = $this->node->id;
+		$sourceNode->node->name = $name;
+		Writes::save($sourceNode->node);
+		return true;
+	}
+
+	/**
+	 * Copy a file or folder here, with what's in it that the user may read
+	 */
+	public function copyInto($targetName, $sourcePath, INode $sourceNode, int $depth): bool
+	{
+		$name = $this->newName($targetName);
+		// a level of a navigation can have thousands of folders
+		if (!$sourceNode instanceof Node) {
+			throw new Forbidden("This folder can't be copied");
+		}
+		if ($depth === 0 && $sourceNode instanceof Directory) {
+			$this->createDirectory($name);
+		} else {
+			Writes::run(fn() => $sourceNode->node->copyTo($this->node->id, $name));
+		}
+		return true;
 	}
 
 	public function getQuotaInfo(): array

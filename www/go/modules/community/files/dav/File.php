@@ -4,6 +4,7 @@ namespace go\modules\community\files\dav;
 
 use go\core\fs\Blob;
 use Sabre\DAV\Exception\Forbidden;
+use Sabre\DAV\Exception\Locked;
 use Sabre\DAV\Exception\NotFound;
 use Sabre\DAV\IFile;
 
@@ -12,9 +13,20 @@ use Sabre\DAV\IFile;
  */
 class File extends Node implements IFile
 {
+	/**
+	 * New content. The old content stays as a version.
+	 */
 	public function put($data): ?string
 	{
-		throw new Forbidden("Changing files isn't possible");
+		if (!$this->node->getMyRights()['mayModifyContent']) {
+			throw new Forbidden(go()->t("Permission denied"));
+		}
+		if ($this->node->isLockedFor()) {
+			throw new Locked();
+		}
+		$blob = Writes::upload($data, $this->node->name);
+		Writes::run(fn() => $this->node->replaceContent($blob->id));
+		return $this->getETag();
 	}
 
 	/**

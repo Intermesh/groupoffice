@@ -160,7 +160,7 @@ class FileNodeFilesService extends FilesService
 	/**
 	 * Save a node, with the errors of the model as the exceptions of the service
 	 */
-	private static function save(FileNode $node): void
+	public static function save(FileNode $node): void
 	{
 		if ($node->save()) {
 			return;

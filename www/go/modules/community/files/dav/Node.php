@@ -4,6 +4,7 @@ namespace go\modules\community\files\dav;
 
 use go\modules\community\files\model\FileNode;
 use Sabre\DAV\Exception\Forbidden;
+use Sabre\DAV\Exception\Locked;
 use Sabre\DAV\INode;
 
 /**
@@ -37,12 +38,40 @@ abstract class Node implements INode
 
 	public function setName($name): void
 	{
-		throw new Forbidden("Renaming isn't possible");
+		$name = Writes::validName($name);
+		if ($this->node->isProtected() || !$this->node->getMyRights()['mayRename']) {
+			throw new Forbidden(go()->t("Permission denied"));
+		}
+		$oldName = $this->node->name;
+		if ($oldName === $name) {
+			return;
+		}
+		$this->node->name = $name;
+		Writes::save($this->node);
+		if (!$this->node->isDirectory()) {
+			TemporaryFile::renamed($this->node, $oldName);
+		}
 	}
 
+	/**
+	 * Move it to the trash, as on the web. The temporary files of programs are deleted for good.
+	 */
 	public function delete(): void
 	{
-		throw new Forbidden("Deleting isn't possible");
+		$node = $this->node;
+		if ($node->isProtected() || !$node->getMyRights()['mayDelete']) {
+			throw new Forbidden(go()->t("Permission denied"));
+		}
+		if ($node->isLockedFor()) {
+			throw new Locked();
+		}
+		Writes::run(function () use ($node) {
+			if (!$node->isDirectory() && TemporaryFile::isTemporary($node->name)) {
+				FileNode::delete(['id' => $node->id]);
+			} else {
+				$node->moveToTrash();
+			}
+		});
 	}
 
 	public function getLastModified(): ?int

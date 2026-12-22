@@ -33,7 +33,7 @@ abstract class VirtualDirectory extends Collection
 		}
 	}
 
-	public function createFile($name, $data = null): never
+	public function createFile($name, $data = null): ?string
 	{
 		throw new Forbidden("Files can't be added to this folder");
 	}
