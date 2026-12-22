@@ -43,7 +43,7 @@ describe("Subscriptions", () => {
 		it("Lists the mailboxes by path and saves only what changed", async () => {
 			const win = new SubscriptionsWindow({id: "1", username: "me"} as EmailAccount, mailboxes);
 			const fields = (win as any).fields as {mailbox: Mailbox, field: any}[];
-			expect(fields.map(f => f.field.label)).to.deep.equal(["Archive", "INBOX", "Old", "Projects", "Projects / 2026"]);
+			expect(fields.map(f => f.field.label)).to.deep.equal(["Archive", "Inbox", "Old", "Projects", "Projects / 2026"], "the inbox by its translated name");
 			const inbox = fields.find(f => f.mailbox.id == "1")!.field;
 			expect(inbox.value).to.equal(true);
 			expect(inbox.disabled).to.equal(true, "a mailbox with a role always shows");

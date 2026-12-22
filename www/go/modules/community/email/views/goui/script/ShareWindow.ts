@@ -1,5 +1,6 @@
 import {btn, checkbox, comp, Component, h4, t, tbar, textfield, TextField, Window} from "@intermesh/goui";
 import {client} from "@intermesh/groupoffice-core";
+import {mailboxName} from "./emailActions.js";
 import {EmailAccount, Mailbox, mailboxDS} from "./Index.js";
 
 /**
@@ -49,7 +50,7 @@ export class ShareWindow extends Window {
 
 	constructor(private readonly account: EmailAccount, private readonly mailbox: Mailbox) {
 		super();
-		this.title = t("Share") + ": " + mailbox.name;
+		this.title = t("Share") + ": " + mailboxName(mailbox);
 		this.width = 900;
 		this.height = 600;
 		this.modal = true;

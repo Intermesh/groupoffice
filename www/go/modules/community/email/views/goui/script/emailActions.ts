@@ -1,4 +1,4 @@
-import {btn, Button, EntityID} from "@intermesh/goui";
+import {btn, Button, EntityID, t} from "@intermesh/goui";
 import {Email, EmailLabel, emailDS, Mailbox, threadDS} from "./Index.js";
 
 /**
@@ -79,7 +79,26 @@ export async function deleteEmails(emails: Email[], mailboxes: Mailbox[]): Promi
  */
 export function mailboxPath(mailbox: Mailbox, mailboxes: Mailbox[]): string {
 	const parent = mailbox.parentId ? mailboxes.find(m => m.id == mailbox.parentId) : undefined;
-	return parent ? mailboxPath(parent, mailboxes) + " / " + mailbox.name : mailbox.name;
+	return parent ? mailboxPath(parent, mailboxes) + " / " + mailboxName(mailbox) : mailboxName(mailbox);
+}
+
+/**
+ * The names of the mailboxes with a role in the language of the user, like the old e-mail module shows them
+ */
+const ROLE_NAMES: Record<string, () => string> = {
+	inbox: () => t("Inbox"),
+	sent: () => t("Sent items"),
+	drafts: () => t("Drafts"),
+	trash: () => t("Trash"),
+	junk: () => t("Spam")
+};
+
+/**
+ * The name of a mailbox to show: translated for the inbox, sent items, drafts, trash and spam
+ */
+export function mailboxName(mailbox: Mailbox): string {
+	const name = ROLE_NAMES[mailbox.role ?? ""];
+	return name ? name() : mailbox.name;
 }
 
 /**

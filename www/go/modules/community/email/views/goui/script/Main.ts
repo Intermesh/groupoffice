@@ -2,7 +2,7 @@ import {btn, Button, checkbox, comp, Component, EntityID, Menu, menu, menucolumn
 import {AclLevel, client, emptystate, MainThreeColumnPanel, modules, TableTitle, tabletitle, userDS} from "@intermesh/groupoffice-core";
 import {EmailGrid, ListView} from "./EmailGrid.js";
 import {EmailListMenu} from "./EmailListMenu.js";
-import {labelItem} from "./emailActions.js";
+import {labelItem, mailboxName} from "./emailActions.js";
 import {listFilters, ListState} from "./listFilters.js";
 import {EmailDetail} from "./EmailDetail.js";
 import {Email, EmailAccount, emailAccountDS, emailDS, Mailbox, mailboxDS} from "./Index.js";
@@ -140,7 +140,7 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 				icon: "star",
 				expanded: true,
 				children: favorites
-					.map(m => ({mailbox: m, name: m.favoriteName || m.name}))
+					.map(m => ({mailbox: m, name: m.favoriteName || mailboxName(m)}))
 					.sort((a, b) => a.name.localeCompare(b.name))
 					.map(({mailbox, name}) => ({
 						// the mailbox is in the tree of its account too
@@ -282,7 +282,7 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 				return {
 					id: "mailbox-" + m.id,
 					mailboxId: m.id,
-					text: m.name + (m.unreadEmails ? " (" + m.unreadEmails + ")" : ""),
+					text: mailboxName(m) + (m.unreadEmails ? " (" + m.unreadEmails + ")" : ""),
 					icon: (ROLE_ICONS[m.role ?? ""] ?? "folder") as any,
 					cls: m.isSubscribed || m.role ? undefined : "email-unsubscribed",
 					expanded: children.length > 0,
@@ -385,7 +385,7 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 			void Window.error(t("A mailbox with a role can't be renamed or deleted."));
 			return;
 		}
-		if (!await Window.confirm(t("Delete the mailbox \"{name}\" and its messages?").replace("{name}", mailbox.name))) {
+		if (!await Window.confirm(t("Delete the mailbox \"{name}\" and its messages?").replace("{name}", mailboxName(mailbox)))) {
 			return;
 		}
 		// the data source can't pass onDestroyRemoveEmails
@@ -499,7 +499,7 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 		const mailbox = this.mailboxes[this.listState.mailboxId ?? ""];
 		this.tableTitle.title = this.listState.search && this.listState.allMailboxes
 			? t("All folders")
-			: mailbox ? (mailbox.isFavorite && mailbox.favoriteName) || mailbox.name : "";
+			: mailbox ? (mailbox.isFavorite && mailbox.favoriteName) || mailboxName(mailbox) : "";
 	}
 
 	/**
@@ -686,6 +686,7 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 		);
 
 		this.mailboxTree = tree({
+			cls: "email-tree",
 			// all nodes come with their children, so only the root is asked for
 			nodeProvider: (record) => record ? [] : this.loadNodes(),
 			columns: [

@@ -75,6 +75,20 @@ go.modules.community.email.PortletPanel = Ext.extend(Ext.TabPanel, {
 		this.doLayout();
 	},
 
+	/**
+	 * The name of a mailbox: translated for the inbox, sent items, drafts, trash and spam, as in the GOUI client
+	 */
+	mailboxName: function (mailbox) {
+		switch (mailbox.role) {
+			case "inbox": return t("Inbox");
+			case "sent": return t("Sent items");
+			case "drafts": return t("Drafts");
+			case "trash": return t("Trash");
+			case "junk": return t("Spam");
+			default: return mailbox.name;
+		}
+	},
+
 	createGrid: function (mailbox, account) {
 		const store = new go.data.Store({
 			autoDestroy: true,
@@ -86,7 +100,7 @@ go.modules.community.email.PortletPanel = Ext.extend(Ext.TabPanel, {
 		store.setFilter("mailbox", {inMailbox: mailbox.id});
 
 		const grid = new go.grid.GridPanel({
-			title: Ext.util.Format.htmlEncode(mailbox.name),
+			title: Ext.util.Format.htmlEncode(this.mailboxName(mailbox)),
 			tabTip: account ? Ext.util.Format.htmlEncode(account.username) : undefined,
 			mailboxId: mailbox.id,
 			closable: true,
