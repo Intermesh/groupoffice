@@ -18,4 +18,6 @@ return [
 	"A folder can't move into itself" => 'Ein Ordner kann nicht in sich selbst verschoben werden',
 	"This name can't be used for a file or folder" => 'Dieser Name kann nicht für eine Datei oder einen Ordner verwendet werden',
 	"The folder has an item with the same name already. Do you want to move the item with a number in its name?" => 'Der Ordner enthält bereits ein Element mit demselben Namen. Möchten Sie das Element mit einer Nummer im Namen verschieben?',
+	"A folder can't be copied into itself" => 'Ein Ordner kann nicht in sich selbst kopiert werden',
+	"The folder has an item with the same name already. Do you want to copy the item with a number in its name?" => 'Der Ordner enthält bereits ein Element mit demselben Namen. Möchten Sie das Element mit einer Nummer im Namen kopieren?',
 ];

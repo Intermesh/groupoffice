@@ -26,6 +26,7 @@ import {openNode} from "./FileHandlers.js";
 import {deleteNodes} from "./DeleteNodes.js";
 import {restoreNodes} from "./RestoreNodes.js";
 import {mayMoveTo, moveNodes, renameNode} from "./MoveNodes.js";
+import {Clipboard, mayCopy, mayCut} from "./Clipboard.js";
 
 /** Files and folders can be dragged between the table and the tree */
 const DRAG_GROUP = "files-nodes";
@@ -55,6 +56,9 @@ export class Main extends MainThreeColumnPanel<Component, Component, FileDetail>
 	private breadcrumb!: Component;
 	private addMenuButton!: Button;
 	private restoreButton!: Button;
+	private pasteButton!: Button;
+	private cutButton!: Button;
+	private clipboard = new Clipboard();
 	private folderId?: EntityID;
 	private folder?: FileNode;
 	private reloadTimeout?: any;
@@ -112,7 +116,7 @@ export class Main extends MainThreeColumnPanel<Component, Component, FileDetail>
 		});
 		this.folderTree.on("rowcontextmenu", ({storeIndex, ev}) => {
 			const node = (this.folderTree.store.get(storeIndex) as FolderTreeRecord | undefined)?.node;
-			if (node && !node.role) {
+			if (node) {
 				this.showContextMenu([node], ev);
 			}
 		});
@@ -166,6 +170,9 @@ export class Main extends MainThreeColumnPanel<Component, Component, FileDetail>
 				this.showContextMenu(selected.some(s => s.id === node.id) ? selected : [node], ev);
 			}
 		});
+		this.fileTable.on("render", () => {
+			this.fileTable.el.addEventListener("keydown", (ev) => this.onClipboardKey(ev));
+		});
 		this.fileTable.on("delete", () => {
 			void deleteNodes(this.fileTable.rowSelection!.getSelected().map(row => row.record), this.east);
 		});
@@ -216,6 +223,12 @@ export class Main extends MainThreeColumnPanel<Component, Component, FileDetail>
 						}
 					}
 				}),
+				this.pasteButton = btn({
+					icon: "content_paste",
+					title: t("Paste"),
+					hidden: true,
+					handler: () => void this.clipboard.paste(this.folder!, this.east)
+				}),
 				this.addMenuButton,
 				btn({
 					icon: "more_vert",
@@ -228,6 +241,27 @@ export class Main extends MainThreeColumnPanel<Component, Component, FileDetail>
 						table: this.fileTable
 					},
 					"->",
+					this.cutButton = btn({
+						icon: "content_cut",
+						title: t("Cut"),
+						handler: (b) => {
+							const nodes = this.selectedNodes();
+							if (mayCut(nodes, this.folder)) {
+								this.clipboard.cut(nodes);
+								b.parent!.hide();
+							} else {
+								void Window.error(t("Permission denied"));
+							}
+						}
+					}),
+					btn({
+						icon: "content_copy",
+						title: t("Copy"),
+						handler: (b) => {
+							this.clipboard.copy(this.selectedNodes());
+							b.parent!.hide();
+						}
+					}),
 					this.restoreButton = btn({
 						icon: "restore_from_trash",
 						title: t("Restore"),
@@ -256,6 +290,7 @@ export class Main extends MainThreeColumnPanel<Component, Component, FileDetail>
 		);
 
 		this.setupDrop(center);
+		this.clipboard.on("change", () => this.updatePasteButton());
 
 		return center;
 	}
@@ -305,6 +340,52 @@ export class Main extends MainThreeColumnPanel<Component, Component, FileDetail>
 		return nodes.every(node => node !== undefined) ? nodes as FileNode[] : [];
 	}
 
+	private selectedNodes(): FileNode[] {
+		return this.fileTable.rowSelection!.getSelected().map(row => row.record);
+	}
+
+	/**
+	 * The paste button only shows when there's something to paste, also on a phone, which has no context menu or keys
+	 */
+	private updatePasteButton() {
+		this.pasteButton.hidden = this.clipboard.isEmpty();
+		this.pasteButton.disabled = !this.clipboard.mayPasteIn(this.folder);
+	}
+
+	/**
+	 * Ctrl or Cmd with X, C and V on the table
+	 */
+	private onClipboardKey(ev: KeyboardEvent) {
+		// a selected text is copied as text
+		if (!(ev.ctrlKey || ev.metaKey) || ev.shiftKey || ev.altKey || window.getSelection()?.toString()) {
+			return;
+		}
+		const nodes = this.selectedNodes();
+		switch (ev.key.toLowerCase()) {
+			case "x":
+				if (this.folder?.role === "trash" || !mayCut(nodes, this.folder)) {
+					return;
+				}
+				this.clipboard.cut(nodes);
+				break;
+			case "c":
+				if (!mayCopy(nodes)) {
+					return;
+				}
+				this.clipboard.copy(nodes);
+				break;
+			case "v":
+				if (!this.clipboard.mayPasteIn(this.folder)) {
+					return;
+				}
+				void this.clipboard.paste(this.folder!, this.east);
+				break;
+			default:
+				return;
+		}
+		ev.preventDefault();
+	}
+
 	private mayDrop(dragDataSet: Record<string, any>, target?: FileNode): boolean {
 		const nodes = this.draggedNodes(dragDataSet);
 		return mayMoveTo(nodes, target, nodes.every(node => node.parentId === this.folderId) ? this.folder : undefined);
@@ -323,6 +404,7 @@ export class Main extends MainThreeColumnPanel<Component, Component, FileDetail>
 		ev.preventDefault();
 		const parent = nodes[0].parentId === this.folderId ? this.folder : undefined;
 		const inTrash = parent?.role === "trash";
+		const pasteIn = nodes.length === 1 && isDirectory(nodes[0]) ? nodes[0] : parent;
 		const contextMenu = menu({isDropdown: true},
 			inTrash
 				? btn({
@@ -336,6 +418,25 @@ export class Main extends MainThreeColumnPanel<Component, Component, FileDetail>
 					disabled: nodes.length !== 1 || !!nodes[0].role || !rightsOf(nodes[0], parent).mayRename,
 					handler: () => void renameNode(nodes[0])
 				}),
+			btn({
+				icon: "content_cut",
+				text: t("Cut"),
+				disabled: inTrash || !mayCut(nodes, parent),
+				handler: () => this.clipboard.cut(nodes)
+			}),
+			btn({
+				icon: "content_copy",
+				text: t("Copy"),
+				disabled: !mayCopy(nodes),
+				handler: () => this.clipboard.copy(nodes)
+			}),
+			btn({
+				icon: "content_paste",
+				text: t("Paste"),
+				// in the folder that was clicked, or next to the file
+				disabled: !this.clipboard.mayPasteIn(pasteIn),
+				handler: () => void this.clipboard.paste(pasteIn!, this.east)
+			}),
 			btn({
 				icon: "delete",
 				text: t("Delete"),
@@ -485,6 +586,9 @@ export class Main extends MainThreeColumnPanel<Component, Component, FileDetail>
 		this.folder = folder ?? await fileNodeDS.single(folderId);
 		this.addMenuButton.disabled = !this.folder.myRights?.mayAddChildren;
 		this.restoreButton.hidden = this.folder.role !== "trash";
+		// what's in the trash is restored or dragged out of it
+		this.cutButton.hidden = this.folder.role === "trash";
+		this.updatePasteButton();
 		await Promise.all([
 			this.fileTable.openFolder(folderId),
 			this.updateBreadcrumb(this.folder)
@@ -504,6 +608,7 @@ export class Main extends MainThreeColumnPanel<Component, Component, FileDetail>
 		if (folder && this.folderId === folderId) {
 			this.folder = folder;
 			this.addMenuButton.disabled = !folder.myRights?.mayAddChildren;
+			this.updatePasteButton();
 			await this.updateBreadcrumb(folder);
 		}
 	}
