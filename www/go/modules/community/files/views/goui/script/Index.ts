@@ -2,6 +2,7 @@ import {AclLevel, client, files, JmapDataSource, modules} from "@intermesh/group
 import {EntityID, t} from "@intermesh/goui";
 import {Main} from "./Main.js";
 import {registerSaveAs} from "./FileHandlers.js";
+import {registerActions} from "./FileActionButtons.js";
 import {filesProvider} from "./FilesProvider.js";
 
 modules.register({
@@ -28,6 +29,7 @@ modules.register({
 		client.on("authenticated", ({session}) => {
 			if (session.capabilities["go:community:files"]) {
 				registerSaveAs();
+				registerActions();
 				files.setProvider(filesProvider);
 			}
 		});

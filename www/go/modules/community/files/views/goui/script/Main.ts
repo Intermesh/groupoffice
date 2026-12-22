@@ -27,6 +27,7 @@ import {mayMoveTo, moveNodes, renameNode} from "./MoveNodes.js";
 import {Clipboard, mayCopy, mayCut} from "./Clipboard.js";
 import {treeOfDrop, treeOfFiles, UploadTree, uploadTree} from "./Upload.js";
 import {canShare, shareMenu} from "./ShareMenu.js";
+import {actionButtons} from "./FileActionButtons.js";
 
 /** Files and folders can be dragged between the table and the tree */
 const DRAG_GROUP = "files-nodes";
@@ -461,6 +462,7 @@ export class FilesPanel extends MainThreeColumnPanel<Component, Component, FileD
 				disabled: !canShare({nodes, parent}),
 				menu: shareMenu(() => ({nodes, parent}))
 			}),
+			...actionButtons({nodes, parent}),
 			btn({
 				icon: "content_cut",
 				text: t("Cut"),

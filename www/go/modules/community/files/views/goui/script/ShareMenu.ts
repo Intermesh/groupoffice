@@ -1,5 +1,5 @@
 import {btn, Button, hr, Menu, menu, t} from "@intermesh/goui";
-import {fileShare} from "@intermesh/groupoffice-core";
+import {fileShare, FileShareItem} from "@intermesh/groupoffice-core";
 import {FileNode, isDirectory, rightsOf} from "./Index.js";
 import {mayShare, ShareDialog} from "./ShareDialog.js";
 import {mayMakeLinks, ShareLinksDialog} from "./ShareLinksDialog.js";
@@ -8,6 +8,24 @@ import {mayMakeLinks, ShareLinksDialog} from "./ShareLinksDialog.js";
 export interface ShareSelection {
 	nodes: FileNode[],
 	parent?: FileNode
+}
+
+/** Whether the selection is the trash, or in it */
+export function isInTrash({nodes, parent}: ShareSelection): boolean {
+	return parent?.role === "trash" || nodes.some(node => node.role === "trash" || node.trashedFrom);
+}
+
+/** A file or folder as the options of other modules get it */
+export function shareItem(node: FileNode, parent?: FileNode): FileShareItem {
+	return {
+		id: node.id,
+		name: node.name,
+		isFolder: isDirectory(node),
+		blobId: node.blobId ?? undefined,
+		mediaType: node.mediaType ?? undefined,
+		size: node.size,
+		mayWrite: rightsOf(node, parent).mayModifyContent
+	};
 }
 
 function ownButtons({nodes, parent}: ShareSelection): Button[] {
@@ -37,19 +55,8 @@ function ownButtons({nodes, parent}: ShareSelection): Button[] {
 /**
  * The options that modules add, see fileShare of GroupOffice core. There are none for what's in the trash.
  */
-function moduleButtons({nodes, parent}: ShareSelection): Button[] {
-	if (parent?.role === "trash" || nodes.some(node => node.role === "trash" || node.trashedFrom)) {
-		return [];
-	}
-	return fileShare.buttons(nodes.map(node => ({
-		id: node.id,
-		name: node.name,
-		isFolder: isDirectory(node),
-		blobId: node.blobId ?? undefined,
-		mediaType: node.mediaType ?? undefined,
-		size: node.size,
-		mayWrite: rightsOf(node, parent).mayModifyContent
-	})));
+function moduleButtons(selection: ShareSelection): Button[] {
+	return isInTrash(selection) ? [] : fileShare.buttons(selection.nodes.map(node => shareItem(node, selection.parent)));
 }
 
 /**

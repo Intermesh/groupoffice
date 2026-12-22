@@ -1032,7 +1032,11 @@ class File extends \GO\Base\Db\ActiveRecord implements \GO\Base\Mail\AttachableI
 		}
 
 		$service = \go\modules\business\fileconverter\Module::getAvailableService();
-		$service->convert($this->fsFile, $outputFile, $format);
+		$source = \go\core\fs\Blob::fromFile(new \go\core\fs\File($this->fsFile->path()));
+		if (!$source->save()) {
+			throw new \Exception('Could not save the content of the file');
+		}
+		$service->convert($source, strtolower($this->fsFile->extension()), new \go\core\fs\File($outputFile->path()), $format);
 	}
 
 	/**

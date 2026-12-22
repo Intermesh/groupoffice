@@ -1,4 +1,4 @@
-import {btn, Button, comp, Component, DescriptionList, dl, Format, h3, menu, t, Window} from "@intermesh/goui";
+import {btn, Button, comp, Component, DescriptionList, dl, Format, h3, Menu, menu, t, Window} from "@intermesh/goui";
 import {DetailPanel, fileHandlers, principalDS} from "@intermesh/groupoffice-core";
 import {downloadUrl, FileNode, fileNodeDS, isDirectory, rightsOf} from "./Index.js";
 import {nodeIcon} from "./FileTable.js";
@@ -8,6 +8,7 @@ import {restoreNodes} from "./RestoreNodes.js";
 import {renameNode} from "./MoveNodes.js";
 import {FileVersions} from "./FileVersions.js";
 import {canShare, shareMenu} from "./ShareMenu.js";
+import {actionButtons} from "./FileActionButtons.js";
 
 /**
  * The properties of the selected file or folder, with its actions
@@ -23,6 +24,9 @@ export class FileDetail extends DetailPanel<FileNode> {
 	private restoreButton: Button;
 	private shareButton: Button;
 	private parentFolder?: FileNode;
+	/** The buttons of the actions of other modules, for the entity that's shown */
+	private actions: Button[] = [];
+	private moreMenu: Menu;
 	private renameButton: Button;
 	private deleteButton: Button;
 
@@ -60,7 +64,7 @@ export class FileDetail extends DetailPanel<FileNode> {
 			}),
 			btn({
 				icon: "more_vert",
-				menu: menu({},
+				menu: this.moreMenu = menu({},
 					this.openButton = btn({
 						icon: "open_in_new",
 						text: t("Open with"),
@@ -158,18 +162,29 @@ export class FileDetail extends DetailPanel<FileNode> {
 		this.favoriteButton.icon = node.isFavorite ? "star_border" : "star";
 		// both depend on the folder it's in. What's in a folder in the trash comes back with that folder.
 		this.restoreButton.hidden = this.shareButton.hidden = true;
+		this.setActions([]);
 		this.renameButton.disabled = this.deleteButton.disabled = true;
 		const parent = node.parentId ? await fileNodeDS.single(node.parentId).catch(() => undefined) : undefined;
 		if (this.entity?.id === node.id) {
 			this.restoreButton.hidden = parent?.role !== "trash";
 			this.parentFolder = parent;
 			this.shareButton.hidden = !canShare({nodes: [node], parent});
+			this.setActions(actionButtons({nodes: [node], parent}));
 			const rights = rightsOf(node, parent);
 			// what's in the trash gets its old name back when it's restored
 			this.renameButton.disabled = !rights.mayRename || !!node.role || parent?.role === "trash";
 			this.deleteButton.disabled = !rights.mayDelete || !!node.role;
 			void this.versions.load(directory ? undefined : node, rights.mayModifyContent && !node.trashedFrom);
 		}
+	}
+
+	/**
+	 * Show the actions of other modules after "Open with"
+	 */
+	private setActions(buttons: Button[]) {
+		this.moreMenu.items.remove(...this.actions);
+		this.actions = buttons;
+		this.moreMenu.items.insert(1, ...buttons);
 	}
 
 	/**
