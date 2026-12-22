@@ -26,8 +26,7 @@ import {restoreNodes} from "./RestoreNodes.js";
 import {mayMoveTo, moveNodes, renameNode} from "./MoveNodes.js";
 import {Clipboard, mayCopy, mayCut} from "./Clipboard.js";
 import {treeOfDrop, treeOfFiles, UploadTree, uploadTree} from "./Upload.js";
-import {mayShare, ShareDialog} from "./ShareDialog.js";
-import {mayMakeLinks, ShareLinksDialog} from "./ShareLinksDialog.js";
+import {canShare, shareMenu} from "./ShareMenu.js";
 
 /** Files and folders can be dragged between the table and the tree */
 const DRAG_GROUP = "files-nodes";
@@ -53,6 +52,7 @@ export class FilesPanel extends MainThreeColumnPanel<Component, Component, FileD
 	private restoreButton!: Button;
 	private pasteButton!: Button;
 	private cutButton!: Button;
+	private shareButton!: Button;
 	private clipboard = new Clipboard();
 	private folderId?: EntityID;
 	private folder?: FileNode;
@@ -142,6 +142,7 @@ export class FilesPanel extends MainThreeColumnPanel<Component, Component, FileD
 			multiSelect: true,
 			listeners: {
 				selectionchange: ({target, selected}) => {
+					this.shareButton.disabled = !canShare({nodes: selected.map(row => row.record as FileNode), parent: this.folder});
 					if (target.selectMode || selected.length !== 1) {
 						return;
 					}
@@ -248,6 +249,11 @@ export class FilesPanel extends MainThreeColumnPanel<Component, Component, FileD
 						table: this.fileTable
 					},
 					"->",
+					this.shareButton = btn({
+						icon: "share",
+						title: t("Share"),
+						menu: shareMenu(() => ({nodes: this.selectedNodes(), parent: this.folder}))
+					}),
 					this.cutButton = btn({
 						icon: "content_cut",
 						title: t("Cut"),
@@ -450,17 +456,10 @@ export class FilesPanel extends MainThreeColumnPanel<Component, Component, FileD
 					handler: () => void renameNode(nodes[0])
 				}),
 			btn({
-				icon: "person_add",
+				icon: "share",
 				text: t("Share"),
-				hidden: nodes.length !== 1 || !isDirectory(nodes[0]),
-				disabled: !mayShare(nodes[0], parent),
-				handler: () => new ShareDialog(nodes[0]).show()
-			}),
-			btn({
-				icon: "link",
-				text: t("Share links"),
-				disabled: nodes.length !== 1 || !mayMakeLinks(nodes[0], parent),
-				handler: () => new ShareLinksDialog(nodes[0], parent).show()
+				disabled: !canShare({nodes, parent}),
+				menu: shareMenu(() => ({nodes, parent}))
 			}),
 			btn({
 				icon: "content_cut",

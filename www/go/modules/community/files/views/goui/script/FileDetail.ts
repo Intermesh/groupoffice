@@ -7,8 +7,7 @@ import {deleteNodes} from "./DeleteNodes.js";
 import {restoreNodes} from "./RestoreNodes.js";
 import {renameNode} from "./MoveNodes.js";
 import {FileVersions} from "./FileVersions.js";
-import {mayShare, ShareDialog} from "./ShareDialog.js";
-import {mayMakeLinks, ShareLinksDialog} from "./ShareLinksDialog.js";
+import {canShare, shareMenu} from "./ShareMenu.js";
 
 /**
  * The properties of the selected file or folder, with its actions
@@ -23,7 +22,6 @@ export class FileDetail extends DetailPanel<FileNode> {
 	private favoriteButton: Button;
 	private restoreButton: Button;
 	private shareButton: Button;
-	private linksButton: Button;
 	private parentFolder?: FileNode;
 	private renameButton: Button;
 	private deleteButton: Button;
@@ -48,20 +46,10 @@ export class FileDetail extends DetailPanel<FileNode> {
 				}
 			}),
 			this.shareButton = btn({
-				icon: "person_add",
+				icon: "share",
 				title: t("Share"),
 				hidden: true,
-				handler: () => {
-					new ShareDialog(this.entity!).show();
-				}
-			}),
-			this.linksButton = btn({
-				icon: "link",
-				title: t("Share links"),
-				hidden: true,
-				handler: () => {
-					new ShareLinksDialog(this.entity!, this.parentFolder).show();
-				}
+				menu: shareMenu(() => ({nodes: this.entity ? [this.entity] : [], parent: this.parentFolder}))
 			}),
 			this.downloadButton = btn({
 				icon: "download",
@@ -169,14 +157,13 @@ export class FileDetail extends DetailPanel<FileNode> {
 		this.favoriteButton.text = node.isFavorite ? t("Remove from favorites") : t("Add to favorites");
 		this.favoriteButton.icon = node.isFavorite ? "star_border" : "star";
 		// both depend on the folder it's in. What's in a folder in the trash comes back with that folder.
-		this.restoreButton.hidden = this.shareButton.hidden = this.linksButton.hidden = true;
+		this.restoreButton.hidden = this.shareButton.hidden = true;
 		this.renameButton.disabled = this.deleteButton.disabled = true;
 		const parent = node.parentId ? await fileNodeDS.single(node.parentId).catch(() => undefined) : undefined;
 		if (this.entity?.id === node.id) {
 			this.restoreButton.hidden = parent?.role !== "trash";
 			this.parentFolder = parent;
-			this.shareButton.hidden = !mayShare(node, parent);
-			this.linksButton.hidden = !mayMakeLinks(node, parent);
+			this.shareButton.hidden = !canShare({nodes: [node], parent});
 			const rights = rightsOf(node, parent);
 			// what's in the trash gets its old name back when it's restored
 			this.renameButton.disabled = !rights.mayRename || !!node.role || parent?.role === "trash";
