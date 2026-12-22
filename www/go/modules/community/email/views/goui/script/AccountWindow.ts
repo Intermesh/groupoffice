@@ -94,7 +94,8 @@ export class AccountWindow extends FormWindow<EmailAccount> {
 	constructor(private readonly account?: EmailAccount, private readonly mailboxes: Mailbox[] = []) {
 		super("EmailAccount");
 		this.title = account ? t("Account settings") + ": " + account.username : t("Add account");
-		this.width = 560;
+		// the five tabs fit, also with longer translations like "Toegangsrechten"
+		this.width = 700;
 		this.height = 680;
 		this.step = account ? "settings" : "address";
 		this.mayChangeServer = modules.isAvailable("community", "email", undefined, "mayChangeAccounts");
