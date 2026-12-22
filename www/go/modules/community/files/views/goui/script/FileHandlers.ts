@@ -1,6 +1,7 @@
-import {EntityID} from "@intermesh/goui";
-import {FileHandlerItem, fileHandlers, FileHandlerTarget, files} from "@intermesh/groupoffice-core";
+import {EntityID, t, Window} from "@intermesh/goui";
+import {FileHandlerItem, fileHandlers, FileHandlerTarget} from "@intermesh/groupoffice-core";
 import {FileNode, fileNodeDS, isDirectory, rightsOf, TYPE_FILE} from "./Index.js";
+import {SaveDialog} from "./SaveDialog.js";
 
 /**
  * A file as the file handlers of GroupOffice core open it: its content is a blob
@@ -38,22 +39,24 @@ export function openNode(node: FileNode, siblings: FileNode[] = []) {
 }
 
 /**
- * Save a blob as a file in a folder. A file with the name gets the blob as its new content, so it keeps its versions,
- * links and history. That's why this doesn't use onExists "replace", which destroys the existing file.
+ * Save a blob as a file in a folder. When a file has the name already, the user is asked to overwrite it. It gets the
+ * blob as its new content then, so it keeps its versions, links and history. That's why this doesn't use onExists
+ * "replace", which destroys the existing file.
  *
- * @returns The ID of the file
+ * @returns The ID of the file, or undefined when the user doesn't want to overwrite the existing one
  */
-async function saveBlob(folderId: EntityID, name: string, blobId: string, mediaType: string | null): Promise<EntityID> {
+async function saveBlob(folderId: EntityID, name: string, blobId: string, mediaType: string | null): Promise<EntityID | undefined> {
 	try {
-		const node = await fileNodeDS.create({"@type": TYPE_FILE, parentId: folderId, name, blobId, mediaType});
-		return node.id;
+		return (await fileNodeDS.create({"@type": TYPE_FILE, parentId: folderId, name, blobId, mediaType})).id;
 	} catch (e: any) {
 		if (e?.type !== "alreadyExists" || !e.existingId) {
 			throw e;
 		}
-		// the dialog asked before it overwrites a file, but not for a folder with the name
 		if (isDirectory(await fileNodeDS.single(e.existingId))) {
-			throw e;
+			throw t("A file or folder with this name exists already.");
+		}
+		if (!await Window.confirm(t("Do you wish to overwrite the file '{file}'?").replace("{file}", name))) {
+			return undefined;
 		}
 		await fileNodeDS.update(e.existingId, {blobId, mediaType});
 		return e.existingId;
@@ -61,30 +64,27 @@ async function saveBlob(folderId: EntityID, name: string, blobId: string, mediaT
 }
 
 /**
- * "Save as" for the "Open with" menus of other modules, like that of an e-mail attachment: the user picks a folder and
- * a name, and the blob becomes a file there. The server checks that the user may add files to the folder and may read
- * the blob.
+ * "Save as" for the "Open with" menus of other modules, like that of an attachment: the user picks a folder and a name,
+ * and the blob becomes a file there. The server checks that the user may add files to the folder and may read the blob.
  */
 export function registerSaveAs() {
-	fileHandlers.saveAs = (item) => new Promise((resolve, reject) => {
+	fileHandlers.saveAs = (item) => new Promise((resolve) => {
 		if (!item.blobId) {
 			resolve(undefined);
 			return;
 		}
 
-		// When the user closes the dialog nothing is saved, and the promise stays open
-		files.saveAs({name: item.name, stateId: "files-save-as-handler"}, async ({folderId, name, dialog}) => {
-			dialog.el?.mask?.();
-			try {
-				const fileId = await saveBlob(String(folderId), name, item.blobId!, item.mediaType ?? null);
-				dialog.hide();
-				// the user saved the file, so may change it. The server decides in the end.
-				resolve({fileId, name, mayWrite: true});
-			} catch (e) {
-				reject(e);
-			} finally {
-				dialog.el?.unmask?.();
+		const dialog = new SaveDialog(item.name, async (folderId, name) => {
+			const fileId = await saveBlob(folderId, name, item.blobId!, item.mediaType ?? null);
+			if (!fileId) {
+				return false;
 			}
+			// the user saved the file, so may change it. The server decides in the end.
+			resolve({fileId, name, mayWrite: true});
+			return true;
 		});
+		// without a file when the user closes it
+		dialog.on("close", () => resolve(undefined));
+		dialog.show();
 	});
 }

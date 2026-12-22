@@ -13,14 +13,12 @@ import {
 	selectmodebtn,
 	t,
 	tbar,
-	Tree,
-	tree,
-	TreeRecord,
 	Window
 } from "@intermesh/goui";
 import {client, emptystate, MainThreeColumnPanel} from "@intermesh/groupoffice-core";
-import {FileNode, fileNodeDS, isDirectory, NavigationItem, rightsOf, TYPE_DIRECTORY, TYPE_FILE} from "./Index.js";
+import {FileNode, fileNodeDS, isDirectory, rightsOf, TYPE_FILE} from "./Index.js";
 import {FileTable} from "./FileTable.js";
+import {addFolder, folderName, folderPath, FolderTree, FolderTreeRecord} from "./FolderTree.js";
 import {FileDetail} from "./FileDetail.js";
 import {openNode} from "./FileHandlers.js";
 import {deleteNodes} from "./DeleteNodes.js";
@@ -32,26 +30,11 @@ import {Clipboard, mayCopy, mayCut} from "./Clipboard.js";
 const DRAG_GROUP = "files-nodes";
 
 /**
- * A node of the tree: a folder, a level of the navigation of a module, or a group like the favourites
- */
-interface FolderTreeRecord extends TreeRecord {
-	/** The folder that opens when the node is selected */
-	folderId?: EntityID | null,
-	/** The folder itself, when it's loaded */
-	node?: FileNode,
-	/** A level or leaf of the navigation of a module, see FileNode/navigation */
-	navigationId?: string,
-	/** The entity of a leaf of the navigation, whose folder is made when it has none */
-	entity?: string | null,
-	entityId?: EntityID | null
-}
-
-/**
  * The files module: the folders in a tree, the content of the open folder in a table, and the selected node in the
  * detail panel
  */
 export class Main extends MainThreeColumnPanel<Component, Component, FileDetail> {
-	private folderTree!: Tree;
+	private folderTree!: FolderTree;
 	private fileTable!: FileTable;
 	private breadcrumb!: Component;
 	private addMenuButton!: Button;
@@ -89,22 +72,7 @@ export class Main extends MainThreeColumnPanel<Component, Component, FileDetail>
 	}
 
 	protected createWest() {
-		this.folderTree = tree({
-			cls: "no-row-lines",
-			nodeProvider: (record) => this.nodes(record as FolderTreeRecord | undefined),
-			rowSelectionConfig: {
-				multiSelect: false,
-				listeners: {
-					selectionchange: ({selected}) => {
-						if (selected[0]) {
-							void this.selectTreeNode(selected[0].record as FolderTreeRecord);
-						}
-					}
-				}
-			}
-		});
-		// the groups are in a fixed order, and the folders are sorted by the server
-		this.folderTree.store.sort = [];
+		this.folderTree = new FolderTree({onOpen: (folderId) => router.goto("filenode/" + folderId)});
 		this.folderTree.sortableGroup = DRAG_GROUP;
 		this.folderTree.draggableRows = true;
 		this.folderTree.dropOn = true;
@@ -448,121 +416,6 @@ export class Main extends MainThreeColumnPanel<Component, Component, FileDetail>
 	}
 
 	/**
-	 * The nodes of the tree: the groups at the top, or what's in a node
-	 */
-	private async nodes(record?: FolderTreeRecord): Promise<FolderTreeRecord[]> {
-		if (!record) {
-			return this.rootNodes();
-		}
-		if (record.id === "favorites") {
-			return this.favoriteNodes();
-		}
-		if (record.id === "shared") {
-			return this.folderNodes({isTopLevel: true, nodeType: TYPE_DIRECTORY, hasAnyRole: false}, record.id);
-		}
-		if (record.navigationId !== undefined && !record.entity) {
-			return this.navigationNodes(record.navigationId);
-		}
-		if (record.folderId) {
-			return this.folderNodes({parentId: record.folderId, nodeType: TYPE_DIRECTORY}, record.id!);
-		}
-		return [];
-	}
-
-	private async rootNodes(): Promise<FolderTreeRecord[]> {
-		const [home, trash, navigation, favorites] = await Promise.all([
-			client.jmap("FileNode/homeFolder", {}).catch(() => undefined),
-			fileNodeDS.query({filter: {role: "trash"}}),
-			client.jmap("FileNode/navigation", {id: null}).catch(() => ({list: []})),
-			this.favoriteNodes()
-		]);
-
-		// the folders that something can be dropped on
-		const ids = [home?.folderId, trash.ids[0]].filter(id => id);
-		const {list} = ids.length ? await fileNodeDS.get(ids) : {list: []};
-		const nodeOf = (id?: EntityID) => list.find(node => node.id === id);
-
-		const nodes: FolderTreeRecord[] = [];
-		if (favorites.length) {
-			nodes.push({id: "favorites", text: t("Favorites"), icon: "star", expanded: true, children: favorites});
-		}
-		if (home) {
-			nodes.push({id: "home", text: t("My files"), icon: "home", folderId: home.folderId, node: nodeOf(home.folderId), expanded: true});
-		}
-		nodes.push({id: "shared", text: t("Shared with me"), icon: "folder_shared"});
-		for (const item of navigation.list as NavigationItem[]) {
-			nodes.push({id: "nav:" + item.id, text: item.name, icon: "folder_special", navigationId: item.id});
-		}
-		if (trash.ids[0]) {
-			nodes.push({id: "trash", text: t("Trash"), icon: "delete", folderId: trash.ids[0], node: nodeOf(trash.ids[0]), children: []});
-		}
-		return nodes;
-	}
-
-	private async favoriteNodes(): Promise<FolderTreeRecord[]> {
-		const {ids} = await fileNodeDS.query({filter: {isFavorite: true}});
-		if (!ids.length) {
-			return [];
-		}
-		const {list} = await fileNodeDS.get(ids);
-		return list
-			.map(node => ({node, name: node.favoriteName || node.name}))
-			.sort((a, b) => a.name.localeCompare(b.name))
-			// the folder is elsewhere in the tree too
-			.map(({node, name}) => ({id: "favorite:" + node.id, text: name, icon: "folder", folderId: node.id, node}));
-	}
-
-	private async folderNodes(filter: Record<string, any>, parentNodeId: string): Promise<FolderTreeRecord[]> {
-		const {ids} = await fileNodeDS.query({filter, sort: [{property: "name", isAscending: true}]});
-		if (!ids.length) {
-			return [];
-		}
-		const {list} = await fileNodeDS.get(ids);
-		return list.map(node => ({
-			// unique in the tree, where a folder can be a favourite too
-			id: parentNodeId + "/" + node.id,
-			text: node.name,
-			icon: node.role === "home" ? "home" : "folder",
-			folderId: node.id,
-			node
-		}));
-	}
-
-	private async navigationNodes(navigationId: string): Promise<FolderTreeRecord[]> {
-		const {list} = await client.jmap("FileNode/navigation", {id: navigationId});
-		return (list as NavigationItem[]).map(item => ({
-			id: "nav:" + item.id,
-			text: item.name,
-			icon: item.entity ? "folder" : "folder_special",
-			navigationId: item.id,
-			folderId: item.folderId,
-			entity: item.entity,
-			entityId: item.entityId,
-			// a leaf leads to the folder of its entity, which can have subfolders
-			children: item.entity && !item.folderId ? [] : undefined
-		}));
-	}
-
-	private async selectTreeNode(record: FolderTreeRecord) {
-		if (record.folderId) {
-			router.goto("filenode/" + record.folderId);
-			return;
-		}
-		if (record.entity && record.entityId) {
-			// the folder of an entity is made when it's opened, if the user may write the entity
-			try {
-				const {folderId} = await client.jmap("FileNode/entityFolder", {entity: record.entity, entityId: record.entityId});
-				record.folderId = folderId;
-				router.goto("filenode/" + folderId);
-			} catch (e: any) {
-				void Window.error(e.type === "forbidden" ? t("This item has no folder yet, and you may not create it.") : (e.description ?? e));
-			}
-			return;
-		}
-		void this.folderTree.expand(record);
-	}
-
-	/**
 	 * Open a folder, or a file in its folder
 	 */
 	public async openNode(id: EntityID) {
@@ -622,48 +475,17 @@ export class Main extends MainThreeColumnPanel<Component, Component, FileDetail>
 	 * The path to the open folder, as far as the user may read it
 	 */
 	private async updateBreadcrumb(folder: FileNode) {
-		const {ids} = await fileNodeDS.query({filter: {descendantId: folder.id}});
-		const ancestors: Record<string, FileNode> = {};
-		if (ids.length) {
-			for (const node of (await fileNodeDS.get(ids)).list) {
-				ancestors[node.id] = node;
-			}
-		}
-		const path = [folder];
-		for (let parentId = folder.parentId; parentId && ancestors[parentId]; parentId = ancestors[parentId].parentId) {
-			path.unshift(ancestors[parentId]);
-		}
-
+		const path = await folderPath(folder);
 		this.breadcrumb.items.replace(...path.map((node, i) => btn({
-			text: this.folderName(node),
+			text: folderName(node),
 			cls: i === path.length - 1 ? "files-breadcrumb-current" : undefined,
 			handler: () => router.goto("filenode/" + node.id)
 		})));
 	}
 
-	private folderName(node: FileNode): string {
-		switch (node.role) {
-			case "home":
-				return t("My files");
-			case "trash":
-				return t("Trash");
-			default:
-				return node.name;
-		}
-	}
-
 	private async addFolder() {
-		if (!this.folderId) {
-			return;
-		}
-		const name = await Window.prompt({title: t("New folder"), inputLabel: t("Name")});
-		if (!name?.trim()) {
-			return;
-		}
-		try {
-			await fileNodeDS.create({"@type": TYPE_DIRECTORY, parentId: this.folderId, name: name.trim()});
-		} catch (e: any) {
-			void Window.error(e.type === "alreadyExists" ? t("A file or folder with this name exists already.") : (e.description ?? e));
+		if (this.folderId) {
+			await addFolder(this.folderId);
 		}
 	}
 

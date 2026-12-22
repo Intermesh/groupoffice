@@ -61,3 +61,29 @@
 	font-size: dp(12);
 	opacity: 0.7;
 }
+
+// the dialog to pick a folder and a name for a file
+.files-save-panels {
+	display: flex;
+	min-height: 0;
+
+	> .files-save-tree {
+		width: dp(260);
+		flex-shrink: 0;
+	}
+
+	> .files-save-folder {
+		flex: 1;
+		min-width: 0;
+		min-height: 0;
+	}
+
+	@media (max-width: 600px) {
+		flex-direction: column;
+
+		> .files-save-tree {
+			width: auto;
+			max-height: 35%;
+		}
+	}
+}
