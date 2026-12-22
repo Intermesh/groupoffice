@@ -17,7 +17,6 @@ import {
 } from "@intermesh/goui";
 import {JmapDataSource, principalDS} from "@intermesh/groupoffice-core";
 import {FileNode, isDirectory, rightsOf} from "./Index.js";
-import {showError} from "./Errors.js";
 import {folderName} from "./FolderTree.js";
 
 /**
@@ -118,7 +117,7 @@ export class ShareLinksDialog extends Window {
 			const links = ids.length ? (await fileShareLinkDS.get(ids)).list : [];
 			this.rows.items.replace(...await Promise.all(links.map(link => this.createRow(link))));
 		} catch (e) {
-			void showError(e);
+			void Window.error(e);
 		}
 	}
 
@@ -167,7 +166,7 @@ export class ShareLinksDialog extends Window {
 			this.deleteField.value = false;
 			await this.load();
 		} catch (e) {
-			void showError(e);
+			void Window.error(e);
 		} finally {
 			this.unmask();
 		}
@@ -181,7 +180,7 @@ export class ShareLinksDialog extends Window {
 			await fileShareLinkDS.destroy(link.id);
 			await this.load();
 		} catch (e) {
-			void showError(e);
+			void Window.error(e);
 		}
 	}
 }

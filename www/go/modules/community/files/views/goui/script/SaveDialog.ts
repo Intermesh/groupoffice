@@ -1,6 +1,5 @@
 import {btn, Button, comp, Component, EntityID, form, t, tbar, TextField, textfield, Window} from "@intermesh/goui";
 import {FileNode, fileNodeDS, isDirectory} from "./Index.js";
-import {showError} from "./Errors.js";
 import {FileTable} from "./FileTable.js";
 import {addFolder, folderName, folderPath, FolderTree} from "./FolderTree.js";
 
@@ -149,7 +148,7 @@ export class SaveDialog extends Window {
 				this.close();
 			}
 		} catch (e) {
-			void showError(e);
+			void Window.error(e);
 		} finally {
 			this.unmask();
 		}

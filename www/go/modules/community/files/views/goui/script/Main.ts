@@ -12,11 +12,11 @@ import {
 	searchbtn,
 	selectmodebtn,
 	t,
-	tbar
+	tbar,
+	Window
 } from "@intermesh/goui";
 import {client, emptystate, MainThreeColumnPanel} from "@intermesh/groupoffice-core";
 import {FileNode, fileNodeDS, isDirectory, rightsOf} from "./Index.js";
-import {showError} from "./Errors.js";
 import {FileTable} from "./FileTable.js";
 import {addFolder, folderName, folderPath, FolderTree, FolderTreeRecord} from "./FolderTree.js";
 import {FileDetail} from "./FileDetail.js";
@@ -228,7 +228,7 @@ export class Main extends MainThreeColumnPanel<Component, Component, FileDetail>
 								this.clipboard.cut(nodes);
 								b.parent!.hide();
 							} else {
-								void showError(t("Permission denied"));
+								void Window.error(t("Permission denied"));
 							}
 						}
 					}),
@@ -444,7 +444,7 @@ export class Main extends MainThreeColumnPanel<Component, Component, FileDetail>
 	public async openNode(id: EntityID) {
 		const node = await fileNodeDS.single(id).catch(() => undefined);
 		if (!node) {
-			void showError(t("The file or folder wasn't found."));
+			void Window.error(t("The file or folder wasn't found."));
 			return;
 		}
 		if (isDirectory(node)) {

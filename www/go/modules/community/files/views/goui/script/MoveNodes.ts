@@ -1,7 +1,6 @@
 import {t, Window} from "@intermesh/goui";
 import {DetailPanel} from "@intermesh/groupoffice-core";
 import {FileNode, fileNodeDS, isDirectory, rightsOf} from "./Index.js";
-import {showError} from "./Errors.js";
 import {deleteNodes} from "./DeleteNodes.js";
 
 /**
@@ -50,7 +49,7 @@ export async function moveNodes(nodes: FileNode[], target: FileNode, detail: Det
 		errors.push(...await move(taken));
 	}
 	if (errors.length) {
-		void showError(errors[0].error);
+		void Window.error(errors[0].error);
 	}
 }
 
@@ -67,6 +66,6 @@ export async function renameNode(node: FileNode) {
 	try {
 		await fileNodeDS.update(node.id, {name});
 	} catch (e: any) {
-		void showError(e.type === "alreadyExists" ? t("A file or folder with this name exists already.") : e);
+		void Window.error(e.type === "alreadyExists" ? t("A file or folder with this name exists already.") : e);
 	}
 }

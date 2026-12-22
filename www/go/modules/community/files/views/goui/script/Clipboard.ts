@@ -1,7 +1,6 @@
 import {Observable, ObservableEventMap, t, Window} from "@intermesh/goui";
 import {client, DetailPanel} from "@intermesh/groupoffice-core";
 import {FileNode, fileNodeDS, isDirectory, rightsOf} from "./Index.js";
-import {showError} from "./Errors.js";
 import {moveNodes} from "./MoveNodes.js";
 
 export interface ClipboardEventMap extends ObservableEventMap {
@@ -41,10 +40,10 @@ async function copyNodes(nodes: FileNode[], target: FileNode) {
 			errors.push(...await copy(nodes.filter(node => taken.includes(node.id)), "rename"));
 		}
 		if (errors.length) {
-			void showError(errors[0][1]);
+			void Window.error(errors[0][1]);
 		}
 	} catch (e) {
-		void showError(e);
+		void Window.error(e);
 	} finally {
 		// the method isn't a FileNode/set, so the data source doesn't know what changed
 		void fileNodeDS.updateFromServer();

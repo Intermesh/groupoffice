@@ -2,7 +2,6 @@ import {EntityID, Notifier, t, Window} from "@intermesh/goui";
 import type {INotification} from "@intermesh/goui";
 import {client} from "@intermesh/groupoffice-core";
 import {fileNodeDS, TYPE_DIRECTORY, TYPE_FILE} from "./Index.js";
-import {showError} from "./Errors.js";
 
 /**
  * Files to upload, with the folders that they're in
@@ -208,5 +207,5 @@ function showFailed(names: string[], reason: any) {
 			? t("There is not enough disk space for this file")
 			: Window.prepareErrorMessage(reason));
 	}
-	void showError(lines.join("\n"));
+	void Window.error(lines.join("\n"));
 }

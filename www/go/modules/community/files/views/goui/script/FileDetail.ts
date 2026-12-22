@@ -1,7 +1,6 @@
-import {btn, Button, comp, Component, DescriptionList, dl, Format, h3, menu, t} from "@intermesh/goui";
+import {btn, Button, comp, Component, DescriptionList, dl, Format, h3, menu, t, Window} from "@intermesh/goui";
 import {DetailPanel, fileHandlers, principalDS} from "@intermesh/groupoffice-core";
 import {downloadUrl, FileNode, fileNodeDS, isDirectory, rightsOf} from "./Index.js";
-import {showError} from "./Errors.js";
 import {nodeIcon} from "./FileTable.js";
 import {handlerItem, handlerTarget} from "./FileHandlers.js";
 import {deleteNodes} from "./DeleteNodes.js";
@@ -195,7 +194,7 @@ export class FileDetail extends DetailPanel<FileNode> {
 			// a removed favourite forgets its name, like in the email module
 			await fileNodeDS.update(node.id, node.isFavorite ? {isFavorite: false, favoriteName: null} : {isFavorite: true});
 		} catch (e: any) {
-			void showError(e.description ?? e);
+			void Window.error(e.description ?? e);
 		}
 	}
 }

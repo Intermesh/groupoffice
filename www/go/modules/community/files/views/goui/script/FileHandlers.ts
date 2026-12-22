@@ -55,7 +55,7 @@ async function saveBlob(folderId: EntityID, name: string, blobId: string, mediaT
 		if (isDirectory(await fileNodeDS.single(e.existingId))) {
 			throw t("A file or folder with this name exists already.");
 		}
-		if (!await Window.confirm(t("Do you wish to overwrite the file '{file}'?").replace("{file}", name.htmlEncode()))) {
+		if (!await Window.confirm(t("Do you wish to overwrite the file '{file}'?").replace("{file}", name))) {
 			return undefined;
 		}
 		await fileNodeDS.update(e.existingId, {blobId, mediaType});

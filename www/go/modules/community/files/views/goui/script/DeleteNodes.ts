@@ -1,7 +1,6 @@
 import {EntityID, t, Window} from "@intermesh/goui";
 import {client, DetailPanel} from "@intermesh/groupoffice-core";
 import {FileNode, fileNodeDS} from "./Index.js";
-import {showError} from "./Errors.js";
 
 /**
  * Whether one of the nodes is in the trash, also when it's in a folder there
@@ -56,9 +55,9 @@ export async function deleteNodes(nodes: FileNode[], detail: DetailPanel<FileNod
 
 		const failed = results.find(result => result.status === "rejected");
 		if (failed) {
-			void showError(failed.reason);
+			void Window.error(failed.reason);
 		}
 	} catch (e) {
-		void showError(e);
+		void Window.error(e);
 	}
 }

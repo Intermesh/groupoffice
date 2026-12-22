@@ -1,7 +1,6 @@
 import {btn, checkbox, CheckboxField, comp, Component, EntityID, t, tbar, Window} from "@intermesh/goui";
 import {AclLevel, client, sharepanel, SharePanel} from "@intermesh/groupoffice-core";
 import {FileNode, fileNodeDS, isDirectory, rightsOf} from "./Index.js";
-import {showError} from "./Errors.js";
 import {folderName} from "./FolderTree.js";
 
 /**
@@ -86,7 +85,7 @@ export class ShareDialog extends Window {
 			this.showPermissions();
 			this.sharePanel.load();
 		} catch (e) {
-			void showError(e);
+			void Window.error(e);
 		} finally {
 			this.unmask();
 		}
@@ -108,7 +107,7 @@ export class ShareDialog extends Window {
 			}
 			this.close();
 		} catch (e) {
-			void showError(e);
+			void Window.error(e);
 		} finally {
 			this.unmask();
 		}
