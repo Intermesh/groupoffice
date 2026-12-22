@@ -329,6 +329,7 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 			mailbox: () => this.listedMailbox(),
 			mailboxes: (accountId) => Object.values(this.mailboxes).filter(m => m.emailAccountId == accountId),
 			account: (accountId) => this.accounts[accountId],
+			accounts: () => Object.values(this.accounts),
 			collapseThreads: () => this.collapseThreads(),
 			searchSender: (email) => this.searchSender(email)
 		});
@@ -455,6 +456,8 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 	protected createEast() {
 		const detail = new EmailDetail();
 		detail.searchSender = (email) => this.searchSender(email);
+		detail.accounts = () => Object.values(this.accounts);
+		detail.mailboxesOf = (accountId) => Object.values(this.mailboxes).filter(m => m.emailAccountId == accountId);
 		// the back button first, like in the notes module: on a phone the buttons don't fit and the last ones move into a menu
 		detail.toolbar.items.insert(0, this.hideEastButton(), this.closeEastButton());
 		return detail;

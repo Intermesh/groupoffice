@@ -147,10 +147,13 @@ describe("MailboxTree", () => {
 		expect(target("account-2", tree, drag(node("mailbox-11"))), "into another account").to.equal(undefined);
 		expect(target("favorites", tree, drag(node("mailbox-12"))), "into the favourites").to.equal(undefined);
 
-		const email = {id: "5", mailboxIds: {"10": true}};
+		const email = {id: "5", emailAccountId: "1", mailboxIds: {"10": true}};
 		expect(target("mailbox-11", list, drag(email)), "a message into a mailbox").to.deep.equal({emails: [email], mailboxId: "11"});
 		expect(target("mailbox-10", list, drag(email)), "into its own mailbox").to.equal(undefined);
-		expect(target("mailbox-20", list, drag(email)), "into another account").to.equal(undefined);
+		expect(target("mailbox-20", list, drag(email)), "into another account the user may use").to.deep.equal({emails: [email], mailboxId: "20"});
+		mailboxTree.accounts["2"].permissionLevel = 10;
+		expect(target("mailbox-20", list, drag(email)), "into another account the user may only read").to.equal(undefined);
+		mailboxTree.accounts["2"].permissionLevel = 50;
 		expect(target("mailbox-11", comp(), drag(email)), "from another list").to.equal(undefined);
 	});
 

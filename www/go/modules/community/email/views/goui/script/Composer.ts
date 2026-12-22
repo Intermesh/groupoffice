@@ -24,6 +24,7 @@ import {
 	TextField,
 	Window
 } from "@intermesh/goui";
+import {LEVEL_USE} from "./emailActions.js";
 import {client, CreateLinkButton, createlinkbutton, files, jmapds, modules, RecipientPicker, validateEmail} from "@intermesh/groupoffice-core";
 import {EmailAccount, EmailAddress, emailAccountDS, emailDS, formatAddress, Identity, identityDS, Mailbox, mailboxDS} from "./Index.js";
 import {
@@ -41,11 +42,6 @@ import {
 } from "./compose.js";
 import {editableHtml} from "./MessageHtml.js";
 import {FilledTemplate, fillTemplate, templates} from "./templates.js";
-
-/**
- * "Use account": the permission level to send with the identities of an account
- */
-const LEVEL_USE = 20;
 
 /**
  * The extension point of the composer: another module adds buttons and properties of the submission with

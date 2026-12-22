@@ -1,8 +1,8 @@
 import {btn, Button, comp, Component, dl, E, EntityID, Format, h3, hr, menu, Menu, router, t, tbar, Toolbar, Window} from "@intermesh/goui";
-import {Email, EmailAddress, emailAccountDS, emailDS, EmailLabel, formatAddress, formatNames, Mailbox, mailboxDS, threadDS} from "./Index.js";
+import {Email, EmailAccount, EmailAddress, emailAccountDS, emailDS, EmailLabel, formatAddress, formatNames, Mailbox, mailboxDS, threadDS} from "./Index.js";
 import {MessageBody} from "./MessageBody.js";
 import {escapeHtml} from "./MessageHtml.js";
-import {labelChips, labelItem, mailboxPath, spamTarget} from "./emailActions.js";
+import {labelChips, labelItem, mailboxItems, mailboxPath, spamTarget, toOtherAccount} from "./emailActions.js";
 import {composeForward, composeReply, editDraft} from "./composeActions.js";
 import {activeItem, addressLink, AddressMenu, client, modules} from "@intermesh/groupoffice-core";
 import {EmailContent, loadContent} from "./content.js";
@@ -95,6 +95,10 @@ export class EmailDetail extends Component {
 	 * Searches the messages from an address in the list. Without it, the menu has no "Messages from this sender".
 	 */
 	public searchSender?: (email: string) => void;
+	/** All accounts of the user, for "Move to" another account. Without it, only the mailboxes of the message's own. */
+	public accounts?: () => EmailAccount[];
+	/** The mailboxes of another account */
+	public mailboxesOf?: (accountId: EntityID) => Mailbox[];
 	/** The message that the toolbar acts on */
 	private email?: Email;
 	/** The messages of the thread that are shown, oldest first */
@@ -356,14 +360,13 @@ export class EmailDetail extends Component {
 		requestAnimationFrame(() => this.syncOverflow());
 
 		this.moveMenu.items.clear();
-		for (const mailbox of this.accountMailboxes) {
-			if (mailbox.myRights.mayAddItems && !this.email!.mailboxIds[mailbox.id]) {
-				this.moveMenu.items.add(btn({
-					text: this.path(mailbox),
-					handler: () => this.moveTo(mailbox.id)
-				}));
-			}
-		}
+		this.moveMenu.items.add(...mailboxItems(
+			email.emailAccountId,
+			this.accounts?.() ?? [],
+			(accountId) => accountId == email.emailAccountId ? this.accountMailboxes : this.mailboxesOf?.(accountId) ?? [],
+			(mailbox) => !email.mailboxIds[mailbox.id],
+			(mailbox) => void (mailbox.emailAccountId == email.emailAccountId ? this.moveTo(mailbox.id) : this.moveToAccount(mailbox))
+		));
 	}
 
 	private actionButton(action: EmailAction, email: Email): Button {
@@ -438,6 +441,28 @@ export class EmailDetail extends Component {
 		await emailDS.update(email.id, {["keywords/" + keyword]: value ? true : null});
 		if (this.email === email) {
 			this.setKeyword(keyword, value);
+		}
+	}
+
+	/**
+	 * Move the message to a mailbox of another account
+	 */
+	private async moveToAccount(mailbox: Mailbox) {
+		const email = this.email;
+		if (!email) {
+			return;
+		}
+		this.mask();
+		try {
+			if (await toOtherAccount([email], mailbox.id, false)) {
+				void Window.error(t("{count} messages could not be changed.").replace("{count}", "1"));
+			} else {
+				this.removeFromThread(email);
+			}
+		} catch (e: any) {
+			void Window.error(e.description ?? e.message ?? e);
+		} finally {
+			this.unmask();
 		}
 	}
 

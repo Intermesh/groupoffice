@@ -1,6 +1,6 @@
 import {btn, Button, comp, EntityID, menu, Menu, t, Window} from "@intermesh/goui";
 import {Email, EmailAccount, EmailLabel, Mailbox} from "./Index.js";
-import {deleteEmails, emailsOfRows, labelItem, mailboxPath, moveTo, setKeyword, spamButton, spamTarget} from "./emailActions.js";
+import {deleteEmails, emailsOfRows, labelItem, mailboxItems, moveTo, setKeyword, spamButton, spamTarget, transferTo} from "./emailActions.js";
 import {EmailGrid} from "./EmailGrid.js";
 
 /**
@@ -12,6 +12,8 @@ export interface EmailListContext {
 	/** The mailboxes of an account */
 	mailboxes(accountId: EntityID): Mailbox[],
 	account(accountId: EntityID): EmailAccount | undefined,
+	/** All accounts of the user, for "Move to" and "Copy to" another account */
+	accounts(): EmailAccount[],
 	/** Whether a row is a thread, see the user setting collapseThreads */
 	collapseThreads(): boolean,
 	/** Search the messages from an address */
@@ -159,9 +161,14 @@ export class EmailListMenu {
 				icon: "drive_file_move",
 				text: t("Move to"),
 				disabled: !rights?.mayRemoveItems,
-				menu: menu({}, ...mailboxes
-					.filter(m => m.myRights.mayAddItems && m.id != current?.id)
-					.map(m => btn({text: mailboxPath(m, mailboxes), handler: () => this.moveTo(m.id)})))
+				menu: menu({}, ...mailboxItems(row.emailAccountId, this.context.accounts(), this.context.mailboxes,
+					m => m.id != current?.id, m => this.transferTo(m, false)))
+			}),
+			btn({
+				icon: "file_copy",
+				text: t("Copy to"),
+				menu: menu({}, ...mailboxItems(row.emailAccountId, this.context.accounts(), this.context.mailboxes,
+					m => m.id != current?.id, m => this.transferTo(m, true)))
 			}),
 			btn({
 				icon: "delete",
@@ -208,6 +215,23 @@ export class EmailListMenu {
 
 	private async moveTo(mailboxId: EntityID) {
 		await this.run(async () => moveTo(await this.emails(), mailboxId));
+	}
+
+	/**
+	 * Move or copy the messages to a mailbox, also of another account
+	 */
+	private async transferTo(mailbox: Mailbox, copy: boolean) {
+		this.grid.mask();
+		try {
+			await this.run(async () => {
+				const failed = await transferTo(await this.emails(), mailbox, copy);
+				if (failed) {
+					void Window.error(t("{count} messages could not be changed.").replace("{count}", String(failed)));
+				}
+			});
+		} finally {
+			this.grid.unmask();
+		}
 	}
 
 	private async delete() {

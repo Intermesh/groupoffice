@@ -1,6 +1,6 @@
 import {btn, Button, comp, Component, ComponentEventMap, EntityID, Menu, menu, menucolumn, State, t, Tree, tree, treecolumn, TreeRecord, Window} from "@intermesh/goui";
 import {AclLevel, client, modules} from "@intermesh/groupoffice-core";
-import {mailboxName} from "./emailActions.js";
+import {LEVEL_USE, mailboxName, transferTo} from "./emailActions.js";
 import {Email, EmailAccount, emailAccountDS, emailDS, Mailbox, mailboxDS} from "./Index.js";
 import {showFilters} from "./FilterWindow.js";
 import {showVacation} from "./VacationWindow.js";
@@ -834,17 +834,18 @@ export class MailboxTree extends Component<MailboxTreeEventMap> {
 		}
 
 		if (source === this.messageList) {
-			// messages into a mailbox of the same account
+			// messages into a mailbox of their account, or of another account that the user may use
 			const mailbox = target.mailbox;
 			if (!mailbox || !mailbox.myRights.mayAddItems || !dragged.length) {
 				return undefined;
 			}
 			const emails = dragged as Email[];
-			for (const email of emails) {
-				const accountId = this._mailboxes[Object.keys(email.mailboxIds)[0] ?? ""]?.emailAccountId;
-				if (accountId != mailbox.emailAccountId || email.mailboxIds[mailbox.id]) {
-					return undefined;
-				}
+			const accountId = emails[0].emailAccountId;
+			if (emails.some(e => e.emailAccountId != accountId || e.mailboxIds[mailbox.id])) {
+				return undefined;
+			}
+			if (mailbox.emailAccountId != accountId && !(this._accounts[mailbox.emailAccountId]?.permissionLevel >= LEVEL_USE)) {
+				return undefined;
 			}
 			return {emails, mailboxId: mailbox.id};
 		}
@@ -877,6 +878,17 @@ export class MailboxTree extends Component<MailboxTreeEventMap> {
 			} else if ("mailboxes" in target) {
 				for (const mailbox of target.mailboxes) {
 					await mailboxDS.update(mailbox.id, {parentId: target.parentId});
+				}
+			} else if (target.emails[0].emailAccountId != this._mailboxes[target.mailboxId]?.emailAccountId) {
+				// the server copies them to the other mail server, which takes a while
+				this.mask();
+				try {
+					const failed = await transferTo(target.emails, this._mailboxes[target.mailboxId], this.copyOnDrop);
+					if (failed) {
+						void Window.error(t("{count} messages could not be changed.").replace("{count}", String(failed)));
+					}
+				} finally {
+					this.unmask();
 				}
 			} else {
 				for (const email of target.emails) {

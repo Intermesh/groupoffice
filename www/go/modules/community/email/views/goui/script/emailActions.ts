@@ -1,5 +1,6 @@
-import {btn, Button, comp, Component, EntityID, t} from "@intermesh/goui";
-import {Email, EmailLabel, emailDS, Mailbox, threadDS} from "./Index.js";
+import {btn, Button, comp, Component, EntityID, menu, t} from "@intermesh/goui";
+import {client} from "@intermesh/groupoffice-core";
+import {Email, EmailAccount, EmailLabel, emailDS, Mailbox, mailboxDS, threadDS} from "./Index.js";
 
 /**
  * The messages that an action on rows of the list applies to
@@ -45,6 +46,101 @@ export async function moveTo(emails: Email[], mailboxId: EntityID): Promise<void
 	await Promise.all(emails
 		.filter(e => !e.mailboxIds[mailboxId] || Object.keys(e.mailboxIds).length > 1)
 		.map(e => emailDS.update(e.id, {mailboxIds: {[mailboxId]: true}})));
+}
+
+/** "Use account" on an e-mail account: add, move and delete its messages, see EmailAccount::LEVEL_USE */
+export const LEVEL_USE = 20;
+
+/**
+ * Move or copy messages to a mailbox, of their own account or of another one
+ *
+ * @param copy Keep the messages where they are too
+ * @return The number of messages that could not be moved or copied
+ */
+export async function transferTo(emails: Email[], mailbox: Mailbox, copy: boolean): Promise<number> {
+	const same = emails.filter(e => e.emailAccountId == mailbox.emailAccountId);
+	const other = emails.filter(e => e.emailAccountId != mailbox.emailAccountId);
+	if (same.length) {
+		if (copy) {
+			await Promise.all(same
+				.filter(e => !e.mailboxIds[mailbox.id])
+				.map(e => emailDS.update(e.id, {["mailboxIds/" + mailbox.id]: true})));
+		} else {
+			await moveTo(same, mailbox.id);
+		}
+	}
+	return other.length ? toOtherAccount(other, mailbox.id, copy) : 0;
+}
+
+/** The messages of one Email/import call, at most maxObjectsInSet of the server */
+const IMPORT_PART = 50;
+
+/**
+ * Copy messages to a mailbox of another account, and delete them after a move
+ *
+ * IMAP can't move a message to another server, so the server adds its source to the mailbox with Email/import. Only
+ * the messages that were added are deleted.
+ *
+ * @return The number of messages that could not be moved or copied
+ */
+export async function toOtherAccount(emails: Email[], mailboxId: EntityID, copy: boolean): Promise<number> {
+	let failed = 0;
+	try {
+		for (let i = 0; i < emails.length; i += IMPORT_PART) {
+			const part = emails.slice(i, i + IMPORT_PART);
+			const imports: Record<string, any> = {};
+			part.forEach((e, n) => imports["m" + n] = {
+				blobId: e.blobId,
+				mailboxIds: {[mailboxId]: true},
+				keywords: e.keywords,
+				// a UTCDate ending in Z, which Email/import requires; Email/get gives +00:00
+				receivedAt: new Date(e.receivedAt).toISOString()
+			});
+			const result = await client.jmap("Email/import", {emails: imports});
+			const added = part.filter((e, n) => result.created?.["m" + n]);
+			failed += part.length - added.length;
+			if (!copy && added.length) {
+				const destroyed = await client.jmap("Email/set", {destroy: added.map(e => e.id)});
+				failed += Object.keys(destroyed.notDestroyed ?? {}).length;
+			}
+		}
+	} finally {
+		void emailDS.updateFromServer();
+		void mailboxDS.updateFromServer();
+	}
+	return failed;
+}
+
+/**
+ * The items of a "Move to" or "Copy to" menu: the mailboxes of the account of the messages, then a submenu with the
+ * mailboxes of every other account that the user may use
+ *
+ * @param accountId The account of the messages
+ * @param accounts All accounts of the user
+ * @param mailboxesOf The mailboxes of an account
+ * @param show Whether a mailbox of the account of the messages is in the menu, like not the one they're in
+ * @param handler Moves or copies to the mailbox
+ */
+export function mailboxItems(accountId: EntityID, accounts: EmailAccount[], mailboxesOf: (accountId: EntityID) => Mailbox[],
+	show: (mailbox: Mailbox) => boolean, handler: (mailbox: Mailbox) => void): Component[] {
+	const items = (id: EntityID, filter: (mailbox: Mailbox) => boolean) => {
+		const mailboxes = mailboxesOf(id);
+		return mailboxes
+			.filter(m => m.myRights.mayAddItems && filter(m))
+			.map(m => btn({text: mailboxPath(m, mailboxes), handler: () => handler(m)}));
+	};
+	const result: Component[] = items(accountId, show);
+	const others = accounts
+		.filter(a => a.id != accountId && a.permissionLevel >= LEVEL_USE)
+		.map(a => ({account: a, items: items(a.id, () => true)}))
+		.filter(o => o.items.length);
+	if (others.length) {
+		result.push(comp({tagName: "hr"}));
+		for (const other of others) {
+			result.push(btn({icon: "account_circle", text: other.account.username, menu: menu({}, ...other.items)}));
+		}
+	}
+	return result;
 }
 
 /**

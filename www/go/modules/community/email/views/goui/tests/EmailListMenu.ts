@@ -1,5 +1,6 @@
 import {expect} from "chai";
 import {Button, Menu} from "@intermesh/goui";
+import {client} from "@intermesh/groupoffice-core";
 import {EmailGrid} from "../script/EmailGrid.js";
 import {EmailListContext, EmailListMenu} from "../script/EmailListMenu.js";
 import {Email, EmailAccount, emailDS, Mailbox, threadDS} from "../script/Index.js";
@@ -26,10 +27,12 @@ describe("EmailListMenu", () => {
 	const message = (id: string, keywords: Record<string, true>, mailboxId = "10", threadId = id): Email => ({
 		id, threadId, emailAccountId: "1", mailboxIds: {[mailboxId]: true}, keywords,
 		from: [{name: "Sender " + id, email: id + "@example.com"}], subject: "Subject " + id,
-		receivedAt: "2026-12-21T10:00:00Z", hasAttachment: false, permissionLevel: 50
+		receivedAt: "2026-12-21T10:00:00+00:00", hasAttachment: false, permissionLevel: 50
 	} as Email);
 
-	let inbox: Mailbox, trash: Mailbox, archive: Mailbox;
+	let inbox: Mailbox, trash: Mailbox, archive: Mailbox, otherInbox: Mailbox;
+	/** Email/import and Email/set calls for another account */
+	let jmapCalls: any[];
 	/** The mailbox of the list, undefined for a search in all mailboxes */
 	let listed: Mailbox | undefined;
 	let emails: Email[];
@@ -38,6 +41,16 @@ describe("EmailListMenu", () => {
 		inbox = mailbox("10", "inbox", "Inbox");
 		trash = mailbox("11", "trash", "Trash");
 		archive = mailbox("12", null, "Archive");
+		otherInbox = {...mailbox("20", "inbox", "Inbox"), emailAccountId: "2"} as Mailbox;
+		jmapCalls = [];
+		saved.jmap = client.jmap;
+		(client as any).jmap = async (method: string, params: any) => {
+			jmapCalls.push({method, ...params});
+			// the second message fails
+			return method == "Email/import"
+				? {created: {m0: {id: "100"}}, notCreated: {m1: {type: "serverFail"}}}
+				: {destroyed: params.destroy, notDestroyed: null};
+		};
 		rights = allRights();
 		inbox.myRights = rights;
 		listed = inbox;
@@ -57,11 +70,13 @@ describe("EmailListMenu", () => {
 			return ids;
 		};
 
+		const other = {id: "2", username: "other@example.com", permissionLevel: 50, labels: []} as unknown as EmailAccount;
 		const account = {id: "1", labels: [{keyword: "$label1", name: "Important", color: "FF5959"}, {keyword: "$label2", name: "Later", color: "bad;color"}]} as unknown as EmailAccount;
 		const context: EmailListContext = {
 			mailbox: () => listed,
-			mailboxes: () => [inbox, trash, archive],
+			mailboxes: (accountId) => accountId == "2" ? [otherInbox] : [inbox, trash, archive],
 			account: () => account,
+			accounts: () => [account, other],
 			collapseThreads: () => collapse,
 			searchSender: (email) => searched.push(email)
 		};
@@ -75,6 +90,7 @@ describe("EmailListMenu", () => {
 	afterEach(() => {
 		Object.assign(emailDS, {update: saved.update, get: saved.get, confirmDestroy: saved.confirmDestroy});
 		(threadDS as any).single = saved.single;
+		(client as any).jmap = saved.jmap;
 		listMenu.menu.remove();
 	});
 
@@ -187,9 +203,31 @@ describe("EmailListMenu", () => {
 		archive.myRights.mayAddItems = false;
 		open(0);
 		const move = item("Move to").menu!;
-		expect(move.items.getArray().map(i => (i as Button).text)).to.deep.equal(["Trash"]);
+		expect(move.items.getArray().map(i => (i as Button).text)).to.deep.equal(["Trash", undefined, "other@example.com"]);
 		await click(item("Trash", move));
 		expect(updates).to.deep.equal([{id: "1", mailboxIds: {"11": true}}]);
+	});
+
+	it("Moves to another account: the server imports the source, then only the imported messages are deleted", async () => {
+		grid.rowSelection!.add(grid.store.get(0)!);
+		grid.rowSelection!.add(grid.store.get(1)!);
+		open(0);
+		const account = item("other@example.com", item("Move to").menu!);
+		await click(item("Inbox", account.menu!));
+		expect(jmapCalls[0].method).to.equal("Email/import");
+		expect(jmapCalls[0].emails.m0).to.deep.include({mailboxIds: {"20": true}, keywords: {"$seen": true}, receivedAt: "2026-12-21T10:00:00.000Z"});
+		expect(Object.keys(jmapCalls[0].emails)).to.deep.equal(["m0", "m1"]);
+		expect(jmapCalls[1]).to.deep.equal({method: "Email/set", destroy: ["1"]});
+		expect(updates).to.deep.equal([]);
+	});
+
+	it("Copies to another account without deleting, and within the account by adding the mailbox", async () => {
+		open(0);
+		const copy = item("Copy to").menu!;
+		await click(item("Inbox", item("other@example.com", copy).menu!));
+		expect(jmapCalls.map(c => c.method)).to.deep.equal(["Email/import"]);
+		await click(item("Archive", copy));
+		expect(updates).to.deep.equal([{id: "1", "mailboxIds/12": true}]);
 	});
 
 	it("Acts on the messages of the thread in the mailbox when a row is a conversation", async () => {
