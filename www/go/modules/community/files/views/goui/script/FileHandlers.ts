@@ -1,6 +1,6 @@
 import {EntityID} from "@intermesh/goui";
 import {FileHandlerItem, fileHandlers, FileHandlerTarget, files} from "@intermesh/groupoffice-core";
-import {FileNode, fileNodeDS, isDirectory, TYPE_FILE} from "./Index.js";
+import {FileNode, fileNodeDS, isDirectory, rightsOf, TYPE_FILE} from "./Index.js";
 
 /**
  * A file as the file handlers of GroupOffice core open it: its content is a blob
@@ -23,7 +23,7 @@ export function handlerItem(node: FileNode, siblings: FileNode[] = []): FileHand
  * The file that a handler saves changes to. The server checks the permission and the lock again when it saves.
  */
 export function handlerTarget(node: FileNode): FileHandlerTarget {
-	return {fileId: node.id, name: node.name, mayWrite: node.myRights.mayModifyContent};
+	return {fileId: node.id, name: node.name, mayWrite: rightsOf(node).mayModifyContent};
 }
 
 /**

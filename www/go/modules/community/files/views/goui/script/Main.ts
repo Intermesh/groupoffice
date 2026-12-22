@@ -235,7 +235,7 @@ export class Main extends MainThreeColumnPanel<Component, Component, FileDetail>
 	 */
 	private setupDrop(center: Component) {
 		center.el.addEventListener("dragover", (e) => {
-			if (e.dataTransfer?.types.includes("Files") && this.folder?.myRights.mayAddChildren) {
+			if (e.dataTransfer?.types.includes("Files") && this.folder?.myRights?.mayAddChildren) {
 				e.preventDefault();
 				center.el.classList.add("files-drop");
 			}
@@ -247,7 +247,7 @@ export class Main extends MainThreeColumnPanel<Component, Component, FileDetail>
 		});
 		center.el.addEventListener("drop", (e) => {
 			center.el.classList.remove("files-drop");
-			if (e.dataTransfer?.files.length && this.folder?.myRights.mayAddChildren) {
+			if (e.dataTransfer?.files.length && this.folder?.myRights?.mayAddChildren) {
 				e.preventDefault();
 				void this.upload(Array.from(e.dataTransfer.files));
 			}
@@ -385,7 +385,7 @@ export class Main extends MainThreeColumnPanel<Component, Component, FileDetail>
 	private async openFolder(folderId: EntityID, folder?: FileNode) {
 		this.folderId = folderId;
 		this.folder = folder ?? await fileNodeDS.single(folderId);
-		this.addMenuButton.disabled = !this.folder.myRights.mayAddChildren;
+		this.addMenuButton.disabled = !this.folder.myRights?.mayAddChildren;
 		this.restoreButton.hidden = this.folder.role !== "trash";
 		await Promise.all([
 			this.fileTable.openFolder(folderId),

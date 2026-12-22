@@ -1,6 +1,6 @@
 import {btn, Button, comp, Component, DescriptionList, dl, Format, h3, menu, t, Window} from "@intermesh/goui";
 import {DetailPanel, fileHandlers, principalDS} from "@intermesh/groupoffice-core";
-import {downloadUrl, FileNode, fileNodeDS, isDirectory} from "./Index.js";
+import {downloadUrl, FileNode, fileNodeDS, isDirectory, rightsOf} from "./Index.js";
 import {nodeIcon} from "./FileTable.js";
 import {handlerItem, handlerTarget} from "./FileHandlers.js";
 import {deleteNodes} from "./DeleteNodes.js";
@@ -126,13 +126,13 @@ export class FileDetail extends DetailPanel<FileNode> {
 		this.favoriteButton.hidden = !directory || node.role === "trash";
 		this.favoriteButton.text = node.isFavorite ? t("Remove from favorites") : t("Add to favorites");
 		this.favoriteButton.icon = node.isFavorite ? "star_border" : "star";
-		this.deleteButton.disabled = !node.myRights.mayDelete || !!node.role;
-
-		// what's in a folder in the trash comes back with that folder
+		// both depend on the folder it's in. What's in a folder in the trash comes back with that folder.
 		this.restoreButton.hidden = true;
+		this.deleteButton.disabled = true;
 		const parent = node.parentId ? await fileNodeDS.single(node.parentId).catch(() => undefined) : undefined;
 		if (this.entity?.id === node.id) {
 			this.restoreButton.hidden = parent?.role !== "trash";
+			this.deleteButton.disabled = !rightsOf(node, parent).mayDelete || !!node.role;
 		}
 	}
 

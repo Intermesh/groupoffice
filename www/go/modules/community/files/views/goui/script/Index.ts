@@ -1,4 +1,4 @@
-import {client, JmapDataSource, modules} from "@intermesh/groupoffice-core";
+import {AclLevel, client, JmapDataSource, modules} from "@intermesh/groupoffice-core";
 import {EntityID, t} from "@intermesh/goui";
 import {Main} from "./Main.js";
 import {registerSaveAs} from "./FileHandlers.js";
@@ -58,7 +58,9 @@ export interface FileNode {
 	mediaType?: string | null,
 	/** "home" for the user's own home folder, "trash" for the trash */
 	role?: string | null,
-	myRights: FileNodeRights,
+	/** Only of a folder, as in JMAP FileNode. Use {@link rightsOf} for files too. */
+	myRights?: FileNodeRights,
+	permissionLevel: AclLevel,
 	isFavorite?: boolean,
 	favoriteName?: string | null,
 	comment?: string | null,
@@ -86,6 +88,28 @@ export const fileNodeDS = new JmapDataSource<FileNode>("FileNode");
 
 export function isDirectory(node: Pick<FileNode, "@type">): boolean {
 	return node["@type"] === TYPE_DIRECTORY;
+}
+
+/**
+ * What the user may do with a file or folder. The server only gives "myRights" of folders, those of a file follow from
+ * its permission level.
+ *
+ * @param node The file or folder
+ * @param parent The folder of a file. In the folder of an item, like a contact, who may write may delete too.
+ */
+export function rightsOf(node: FileNode, parent?: FileNode): FileNodeRights {
+	if (node.myRights) {
+		return node.myRights;
+	}
+	const mayWrite = node.permissionLevel >= AclLevel.WRITE;
+	return {
+		mayRead: node.permissionLevel >= AclLevel.READ,
+		mayAddChildren: false,
+		mayRename: mayWrite,
+		mayDelete: node.permissionLevel >= AclLevel.DELETE || !!parent?.myRights?.mayDelete,
+		mayModifyContent: mayWrite,
+		mayShare: node.permissionLevel >= AclLevel.MANAGE
+	};
 }
 
 /**
