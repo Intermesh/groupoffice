@@ -18,6 +18,15 @@ GO.files.openDetailViewFileBrowser = function () {
 		entityName = ar.pop();
 	}
 
+	if (window.groupofficeCore.files.provider) {
+		window.groupofficeCore.browseEntityFolder(entityName, dv.data.id).then((folderId) => {
+			dv.findByType("gofilespanel").forEach((panel) => panel.reload(folderId));
+		}).catch((e) => {
+			GO.errorDialog.show(e.description || e.message || e);
+		});
+		return;
+	}
+
 	GO.request({
 		url: 'files/folder/checkModelFolder',
 		maskEl: dv.getEl(),

@@ -115,6 +115,7 @@ detail/ReadMore.js
 detail/AddButton.js
 detail/Property.js
 detail/CreateModifyPanel.js
+detail/FilesPanel.js
 
 
 permissions/SharePanel.js

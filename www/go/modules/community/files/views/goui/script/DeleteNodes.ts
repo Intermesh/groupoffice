@@ -22,7 +22,7 @@ async function anyInTrash(nodes: FileNode[], trashId: EntityID): Promise<boolean
  * @param nodes The selected nodes, which are in the same folder
  * @param detail The panel that may show one of the nodes. It's emptied, as the node leaves the folder.
  */
-export async function deleteNodes(nodes: FileNode[], detail: DetailPanel<FileNode>) {
+export async function deleteNodes(nodes: FileNode[], detail?: DetailPanel<FileNode>) {
 	if (!nodes.length) {
 		return;
 	}
@@ -38,10 +38,10 @@ export async function deleteNodes(nodes: FileNode[], detail: DetailPanel<FileNod
 			return;
 		}
 
-		const shownId = detail.entity?.id;
+		const shownId = detail?.entity?.id;
 		if (nodes.some(node => node.id === shownId)) {
 			// before the change, otherwise the panel loads the node again from the trash
-			detail.reset();
+			detail!.reset();
 		}
 
 		if (permanent) {

@@ -32,15 +32,24 @@ import {mayMakeLinks, ShareLinksDialog} from "./ShareLinksDialog.js";
 /** Files and folders can be dragged between the table and the tree */
 const DRAG_GROUP = "files-nodes";
 
+export interface FilesPanelConfig {
+	/** Only show this folder and its subfolders, without the tree. For use in a window. */
+	rootFolderId: EntityID,
+	/** Called with the folder that is opened */
+	onFolder: (folder: FileNode) => void
+}
+
 /**
- * The files module: the folders in a tree, the content of the open folder in a table, and the selected node in the
+ * The folders in a tree, the content of the open folder in a table, and the selected node in the
  * detail panel
  */
-export class Main extends MainThreeColumnPanel<Component, Component, FileDetail> {
+export class FilesPanel extends MainThreeColumnPanel<Component, Component, FileDetail> {
 	private folderTree!: FolderTree;
 	private fileTable!: FileTable;
 	private breadcrumb!: Component;
-	private addMenuButton!: Button;
+	private addFolderButton!: Button;
+	private uploadButton!: Button;
+	private uploadFolderButton!: Button;
 	private restoreButton!: Button;
 	private pasteButton!: Button;
 	private cutButton!: Button;
@@ -49,12 +58,25 @@ export class Main extends MainThreeColumnPanel<Component, Component, FileDetail>
 	private folder?: FileNode;
 	private reloadTimeout?: any;
 
-	constructor() {
-		super("files");
+	/**
+	 * @param config For use in a window. The route isn't changed then.
+	 */
+	constructor(private readonly config?: FilesPanelConfig) {
+		super(config ? "files-browse" : "files");
 
 		this.setup(this.createCenter(), this.createWest(), this.createEast());
 
+		if (config) {
+			// without the tree and its splitter, whatever the saved state says
+			this.west.stateId = undefined;
+			this.west.hidden = true;
+			this.items.get(1)!.hidden = true;
+		}
+
 		this.on("render", async () => {
+			if (this.config) {
+				return;
+			}
 			await this.folderTree.store.load();
 			if (!this.folderId) {
 				const home = this.folderTree.store.find(r => r.id === "home") as FolderTreeRecord | undefined;
@@ -65,12 +87,19 @@ export class Main extends MainThreeColumnPanel<Component, Component, FileDetail>
 		});
 
 		// a new favourite, or a folder that was added, renamed or deleted
-		fileNodeDS.on("change", () => {
+		const onChange = () => {
 			clearTimeout(this.reloadTimeout);
 			this.reloadTimeout = setTimeout(() => {
-				void this.folderTree.store.reload();
+				if (!this.config) {
+					void this.folderTree.store.reload();
+				}
 				void this.refreshFolder();
 			}, 500);
+		};
+		fileNodeDS.on("change", onChange);
+		this.on("remove", () => {
+			clearTimeout(this.reloadTimeout);
+			fileNodeDS.un("change", onChange);
 		});
 	}
 
@@ -123,7 +152,7 @@ export class Main extends MainThreeColumnPanel<Component, Component, FileDetail>
 		this.fileTable.on("rowdblclick", ({target, storeIndex}) => {
 			const node = target.store.get(storeIndex)!;
 			if (isDirectory(node)) {
-				router.goto("filenode/" + node.id);
+				this.goTo(node.id);
 			} else {
 				// with the other files of the folder, so the image viewer browses through its images
 				openNode(node, target.store.data);
@@ -152,36 +181,35 @@ export class Main extends MainThreeColumnPanel<Component, Component, FileDetail>
 			store: this.fileTable.store,
 			icon: "folder_open",
 			heading: t("This folder is empty"),
-			description: t("Drop files here to upload them, or use the add button."),
+			description: t("Drop files here to upload them, or use the upload button."),
 			addText: t("Upload files"),
-			mayAdd: () => !this.addMenuButton.disabled,
+			mayAdd: () => !this.uploadButton.disabled,
 			onAdd: () => void this.pickFiles()
 		});
 
-		this.addMenuButton = btn({
-			cls: "filled primary",
-			icon: "add",
-			title: t("Add"),
+		this.addFolderButton = btn({
+			icon: "create_new_folder",
+			title: t("New folder"),
 			disabled: true,
-			menu: menu({},
-				btn({
-					icon: "upload_file",
-					text: t("Upload files"),
-					handler: () => void this.pickFiles()
-				}),
-				btn({
-					icon: "drive_folder_upload",
-					text: t("Upload folder"),
-					// phones can't pick a folder
-					hidden: browser.isMobile() || !("webkitdirectory" in document.createElement("input")),
-					handler: () => void this.pickFiles(true)
-				}),
-				btn({
-					icon: "create_new_folder",
-					text: t("New folder"),
-					handler: () => void this.addFolder()
-				})
-			)
+			handler: () => void this.addFolder()
+		});
+
+		this.uploadButton = btn({
+			cls: "filled primary",
+			icon: "upload",
+			title: t("Upload files"),
+			disabled: true,
+			handler: () => void this.pickFiles()
+		});
+
+		// a browser lets the user pick either files or a folder, so this can't be in the upload button
+		this.uploadFolderButton = btn({
+			icon: "drive_folder_upload",
+			text: t("Upload folder"),
+			disabled: true,
+			// phones can't pick a folder
+			hidden: browser.isMobile() || !("webkitdirectory" in document.createElement("input")),
+			handler: () => void this.pickFiles(true)
 		});
 
 		const center = comp({
@@ -190,8 +218,7 @@ export class Main extends MainThreeColumnPanel<Component, Component, FileDetail>
 			tbar({
 					cls: "bg-mid border-bottom table-aligned"
 				},
-				this.showWestButton(),
-				this.openWestButton(),
+				...(this.config ? [] : [this.showWestButton(), this.openWestButton()]),
 				this.breadcrumb = comp({cls: "hbox files-breadcrumb", flex: 1}),
 				searchbtn({
 					listeners: {
@@ -207,10 +234,12 @@ export class Main extends MainThreeColumnPanel<Component, Component, FileDetail>
 					hidden: true,
 					handler: () => void this.clipboard.paste(this.folder!, this.east)
 				}),
-				this.addMenuButton,
+				this.addFolderButton,
+				this.uploadButton,
 				btn({
 					icon: "more_vert",
 					menu: menu({},
+						this.uploadFolderButton,
 						selectmodebtn({table: this.fileTable, icon: "checklist"}),
 						this.fileTable.getVisibleColumnButton()
 					)
@@ -275,8 +304,28 @@ export class Main extends MainThreeColumnPanel<Component, Component, FileDetail>
 
 	protected createEast() {
 		const detail = new FileDetail();
-		detail.toolbar.items.insert(0, this.hideEastButton(), this.closeEastButton());
+		detail.toolbar.items.insert(0, this.config ? this.backButton() : this.hideEastButton(), this.closeEastButton());
 		return detail;
+	}
+
+	/**
+	 * Back to the table on a phone, without changing the route
+	 */
+	private backButton() {
+		return btn({
+			cls: "small for-small-device",
+			title: t("Back"),
+			icon: "chevron_left",
+			handler: () => this.activatePanel(this.center)
+		});
+	}
+
+	private goTo(folderId: EntityID) {
+		if (this.config) {
+			void this.openNode(folderId);
+		} else {
+			router.goto("filenode/" + folderId);
+		}
 	}
 
 	/**
@@ -320,6 +369,10 @@ export class Main extends MainThreeColumnPanel<Component, Component, FileDetail>
 
 	private selectedNodes(): FileNode[] {
 		return this.fileTable.rowSelection!.getSelected().map(row => row.record);
+	}
+
+	private updateAddButtons(folder: FileNode) {
+		this.addFolderButton.disabled = this.uploadButton.disabled = this.uploadFolderButton.disabled = !folder.myRights?.mayAddChildren;
 	}
 
 	/**
@@ -457,14 +510,26 @@ export class Main extends MainThreeColumnPanel<Component, Component, FileDetail>
 		this.showDetail(node.id);
 	}
 
+	/**
+	 * Show the details of a file or folder, in the folder that it's in
+	 */
+	public async showNode(id: EntityID) {
+		const node = await fileNodeDS.single(id).catch(() => undefined);
+		await this.openNode(node?.parentId ?? id);
+		if (node) {
+			this.showDetail(id);
+		}
+	}
+
 	private async openFolder(folderId: EntityID, folder?: FileNode) {
 		this.folderId = folderId;
 		this.folder = folder ?? await fileNodeDS.single(folderId);
-		this.addMenuButton.disabled = !this.folder.myRights?.mayAddChildren;
+		this.updateAddButtons(this.folder);
 		this.restoreButton.hidden = this.folder.role !== "trash";
 		// what's in the trash is restored or dragged out of it
 		this.cutButton.hidden = this.folder.role === "trash";
 		this.updatePasteButton();
+		this.config?.onFolder(this.folder);
 		await Promise.all([
 			this.fileTable.openFolder(folderId),
 			this.updateBreadcrumb(this.folder)
@@ -483,7 +548,7 @@ export class Main extends MainThreeColumnPanel<Component, Component, FileDetail>
 		// another folder can be open by now
 		if (folder && this.folderId === folderId) {
 			this.folder = folder;
-			this.addMenuButton.disabled = !folder.myRights?.mayAddChildren;
+			this.updateAddButtons(folder);
 			this.updatePasteButton();
 			await this.updateBreadcrumb(folder);
 		}
@@ -498,11 +563,15 @@ export class Main extends MainThreeColumnPanel<Component, Component, FileDetail>
 	 * The path to the open folder, as far as the user may read it
 	 */
 	private async updateBreadcrumb(folder: FileNode) {
-		const path = await folderPath(folder);
+		let path = await folderPath(folder);
+		const root = this.config ? path.findIndex(node => node.id === this.config!.rootFolderId) : -1;
+		if (root !== -1) {
+			path = path.slice(root);
+		}
 		this.breadcrumb.items.replace(...path.map((node, i) => btn({
 			text: folderName(node),
 			cls: i === path.length - 1 ? "files-breadcrumb-current" : undefined,
-			handler: () => router.goto("filenode/" + node.id)
+			handler: () => this.goTo(node.id)
 		})));
 	}
 
@@ -524,5 +593,14 @@ export class Main extends MainThreeColumnPanel<Component, Component, FileDetail>
 		if (folderId) {
 			await uploadTree(folderId, await tree);
 		}
+	}
+}
+
+/**
+ * The files module
+ */
+export class Main extends FilesPanel {
+	constructor() {
+		super();
 	}
 }

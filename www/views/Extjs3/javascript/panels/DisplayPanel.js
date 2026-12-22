@@ -204,9 +204,9 @@ Ext.extend(GO.DisplayPanel, Ext.Panel,{
 			this.add(go.links.getDetailPanels());
 		}
 
-		if(go.Modules.isAvailable("legacy", "files")) {
+		if(window.groupofficeCore.files.isAvailable()) {
 			if (this.showFiles && !this.noFileBrowser) {
-                this.add(new go.modules.files.FilesDetailPanel());
+                this.add(go.detail.createFilesPanel());
             }
 		}
 		

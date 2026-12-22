@@ -310,8 +310,8 @@ go.detail.Panel = Ext.extend(Ext.Panel, {
 		}
 	},
 	addFiles : function() {
-		if (go.Modules.isAvailable("legacy", "files")) {
-			return this.add(new go.modules.files.FilesDetailPanel());
+		if (window.groupofficeCore.files.isAvailable()) {
+			return this.add(go.detail.createFilesPanel());
 		}
 	},
 	addHistory : function() {
