@@ -1,5 +1,5 @@
 import {btn, Button, CheckboxField, checkbox, comp, Component, EntityID, fab, Menu, menu, router, SearchButton, searchbtn, t, tbar, Window} from "@intermesh/goui";
-import {client, emptystate, MainThreeColumnPanel, TableTitle, tabletitle, userDS} from "@intermesh/groupoffice-core";
+import {client, emptystate, modules, MainThreeColumnPanel, TableTitle, tabletitle, userDS} from "@intermesh/groupoffice-core";
 import {EmailGrid, ListView} from "./EmailGrid.js";
 import {EmailListMenu} from "./EmailListMenu.js";
 import {labelItem, mailboxName} from "./emailActions.js";
@@ -7,6 +7,7 @@ import {listFilters, ListState} from "./listFilters.js";
 import {EmailDetail} from "./EmailDetail.js";
 import {Mailbox} from "./Index.js";
 import {composeNew} from "./composeActions.js";
+import {addAccount} from "./AccountWindow.js";
 import {DRAG_GROUP, MailboxTree} from "./MailboxTree.js";
 
 export {ACCOUNT_ACTIONS} from "./MailboxTree.js";
@@ -251,7 +252,11 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 				this.hideWestButton(),
 				this.closeWestButton()
 			),
-			this.mailboxTree
+			this.mailboxTree,
+			// who may create accounts
+			modules.isAvailable("community", "email", undefined, "mayChangeAccounts") ? tbar({},
+				btn({icon: "add", text: t("Add account"), handler: () => addAccount()})
+			) : comp()
 		);
 	}
 

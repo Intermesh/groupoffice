@@ -45,6 +45,7 @@ modules.register({
 	},
 	userSettingsPanels: [UserSettingsPanel],
 	entities: [
+		{name: "EmailAccount", title: t("E-mail account")},
 		{name: "Mailbox", title: t("Mailbox")},
 		{name: "Email", title: t("E-mail")},
 		{name: "Thread", title: t("Thread")},
@@ -60,9 +61,38 @@ export interface EmailAddress {
 	email: string
 }
 
+/**
+ * "ssl", "tls" for STARTTLS, or null for none
+ */
+export type MailEncryption = "ssl" | "tls" | null;
+
 export interface EmailAccount extends AclItemEntity {
+	/** The user the account belongs to */
+	userId: EntityID,
 	username: string,
 	host: string,
+	port: number,
+	imapEncryption: MailEncryption,
+	imapAllowSelfSigned: boolean,
+	/** The IMAP namespace of the mailboxes, eg. "INBOX.", or empty */
+	mailboxRoot: string,
+	/** The IMAP names of the mailboxes with a role */
+	sentMailbox: string | null,
+	draftsMailbox: string | null,
+	trashMailbox: string,
+	spamMailbox: string,
+	smtpHost: string | null,
+	smtpPort: number,
+	smtpEncryption: MailEncryption,
+	smtpAllowSelfSigned: boolean,
+	/** Null to send without a login */
+	smtpUsername: string | null,
+	/** Users of the account log in to the SMTP server with their own credentials */
+	forceSmtpLogin: boolean,
+	sievePort: number,
+	sieveUseTls: boolean,
+	doNotMarkAsRead: boolean,
+	fullReplyHeaders: boolean,
 	syncStatus: "ok" | "retrying" | "needsAttention" | null,
 	syncError: string | null,
 	/** Keep a copy of a sent message in the sent mailbox. Off for a server that keeps one itself, like Gmail. */

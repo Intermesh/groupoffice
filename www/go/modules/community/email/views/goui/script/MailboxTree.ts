@@ -6,6 +6,7 @@ import {showFilters} from "./FilterWindow.js";
 import {showVacation} from "./VacationWindow.js";
 import {isShown, setSubscriptions, showSubscriptions} from "./SubscriptionsWindow.js";
 import {showShare} from "./ShareWindow.js";
+import {showAccount} from "./AccountWindow.js";
 
 /**
  * The extension point of the actions on an e-mail account, in the menu of its mailboxes: another module adds an action
@@ -107,6 +108,7 @@ export class MailboxTree extends Component<MailboxTreeEventMap> {
 	private filtersSeparator!: Component;
 	private filtersButton!: Button;
 	private vacationButton!: Button;
+	private accountButton!: Button;
 
 	constructor() {
 		super();
@@ -120,8 +122,11 @@ export class MailboxTree extends Component<MailboxTreeEventMap> {
 			this.reloadTimeout = setTimeout(() => void this.reload(), 500);
 		};
 		mailboxDS.on("change", onChange);
+		// an account added, changed or deleted
+		emailAccountDS.on("change", onChange);
 		this.on("remove", () => {
 			mailboxDS.un("change", onChange);
+			emailAccountDS.un("change", onChange);
 			clearTimeout(this.reloadTimeout);
 		});
 	}
@@ -307,7 +312,8 @@ export class MailboxTree extends Component<MailboxTreeEventMap> {
 			this.shareButton = btn({icon: "share", text: t("Share"), handler: () => this.openShare()}),
 			this.filtersSeparator = comp({tagName: "hr"}),
 			this.filtersButton = btn({icon: "filter_list", text: t("Filters"), handler: () => this.withManagedAccount(showFilters)}),
-			this.vacationButton = btn({icon: "beach_access", text: t("Automatic reply"), handler: () => this.withManagedAccount(showVacation)})
+			this.vacationButton = btn({icon: "beach_access", text: t("Automatic reply"), handler: () => this.withManagedAccount(showVacation)}),
+			this.accountButton = btn({icon: "settings", text: t("Account settings"), handler: () => this.openAccount()})
 		);
 	}
 
@@ -389,6 +395,11 @@ export class MailboxTree extends Component<MailboxTreeEventMap> {
 		// the filters are on the ManageSieve server of the account, for who may manage it
 		const managed = this.managedAccount() !== undefined;
 		this.filtersSeparator.hidden = this.filtersButton.hidden = this.vacationButton.hidden = !managed;
+		// who may write changes the settings of the account
+		this.accountButton.hidden = !(this._accounts[accountId]?.permissionLevel >= AclLevel.WRITE);
+		if (!this.accountButton.hidden) {
+			this.filtersSeparator.hidden = false;
+		}
 		this.updateAccountActions(this._accounts[accountId]);
 		return true;
 	}
@@ -416,6 +427,16 @@ export class MailboxTree extends Component<MailboxTreeEventMap> {
 	private managedAccount(): EmailAccount | undefined {
 		const account = this._accounts[this.menuNode.accountId ?? ""];
 		return account && account.permissionLevel >= AclLevel.MANAGE ? account : undefined;
+	}
+
+	/**
+	 * Open the settings of the account of the menu
+	 */
+	private openAccount() {
+		const account = this._accounts[this.menuNode.accountId ?? ""];
+		if (account) {
+			showAccount(account, Object.values(this._mailboxes).filter(m => m.emailAccountId == account.id));
+		}
 	}
 
 	private withManagedAccount(open: (account: EmailAccount) => unknown) {

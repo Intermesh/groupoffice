@@ -252,3 +252,7 @@
 	align-self: flex-start;
 	margin: dp(4) dp(16) 0;
 }
+
+.email-account-warning {
+	color: var(--fg-error);
+}
