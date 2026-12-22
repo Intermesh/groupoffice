@@ -129,6 +129,40 @@ class UploadQueuePathTraversalTest extends TestCase
 		$this->assertFileDoesNotExist($escaped[1]);
 	}
 
+	/**
+	 * The attachments of the e-mail that a ticket is made from are temporary files. Their paths come from the client too.
+	 */
+	public function testTemporaryFileCannotComeFromOutsideTheTemporaryFolder(): void
+	{
+		$outside = $this->escapedPath(1, 'secret_' . $this->user->username . '.txt');
+		file_put_contents($outside, 'secret');
+		$relative = str_repeat('../', substr_count(trim(\GO::config()->tmpdir, '/'), '/') + 1) . ltrim($outside, '/');
+		$this->assertFileExists(\GO::config()->tmpdir . $relative);
+
+		$user = \GO\Base\Model\User::model()->findByPk($this->user->id);
+		$response = [];
+		$params = ['tmp_files' => json_encode([['name' => 'x.txt', 'tmp_file' => $relative]])];
+		$controller = new class($this->homeFolder->id) extends FolderController {
+			public function __construct(private readonly int $folderId)
+			{
+				parent::__construct();
+			}
+
+			public function checkModelFolder($model, $saveModel = false, $mustExist = false)
+			{
+				return $this->folderId;
+			}
+		};
+		try {
+			$controller->processAttachments($response, $user, $params);
+			$this->fail('A file outside the temporary folder was added');
+		} catch (\Exception $e) {
+			$this->assertStringContainsString('invalid', $e->getMessage());
+			$this->assertFileExists($outside);
+			$this->assertFileDoesNotExist($this->homeFolder->fsFolder->path() . '/' . basename($outside));
+		}
+	}
+
 	public function testFolderModelRejectsTraversalName(): void
 	{
 		$folder = new Folder();

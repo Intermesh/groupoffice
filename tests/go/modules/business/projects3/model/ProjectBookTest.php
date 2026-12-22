@@ -158,6 +158,47 @@ class ProjectBookTest extends TestCase
 		$this->assertSame('the plan', FilesService::system()->contents($file->id));
 	}
 
+	/**
+	 * The files of a template are copied without checking permissions, so the user who sets the folder must be able to
+	 * read it
+	 */
+	public function testTemplateFolderMustBeReadable(): void
+	{
+		$book = $this->createBook();
+		$folderId = (string) FilesService::system()->entityFolder($this->createProject($book))->id;
+
+		$user = new User();
+		$user->username = $user->displayName = uniqid('p3user');
+		$user->email = $user->recoveryEmail = $user->username . '@example.com';
+		$user->setPassword(bin2hex(random_bytes(12)));
+		$this->assertTrue($user->save(), $user->getValidationErrorsAsString());
+
+		try {
+			$save = function (int $userId, string $folderId, string $name) use ($book) {
+				go()->setAuthState(new TemporaryState($userId));
+				$book = ProjectBook::findById($book->id);
+				$book->setValues(['templates' => [['name' => $name, 'filesFolderId' => $folderId]]]);
+				return [$book->save(), $book];
+			};
+
+			[$saved, $refused] = $save((int) $user->id, $folderId, 'Other');
+			$this->assertFalse($saved, "a folder that the user can't read is refused");
+			$this->assertTrue($refused->hasValidationErrors());
+
+			[$saved] = $save((int) $user->id, '999999999', 'Missing');
+			$this->assertFalse($saved, "a folder that doesn't exist is refused");
+
+			[$saved, $byAdmin] = $save(User::ID_SUPER_ADMIN, $folderId, 'Admin');
+			$this->assertTrue($saved, $byAdmin->getValidationErrorsAsString());
+
+			[$saved, $kept] = $save((int) $user->id, $folderId, 'Renamed');
+			$this->assertTrue($saved, "a folder that is set already stays: " . $kept->getValidationErrorsAsString());
+		} finally {
+			go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
+			User::delete(['id' => $user->id]);
+		}
+	}
+
 	public function testDeleteEmptyBook(): void
 	{
 		$book = $this->createBook();

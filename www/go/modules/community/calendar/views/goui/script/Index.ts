@@ -295,7 +295,7 @@ function addEmailAction() {
 				params,
 				callback (options:any, success:boolean, response:any) {
 					if (!success) {
-						Window.alert(response.errors.join("<br />"), t("Error"));
+						Window.alert(response.errors.join("\n"), t("Error"));
 					} else {
 						go.openEventWindow(response.data);
 					}

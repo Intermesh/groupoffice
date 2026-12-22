@@ -119,7 +119,8 @@ class Environment extends Singleton {
 		$current = ini_get('memory_limit');
 		$currentBytes = self::configToBytes($current);
 		$newBytes = self::configToBytes($limit);
-		if($newBytes > $currentBytes) {
+		// -1 is no limit
+		if($currentBytes >= 0 && $newBytes > $currentBytes) {
 			return ini_set('memory_limit', $limit);
 		} else {
 			return $current;
@@ -159,30 +160,12 @@ class Environment extends Singleton {
 
 	/**
 	 * Converts shorthand memory notation value to bytes
-	 * From http://php.net/manual/en/function.ini-get.php
 	 *
-	 * @param string $val Memory size shorthand notation string
-	 * @noinspection PhpMissingBreakStatementInspection
+	 * @param string $val Memory size shorthand notation string, like 256M. -1 when there's no memory limit.
 	 */
 	public static function configToBytes(string $val): int
 	{
-		$val = trim($val);
-		$last = strtolower(substr($val,-1));
-		$val = substr($val, 0, -1);
-		switch ($last) {
-			// The 'G' modifier is available since PHP 5.1.0
-			case 'P':  
-        $val *= 1024;  
-			case 'T':  
-				$val *= 1024;
-			case 'g':
-				$val *= 1024;
-			case 'm':
-				$val *= 1024;
-			case 'k':
-				$val *= 1024;
-		}
-		return (int) $val;
+		return ini_parse_quantity($val);
 	}
 	
 	private $installFolder;
