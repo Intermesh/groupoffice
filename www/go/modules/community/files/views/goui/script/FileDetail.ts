@@ -5,6 +5,7 @@ import {nodeIcon} from "./FileTable.js";
 import {handlerItem, handlerTarget} from "./FileHandlers.js";
 import {deleteNodes} from "./DeleteNodes.js";
 import {restoreNodes} from "./RestoreNodes.js";
+import {renameNode} from "./MoveNodes.js";
 
 /**
  * The properties of the selected file or folder, with its actions
@@ -17,6 +18,7 @@ export class FileDetail extends DetailPanel<FileNode> {
 	private openButton: Button;
 	private favoriteButton: Button;
 	private restoreButton: Button;
+	private renameButton: Button;
 	private deleteButton: Button;
 
 	constructor() {
@@ -62,6 +64,11 @@ export class FileDetail extends DetailPanel<FileNode> {
 						handler: () => void this.toggleFavorite()
 					}),
 					"-",
+					this.renameButton = btn({
+						icon: "edit",
+						text: t("Rename"),
+						handler: () => void renameNode(this.entity!)
+					}),
 					this.deleteButton = btn({
 						icon: "delete",
 						text: t("Delete"),
@@ -128,11 +135,14 @@ export class FileDetail extends DetailPanel<FileNode> {
 		this.favoriteButton.icon = node.isFavorite ? "star_border" : "star";
 		// both depend on the folder it's in. What's in a folder in the trash comes back with that folder.
 		this.restoreButton.hidden = true;
-		this.deleteButton.disabled = true;
+		this.renameButton.disabled = this.deleteButton.disabled = true;
 		const parent = node.parentId ? await fileNodeDS.single(node.parentId).catch(() => undefined) : undefined;
 		if (this.entity?.id === node.id) {
 			this.restoreButton.hidden = parent?.role !== "trash";
-			this.deleteButton.disabled = !rightsOf(node, parent).mayDelete || !!node.role;
+			const rights = rightsOf(node, parent);
+			// what's in the trash gets its old name back when it's restored
+			this.renameButton.disabled = !rights.mayRename || !!node.role || parent?.role === "trash";
+			this.deleteButton.disabled = !rights.mayDelete || !!node.role;
 		}
 	}
 

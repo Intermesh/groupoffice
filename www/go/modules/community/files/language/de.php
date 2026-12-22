@@ -15,4 +15,7 @@ return [
 	"Are you sure you want to permanently delete the selected items? This can't be undone." => 'Möchten Sie die ausgewählten Elemente wirklich endgültig löschen? Dies kann nicht rückgängig gemacht werden.',
 	'Are you sure you want to move the selected items to the trash?' => 'Möchten Sie die ausgewählten Elemente wirklich in den Papierkorb verschieben?',
 	'The original folder has an item with the same name already. Do you want to restore the item with a number in its name?' => 'Der ursprüngliche Ordner enthält bereits ein Element mit demselben Namen. Möchten Sie das Element mit einer Nummer im Namen wiederherstellen?',
+	"A folder can't move into itself" => 'Ein Ordner kann nicht in sich selbst verschoben werden',
+	"This name can't be used for a file or folder" => 'Dieser Name kann nicht für eine Datei oder einen Ordner verwendet werden',
+	"The folder has an item with the same name already. Do you want to move the item with a number in its name?" => 'Der Ordner enthält bereits ein Element mit demselben Namen. Möchten Sie das Element mit einer Nummer im Namen verschieben?',
 ];

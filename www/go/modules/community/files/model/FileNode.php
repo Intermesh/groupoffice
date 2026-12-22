@@ -1491,7 +1491,7 @@ class FileNode extends AclOwnerEntity
 			if (!$parent || !$parent->isDirectory()) {
 				$this->setValidationError('parentId', \go\core\validate\ErrorCode::INVALID_INPUT, 'The parent must be a directory');
 			} else if (!$this->isNew() && $this->isAncestorOf($this->parentId)) {
-				$this->setValidationError('parentId', \go\core\validate\ErrorCode::INVALID_INPUT, 'A folder can\'t move into itself');
+				$this->setValidationError('parentId', \go\core\validate\ErrorCode::INVALID_INPUT, go()->t("A folder can't move into itself", "community", "files"));
 			}
 		}
 
@@ -1625,7 +1625,7 @@ class FileNode extends AclOwnerEntity
 	private function validateName(): void
 	{
 		if ($this->isModified(['name']) && !static::isValidName($this->name)) {
-			$this->setValidationError('name', \go\core\validate\ErrorCode::INVALID_INPUT, 'Invalid name');
+			$this->setValidationError('name', \go\core\validate\ErrorCode::INVALID_INPUT, go()->t("This name can't be used for a file or folder", "community", "files"));
 		}
 	}
 
