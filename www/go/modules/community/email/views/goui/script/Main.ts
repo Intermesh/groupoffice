@@ -760,14 +760,15 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 				cls: "scroll",
 				width: 280
 			},
-			tbar({cls: "table-aligned compact"},
+			tbar({cls: "table-aligned"},
 				btn({
+					flex: 1,
 					icon: "edit",
 					cls: "filled primary",
 					text: t("New message"),
 					handler: () => composeNew({accountId: this.selectedNode().accountId, template: true})
 				}),
-				"->",
+
 				this.hideWestButton(),
 				this.closeWestButton()
 			),
