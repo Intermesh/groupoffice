@@ -1049,4 +1049,9 @@ return array (
   'Primary actions, Save buttons' => '主要操作、保存按钮',
   'Active tab indication' => '活动标签指示',
   'Badges, warnings' => '徽章、警告',
+  'Inbox' => '收件箱',
+  'Sent items' => '发送邮件',
+  'Drafts' => '草稿',
+  'Trash' => '垃圾',
+  'Spam' => '垃圾Spam',
 );

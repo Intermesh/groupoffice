@@ -2307,4 +2307,6 @@ Als u niet om een nieuw wachtwoord heeft gevraagd verwijder dan deze e-mail.',
   '1 day' => '1 dag',
   '1 month' => '1 maand',
   '1 year' => '1 jaar',
+  'Inbox' => 'Postvak in',
+  'Spam' => 'Spam',
 );

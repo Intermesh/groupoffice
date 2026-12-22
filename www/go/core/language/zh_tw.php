@@ -589,4 +589,9 @@ return array (
   'Primary actions, Save buttons' => '主要動作、儲存按鈕',
   'Active tab indication' => '作用中分頁指示',
   'Badges, warnings' => '徽章、警告',
+  'Inbox' => '收件匣',
+  'Sent items' => '發送郵件',
+  'Drafts' => '草稿',
+  'Trash' => '刪除',
+  'Spam' => '垃圾郵件',
 );

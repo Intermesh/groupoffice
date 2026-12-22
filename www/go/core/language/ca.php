@@ -831,4 +831,9 @@ Si no heu sol·licitat una nova contrasenya, si us plau esborreu aquest e-mail.'
   'Primary actions, Save buttons' => 'Accions principals, botons de desar',
   'Active tab indication' => 'Indicació de la pestanya activa',
   'Badges, warnings' => 'Insígnies, avisos',
+  'Inbox' => 'Safata d\'entrada',
+  'Sent items' => 'Ítems enviats',
+  'Drafts' => 'Pendents d\'enviament',
+  'Trash' => 'Brossa',
+  'Spam' => 'Spam',
 );

@@ -730,4 +730,9 @@ All rights reserved.<br />
   'Primary actions, Save buttons' => 'Κύριες ενέργειες, κουμπιά αποθήκευσης',
   'Active tab indication' => 'Ένδειξη ενεργής καρτέλας',
   'Badges, warnings' => 'Σήματα, προειδοποιήσεις',
+  'Inbox' => 'Εισερχόμενα',
+  'Sent items' => 'Απεσταλμένα',
+  'Drafts' => 'Προσχέδια',
+  'Trash' => 'Απορίματα',
+  'Spam' => 'Ενοχλητικά μηνύματα',
 );

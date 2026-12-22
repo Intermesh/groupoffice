@@ -907,4 +907,9 @@ return array (
   'Primary actions, Save buttons' => 'Ações principais, botões de guardar',
   'Active tab indication' => 'Indicação do separador ativo',
   'Badges, warnings' => 'Emblemas, avisos',
+  'Inbox' => 'Caixa de Entrada',
+  'Sent items' => 'Itens Enviados',
+  'Drafts' => 'Rascunhos',
+  'Trash' => 'Itens Eliminados',
+  'Spam' => 'Spam',
 );

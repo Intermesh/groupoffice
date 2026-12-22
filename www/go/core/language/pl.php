@@ -2206,4 +2206,7 @@ Jeśli nie prosiłeś(-aś) o nowe hasło, usuń tę wiadomość.',
   'Read the documentation' => 'Przeczytaj dokumentację',
   'What\'s new' => 'Co nowego',
   'Full changelog' => 'Pełna lista zmian',
+  'Inbox' => 'Skrzynka odbiorcza',
+  'Drafts' => 'Szkice',
+  'Spam' => 'Spam',
 );

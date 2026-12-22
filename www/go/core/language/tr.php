@@ -484,4 +484,9 @@ Kullanıcı Adı: %s<br />;
   'Primary actions, Save buttons' => 'Birincil eylemler, kaydet düğmeleri',
   'Active tab indication' => 'Etkin sekme göstergesi',
   'Badges, warnings' => 'Rozetler, uyarılar',
+  'Inbox' => 'Gelen Kutusu',
+  'Sent items' => 'Gönderilmiş öğeler',
+  'Drafts' => 'Taslaklar',
+  'Trash' => 'Çöp',
+  'Spam' => 'Spam',
 );

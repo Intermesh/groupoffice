@@ -1322,4 +1322,9 @@ Minden jog fenntartva.<br />
   'Primary actions, Save buttons' => 'Elsődleges műveletek, mentés gombok',
   'Active tab indication' => 'Aktív lap jelzése',
   'Badges, warnings' => 'Jelvények, figyelmeztetések',
+  'Inbox' => 'Inbox',
+  'Sent items' => 'Sent items',
+  'Drafts' => 'Drafts',
+  'Trash' => 'Trash',
+  'Spam' => 'Spam',
 );

@@ -2190,4 +2190,7 @@ Fai clic sul link qui sotto (o incollalo in un browser) per cambiare la password
 
 Se non hai richiesto una nuova password, elimina questa e-mail.',
   'Tertiary color' => 'Colore terziario',
+  'Inbox' => 'Posta in arrivo',
+  'Drafts' => 'Bozze',
+  'Spam' => 'Spam',
 );
