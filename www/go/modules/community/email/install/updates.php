@@ -269,3 +269,9 @@ $updates['202612221800'][] = function () {
 
 // the mailbox that a user opened while the account syncs, see AccountSync::requestSync()
 $updates['202612221900'][] = "ALTER TABLE `email_account_sync` ADD COLUMN `wantedMailboxId` int(10) unsigned DEFAULT NULL";
+
+// a notification of new mail, as the old module's notify_new_email, see UserSettings::$notifyNewMail
+$updates['202612222000'][] = "ALTER TABLE `email_user_settings` ADD COLUMN `notifyNewMail` tinyint(1) NOT NULL DEFAULT 0";
+$updates['202612222000'][] = function () {
+	\go\modules\community\email\model\UserSettings::copyLegacyNotify();
+};

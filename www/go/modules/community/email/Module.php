@@ -164,6 +164,7 @@ class Module extends core\Module
 	{
 		self::createSyncCronJob($model->id);
 		model\UserSettings::copyLegacyChoice();
+		model\UserSettings::copyLegacyNotify();
 		// An upgrade from an older version installs this module in an update of the old e-mail module, before the core
 		// update that lets e-mail templates have permissions: then the templates are copied after the upgrade.
 		if (self::templatesHaveAcl()) {

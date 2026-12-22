@@ -51,6 +51,12 @@ class UserSettings extends Property
 	 */
 	public string $listView = self::VIEW_COMPACT;
 
+	/**
+	 * Show a notification, also on the desktop, when new mail arrives in an inbox. The sound plays without it, unless
+	 * the user muted the sound of new mail.
+	 */
+	public bool $notifyNewMail = false;
+
 	protected static function defineMapping(): Mapping
 	{
 		return parent::defineMapping()->addTable('email_user_settings', 'eus');
@@ -87,5 +93,19 @@ class UserSettings extends Property
 				->join('core_user', 'u', 'u.id = s.user_id')
 				->where(['s.name' => 'use_desktop_composer', 's.value' => '1']),
 			['userId', 'mailClient'])->execute();
+	}
+
+	/**
+	 * Copy the choice for notifications of new mail from the old e-mail module, for the users who chose it there
+	 */
+	public static function copyLegacyNotify(): void
+	{
+		$db = go()->getDbConnection();
+		$legacy = (new Query())->select('s.user_id, 1')->from('go_settings', 's')
+			->join('core_user', 'u', 'u.id = s.user_id')
+			->where(['s.name' => 'notify_new_email', 's.value' => '1']);
+		$db->insertIgnore('email_user_settings', $legacy, ['userId', 'notifyNewMail'])->execute();
+		// the users who had settings already
+		$db->exec("UPDATE email_user_settings e JOIN go_settings s ON s.user_id = e.userId AND s.name = 'notify_new_email' AND s.value = '1' SET e.notifyNewMail = 1");
 	}
 }

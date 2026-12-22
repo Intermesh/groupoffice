@@ -251,6 +251,7 @@ CREATE TABLE IF NOT EXISTS `email_user_settings` (
   `defaultTemplateId` int(11) DEFAULT NULL,
   `collapseThreads` tinyint(1) NOT NULL DEFAULT 1,
   `listView` enum('compact','table') CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT 'compact',
+  `notifyNewMail` tinyint(1) NOT NULL DEFAULT 0,
   PRIMARY KEY (`userId`),
   KEY `defaultTemplateId` (`defaultTemplateId`),
   CONSTRAINT `email_user_settings_user` FOREIGN KEY (`userId`) REFERENCES `core_user` (`id`) ON DELETE CASCADE,
