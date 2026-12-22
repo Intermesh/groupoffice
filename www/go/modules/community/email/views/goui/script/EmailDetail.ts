@@ -1,6 +1,7 @@
-import {btn, Button, comp, Component, dl, E, EntityID, Format, h3, hr, menu, Menu, router, t, tbar, Toolbar} from "@intermesh/goui";
+import {btn, Button, comp, Component, dl, E, EntityID, Format, h3, hr, menu, Menu, router, t, tbar, Toolbar, Window} from "@intermesh/goui";
 import {Email, EmailAddress, emailAccountDS, emailDS, EmailLabel, formatAddress, formatNames, Mailbox, mailboxDS, threadDS} from "./Index.js";
 import {MessageBody} from "./MessageBody.js";
+import {escapeHtml} from "./MessageHtml.js";
 import {labelChips, labelItem, mailboxPath} from "./emailActions.js";
 import {composeForward, composeReply, editDraft} from "./composeActions.js";
 import {activeItem, addressLink, AddressMenu, client, modules} from "@intermesh/groupoffice-core";
@@ -320,7 +321,11 @@ export class EmailDetail extends Component {
 		// the buttons that moved into the menu stay
 		this.moreItems.forEach(item => item.remove());
 		const email = this.email!;
-		this.moreItems = [btn({icon: "download", text: t("Download"), handler: () => void client.downloadBlobId(email.blobId, (email.subject || "message") + ".eml")})];
+		this.moreItems = [
+			btn({icon: "print", text: t("Print"), handler: () => this.cards[email.id]?.printMessage()}),
+			btn({icon: "code", text: t("View source"), handler: () => void showSource(email)}),
+			btn({icon: "download", text: t("Download"), handler: () => void client.downloadBlobId(email.blobId, (email.subject || "message") + ".eml")})
+		];
 		const sender = email.from?.[0]?.email;
 		if (sender && this.searchSender) {
 			const search = this.searchSender;
@@ -614,6 +619,28 @@ class MessageCard extends Component {
 	}
 
 	/**
+	 * Print the message with its headers, see {@link MessageBody.printMessage}
+	 */
+	public printMessage() {
+		this.expand();
+		const email = this.email;
+		const rows: [string, string][] = [
+			[t("From"), formatAddresses(email.from)],
+			[t("To"), formatAddresses(email.to)],
+			[t("CC"), formatAddresses(email.cc)],
+			[t("Date"), Format.dateTime(email.sentAt ?? email.receivedAt)]
+		];
+		const header = "<h2>" + escapeHtml(email.subject || t("No subject")) + "</h2><table>" +
+			rows.filter(([, value]) => value)
+				.map(([label, value]) => "<tr><th>" + escapeHtml(label) + "</th><td>" + escapeHtml(value) + "</td></tr>").join("") +
+			"</table>";
+		// characters that aren't allowed in a file name, for saving as PDF
+		const title = [Format.dateTime(email.sentAt ?? email.receivedAt), formatNames(email.from), email.subject ?? ""].join(" - ")
+			.replace(/:/g, ".").replace(/[/\\?%*|"<>]+/g, "-");
+		this.body!.printMessage(header, title);
+	}
+
+	/**
 	 * Show whether the message is unread, after its keywords changed
 	 */
 	public showKeywords() {
@@ -624,6 +651,47 @@ class MessageCard extends Component {
 /**
  * The fields that have a value, with the label next to the value
  */
+function formatAddresses(list: EmailAddress[] | null | undefined): string {
+	return (list ?? []).map(a => formatAddress(a)).join(", ");
+}
+
+/**
+ * The source of a message: its headers and MIME parts as they're on the mail server
+ */
+export async function showSource(email: Email): Promise<void> {
+	if (email.size > MAX_SOURCE_BYTES) {
+		// too large to show: the browser shows a downloaded .eml file as text
+		await client.downloadBlobId(email.blobId, (email.subject || "message") + ".eml");
+		return;
+	}
+	const win = new Window();
+	win.title = t("Source") + ": " + (email.subject || t("No subject"));
+	win.width = 900;
+	win.height = 700;
+	win.maximizable = true;
+	win.resizable = true;
+	win.cls = "email-source-window";
+	const source = comp({tagName: "pre", cls: "pad scroll email-source", flex: 1});
+	win.items.add(source);
+	win.show();
+	win.mask();
+	try {
+		const url = await client.getBlobURL(email.blobId);
+		try {
+			source.text = await (await fetch(url)).text();
+		} finally {
+			void client.revokeBlobURL(email.blobId);
+		}
+	} catch (e) {
+		void Window.error(e);
+	} finally {
+		win.unmask();
+	}
+}
+
+/** Larger messages are downloaded instead of shown, see {@link showSource} */
+const MAX_SOURCE_BYTES = 5 * 1024 * 1024;
+
 export function fieldList(rows: [string, FieldValue][]): Component {
 	return dl({cls: "horizontal", records: rows.filter(([, value]) => value)});
 }

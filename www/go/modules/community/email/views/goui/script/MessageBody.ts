@@ -1,4 +1,4 @@
-import {Button, btn, comp, Component, EntityID, QuoteStripper, t, tbar} from "@intermesh/goui";
+import {browser, Button, btn, comp, Component, EntityID, QuoteStripper, t, tbar} from "@intermesh/goui";
 import {client, modules, parseMailto, sharedAddressMenu} from "@intermesh/groupoffice-core";
 import type {EmailAddress} from "./Index.js";
 import {allAttachmentsButton, attachmentItem} from "./attachments.js";
@@ -120,6 +120,11 @@ export function isICalendar(part: EmailBodyPart): boolean {
  * page on a document sandboxed without "allow-scripts".
  * Text parts are escaped, never parsed as HTML.
  */
+/** The headers above a printed message */
+const PRINT_STYLE = ".email-print-header{margin-bottom:16px;padding-bottom:8px;border-bottom:1px solid #999}" +
+	".email-print-header h2{margin:0 0 8px;font-size:18px}.email-print-header table{border-collapse:collapse}" +
+	".email-print-header th{text-align:left;padding:0 16px 0 0;vertical-align:top;font-weight:normal;color:#555}";
+
 export class MessageBody extends Component {
 	private readonly frame: Component;
 	private readonly imagesBar: Component;
@@ -411,6 +416,43 @@ export class MessageBody extends Component {
 			iframe.contentDocument?.addEventListener("click", e => this.onLinkClick(e, iframe));
 		};
 		iframe.srcdoc = frameDocument(this.visibleHtml(), this.messageStyle, this.allowExternal);
+	}
+
+	/**
+	 * Print the message with the headers above it, the quote included. The message is printed from a frame with the same
+	 * Content Security Policy as the one it's shown in, so nothing in it runs.
+	 *
+	 * @param headerHtml Escaped HTML of the headers
+	 * @param title The title of the document, which browsers use as the name of a PDF
+	 */
+	public printMessage(headerHtml: string, title: string) {
+		// a browser that doesn't tell when printing ended leaves it
+		document.querySelectorAll(".email-print-frame").forEach(f => f.remove());
+		const frame = document.createElement("iframe");
+		frame.className = "email-print-frame";
+		frame.onload = () => {
+			const win = frame.contentWindow!, doc = frame.contentDocument!;
+			const oldTitle = document.title;
+			const done = () => {
+				document.title = oldTitle;
+				frame.remove();
+			};
+			// the images are blob URLs, loaded quickly, but print only when they're there. Firefox waits itself, and
+			// the promises didn't resolve there in the old module.
+			void Promise.all(browser.isFirefox() ? [] : Array.from(doc.images).filter(img => !img.complete).map(img => new Promise(resolve => {
+				img.addEventListener("load", resolve);
+				img.addEventListener("error", resolve);
+			}))).then(() => {
+				document.title = title;
+				win.addEventListener("afterprint", done, {once: true});
+				win.focus();
+				// like Component.print()
+				browser.isSafari() ? doc.execCommand("print") : win.print();
+			});
+		};
+		frame.srcdoc = frameDocument('<div class="email-print-header">' + headerHtml + '</div>' + this.messageHtml,
+			this.messageStyle + PRINT_STYLE, this.allowExternal);
+		document.body.append(frame);
 	}
 
 	/**

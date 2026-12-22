@@ -287,3 +287,20 @@
 .email-identity-signature textarea {
 	min-height: dp(120);
 }
+
+// the frame a message is printed from, see MessageBody.printMessage()
+.email-print-frame {
+	position: fixed;
+	right: 0;
+	bottom: 0;
+	width: 0;
+	height: 0;
+	border: 0;
+}
+
+.email-source {
+	margin: 0;
+	font-size: dp(12);
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
