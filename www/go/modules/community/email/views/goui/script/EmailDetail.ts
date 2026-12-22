@@ -1,4 +1,4 @@
-import {btn, Button, comp, Component, dl, E, EntityID, Format, h3, menu, Menu, router, t, tbar, Toolbar} from "@intermesh/goui";
+import {btn, Button, comp, Component, dl, E, EntityID, Format, h3, hr, menu, Menu, router, t, tbar, Toolbar} from "@intermesh/goui";
 import {Email, EmailAddress, emailAccountDS, emailDS, EmailLabel, formatAddress, formatNames, Mailbox, mailboxDS, threadDS} from "./Index.js";
 import {MessageBody} from "./MessageBody.js";
 import {labelChips, labelItem, mailboxPath} from "./emailActions.js";
@@ -75,6 +75,16 @@ export class EmailDetail extends Component {
 	private readonly editButton: Button;
 	private readonly moreMenu: Menu;
 	private readonly moreButton: Button;
+	/** Takes the free space, so the buttons are on the right */
+	private readonly spacer: Component;
+	/** The buttons that move into the more menu when the toolbar is too narrow, in their order */
+	private readonly overflowItems: Component[];
+	/** The ones of {@link overflowItems} that are in the more menu now */
+	private moved: Component[] = [];
+	/** Between the moved buttons and the items of the more menu itself */
+	private readonly movedSeparator: Component;
+	/** The items of the more menu itself, see {@link updateActions} */
+	private moreItems: Component[] = [];
 	/** Show the other messages of the thread too, see the user setting collapseThreads */
 	public showThread = true;
 
@@ -102,12 +112,14 @@ export class EmailDetail extends Component {
 		this.width = 500;
 
 		this.items.add(
-			// on a phone the buttons that don't fit go into a menu
-			this.toolbar = tbar({cls: "border-bottom", overflowMenu: true},
+			// the buttons are on the right; the ones that don't fit, like on a phone, go into the more menu
+			this.toolbar = tbar({cls: "border-bottom"},
+				this.spacer = comp({flex: 1, cls: "email-detail-spacer"}),
 				this.editButton = btn({icon: "edit", text: t("Edit"), hidden: true, handler: () => this.email && void editDraft(this.email)}),
 				this.replyButton = btn({icon: "reply", title: t("Reply"), disabled: true, handler: () => this.email && void composeReply(this.email, false)}),
 				this.replyAllButton = btn({icon: "reply_all", title: t("Reply all"), disabled: true, handler: () => this.email && void composeReply(this.email, true)}),
 				this.forwardButton = btn({icon: "forward", title: t("Forward"), disabled: true, handler: () => this.email && void composeForward(this.email)}),
+				hr(),
 				this.seenButton = btn({icon: "mark_email_unread", disabled: true, handler: () => this.toggleKeyword("$seen")}),
 				this.labelButton = btn({
 					icon: "label",
@@ -117,10 +129,63 @@ export class EmailDetail extends Component {
 				}),
 				this.moveButton = btn({icon: "drive_file_move", title: t("Move to"), disabled: true, menu: this.moveMenu = menu()}),
 				this.deleteButton = btn({icon: "delete", title: t("Delete"), disabled: true, handler: () => this.delete()}),
-				this.moreButton = btn({icon: "more_vert", title: t("More"), hidden: true, menu: this.moreMenu = menu()})
+				this.moreButton = btn({icon: "more_vert", title: t("More"), hidden: true, menu: this.moreMenu = menu({},
+					this.movedSeparator = hr({hidden: true})
+				)})
 			),
 			this.content = comp({cls: "pad scroll", flex: 1})
 		);
+
+		const items = this.toolbar.items.getArray();
+		this.overflowItems = items.slice(items.indexOf(this.editButton), items.indexOf(this.moreButton));
+
+		let observer: ResizeObserver | undefined;
+		this.toolbar.on("render", () => {
+			observer = new ResizeObserver(() => this.syncOverflow());
+			observer.observe(this.toolbar.el);
+		});
+		this.on("remove", () => observer?.disconnect());
+	}
+
+	/**
+	 * Move the last buttons into the more menu while the toolbar is too narrow, and back when they fit
+	 */
+	private syncOverflow() {
+		const el = this.toolbar.el;
+		if (!el.offsetWidth) {
+			return;
+		}
+		const gap = parseFloat(getComputedStyle(el).gap) || 0;
+		const tooNarrow = () => el.scrollWidth > el.clientWidth + 1;
+
+		while (tooNarrow()) {
+			const last = this.overflowItems[this.overflowItems.length - this.moved.length - 1];
+			if (!last) {
+				break;
+			}
+			// a separator has no width of its own in the toolbar
+			last.dataSet.tbWidth = Math.max(last.el.getBoundingClientRect().width + gap, 16);
+			last.dataSet.tbText = last.text;
+			if (!last.text && last.title) {
+				last.text = last.title;
+			}
+			// the menu must be rendered to take rendered components
+			if (!this.moreMenu.rendered) {
+				this.moreMenu.render();
+			}
+			this.moreMenu.items.insert(0, last);
+			this.moved.unshift(last);
+		}
+
+		while (this.moved.length && this.spacer.el.getBoundingClientRect().width > Number(this.moved[0].dataSet.tbWidth)) {
+			const first = this.moved.shift()!;
+			first.text = first.dataSet.tbText;
+			this.toolbar.items.insert(this.toolbar.items.indexOf(this.moreButton), first);
+		}
+
+		this.movedSeparator.hidden = !this.moved.length || !this.moreItems.length;
+		// the more menu holds moved buttons, also without a message
+		this.moreButton.hidden = !this.moved.length && !this.email;
 	}
 
 	/**
@@ -252,21 +317,25 @@ export class EmailDetail extends Component {
 		this.editButton.hidden = !this.email?.keywords["$draft"] || !rights?.maySubmit;
 		this.showKeywords();
 
-		this.moreMenu.items.clear();
+		// the buttons that moved into the menu stay
+		this.moreItems.forEach(item => item.remove());
 		const email = this.email!;
-		this.moreMenu.items.add(btn({icon: "download", text: t("Download"), handler: () => void client.downloadBlobId(email.blobId, (email.subject || "message") + ".eml")}));
+		this.moreItems = [btn({icon: "download", text: t("Download"), handler: () => void client.downloadBlobId(email.blobId, (email.subject || "message") + ".eml")})];
 		const sender = email.from?.[0]?.email;
 		if (sender && this.searchSender) {
 			const search = this.searchSender;
-			this.moreMenu.items.add(btn({icon: "person_search", text: t("Messages from this sender"), handler: () => search(sender)}));
+			this.moreItems.push(btn({icon: "person_search", text: t("Messages from this sender"), handler: () => search(sender)}));
 		}
 		for (const action of modules.getExtensions<EmailAction>(EMAIL_ACTIONS)) {
 			// a submenu without items, like "Save as" without modules to save in
 			if (!action.items || action.items.length) {
-				this.moreMenu.items.add(this.actionButton(action, email));
+				this.moreItems.push(this.actionButton(action, email));
 			}
 		}
+		this.moreMenu.items.add(...this.moreItems);
 		this.moreButton.hidden = false;
+		// the edit button of a draft takes room
+		requestAnimationFrame(() => this.syncOverflow());
 
 		this.moveMenu.items.clear();
 		for (const mailbox of this.accountMailboxes) {
@@ -403,7 +472,10 @@ export class EmailDetail extends Component {
 			button.disabled = true;
 		}
 		this.editButton.hidden = true;
-		this.moreButton.hidden = true;
+		this.moreItems.forEach(item => item.remove());
+		this.moreItems = [];
+		this.movedSeparator.hidden = true;
+		this.moreButton.hidden = !this.moved.length;
 	}
 
 }
