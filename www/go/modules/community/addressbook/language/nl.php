@@ -185,4 +185,6 @@ return array (
   'Unstar' => 'Geen favoriet meer',
   'vCard (Virtual Contact File)' => 'vCard (virtuele contactkaart)',
   'contacts' => 'contacten',
+  'This file has no contacts' => 'Dit bestand bevat geen contacten',
+  'Import {count} contacts from {name}' => '{count} contacten importeren uit {name}',
 );
