@@ -1,3 +1,4 @@
+22-12-2026: 26.0.70
 - Contracts: Creating or opening a contract failed with "Cannot read properties of null (reading 'decimals')" in the browser console, because the module settings were missing
 
 21-12-2026: 26.0.69
