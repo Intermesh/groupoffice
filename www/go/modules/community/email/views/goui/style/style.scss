@@ -354,3 +354,35 @@
 	border-radius: $borderRadius;
 	margin-bottom: dp(8);
 }
+
+// how far the first sync of an account is, after its name
+#mail .email-tree .email-sync-progress {
+	display: inline-flex;
+	align-items: center;
+	flex-shrink: 0;
+	gap: dp(2);
+	margin: 0 dp(4) 0 dp(8);
+	font-size: dp(12);
+	color: $colorTextSecondary;
+
+	i.icon {
+		font-size: dp(16);
+		width: dp(16);
+		height: dp(16);
+		line-height: dp(16);
+		color: inherit;
+		animation: email-sync-spin 2s linear infinite;
+	}
+}
+
+@keyframes email-sync-spin {
+	to {
+		transform: rotate(-360deg);
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	#mail .email-tree .email-sync-progress i.icon {
+		animation: none;
+	}
+}

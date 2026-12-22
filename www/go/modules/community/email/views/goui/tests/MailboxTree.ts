@@ -1,7 +1,7 @@
 import {expect} from "chai";
 import {comp, root, State} from "@intermesh/goui";
 import {emailAccountDS, mailboxDS} from "../script/Index.js";
-import {compareAccounts, MailboxTree} from "../script/MailboxTree.js";
+import {compareAccounts, MailboxTree, syncProgressText} from "../script/MailboxTree.js";
 
 describe("MailboxTree", () => {
 	const rights = {mayReadItems: true, mayAddItems: true, mayRemoveItems: true, maySetSeen: true, maySetKeywords: true, mayCreateChild: true, mayRename: true, mayDelete: true, maySubmit: true};
@@ -184,5 +184,13 @@ describe("MailboxTree", () => {
 		} finally {
 			Object.assign(inbox, {role: "inbox", totalEmails: undefined});
 		}
+	});
+
+	it("Shows how far the first sync of an account is", () => {
+		expect(syncProgressText({indexed: 50, total: 200}).text).to.equal("25%");
+		// not 100% while it isn't complete, and no division by zero before the mailboxes were counted
+		expect(syncProgressText({indexed: 1999, total: 2000}).text).to.equal("99%");
+		expect(syncProgressText({indexed: 0, total: 0}).text).to.equal("0%");
+		expect(syncProgressText({indexed: 50, total: 200}).title).to.contain("50").and.contain("200");
 	});
 });

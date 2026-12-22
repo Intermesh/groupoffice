@@ -61,15 +61,52 @@ export interface MailboxTreeEventMap extends ComponentEventMap {
 }
 
 /**
- * The column of the tree with the name of a mailbox and its unread messages in a badge on the right, in the same cell
+ * How far the first sync of an account is, see EmailAccount/syncProgress
  */
-function unreadTreeColumn() {
+export interface SyncProgress {
+	indexed: number,
+	total: number
+}
+
+/**
+ * How often the tree asks for the {@link SyncProgress} while an account isn't synced completely, in ms
+ */
+const SYNC_PROGRESS_INTERVAL = 10000;
+
+/**
+ * The percentage and the tooltip of a {@link SyncProgress}
+ */
+export function syncProgressText(progress: SyncProgress): {text: string, title: string} {
+	const percent = progress.total ? Math.min(99, Math.floor(progress.indexed / progress.total * 100)) : 0;
+	return {
+		text: percent + "%",
+		title: t("{indexed} of {total} messages synced")
+			.replace("{indexed}", progress.indexed.toLocaleString())
+			.replace("{total}", progress.total.toLocaleString())
+	};
+}
+
+/**
+ * The column of the tree with the name of a mailbox and its unread messages in a badge on the right, in the same cell.
+ * An account that is syncing for the first time shows how far it is.
+ */
+function unreadTreeColumn(progressOf: (accountId: EntityID) => SyncProgress | undefined) {
 	const col = treecolumn({id: "text"});
 	const render = col.renderer!;
 	col.renderer = (v, record, ...rest) => {
 		const node = render(v, record, ...rest);
 		if (record.unread) {
 			node.items.add(comp({tagName: "span", cls: "email-count", text: String(record.unread)}));
+		}
+		const progress = record.id === "account-" + record.accountId ? progressOf(record.accountId) : undefined;
+		if (progress) {
+			const {text, title} = syncProgressText(progress);
+			const badge = comp({tagName: "span", cls: "email-sync-progress", title},
+				comp({tagName: "i", cls: "icon", text: "sync"}),
+				comp({tagName: "span", text})
+			);
+			badge.el.dataset.accountId = String(record.accountId);
+			node.items.add(badge);
 		}
 		return node;
 	};
@@ -99,6 +136,10 @@ export class MailboxTree extends Component<MailboxTreeEventMap> {
 	/** Ctrl or Alt was held at the drop: messages are copied instead of moved */
 	private copyOnDrop = false;
 	private reloadTimeout?: any;
+	/** The accounts that aren't synced completely, by ID, see {@link pollSyncProgress} */
+	private syncProgress: Record<string, SyncProgress> = {};
+	private syncProgressTimeout?: any;
+	private pollingSyncProgress = false;
 	private favoriteButton!: Button;
 	private renameFavoriteButton!: Button;
 	private startPageButton!: Button;
@@ -135,7 +176,58 @@ export class MailboxTree extends Component<MailboxTreeEventMap> {
 			mailboxDS.un("change", onChange);
 			emailAccountDS.un("change", onChange);
 			clearTimeout(this.reloadTimeout);
+			clearTimeout(this.syncProgressTimeout);
 		});
+	}
+
+	/**
+	 * Ask how far the first sync of the accounts is, again and again while an account isn't synced completely
+	 */
+	private async pollSyncProgress() {
+		if (this.pollingSyncProgress) {
+			return;
+		}
+		this.pollingSyncProgress = true;
+		clearTimeout(this.syncProgressTimeout);
+		try {
+			const response = await client.jmap("EmailAccount/syncProgress", {});
+			this.syncProgress = {};
+			for (const item of response.list as ({id: string} & SyncProgress)[]) {
+				this.syncProgress[item.id] = {indexed: item.indexed, total: item.total};
+			}
+		} catch (e) {
+			// it's only shown: the next poll tries again
+			console.error(e);
+		} finally {
+			this.pollingSyncProgress = false;
+		}
+		this.showSyncProgress();
+		// a reload of the tree starts it again, like after an account was added
+		this.syncProgressTimeout = Object.keys(this.syncProgress).length && !this.removed
+			? setTimeout(() => void this.pollSyncProgress(), SYNC_PROGRESS_INTERVAL)
+			: undefined;
+	}
+
+	/**
+	 * Update the progress of the accounts in the tree without rendering it again
+	 */
+	private showSyncProgress() {
+		const rendered = new Set<string>();
+		this.tree.el.querySelectorAll<HTMLElement>(".email-sync-progress").forEach(badge => {
+			const progress = this.syncProgress[badge.dataset.accountId!];
+			if (!progress) {
+				badge.remove();
+				return;
+			}
+			rendered.add(badge.dataset.accountId!);
+			const {text, title} = syncProgressText(progress);
+			badge.title = title;
+			badge.lastElementChild!.textContent = text;
+		});
+		// an account that started syncing after the tree was rendered
+		if (Object.keys(this.syncProgress).some(id => !rendered.has(id) && this._accounts[id])) {
+			void this.reload();
+		}
 	}
 
 	/**
@@ -254,6 +346,10 @@ export class MailboxTree extends Component<MailboxTreeEventMap> {
 				children: this.mailboxNodes(mailboxes.list, null, remembered)
 			});
 		}
+		if (!this.syncProgressTimeout && !this.pollingSyncProgress) {
+			// after the nodes are rendered
+			this.syncProgressTimeout = setTimeout(() => void this.pollSyncProgress());
+		}
 		if (favorites.length) {
 			nodes.unshift({
 				id: "favorites",
@@ -339,7 +435,7 @@ export class MailboxTree extends Component<MailboxTreeEventMap> {
 			// all nodes come with their children, so only the root is asked for
 			nodeProvider: (record) => record ? [] : this.loadNodes(),
 			columns: [
-				unreadTreeColumn(),
+				unreadTreeColumn(accountId => this.syncProgress[accountId]),
 				// the actions of each node, on its own button
 				menucolumn({menu: this.mailboxMenu})
 			],
