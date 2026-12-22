@@ -1,3 +1,5 @@
+- Contracts: Creating or opening a contract failed with "Cannot read properties of null (reading 'decimals')" in the browser console, because the module settings were missing
+
 21-12-2026: 26.0.69
 - Multi instance: A hostname like "-.example.com" is refused. Every part between the dots must start and end with a letter or digit
 - Quicktimeentry: translate 'Quick entry' button
