@@ -3,11 +3,11 @@ import {listFilters, ListState} from "../script/listFilters.js";
 
 describe("listFilters", () => {
 	const state = (changes: Partial<ListState> = {}): ListState =>
-		({mailboxId: "7", accountId: "1", allMailboxes: false, unread: false, flagged: false, ...changes});
+		({mailboxId: "7", accountId: "1", allMailboxes: false, unread: false, flagged: false, hasAttachment: false, ...changes});
 
 	it("Lists the opened mailbox", () => {
 		expect(listFilters(state())).to.deep.equal(
-			{mailbox: {inMailbox: "7"}, search: undefined, label: undefined, unread: undefined, flagged: undefined});
+			{mailbox: {inMailbox: "7"}, search: undefined, label: undefined, unread: undefined, flagged: undefined, hasAttachment: undefined});
 	});
 
 	it("Searches the index or the bodies of the opened mailbox", () => {
@@ -45,11 +45,12 @@ describe("listFilters", () => {
 		});
 	});
 
-	it("Filters unread, flagged and a label together", () => {
-		expect(listFilters(state({unread: true, flagged: true, label: "$label1"}))).to.deep.include({
+	it("Filters unread, flagged, with attachments and a label together", () => {
+		expect(listFilters(state({unread: true, flagged: true, hasAttachment: true, label: "$label1"}))).to.deep.include({
 			label: {hasKeyword: "$label1"},
 			unread: {notKeyword: "$seen"},
-			flagged: {hasKeyword: "$flagged"}
+			flagged: {hasKeyword: "$flagged"},
+			hasAttachment: {hasAttachment: true}
 		});
 	});
 });

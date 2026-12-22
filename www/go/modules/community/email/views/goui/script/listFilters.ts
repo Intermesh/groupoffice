@@ -20,7 +20,8 @@ export interface ListState {
 	/** A keyword of a label */
 	label?: string,
 	unread: boolean,
-	flagged: boolean
+	flagged: boolean,
+	hasAttachment: boolean
 }
 
 /**
@@ -47,7 +48,8 @@ export function listFilters(state: ListState, bodies = true): Record<string, any
 		search,
 		label: state.label ? {hasKeyword: state.label} : undefined,
 		unread: state.unread ? {notKeyword: "$seen"} : undefined,
-		flagged: state.flagged ? {hasKeyword: "$flagged"} : undefined
+		flagged: state.flagged ? {hasKeyword: "$flagged"} : undefined,
+		hasAttachment: state.hasAttachment ? {hasAttachment: true} : undefined
 	};
 }
 

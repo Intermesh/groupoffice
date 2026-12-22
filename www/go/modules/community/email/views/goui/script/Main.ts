@@ -28,7 +28,7 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 	/** Search all mailboxes of the account, see {@link ListState.allMailboxes} */
 	private searchAllSwitch!: CheckboxField;
 	/** What the list shows */
-	private listState: ListState = {allMailboxes: false, unread: false, flagged: false};
+	private listState: ListState = {allMailboxes: false, unread: false, flagged: false, hasAttachment: false};
 	/** Counts the loads of the list, see {@link loadList} */
 	private listRun = 0;
 	/** The mailbox of the route, selected once the tree has loaded */
@@ -180,13 +180,13 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 	}
 
 	private updateFilterButton() {
-		const active = this.listState.unread || this.listState.flagged || !!this.listState.label;
+		const active = this.listState.unread || this.listState.flagged || this.listState.hasAttachment || !!this.listState.label;
 		this.filterButton.el.classList.toggle("accent", active);
 		this.filterButton.el.classList.toggle("filled", active);
 	}
 
 	/**
-	 * The filter menu: unread, flagged and the labels of the account of the list
+	 * The filter menu: unread, flagged, with attachments and the labels of the account of the list
 	 */
 	private updateFilterMenu(filterMenu: Menu) {
 		const state = this.listState;
@@ -197,7 +197,8 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 		filterMenu.items.clear();
 		filterMenu.items.add(
 			btn({icon: state.unread ? "check" : "mark_email_unread", text: t("Unread"), handler: () => change({unread: !state.unread})}),
-			btn({icon: state.flagged ? "check" : "flag", text: t("Flagged"), handler: () => change({flagged: !state.flagged})})
+			btn({icon: state.flagged ? "check" : "flag", text: t("Flagged"), handler: () => change({flagged: !state.flagged})}),
+			btn({icon: state.hasAttachment ? "check" : "attach_file", text: t("Has attachments"), handler: () => change({hasAttachment: !state.hasAttachment})})
 		);
 		if (this.emailGrid.labels.length) {
 			filterMenu.items.add(comp({tagName: "hr"}));
@@ -207,10 +208,10 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 			filterMenu.items.add(labelItem(label, label.keyword == state.label,
 				() => change({label: label.keyword == state.label ? undefined : label.keyword})));
 		}
-		if (state.unread || state.flagged || state.label) {
+		if (state.unread || state.flagged || state.hasAttachment || state.label) {
 			filterMenu.items.add(
 				comp({tagName: "hr"}),
-				btn({icon: "filter_list_off", text: t("All messages"), handler: () => change({unread: false, flagged: false, label: undefined})})
+				btn({icon: "filter_list_off", text: t("All messages"), handler: () => change({unread: false, flagged: false, hasAttachment: false, label: undefined})})
 			);
 		}
 	}
