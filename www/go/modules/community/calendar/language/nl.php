@@ -284,4 +284,5 @@ return array (
   'Started: {date}' => 'Begonnen: {date}',
   'Starts {diff} ({startTime})' => 'Begint {diff} ({startTime})',
   'Started {diff} ({startTime})' => 'Begonnen {diff} ({startTime})',
+  'This file has no events' => 'Dit bestand bevat geen afspraken',
 );

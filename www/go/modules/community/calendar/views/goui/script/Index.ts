@@ -18,6 +18,7 @@ import {PreferencesPanel} from "./PreferencesPanel";
 import {SystemSettings} from "./SystemSettings.js";
 import {EventWindow} from "./EventWindow";
 import {CalendarAdapter} from "./CalendarAdapter";
+import {registerIcsHandler} from "./IcsHandler.js";
 
 export * from "./Main.js";
 export * from "./CalendarList.js";
@@ -160,6 +161,24 @@ export function getParticipantStatusIcon(p:any): string[] {
 	return statusIcons[p.participationStatus] ? statusIcons[p.participationStatus] : statusIcons["needs-action"];
 }
 
+/**
+ * Show an event in a window
+ *
+ * @param data The event. It doesn't have to be saved, like one read from an ICS file.
+ * @param editable Open the dialog that edits it instead of the one that shows it
+ */
+export function openEventWindow(data:any, editable = false) {
+	const dlg = editable ? new EventWindow() : new EventDetailWindow();
+	data.start = data.start ?? (new DateTime).format('Y-m-d\TH:00:00.000');
+	data.showWithoutTime = data.showWithoutTime ?? client.user.calendarPreferences?.defaultDuration == null;
+	data.duration = data.duration ?? client.user.calendarPreferences?.defaultDuration ?? "P1D";
+	data.calendarId = data.calendarId ?? client.user.calendarPreferences?.defaultCalendarId;
+	dlg.loadEvent(new CalendarItem({data:data, key: data.id ? data.id + "" : null}));
+	dlg.show();
+
+	return dlg;
+}
+
 function addEmailAction() {
 	if(window.go) {
 		go.openIcs = (p: any) => {
@@ -185,17 +204,7 @@ function addEmailAction() {
 			});
 		}
 
-		go.openEventWindow = (data:any, editable: boolean) => {
-			const dlg = editable ? new EventWindow() : new EventDetailWindow();
-			data.start = data.start ?? (new DateTime).format('Y-m-d\TH:00:00.000');
-			data.showWithoutTime = data.showWithoutTime ?? client.user.calendarPreferences?.defaultDuration == null;
-				data.duration = data.duration ?? client.user.calendarPreferences?.defaultDuration ?? "P1D";
-				data.calendarId = data.calendarId ?? client.user.calendarPreferences?.defaultCalendarId;
-			dlg.loadEvent(new CalendarItem({data:data, key: data.id ? data.id + "" : null}));
-			dlg.show();
-
-			return dlg;
-		};
+		go.openEventWindow = openEventWindow;
 
 
 		if(GO.email) GO.email.handleITIP = async (container: HTMLUListElement, msg:{itip: {method:string, event: CalendarEvent|string, feedback?:string, recurrenceId?:string}} ) => {
@@ -458,6 +467,12 @@ modules.register(  {
 
 
 		addEmailAction();
+
+		client.on("authenticated", ({session}) => {
+			if (session.capabilities["go:community:calendar"]) {
+				registerIcsHandler();
+			}
+		});
 
 		client.on("authenticated",  ({session}) => {
 
