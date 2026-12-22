@@ -66,10 +66,10 @@ export class FileVersions extends Component {
 
 	private async createRow(node: FileNode, version: FileVersion, mayRestore: boolean): Promise<Component> {
 		const author = version.createdBy ? await principalDS.single(version.createdBy).catch(() => undefined) : undefined;
-		return comp({cls: "hbox gap files-version"},
+		return comp({cls: "hbox gap files-row"},
 			comp({flex: 1},
 				comp({text: Format.dateTime(version.createdAt)}),
-				comp({cls: "files-version-info", text: [author?.name, Format.fileSize(version.size)].filter(Boolean).join(" · ")})
+				comp({cls: "files-row-info", text: [author?.name, Format.fileSize(version.size)].filter(Boolean).join(" · ")})
 			),
 			btn({
 				icon: "download",
