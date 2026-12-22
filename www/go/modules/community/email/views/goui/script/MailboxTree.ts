@@ -109,6 +109,9 @@ export class MailboxTree extends Component<MailboxTreeEventMap> {
 	private filtersButton!: Button;
 	private vacationButton!: Button;
 	private accountButton!: Button;
+	private accountSeparator!: Component;
+	private renameButton!: Button;
+	private deleteButton!: Button;
 
 	constructor() {
 		super();
@@ -300,9 +303,12 @@ export class MailboxTree extends Component<MailboxTreeEventMap> {
 					beforeshow: ({target}) => this.updateMailboxMenu(this.tree.store.get(target.dataSet.rowIndex))
 				}
 			},
+			// the menu of an account starts with its settings
+			this.accountButton = btn({icon: "settings", text: t("Account settings"), handler: () => this.openAccount()}),
+			this.accountSeparator = comp({tagName: "hr"}),
 			btn({icon: "create_new_folder", text: t("New mailbox"), handler: () => this.createMailbox()}),
-			btn({icon: "edit", text: t("Rename"), handler: () => this.renameMailbox()}),
-			btn({icon: "delete", text: t("Delete"), handler: () => this.deleteMailbox()}),
+			this.renameButton = btn({icon: "edit", text: t("Rename"), handler: () => this.renameMailbox()}),
+			this.deleteButton = btn({icon: "delete", text: t("Delete"), handler: () => this.deleteMailbox()}),
 			"-",
 			this.favoriteButton = btn({icon: "star", text: t("Add to favorites"), handler: () => this.toggleFavorite()}),
 			this.renameFavoriteButton = btn({icon: "edit", text: t("Name in favorites"), hidden: true, handler: () => this.renameFavorite()}),
@@ -312,8 +318,7 @@ export class MailboxTree extends Component<MailboxTreeEventMap> {
 			this.shareButton = btn({icon: "share", text: t("Share"), handler: () => this.openShare()}),
 			this.filtersSeparator = comp({tagName: "hr"}),
 			this.filtersButton = btn({icon: "filter_list", text: t("Filters"), handler: () => this.withManagedAccount(showFilters)}),
-			this.vacationButton = btn({icon: "beach_access", text: t("Automatic reply"), handler: () => this.withManagedAccount(showVacation)}),
-			this.accountButton = btn({icon: "settings", text: t("Account settings"), handler: () => this.openAccount()})
+			this.vacationButton = btn({icon: "beach_access", text: t("Automatic reply"), handler: () => this.withManagedAccount(showVacation)})
 		);
 	}
 
@@ -395,11 +400,9 @@ export class MailboxTree extends Component<MailboxTreeEventMap> {
 		// the filters are on the ManageSieve server of the account, for who may manage it
 		const managed = this.managedAccount() !== undefined;
 		this.filtersSeparator.hidden = this.filtersButton.hidden = this.vacationButton.hidden = !managed;
-		// who may write changes the settings of the account
-		this.accountButton.hidden = !(this._accounts[accountId]?.permissionLevel >= AclLevel.WRITE);
-		if (!this.accountButton.hidden) {
-			this.filtersSeparator.hidden = false;
-		}
+		// the settings in the menu of the account, for who may write; renaming and deleting are for mailboxes
+		this.accountButton.hidden = this.accountSeparator.hidden = !!mailbox || !(this._accounts[accountId]?.permissionLevel >= AclLevel.WRITE);
+		this.renameButton.hidden = this.deleteButton.hidden = !mailbox;
 		this.updateAccountActions(this._accounts[accountId]);
 		return true;
 	}
