@@ -1,4 +1,5 @@
 import {expect} from "chai";
+import {menu} from "@intermesh/goui";
 import {allAttachmentsButton, allAttachmentsMenuItems, attachmentItem, attachmentMenuItems, attachmentServices, replaceWithoutAttachments} from "../script/attachments.js";
 import type {EmailBodyPart} from "../script/MessageBody.js";
 
@@ -16,10 +17,10 @@ describe("Attachments", () => {
 	beforeEach(() => {
 		calls = [];
 		Object.assign(attachmentServices, {
-			openBlob: async (blob: EmailBodyPart, others: EmailBodyPart[]) => {
-				calls.push(["open", blob.blobId, others.length]);
-				return "browser";
+			open: async (item: any) => {
+				calls.push(["open", item.blobId, item.name, item.mediaType, item.siblings.map((s: any) => s.blobId)]);
 			},
+			openWithMenu: () => menu({}),
 			showMessageBlob: (blobId: string) => calls.push(["message", blobId]),
 			download: async (blobId: string, name: string) => calls.push(["download", blobId, name]),
 			pickFolder: async () => ({id: 9, path: "users/john"}),
@@ -59,21 +60,41 @@ describe("Attachments", () => {
 	};
 	const flush = () => new Promise(r => setTimeout(r));
 
-	it("Opens a file with its default action, with the other attachments, and a message in a window", () => {
+	it("Opens a file with the file handlers, with the other files of the message, and a message in a window", () => {
 		const items = all.map(p => attachmentItem(p, all));
 		items.forEach(i => {
 			i.render(document.body);
 			i.items.get(0)!.el.click();
 			i.remove();
 		});
-		expect(calls).to.deep.equal([["open", "b1", 3], ["open", "b2", 3], ["message", "b3"]]);
+		// the message isn't a file that a handler shows
+		expect(calls).to.deep.equal([
+			["open", "b1", "report.pdf", "application/pdf", ["b1", "b2"]],
+			["open", "b2", "photo.jpg", "image/jpeg", ["b1", "b2"]],
+			["message", "b3"]
+		]);
 	});
 
-	it("Has a menu like the old module, without Open with, and Copy image only for images", () => {
-		expect(menuTexts(pdf)).to.deep.equal(["Download", "Save to personal folder", "Save to item"]);
-		expect(menuTexts(photo)).to.deep.equal(["Download", "Save to personal folder", "Save to item", "Copy image"]);
+	it("Has a menu like the old module, with Open with, and Copy image only for images", () => {
+		expect(menuTexts(pdf)).to.deep.equal(["Open with", "Download", "Save to personal folder", "Save to item"]);
+		expect(menuTexts(photo)).to.deep.equal(["Open with", "Download", "Save to personal folder", "Save to item", "Copy image"]);
 		attachmentServices.filesAvailable = () => false;
-		expect(menuTexts(pdf), "without the files module").to.deep.equal(["Download"]);
+		expect(menuTexts(pdf), "without the files module").to.deep.equal(["Open with", "Download"]);
+	});
+
+	it("Has the menu of the file handlers in Open with, but not for a message", () => {
+		const asked: any[] = [], handlersMenu = menu({});
+		attachmentServices.openWithMenu = (item: any) => {
+			asked.push([item.blobId, item.name, item.siblings.map((s: any) => s.blobId)]);
+			return handlersMenu;
+		};
+
+		const openWith = attachmentMenuItems(photo, all)[0] as any;
+		expect(openWith.menu).to.equal(handlersMenu);
+		expect(asked).to.deep.equal([["b2", "photo.jpg", ["b1", "b2"]]]);
+
+		expect(menuTexts(mail)).to.deep.equal(["Download", "Save to personal folder", "Save to item"]);
+		expect(asked.length).to.equal(1);
 	});
 
 	it("Saves to the folder and name that the user picked, replacing after the dialog asked", async () => {

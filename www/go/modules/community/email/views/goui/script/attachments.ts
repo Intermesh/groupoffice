@@ -1,5 +1,5 @@
 import {btn, Button, comp, Component, EntityID, Format, menu, Menu, t, Window} from "@intermesh/goui";
-import {client, files, isImage, openBlob, Search, SelectSearchWindow} from "@intermesh/groupoffice-core";
+import {client, FileHandlerItem, fileHandlers, files, isViewableImage, Search, SelectSearchWindow} from "@intermesh/groupoffice-core";
 import type {EmailBodyPart} from "./MessageBody.js";
 import {showMessageBlob} from "./MessageWindow.js";
 import {emailDS} from "./Index.js";
@@ -8,7 +8,8 @@ import {emailDS} from "./Index.js";
  * What the attachments do outside the browser page. Tests replace the functions.
  */
 export const attachmentServices = {
-	openBlob,
+	open: (item: FileHandlerItem) => fileHandlers.openWith(item),
+	openWithMenu: (item: FileHandlerItem): Menu => fileHandlers.openWithMenu(item),
 	showMessageBlob: (blobId: string) => void showMessageBlob(blobId),
 	download: (blobId: string, name: string) => client.downloadBlobId(blobId, name),
 	filesAvailable: () => files.isAvailable(),
@@ -39,28 +40,55 @@ export const attachmentServices = {
 };
 
 /**
- * Open an attachment with its default action: a message in a message window, other files with openBlob() of
- * GroupOffice core, which shows images in the viewer and plays audio and video
+ * An attachment as the file handlers of GroupOffice core open it: read-only, as it has no file to save to
+ *
+ * @param part The attachment
+ * @param all The attachments of the message, for browsing through the images
+ */
+function handlerItem(part: EmailBodyPart, all: EmailBodyPart[] = []): FileHandlerItem {
+	const item = (p: EmailBodyPart): FileHandlerItem => ({name: p.name || t("Unnamed"), blobId: p.blobId, mediaType: p.type, size: p.size});
+	return {...item(part), siblings: all.filter(p => !isMessage(p)).map(item)};
+}
+
+function isMessage(part: EmailBodyPart) {
+	return part.type.toLowerCase() === "message/rfc822";
+}
+
+function isImage(part: EmailBodyPart) {
+	return isViewableImage({name: part.name ?? "", mediaType: part.type});
+}
+
+/**
+ * Open an attachment with its default action: a message in a message window, other files with the default file
+ * handler of GroupOffice core, like the image viewer, a player, an office editor or the browser
  *
  * @param part The attachment
  * @param all The attachments of the message, for browsing through the images
  */
 export function openAttachment(part: EmailBodyPart, all: EmailBodyPart[]) {
-	if (part.type.toLowerCase() === "message/rfc822") {
+	if (isMessage(part)) {
 		attachmentServices.showMessageBlob(part.blobId);
 		return;
 	}
-	void attachmentServices.openBlob(part, all).catch(e => void Window.error(e));
+	// the handlers show their own errors
+	void attachmentServices.open(handlerItem(part, all));
 }
 
 /**
- * The items of the menu of an attachment, like in the old e-mail module, without "Open with": files are opened with
- * their default action, see {@link openAttachment}
+ * The items of the menu of an attachment, like in the old e-mail module. "Open with" has the file handlers of
+ * GroupOffice core. A message has none: it opens in a message window.
+ *
+ * @param part The attachment
+ * @param all The attachments of the message, for browsing through the images
  */
-export function attachmentMenuItems(part: EmailBodyPart): Component[] {
-	const items: Component[] = [
+export function attachmentMenuItems(part: EmailBodyPart, all: EmailBodyPart[] = []): Component[] {
+	const items: Component[] = [];
+	if (!isMessage(part)) {
+		items.push(btn({icon: "open_in_new", text: t("Open with"), menu: attachmentServices.openWithMenu(handlerItem(part, all))}));
+	}
+	items.push(
 		btn({icon: "download", text: t("Download"), handler: () => void attachmentServices.download(part.blobId, part.name || t("Unnamed"))})
-	];
+	);
 	if (attachmentServices.filesAvailable()) {
 		items.push(
 			btn({icon: "save", text: t("Save to personal folder"), handler: () => saveToFolder(part)}),
@@ -291,7 +319,7 @@ async function copyImage(part: EmailBodyPart) {
  */
 function iconOf(part: EmailBodyPart): string {
 	const type = part.type.toLowerCase();
-	if (type === "message/rfc822") {
+	if (isMessage(part)) {
 		return "mail";
 	}
 	if (isImage(part)) {
@@ -320,7 +348,7 @@ export function attachmentItem(part: EmailBodyPart, all: EmailBodyPart[]): Compo
 	const showMenu = () => {
 		// the items depend on the modules, which are known when the menu is opened
 		attachmentMenu ??= menu({isDropdown: true, removeOnClose: false});
-		attachmentMenu.items.replace(...attachmentMenuItems(part));
+		attachmentMenu.items.replace(...attachmentMenuItems(part, all));
 		return attachmentMenu;
 	};
 	const moreButton = btn({
@@ -330,7 +358,7 @@ export function attachmentItem(part: EmailBodyPart, all: EmailBodyPart[]): Compo
 		menu: menu({
 			listeners: {
 				beforeshow: ({target}) => {
-					target.items.replace(...attachmentMenuItems(part));
+					target.items.replace(...attachmentMenuItems(part, all));
 				}
 			}
 		})
