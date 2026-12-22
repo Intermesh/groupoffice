@@ -75,10 +75,21 @@
 		border-radius: $borderRadius;
 	}
 
+	// the bar of the calendar: its icon, text and buttons on one line
 	.email-invitation > * {
+		display: flex;
+		align-items: center;
+		flex-wrap: wrap;
 		background: $colorBackgroundDarker;
 		gap: dp(8);
 		padding: dp(8);
+
+		.btns {
+			display: flex;
+			flex-wrap: wrap;
+			align-items: center;
+			gap: dp(8);
+		}
 	}
 
 	.email-images-bar {
