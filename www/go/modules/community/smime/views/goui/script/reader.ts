@@ -178,7 +178,7 @@ export const smimeReader = {
 					title: t("Password of your certificate"),
 					inputLabel: t("Password"),
 					fieldType: "password",
-					text: error.description.htmlEncode()
+					text: error.description
 				});
 				if (password === undefined) {
 					return undefined;
@@ -276,7 +276,7 @@ export function keepButton(signature: Signature): Component | undefined {
 		text: t("Keep certificate"),
 		title: t("Keep the certificate of the sender, to encrypt messages to them"),
 		handler: async () => {
-			const question = untrustedWarning(email, signature.error ?? "") + "<p>" + t("Keep it?").htmlEncode() + "</p>";
+			const question = untrustedWarning(email, signature.error ?? "") + "\n\n" + t("Keep it?");
 			if (!await Window.confirm(question, t("Keep certificate"))) {
 				return;
 			}

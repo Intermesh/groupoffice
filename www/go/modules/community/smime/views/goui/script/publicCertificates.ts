@@ -32,7 +32,7 @@ export async function addPublicCertificate(source: CertificateSource, email?: st
 		}
 		const emailError = error.validationErrors?.email;
 		if (emailError?.code === ErrorCode.REQUIRED) {
-			email = await Window.prompt({title: t("Add certificate"), inputLabel: t("E-mail"), text: emailError.description.htmlEncode()});
+			email = await Window.prompt({title: t("Add certificate"), inputLabel: t("E-mail"), text: emailError.description});
 			if (!email) {
 				return undefined;
 			}
@@ -53,7 +53,7 @@ export async function addPublicCertificate(source: CertificateSource, email?: st
  * @param id The certificate there is for the address
  */
 async function replace(source: CertificateSource, id: string, email: string, warn: boolean): Promise<string | undefined> {
-	if (!await Window.confirm(t("There is a certificate for {email} already. Replace it?").replace("{email}", email.htmlEncode()))) {
+	if (!await Window.confirm(t("There is a certificate for {email} already. Replace it?").replace("{email}", email))) {
 		return undefined;
 	}
 	const response = await client.jmap("SmimePublicCertificate/set", {update: {[id]: source}});
@@ -71,14 +71,14 @@ async function replace(source: CertificateSource, id: string, email: string, war
 }
 
 /**
- * The warning that messages are encrypted to a certificate that can't be trusted, as HTML
+ * The warning that messages are encrypted to a certificate that can't be trusted, as plain text
  */
 export function untrustedWarning(email: string, problem: string): string {
 	return [
 		t("The certificate of {email} can't be trusted:").replace("{email}", email),
 		problem,
 		t("Messages to this address are encrypted with it. Only keep it when you know it's theirs, like when they gave it to you themselves.")
-	].map(line => "<p>" + line.htmlEncode() + "</p>").join("");
+	].join("\n\n");
 }
 
 /**

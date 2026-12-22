@@ -42,10 +42,9 @@ describe("signing", () => {
 	});
 
 	describe("untrustedQuestion", () => {
-		it("Escapes the address and the problem", () => {
-			const html = untrustedQuestion([{email: "<i>x</i>@example.com", problem: "Issued by <b>Evil</b>"}]);
-			expect(html).to.contain("&lt;i&gt;x&lt;/i&gt;@example.com");
-			expect(html).to.contain("Issued by &lt;b&gt;Evil&lt;/b&gt;");
+		it("Has the address and the problem as text", () => {
+			const text = untrustedQuestion([{email: "<i>x</i>@example.com", problem: "Issued by <b>Evil</b>"}]);
+			expect(text).to.contain("- <i>x</i>@example.com: Issued by <b>Evil</b>");
 		});
 	});
 

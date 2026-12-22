@@ -46,12 +46,12 @@ export async function findUntrusted(emails: string[]): Promise<UntrustedCertific
 }
 
 /**
- * The question whether to encrypt to certificates that can't be trusted, as HTML
+ * The question whether to encrypt to certificates that can't be trusted, as plain text
  */
 export function untrustedQuestion(untrusted: UntrustedCertificate[]): string {
-	return "<p>" + t("These certificates can't be trusted:").htmlEncode() + "</p><ul>" +
-		untrusted.map(c => "<li><b>" + c.email.htmlEncode() + "</b>: " + c.problem.htmlEncode() + "</li>").join("") +
-		"</ul><p>" + t("Only send the message encrypted when you know these certificates are theirs. Send it?").htmlEncode() + "</p>";
+	return t("These certificates can't be trusted:") + "\n\n" +
+		untrusted.map(c => "- " + c.email + ": " + c.problem).join("\n") + "\n\n" +
+		t("Only send the message encrypted when you know these certificates are theirs. Send it?");
 }
 
 /**
@@ -83,7 +83,7 @@ export async function askPassword(accountId: EntityID, text = ""): Promise<boole
 		if (result.isUnlocked) {
 			return true;
 		}
-		text = (result.error?.description ?? t("The password of the certificate is wrong")).htmlEncode();
+		text = result.error?.description ?? t("The password of the certificate is wrong");
 	}
 }
 

@@ -228,7 +228,7 @@ export class CertificateWindow extends Window {
 					void Window.error(error.validationErrors?.blobId?.description ?? error.description ?? error.type);
 					return;
 				}
-				text = (error.validationErrors?.password?.description ?? t("The password of the certificate is wrong")).htmlEncode();
+				text = error.validationErrors?.password?.description ?? t("The password of the certificate is wrong");
 			}
 			Notifier.success(t("The certificate is added."));
 			await this.certificates.store.reload();

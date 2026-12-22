@@ -362,7 +362,7 @@ export class AccountWindow extends FormWindow<EmailAccount> {
 		if (!problems.length) {
 			return true;
 		}
-		return Window.confirm(problems.map(p => p.htmlEncode()).join("<br><br>") + "<br><br>" + t("Do you want to save the settings anyway?"), t("Login failed"));
+		return Window.confirm(problems.join("\n\n") + "\n\n" + t("Do you want to save the settings anyway?"), t("Login failed"));
 	}
 
 	/**

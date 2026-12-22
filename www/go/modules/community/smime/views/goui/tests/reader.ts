@@ -95,7 +95,7 @@ describe("reader", () => {
 				const button = keepButton({...untrusted, senderEmail: "<i>bob</i>@example.com"})!;
 				button.render(document.body);
 				await (button as any).handler(button, new MouseEvent("click"));
-				expect(question).to.contain("&lt;i&gt;bob&lt;/i&gt;@example.com");
+				expect(question).to.contain("<i>bob</i>@example.com", "the dialog shows text");
 				expect(calls).to.deep.equal([{method: "SmimePublicCertificate/set", params: {create: {c: {certificate: "-----BEGIN CERTIFICATE-----", email: "<i>bob</i>@example.com"}}}}]);
 				expect(button.hidden).to.equal(true);
 			});
