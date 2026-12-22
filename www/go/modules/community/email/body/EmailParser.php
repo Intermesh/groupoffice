@@ -9,6 +9,7 @@ use go\core\imap\SourceMessage;
 use go\core\jmap\exception\InvalidArguments;
 use go\core\mail\Address;
 use go\core\util\DateTime;
+use go\modules\community\email\sync\EmailIndex;
 
 /**
  * Email/parse (RFC 8621): a message in a blob as an Email, without the mail server
@@ -155,7 +156,7 @@ class EmailParser
 				'replyTo' => self::addresses(isset($message->replyTo) ? [$message->replyTo] : []),
 				'subject' => $message->subject ?? '',
 				'sentAt' => isset($message->date) ? DateTime::createFromInterface($message->date) : null,
-				'hasAttachment' => self::hasAttachment($message),
+				'hasAttachment' => EmailIndex::hasAttachment($message),
 				// id, threadId, mailboxIds, keywords and receivedAt: not in the mail store. sender and preview: like Email/get.
 				default => null,
 			};
@@ -184,17 +185,5 @@ class EmailParser
 			}
 		}
 		return $list ?: null;
-	}
-
-	/**
-	 * Parts with a file name, as the index decides it
-	 */
-	private static function hasAttachment(SourceMessage $message): bool
-	{
-		try {
-			return !empty($message->getAttachments());
-		} catch (\Exception) {
-			return false;
-		}
 	}
 }

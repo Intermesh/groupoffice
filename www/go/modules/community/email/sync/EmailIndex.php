@@ -212,12 +212,24 @@ final class EmailIndex
 	}
 
 	/**
-	 * Whether a message has attachments: parts with a file name, as the old module shows them
+	 * The S/MIME parts: a signature, or an encrypted or opaque signed message. They have a file name (smime.p7s,
+	 * smime.p7m), but they aren't attachments for the user.
 	 */
-	private static function hasAttachment(Message $message): bool
+	private const SMIME_TYPES = ['application/pkcs7-signature', 'application/x-pkcs7-signature', 'application/pkcs7-mime', 'application/x-pkcs7-mime'];
+
+	/**
+	 * Whether a message has attachments: parts with a file name, as the old module shows them, but not the parts of
+	 * S/MIME. The attachments of an encrypted message can't be seen, so it has none.
+	 */
+	public static function hasAttachment(Message $message): bool
 	{
 		try {
-			return !empty($message->getAttachments());
+			foreach ($message->getAttachments() as $part) {
+				if (!in_array(strtolower($part->getContentType()), self::SMIME_TYPES, true)) {
+					return true;
+				}
+			}
+			return false;
 		} catch (\Exception $e) {
 			// a body structure that can't be read shouldn't stop the sync
 			go()->debug("Body structure of UID " . $message->uid . " could not be read: " . $e->getMessage());
