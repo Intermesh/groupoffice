@@ -28,6 +28,15 @@ abstract class NavigationProvider
 	}
 
 	/**
+	 * The folder at the top level whose folders have the names of the levels, or null when there's none. WebDAV also
+	 * shows what users put in those folders themselves.
+	 */
+	public function folderName(): ?string
+	{
+		return null;
+	}
+
+	/**
 	 * Whether the current user may use the navigation, like when they have access to the module
 	 */
 	public function isAvailable(): bool

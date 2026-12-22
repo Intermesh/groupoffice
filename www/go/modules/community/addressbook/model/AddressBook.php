@@ -59,11 +59,22 @@ class AddressBook extends AclOwnerEntity
 	}
 
 
+	/** The folder at the top level of the files module with the folders of the address books */
+	const FILES_FOLDER = 'addressbook';
+
+	/**
+	 * The name of the folder of the address book
+	 */
+	public function filesFolderName(): string
+	{
+		return File::stripInvalidChars($this->name);
+	}
+
 	public function buildFilesPath(): string
 	{
 		Module::checkRootFolder();
 
-		return "addressbook/" . File::stripInvalidChars($this->name);
+		return self::FILES_FOLDER . "/" . $this->filesFolderName();
 	}
 
 	protected static function filesPathProperties(): array

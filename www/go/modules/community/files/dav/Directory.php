@@ -71,10 +71,20 @@ class Directory extends Node implements ICollection, IQuota
 	 */
 	public function getChildren(): array
 	{
-		$query = FileNode::find()->where('node.parentId', '=', $this->node->id)
+		return array_map(self::wrap(...), self::readableChildren($this->node));
+	}
+
+	/**
+	 * What the current user may read in a folder
+	 *
+	 * @return FileNode[]
+	 */
+	public static function readableChildren(FileNode $folder): array
+	{
+		$query = FileNode::find()->where('node.parentId', '=', $folder->id)
 			->orderBy(['node.type' => 'ASC', 'node.name' => 'ASC']);
 
-		return array_map(self::wrap(...), FileNode::applyAclToQuery($query)->all());
+		return FileNode::applyAclToQuery($query)->all();
 	}
 
 	public function createFile($name, $data = null): ?string

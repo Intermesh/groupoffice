@@ -285,36 +285,39 @@ class Contact extends AclItemEntity {
 		return ['isOrganization'];
 	}
 
+	/** The folder in the folder of the address book with the organizations */
+	const FILES_COMPANIES = 'companies';
+
+	/** The folder in the folder of the address book with the people */
+	const FILES_CONTACTS = 'contacts';
+
+	/**
+	 * The path of the folder of a contact below the folder of its address book: companies or contacts, the first letter
+	 * and the folder of the contact itself
+	 *
+	 * @return array{0: string, 1: string, 2: string}
+	 */
+	public static function filesPathParts(bool $isOrganization, ?string $name, ?string $firstName, ?string $lastName, int|string|null $id): array
+	{
+		$folderName = File::stripInvalidChars($isOrganization ? (string) $name : $lastName . ", " . $firstName) . ' (' . $id . ')';
+		$letter = empty($name) ? '' : strtoupper(mb_substr($folderName, 0, 1, 'UTF-8'));
+
+		return [
+			$isOrganization ? self::FILES_COMPANIES : self::FILES_CONTACTS,
+			empty($letter) ? '0 no last name' : $letter,
+			$folderName
+		];
+	}
+
 	public function buildFilesPath(): string
 	{
-		if($this->isOrganization) {
-			$new_folder_name = File::stripInvalidChars($this->name).' ('.$this->id.')';
-		} else{
-			$new_folder_name = File::stripInvalidChars($this->lastName .", ". $this->firstName).' ('.$this->id.')';
-		}
-		$last_part = empty($this->name) ? '' : strtoupper(mb_substr($new_folder_name,0,1,'UTF-8'));
-
-		$addressBook = AddressBook::findById($this->addressBookId);		
+		$addressBook = AddressBook::findById($this->addressBookId);
 
 		$files = FilesService::system();
 		$addressBookPath = $files->folderPath($files->entityFolder($addressBook)->id);
 
-		$new_path = $addressBookPath . '/';
-
-		if($this->isOrganization) {
-			$new_path .= 'companies';
-		} else{
-			$new_path .= 'contacts';
-		}
-
-		if(!empty($last_part)) {
-			$new_path .= '/'.$last_part;
-		}else {
-			$new_path .= '/0 no last name';
-		}
-					
-		$new_path .= '/'.$new_folder_name;
-		return $new_path;
+		return $addressBookPath . '/' . implode('/', self::filesPathParts($this->isOrganization, $this->name ?? null,
+			$this->firstName, $this->lastName, $this->id));
 	}
 
 	/**

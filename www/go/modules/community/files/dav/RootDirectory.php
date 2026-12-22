@@ -49,7 +49,9 @@ class RootDirectory extends VirtualDirectory implements IQuota
 		$folders = new ArrayObject([$this->home(), new SharedDirectory()]);
 		static::fireEvent(self::EVENT_FOLDERS, $folders);
 		foreach (Navigation::providers() as $id => $provider) {
-			$folders[] = new NavigationDirectory($id, $provider->webDavName());
+			$folderName = $provider->folderName();
+			$folders[] = new NavigationDirectory($id, $provider->webDavName(),
+				$folderName === null ? null : Directory::findTopLevel($folderName)?->getNode());
 		}
 
 		// a path must lead to one folder: the first with the name
