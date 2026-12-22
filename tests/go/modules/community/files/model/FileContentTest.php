@@ -244,4 +244,21 @@ class FileContentTest extends FileNodeTestCase
 		$this->assertArrayHasKey($id, $set['updated'] ?? [], json_encode($set));
 		$this->assertGreaterThan($past, $modified(), 'New content does');
 	}
+
+	public function testTheOldestVersionCanBeRestored(): void
+	{
+		$id = $this->file('a.txt', $this->root->id);
+		$first = FileNode::findById($id)->blobId;
+		// the limit is reached, so keeping the current content drops the version that is restored
+		for ($i = 0; $i < 3; $i++) {
+			$this->call(self::$manager->id, 'FileNode/set', ['update' => [$id => ['blobId' => $this->blobId(uniqid('v'), self::$manager->id)]]]);
+		}
+		$this->assertContains($first, array_column($this->versionsOf($id), 'blobId'));
+		go()->getDbConnection()->delete('core_blob_grant', ['blobId' => $first])->execute();
+
+		$set = $this->call(self::$writer->id, 'FileNode/set', ['update' => [$id => ['blobId' => $first, 'mediaType' => 'text/plain']]]);
+		$this->assertArrayHasKey($id, $set['updated'] ?? [], json_encode($set));
+		$this->assertSame($first, FileNode::findById($id)->blobId);
+		$this->assertCount(3, $this->versionsOf($id));
+	}
 }

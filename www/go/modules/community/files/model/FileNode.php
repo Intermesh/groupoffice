@@ -1848,6 +1848,10 @@ class FileNode extends AclOwnerEntity
 		if (!parent::internalSave()) {
 			return false;
 		}
+		if (isset($oldContent)) {
+			// not sooner: the new content can be that of the oldest version, which the user may read because of that version
+			$this->removeOldVersions();
+		}
 		$this->presentedLockId = null;
 		$this->lockedByClient = false;
 
@@ -2034,14 +2038,13 @@ class FileNode extends AclOwnerEntity
 	}
 
 	/**
-	 * Keep the replaced content as a version, and remove the oldest versions above {@see maxVersions()}
+	 * Keep the replaced content as a version
 	 *
 	 * @param array{blobId: ?string, size: ?int, mediaType: ?string, createdAt: mixed, createdBy: mixed, version: int} $old
 	 */
 	private function keepVersion(array $old): void
 	{
-		$max = static::maxVersions();
-		if ($max === 0 || $old['blobId'] === null || $old['blobId'] === $this->blobId) {
+		if (static::maxVersions() === 0 || $old['blobId'] === null || $old['blobId'] === $this->blobId) {
 			return;
 		}
 
@@ -2056,7 +2059,14 @@ class FileNode extends AclOwnerEntity
 		if (!$version->save()) {
 			throw new SaveException($version);
 		}
+	}
 
+	/**
+	 * Remove the oldest versions above {@see maxVersions()}
+	 */
+	private function removeOldVersions(): void
+	{
+		$max = static::maxVersions();
 		if ($max > 0) {
 			$keep = go()->getDbConnection()->selectSingleValue('id')->from('files_version')
 				->where('nodeId', '=', $this->id)
