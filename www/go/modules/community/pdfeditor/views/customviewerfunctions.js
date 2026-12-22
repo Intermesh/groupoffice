@@ -7,6 +7,12 @@ document.addEventListener('DOMContentLoaded', async () => {
 
 	const saveToGroupOfficeButton = document.getElementById("saveToGroupOfficeButton");
 
+	// Without a file to save to, like for an attachment or a read-only file, there's nothing to save
+	if (!new URLSearchParams(window.location.search).get('fileId')) {
+		saveToGroupOfficeButton.hidden = true;
+		return;
+	}
+
 	saveToGroupOfficeButton.addEventListener('click', async () => {
 		try {
 			saveToGroupOfficeButton.disabled = true;
