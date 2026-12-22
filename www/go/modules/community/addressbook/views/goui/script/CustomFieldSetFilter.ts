@@ -11,7 +11,7 @@ import {FieldSet} from "@intermesh/groupoffice-core";
  * @param only Check these filter properties only
  */
 export function matchesFieldSetFilter(fieldSet: FieldSet, contact: Record<string, any>, only?: string[]): boolean {
-	const filter = (fieldSet as FieldSet & { filter?: Record<string, any> }).filter;
+	const filter = fieldSet.filter;
 	if (!filter || Array.isArray(filter)) {
 		// PHP sends an empty filter as an array
 		return true;
