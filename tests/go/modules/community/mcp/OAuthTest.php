@@ -88,6 +88,8 @@ class OAuthTest extends TestCase
 
 	protected function tearDown(): void
 	{
+		// the endpoint disables it for the rest of the request
+		\go\core\mail\Mailer::$sendingDisabled = null;
 		Listeners::get()->clear();
 		go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
 		McpKey::delete(['oauthClientId' => self::$client->id]);

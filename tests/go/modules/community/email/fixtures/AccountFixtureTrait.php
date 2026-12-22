@@ -22,6 +22,8 @@ trait AccountFixtureTrait
 
 	private static $authState;
 
+	private static ?string $language = null;
+
 	/**
 	 * @var array<string, User> By role: "owner" (manage), "writer" (write), "user" ("Use account"), "delegate"
 	 *   ("Delegated"), "reader" (read), "stranger" (no access) and "changer" (write and the "Change accounts" right)
@@ -45,6 +47,8 @@ trait AccountFixtureTrait
 	private static function setUpUsers(): void
 	{
 		self::$authState = go()->getAuthState();
+		// the tests check English messages, and a test before this one may have left the language of its user
+		self::$language = go()->getLanguage()->setLanguage('en');
 		go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
 
 		try {
@@ -79,6 +83,10 @@ trait AccountFixtureTrait
 		}
 		self::$users = [];
 		go()->setAuthState(self::$authState);
+		if (self::$language) {
+			go()->getLanguage()->setLanguage(self::$language);
+			self::$language = null;
+		}
 	}
 
 	private function setUpAccount(): void

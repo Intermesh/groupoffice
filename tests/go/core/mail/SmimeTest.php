@@ -181,8 +181,15 @@ class SmimeTest extends TestCase
 		$mail->smimeSign($alice['cert'], $alice['pkey'], '');
 		$mail->smimeEncrypt([$bob['cert']]);
 		$mail->Mailer = 'sendmail';
-		$mail->preSend();
-		$source = $this->postSendSource($mail);
+		// sendmail makes preSend() change the line ending of all PHPMailers to "\n"; GroupOffice always sends with SMTP
+		$lineEnding = new \ReflectionProperty(\PHPMailer\PHPMailer\PHPMailer::class, 'LE');
+		$old = $lineEnding->getValue();
+		try {
+			$mail->preSend();
+			$source = $this->postSendSource($mail);
+		} finally {
+			$lineEnding->setValue(null, $old);
+		}
 
 		$this->assertMatchesRegularExpression('/^Content-Type: application\/pkcs7-mime;/m', $source);
 		$decrypted = Smime::decrypt($source, $bob['cert'], $bob['pkey']);
