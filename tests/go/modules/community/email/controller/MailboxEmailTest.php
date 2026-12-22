@@ -157,6 +157,36 @@ class MailboxEmailTest extends TestCase
 		$this->assertSame([$this->emails['first']], array_map('strval', $query['ids']));
 	}
 
+	/**
+	 * Threads collapse among the messages that match, as RFC 8621 defines it: "Kickoff" from Alice is found, although
+	 * Bob's newer reply in its thread doesn't match. Also with the mailbox in a condition of its own, as the list of the
+	 * client sends it.
+	 */
+	public function testCollapseThreadsAmongMatches(): void
+	{
+		$this->actAs('reader');
+		foreach ([
+			['inMailbox' => $this->inboxId, 'from' => 'Alice'],
+			['operator' => 'AND', 'conditions' => [['inMailbox' => $this->inboxId], ['from' => 'Alice']]],
+		] as $filter) {
+			$query = (new Email())->query(['filter' => $filter, 'collapseThreads' => true, 'calculateTotal' => true])->getArray();
+			$this->assertSame([$this->emails['other'], $this->emails['first']], array_map('strval', $query['ids']));
+			$this->assertSame(2, $query['total']);
+		}
+
+		// the first of the thread in the sort order
+		$query = (new Email())->query([
+			'filter' => ['inMailbox' => $this->inboxId],
+			'sort' => [['property' => 'receivedAt', 'isAscending' => true]],
+			'collapseThreads' => true,
+		])->getArray();
+		$this->assertSame([$this->emails['first'], $this->emails['other']], array_map('strval', $query['ids']));
+
+		// paging counts threads, not messages
+		$query = (new Email())->query(['filter' => ['inMailbox' => $this->inboxId], 'collapseThreads' => true, 'position' => 1, 'limit' => 1])->getArray();
+		$this->assertSame([$this->emails['reply']], array_map('strval', $query['ids']));
+	}
+
 	public static function filters(): array
 	{
 		return [

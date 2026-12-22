@@ -2,6 +2,7 @@
 
 namespace go\modules\community\email\controller;
 
+use go\core\db\Expression;
 use go\core\ErrorHandler;
 use go\core\exception\Forbidden;
 use go\core\exception\NotFound;
@@ -53,28 +54,61 @@ class Email extends EntityController
 	}
 
 	/**
-	 * Takes collapseThreads into account: only the newest message of each thread, in the mailbox of the filter
-	 * inMailbox when there is one. That is the first of the thread when the list is sorted by receivedAt descending.
+	 * Takes collapseThreads into account, as RFC 8621 defines it: of the messages that match the filter, only the first
+	 * of each thread in the sort order
+	 *
+	 * The query numbers the matches per thread with a window function and keeps number 1, so the database reads the
+	 * matches once. The filter is in the inner query: the outer query only picks the rows, sorts and pages them, and
+	 * the total is counted on it like on any query.
+	 *
+	 * @throws InvalidArguments for a sort that isn't a column
 	 */
 	protected function getQueryQuery(ArrayObject $params): Query
 	{
 		$query = parent::getQueryQuery($params);
-
-		if (!empty($params['collapseThreads'])) {
-			$newer = (new Query())
-				->select('1')
-				->from('email_email', 'newer')
-				->where('newer.threadId = email_email.threadId')
-				->andWhere('(newer.receivedAt > email_email.receivedAt OR (newer.receivedAt = email_email.receivedAt AND newer.id > email_email.id))');
-			$mailboxId = $params['filter']['inMailbox'] ?? null;
-			if (isset($mailboxId)) {
-				$newer->join('email_map', 'newerMap', 'newerMap.emailId = newer.id')
-					->andWhere('newerMap.mailboxId', '=', $mailboxId);
-			}
-			$query->andWhereExists($newer, true);
+		if (empty($params['collapseThreads'])) {
+			return $query;
 		}
 
-		return $query;
+		$order = $this->windowOrder($query);
+		$query->select([
+			'email_email.id',
+			'ROW_NUMBER() OVER (PARTITION BY email_email.threadId ORDER BY ' . $order . ') AS threadPosition',
+			'ROW_NUMBER() OVER (ORDER BY ' . $order . ') AS listPosition',
+		]);
+		$limit = $query->getLimit();
+		$offset = $query->getOffset();
+		$query->orderBy([], false)->limit(0)->offset(0);
+
+		return (new Query())
+			->select('collapsed.id')
+			->from($query, 'collapsed')
+			->where('collapsed.threadPosition = 1')
+			->orderBy([new Expression('collapsed.listPosition')])
+			->limit($limit)
+			->offset($offset);
+	}
+
+	/**
+	 * The ORDER BY of the query as SQL for a window function, with the ID last so the order is always the same
+	 *
+	 * @throws InvalidArguments for a sort that isn't a column
+	 */
+	private function windowOrder(Query $query): string
+	{
+		$parts = [];
+		foreach ($query->getOrderBy() as $column => $direction) {
+			if ($direction instanceof Expression) {
+				$parts[] = (string) $direction;
+				continue;
+			}
+			if (!preg_match('/^(?:([A-Za-z0-9_]+)\.)?([A-Za-z0-9_]+)$/', $column, $m)) {
+				throw new InvalidArguments('Can\'t sort on "' . $column . '"');
+			}
+			$parts[] = '`' . ($m[1] ?: 'email_email') . '`.`' . $m[2] . '` ' . (strtoupper($direction) === 'DESC' ? 'DESC' : 'ASC');
+		}
+		$parts[] = '`email_email`.`id` DESC';
+		return implode(', ', $parts);
 	}
 
 	/**
