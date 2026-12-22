@@ -237,8 +237,9 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 			this.listMailbox(mailbox.id);
 		});
 
+		// the toolbar with "New message" stays on top, only the folders scroll
 		return comp({
-				cls: "scroll",
+				cls: "vbox",
 				width: 280
 			},
 			tbar({cls: "table-aligned"},
@@ -253,11 +254,13 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 				this.hideWestButton(),
 				this.closeWestButton()
 			),
-			this.mailboxTree,
-			// who may create accounts
-			modules.isAvailable("community", "email", undefined, "mayChangeAccounts") ? tbar({},
-				btn({icon: "add", text: t("Add account"), handler: () => addAccount()})
-			) : comp()
+			comp({cls: "scroll", flex: 1},
+				this.mailboxTree,
+				// who may create accounts
+				modules.isAvailable("community", "email", undefined, "mayChangeAccounts") ? tbar({},
+					btn({icon: "add", text: t("Add account"), handler: () => addAccount()})
+				) : comp()
+			)
 		);
 	}
 
