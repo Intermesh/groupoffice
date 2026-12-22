@@ -478,6 +478,93 @@ class Mailbox extends EntityController
 	}
 
 	/**
+	 * Delete all messages of the trash or the spam mailbox for good
+	 *
+	 * Arguments: mailboxId, of a mailbox with the role trash or junk. The messages are destroyed as with Email/set, in
+	 * parts, so a message is also removed from the other mailboxes it's in. Returns destroyed and notDestroyed, the
+	 * numbers of messages.
+	 *
+	 * @apiParam string mailboxId The trash or spam mailbox
+	 * @apiPermission Checked in Email/set (Email::set()) for every message: "Use account" on the e-mail account. The
+	 *   mailbox must be readable and its role trash or junk.
+	 * @throws InvalidArguments When the mailbox isn't found or isn't the trash or spam mailbox
+	 */
+	public function empty(array $params): ArrayObject
+	{
+		$mailbox = $this->readableMailbox($params);
+		if (!in_array($mailbox->getRole(), ['trash', 'junk'], true)) {
+			throw new InvalidArguments("Only the trash and the spam mailbox can be emptied");
+		}
+		$ids = (new \go\core\db\Query())
+			->selectSingleValue('emailId')
+			->from('email_map')
+			->where('mailboxId', '=', $mailbox->id)
+			->all();
+		return $this->setInParts($ids, fn(array $chunk) => ['destroy' => $chunk], 'destroyed', 'notDestroyed');
+	}
+
+	/**
+	 * Mark all messages of a mailbox as read
+	 *
+	 * Arguments: mailboxId. The unread messages get the keyword $seen as with Email/set, in parts. Returns updated and
+	 * notUpdated, the numbers of messages.
+	 *
+	 * @apiParam string mailboxId The mailbox
+	 * @apiPermission Checked in Email/set (Email::set()) for every message: "Delegated" on the e-mail account
+	 * @throws InvalidArguments When the mailbox isn't found
+	 */
+	public function markRead(array $params): ArrayObject
+	{
+		$mailbox = $this->readableMailbox($params);
+		$ids = (new \go\core\db\Query())
+			->selectSingleValue('m.emailId')
+			->from('email_map', 'm')
+			->join('email_keyword', 'k', "k.emailId = m.emailId AND k.keyword = '\$seen'", 'LEFT')
+			->where('m.mailboxId', '=', $mailbox->id)
+			->andWhere('k.emailId', 'IS', null)
+			->all();
+		return $this->setInParts($ids, fn(array $chunk) => ['update' => array_fill_keys($chunk, ['keywords/$seen' => true])], 'updated', 'notUpdated');
+	}
+
+	/**
+	 * Run Email/set on many messages, in parts of at most maxObjectsInSet
+	 *
+	 * @param array<int|string> $ids
+	 * @param \Closure(array): array $arguments The arguments of Email/set for a part
+	 * @param string $done The result property of the messages that were changed
+	 * @param string $failed The result property of those that failed
+	 * @return ArrayObject With the numbers of $done and $failed
+	 */
+	private function setInParts(array $ids, \Closure $arguments, string $done, string $failed): ArrayObject
+	{
+		go()->getEnvironment()->setMaxExecutionTime(300);
+		$counts = [$done => 0, $failed => 0];
+		$controller = new Email();
+		foreach (array_chunk(array_map('strval', array_unique($ids)), \go\core\jmap\Capabilities::get()->maxObjectsInSet) as $chunk) {
+			$result = $controller->set($arguments($chunk));
+			$counts[$done] += count((array) ($result[$done] ?? []));
+			$counts[$failed] += count((array) ($result[$failed] ?? []));
+		}
+		return new ArrayObject($counts);
+	}
+
+	/**
+	 * The mailbox of the argument mailboxId, when the user may read it
+	 *
+	 * @throws InvalidArguments When the mailbox isn't found
+	 */
+	private function readableMailbox(array $params): model\Mailbox
+	{
+		$id = $params['mailboxId'] ?? null;
+		$mailbox = is_scalar($id) && ctype_digit((string) $id) ? model\Mailbox::findById($id) : null;
+		// a mailbox the user may not read is unknown
+		if (!$mailbox || !$mailbox->hasPermissionLevel(Acl::LEVEL_READ)) {
+			throw new InvalidArguments("mailboxId must be the ID of a mailbox");
+		}
+		return $mailbox;
+	}
+
+	/**
 	 * The mailbox of the argument mailboxId with its account, when the user may manage the account
 	 *
 	 * @return array{0: model\Mailbox, 1: model\EmailAccount}
