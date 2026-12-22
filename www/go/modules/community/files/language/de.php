@@ -37,4 +37,8 @@ return [
 	'Expired' => 'Abgelaufen',
 	'Is permanently deleted then' => 'Wird dann endgültig gelöscht',
 	'Do you want to delete this link? It stops working for everyone who has it.' => 'Möchten Sie diesen Link löschen? Er funktioniert dann für niemanden mehr.',
+	'Upload folder' => 'Ordner hochladen',
+	'{count} files' => '{count} Dateien',
+	"These files or folders weren't uploaded:" => 'Diese Dateien oder Ordner wurden nicht hochgeladen:',
+	'and {count} more' => 'und {count} weitere',
 ];

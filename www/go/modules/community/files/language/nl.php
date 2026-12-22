@@ -37,4 +37,8 @@ return [
 	'Expired' => 'Verlopen',
 	'Is permanently deleted then' => 'Wordt dan definitief verwijderd',
 	'Do you want to delete this link? It stops working for everyone who has it.' => 'Wil je deze link verwijderen? Hij werkt dan niet meer voor iedereen die hem heeft.',
+	'Upload folder' => 'Map uploaden',
+	'{count} files' => '{count} bestanden',
+	"These files or folders weren't uploaded:" => 'Deze bestanden of mappen zijn niet geüpload:',
+	'and {count} more' => 'en nog {count}',
 ];

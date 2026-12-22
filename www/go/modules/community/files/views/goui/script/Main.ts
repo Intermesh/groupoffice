@@ -15,7 +15,7 @@ import {
 	tbar
 } from "@intermesh/goui";
 import {client, emptystate, MainThreeColumnPanel} from "@intermesh/groupoffice-core";
-import {FileNode, fileNodeDS, isDirectory, rightsOf, TYPE_FILE} from "./Index.js";
+import {FileNode, fileNodeDS, isDirectory, rightsOf} from "./Index.js";
 import {showError} from "./Errors.js";
 import {FileTable} from "./FileTable.js";
 import {addFolder, folderName, folderPath, FolderTree, FolderTreeRecord} from "./FolderTree.js";
@@ -25,6 +25,7 @@ import {deleteNodes} from "./DeleteNodes.js";
 import {restoreNodes} from "./RestoreNodes.js";
 import {mayMoveTo, moveNodes, renameNode} from "./MoveNodes.js";
 import {Clipboard, mayCopy, mayCut} from "./Clipboard.js";
+import {treeOfDrop, treeOfFiles, UploadTree, uploadTree} from "./Upload.js";
 import {mayShare, ShareDialog} from "./ShareDialog.js";
 import {mayMakeLinks, ShareLinksDialog} from "./ShareLinksDialog.js";
 
@@ -169,6 +170,13 @@ export class Main extends MainThreeColumnPanel<Component, Component, FileDetail>
 					handler: () => void this.pickFiles()
 				}),
 				btn({
+					icon: "drive_folder_upload",
+					text: t("Upload folder"),
+					// phones can't pick a folder
+					hidden: browser.isMobile() || !("webkitdirectory" in document.createElement("input")),
+					handler: () => void this.pickFiles(true)
+				}),
+				btn({
 					icon: "create_new_folder",
 					text: t("New folder"),
 					handler: () => void this.addFolder()
@@ -290,7 +298,7 @@ export class Main extends MainThreeColumnPanel<Component, Component, FileDetail>
 			center.el.classList.remove("files-drop");
 			if (e.dataTransfer?.files.length && this.folder?.myRights?.mayAddChildren) {
 				e.preventDefault();
-				void this.upload(Array.from(e.dataTransfer.files));
+				void this.upload(treeOfDrop(e.dataTransfer));
 			}
 		});
 	}
@@ -504,36 +512,17 @@ export class Main extends MainThreeColumnPanel<Component, Component, FileDetail>
 		}
 	}
 
-	private async pickFiles() {
-		const files = await browser.pickLocalFiles(true);
-		await this.upload(files);
+	private async pickFiles(folder = false) {
+		await this.upload(treeOfFiles(await browser.pickLocalFiles(true, folder)));
 	}
 
 	/**
-	 * Upload files to the open folder. A file whose name is taken gets a new name, like "report (2).pdf".
+	 * Upload files and folders to the open folder
 	 */
-	private async upload(files: File[]) {
+	private async upload(tree: UploadTree | Promise<UploadTree>) {
 		const folderId = this.folderId;
-		if (!folderId) {
-			return;
-		}
-		for (const file of files) {
-			try {
-				const blob = await client.upload(file);
-				fileNodeDS.setParams = {onExists: "rename"};
-				await fileNodeDS.create({
-					"@type": TYPE_FILE,
-					parentId: folderId,
-					name: file.name,
-					blobId: blob.id,
-					mediaType: file.type || null
-				});
-			} catch (e: any) {
-				if (e?.name === "AbortError") {
-					return;
-				}
-				void showError(e.type === "overQuota" ? t("There is not enough disk space for this file") : (e.description ?? e));
-			}
+		if (folderId) {
+			await uploadTree(folderId, await tree);
 		}
 	}
 }
