@@ -1,6 +1,7 @@
-import {btn, comp, Component, EntityID, Format, t, tbar} from "@intermesh/goui";
+import {btn, comp, Component, EntityID, t, tbar} from "@intermesh/goui";
 import {client, modules, parseMailto, sharedAddressMenu} from "@intermesh/groupoffice-core";
 import type {EmailAddress} from "./Index.js";
+import {attachmentItem} from "./attachments.js";
 import {escapeHtml, frameDocument, hasExternalContent, sanitizeHtml, textToHtml} from "./MessageHtml.js";
 
 export interface EmailBodyPart {
@@ -371,11 +372,7 @@ export class MessageBody extends Component {
 		// inline images are shown in the message already
 		const files = attachments.filter(a => a.disposition === "attachment" || !a.cid);
 		for (const a of files) {
-			this.attachmentList.items.add(btn({
-				icon: "attach_file",
-				text: (a.name || t("Unnamed")) + " (" + Format.fileSize(a.size) + ")",
-				handler: () => void client.downloadBlobId(a.blobId, a.name || "attachment")
-			}));
+			this.attachmentList.items.add(attachmentItem(a, files));
 		}
 	}
 }
