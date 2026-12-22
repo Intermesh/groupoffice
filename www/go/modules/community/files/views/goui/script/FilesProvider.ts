@@ -1,7 +1,6 @@
 import {EntityID, Format, t, Window} from "@intermesh/goui";
 import {client, FilesProvider, PickedFolder, PickFilesConfig, principalDS} from "@intermesh/groupoffice-core";
 import {downloadUrl, extension, FileNode, fileNodeDS, isDirectory, rightsOf} from "./Index.js";
-import {folderPath} from "./FolderTree.js";
 import {PickDialog, PickDialogConfig} from "./PickDialog.js";
 import {BrowseWindow} from "./BrowseWindow.js";
 import {deleteNodes} from "./DeleteNodes.js";
@@ -30,11 +29,11 @@ function pickFiles(config: PickFilesConfig): Promise<FileNode[]> {
 }
 
 /**
- * The path as the server has it, so without the translated name of the home folder. It starts at the first folder that
- * the user may read.
+ * The full path, also with the names of the folders above it that the user may not read. The server finds files and
+ * folders by it.
  */
-async function pathOf(folder: FileNode): Promise<string> {
-	return (await folderPath(folder)).map(node => node.name).join("/");
+async function pathOf(node: FileNode): Promise<string> {
+	return (await client.jmap("FileNode/path", {id: node.id})).path;
 }
 
 async function pickedFolder(folder: FileNode): Promise<PickedFolder> {
@@ -179,11 +178,11 @@ export const filesProvider: FilesProvider = {
 			return [];
 		}
 		// they're all in the open folder
-		const folder = await pathOf(await fileNodeDS.single(nodes[0].parentId!));
+		const folder = (await pathOf(nodes[0])).slice(0, -nodes[0].name.length);
 		return nodes.map(node => ({
 			id: parseInt(node.id),
 			name: node.name,
-			path: folder + "/" + node.name,
+			path: folder + node.name,
 			size: node.size ?? 0,
 			extension: extension(node.name),
 			type: node.mediaType ?? ""

@@ -264,6 +264,13 @@ class LegacyFilesService extends FilesService
 		return self::withoutAcl(fn() => $file->path);
 	}
 
+	public function shareUrl(int $fileId, DateTime $expiresAt): string
+	{
+		$file = $this->findFile($fileId, Acl::LEVEL_WRITE);
+
+		return self::withoutAcl(fn() => $file->getEmailDownloadURL(false, $expiresAt->getTimestamp()));
+	}
+
 	public function listFiles(int $folderId): array
 	{
 		$folder = $this->findFolder($folderId, Acl::LEVEL_READ);

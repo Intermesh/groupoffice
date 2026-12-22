@@ -11,8 +11,10 @@ use go\core\model\Acl;
 use go\core\model\User;
 use go\core\orm\exception\SaveException;
 use GO\Base\Db\ActiveRecord;
+use go\core\util\DateTime;
 use go\modules\community\files\http\NodeContent;
 use go\modules\community\files\model\FileNode;
+use go\modules\community\files\model\FileShareLink;
 
 /**
  * The files service on the new files module (FileNode)
@@ -409,9 +411,9 @@ class FileNodeFilesService extends FilesService
 	}
 
 	/**
-	 * The path of a node by its names from the top
+	 * The path of a node by its names from the top. It doesn't check permissions.
 	 */
-	private static function pathOf(FileNode $node): string
+	public static function pathOf(FileNode $node): string
 	{
 		$names = go()->getDbConnection()->selectSingleValue('n.name')->from('files_node_tree', 't')
 			->join('files_node', 'n', 'n.id = t.ancestorId')
@@ -536,6 +538,17 @@ class FileNodeFilesService extends FilesService
 			$blob->grantCurrentUser();
 		}
 		return $blob;
+	}
+
+	public function shareUrl(int $fileId, DateTime $expiresAt): string
+	{
+		$link = new FileShareLink();
+		$link->nodeId = (string) $this->findFile($fileId, Acl::LEVEL_WRITE)->id;
+		$link->expiresAt = $expiresAt;
+		if (!$link->save()) {
+			throw new SaveException($link);
+		}
+		return $link->getUrl();
 	}
 
 	public function add(int $folderId, Blob|string|File $content, string $name, OnExists $onExists = OnExists::Rename): FileInfo

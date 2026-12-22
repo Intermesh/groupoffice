@@ -314,4 +314,24 @@ class FileNodeTest extends FileNodeTestCase
 			->orderBy(['modSeq' => 'DESC'])->single();
 		$this->assertSame($this->aclIdOf($a), (int) $aclId);
 	}
+
+	/**
+	 * FileNode/path gives the names from the top, also of folders that the user may not read
+	 */
+	public function testPathOfWhatTheUserMayRead(): void
+	{
+		$closed = $this->folder('closed', null, ['acl' => [self::$reader->getPersonalGroup()->id => null]]);
+		$open = $this->folder('open', $closed, ['acl' => [self::$reader->getPersonalGroup()->id => Acl::LEVEL_READ]]);
+		$file = $this->file('file.txt', $open);
+
+		$path = $this->root->name . '/closed/open';
+		$this->assertSame(['path' => $path], $this->call(self::$reader->id, 'FileNode/path', ['id' => $open]));
+		$this->assertSame(['path' => $path . '/file.txt'], $this->call(self::$reader->id, 'FileNode/path', ['id' => $file]));
+
+		foreach ([[self::$reader, $closed], [self::$stranger, $file], [self::$reader, '999999999']] as [$user, $id]) {
+			$response = $this->callRaw($user->id, 'FileNode/path', ['id' => $id]);
+			$this->assertSame(['error', 'notFound'], [$response[0], $response[1]['type'] ?? null], json_encode($response));
+		}
+		$this->assertSame('invalidArguments', $this->callRaw(self::$reader->id, 'FileNode/path', [])[1]['type'] ?? null);
+	}
 }

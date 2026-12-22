@@ -325,6 +325,29 @@ class FileNode extends EntityController
 	}
 
 	/**
+	 * The full path of a file or folder, like "users/john/report.pdf", as GroupOffice extension of JMAP FileNode
+	 *
+	 * Takes "id". The path also has the names of the folders above it that the user may not read. A node that the user
+	 * may not read gives "notFound".
+	 *
+	 * @apiParam string id Required. The ID of the file or folder
+	 * @apiResponse {path: string} The names from the top level, separated by "/"
+	 * @apiPermission Read permission on the file or folder
+	 * @apiReadOnly
+	 */
+	public function path(array $params): ArrayObject
+	{
+		if (!isset($params['id']) || !is_scalar($params['id'])) {
+			throw new InvalidArguments("id is required");
+		}
+		$node = $this->getEntity((string) $params['id']);
+		if (!$node) {
+			throw new NotFound();
+		}
+		return new ArrayObject(['path' => FileNodeFilesService::pathOf($node)]);
+	}
+
+	/**
 	 * The home folder of a user, as GroupOffice extension of JMAP FileNode
 	 *
 	 * Takes "userId", default the current user. Returns "folderId" of the home folder, which is made when it's missing.

@@ -9,6 +9,7 @@ use go\core\fs\Blob;
 use go\core\fs\File;
 use GO\Base\Db\ActiveRecord;
 use go\core\jmap\Entity;
+use go\core\util\DateTime;
 
 /**
  * Files and folders for other modules
@@ -258,6 +259,16 @@ abstract class FilesService
 	 * @return string
 	 */
 	abstract public function contents(int $fileId): string;
+
+	/**
+	 * A link that gives anyone who has it the file without logging in, for example for in an e-mail. It publishes the
+	 * file, so it needs write permission.
+	 *
+	 * @param int $fileId
+	 * @param DateTime $expiresAt When the link stops working
+	 * @return string The URL
+	 */
+	abstract public function shareUrl(int $fileId, DateTime $expiresAt): string;
 
 	/**
 	 * The files in a folder, without the subfolders, sorted by name
