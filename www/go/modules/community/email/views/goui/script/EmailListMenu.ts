@@ -1,6 +1,6 @@
 import {btn, Button, comp, EntityID, menu, Menu, t, Window} from "@intermesh/goui";
 import {Email, EmailAccount, EmailLabel, Mailbox} from "./Index.js";
-import {deleteEmails, emailsOfRows, labelItem, mailboxPath, moveTo, setKeyword} from "./emailActions.js";
+import {deleteEmails, emailsOfRows, labelItem, mailboxPath, moveTo, setKeyword, spamButton, spamTarget} from "./emailActions.js";
 import {EmailGrid} from "./EmailGrid.js";
 
 /**
@@ -170,6 +170,12 @@ export class EmailListMenu {
 				handler: () => this.delete()
 			})
 		);
+		const spam = spamTarget(rows, mailboxes);
+		if (spam) {
+			const button = spamButton(spam, true, () => this.moveTo(spam.mailbox.id));
+			button.disabled = !rights?.mayRemoveItems;
+			this.menu.items.add(button);
+		}
 
 		const sender = row.from?.[0]?.email;
 		if (sender && rows.length == 1) {

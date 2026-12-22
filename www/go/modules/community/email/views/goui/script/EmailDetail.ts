@@ -2,7 +2,7 @@ import {btn, Button, comp, Component, dl, E, EntityID, Format, h3, hr, menu, Men
 import {Email, EmailAddress, emailAccountDS, emailDS, EmailLabel, formatAddress, formatNames, Mailbox, mailboxDS, threadDS} from "./Index.js";
 import {MessageBody} from "./MessageBody.js";
 import {escapeHtml} from "./MessageHtml.js";
-import {labelChips, labelItem, mailboxPath} from "./emailActions.js";
+import {labelChips, labelItem, mailboxPath, spamTarget} from "./emailActions.js";
 import {composeForward, composeReply, editDraft} from "./composeActions.js";
 import {activeItem, addressLink, AddressMenu, client, modules} from "@intermesh/groupoffice-core";
 import {EmailContent, loadContent} from "./content.js";
@@ -70,6 +70,8 @@ export class EmailDetail extends Component {
 	private readonly moveMenu: Menu;
 	private readonly moveButton: Button;
 	private readonly deleteButton: Button;
+	/** Move to spam, or "Not spam" in the spam mailbox, see {@link spamTarget} */
+	private readonly spamButton: Button;
 	private readonly replyButton: Button;
 	private readonly replyAllButton: Button;
 	private readonly forwardButton: Button;
@@ -129,6 +131,7 @@ export class EmailDetail extends Component {
 					menu: menu({listeners: {beforeshow: ({target}) => this.updateLabelMenu(target)}})
 				}),
 				this.moveButton = btn({icon: "drive_file_move", title: t("Move to"), disabled: true, menu: this.moveMenu = menu()}),
+				this.spamButton = btn({icon: "report", title: t("Move to spam"), hidden: true, handler: () => this.spam()}),
 				this.deleteButton = btn({icon: "delete", title: t("Delete"), disabled: true, handler: () => this.delete()}),
 				this.moreButton = btn({icon: "more_vert", title: t("More"), hidden: true, menu: this.moreMenu = menu({},
 					this.movedSeparator = hr({hidden: true})
@@ -311,6 +314,13 @@ export class EmailDetail extends Component {
 		this.seenButton.disabled = !rights?.maySetSeen;
 		this.labelButton.disabled = !rights?.maySetKeywords;
 		this.deleteButton.disabled = !rights?.mayRemoveItems;
+		const spam = this.email ? spamTarget([this.email], this.accountMailboxes) : undefined;
+		this.spamButton.hidden = !spam;
+		this.spamButton.disabled = !rights?.mayRemoveItems;
+		if (spam) {
+			this.spamButton.icon = spam.spam ? "report" : "report_off";
+			this.spamButton.title = spam.spam ? t("Move to spam") : t("Not spam");
+		}
 		this.moveButton.disabled = !rights?.mayRemoveItems;
 		for (const button of [this.replyButton, this.replyAllButton, this.forwardButton]) {
 			button.disabled = !rights?.maySubmit;
@@ -438,6 +448,16 @@ export class EmailDetail extends Component {
 	}
 
 	/**
+	 * Move the message to the spam mailbox, or out of it to the inbox
+	 */
+	private async spam() {
+		const target = this.email ? spamTarget([this.email], this.accountMailboxes) : undefined;
+		if (target) {
+			await this.moveTo(target.mailbox.id);
+		}
+	}
+
+	/**
 	 * Move the message to the trash, or delete it for good when it's in the trash already or there is no trash
 	 */
 	private async delete() {
@@ -477,6 +497,7 @@ export class EmailDetail extends Component {
 			button.disabled = true;
 		}
 		this.editButton.hidden = true;
+		this.spamButton.hidden = true;
 		this.moreItems.forEach(item => item.remove());
 		this.moreItems = [];
 		this.movedSeparator.hidden = true;

@@ -72,6 +72,34 @@ export async function deleteEmails(emails: Email[], mailboxes: Mailbox[]): Promi
 }
 
 /**
+ * Where "Move to spam" or "Not spam" moves messages: the spam mailbox, or the inbox for messages in the spam mailbox,
+ * like the old module. Undefined when the account has no spam mailbox.
+ *
+ * @param emails The messages, of one account
+ * @param mailboxes The mailboxes of the account
+ */
+export function spamTarget(emails: Email[], mailboxes: Mailbox[]): {mailbox: Mailbox, spam: boolean} | undefined {
+	const junk = mailboxes.find(m => m.role === "junk");
+	const inbox = mailboxes.find(m => m.role === "inbox");
+	if (!junk || !inbox || !emails.length) {
+		return undefined;
+	}
+	return emails.every(e => e.mailboxIds[junk.id]) ? {mailbox: inbox, spam: false} : {mailbox: junk, spam: true};
+}
+
+/**
+ * A button that moves messages to the spam mailbox, or out of it to the inbox, see {@link spamTarget}
+ */
+export function spamButton(target: {mailbox: Mailbox, spam: boolean}, text: boolean, handler: () => void): Button {
+	const label = target.spam ? t("Move to spam") : t("Not spam");
+	return btn({
+		icon: target.spam ? "report" : "report_off",
+		...(text ? {text: label} : {title: label}),
+		handler
+	});
+}
+
+/**
  * The name of a mailbox with the names of its parents, eg. "Projects / 2026"
  *
  * @param mailbox The mailbox
