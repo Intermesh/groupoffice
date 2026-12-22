@@ -1,4 +1,4 @@
-import {btn, Button, checkbox, comp, Component, EntityID, Menu, menu, menucolumn, router, SearchButton, searchbtn, t, tbar, Tree, tree, treecolumn, TreeRecord, Window} from "@intermesh/goui";
+import {btn, Button, checkbox, column, comp, Component, EntityID, Menu, menu, menucolumn, router, SearchButton, searchbtn, t, tbar, Tree, tree, treecolumn, TreeRecord, Window} from "@intermesh/goui";
 import {AclLevel, client, emptystate, MainThreeColumnPanel, modules, TableTitle, tabletitle, userDS} from "@intermesh/groupoffice-core";
 import {EmailGrid, ListView} from "./EmailGrid.js";
 import {EmailListMenu} from "./EmailListMenu.js";
@@ -146,7 +146,8 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 						// the mailbox is in the tree of its account too
 						id: "favorite-" + mailbox.id,
 						mailboxId: mailbox.id,
-						text: name + (mailbox.unreadEmails ? " (" + mailbox.unreadEmails + ")" : ""),
+						text: name,
+						unread: mailbox.unreadEmails,
 						icon: (ROLE_ICONS[mailbox.role ?? ""] ?? "folder") as any,
 						children: []
 					}))
@@ -282,7 +283,8 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 				return {
 					id: "mailbox-" + m.id,
 					mailboxId: m.id,
-					text: mailboxName(m) + (m.unreadEmails ? " (" + m.unreadEmails + ")" : ""),
+					text: mailboxName(m),
+					unread: m.unreadEmails,
 					icon: (ROLE_ICONS[m.role ?? ""] ?? "folder") as any,
 					cls: m.isSubscribed || m.role ? undefined : "email-unsubscribed",
 					expanded: children.length > 0,
@@ -686,11 +688,19 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 		);
 
 		this.mailboxTree = tree({
-			cls: "email-tree",
+			// replaces the tree's own class, so that's here too
+			cls: "no-row-lines email-tree",
 			// all nodes come with their children, so only the root is asked for
 			nodeProvider: (record) => record ? [] : this.loadNodes(),
 			columns: [
 				treecolumn({id: "text"}),
+				// the unread messages, in a badge on the right
+				column({
+					id: "unread",
+					width: 64,
+					align: "right",
+					renderer: (v: number | undefined) => v ? comp({tagName: "span", cls: "email-count", text: String(v)}) : ""
+				}),
 				// the actions of each node, on its own button
 				menucolumn({menu: this.mailboxMenu})
 			],

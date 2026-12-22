@@ -187,3 +187,18 @@
 #mail .email-grid {
 	--table-surface: #{$surfaceLowest};
 }
+
+// the number of unread messages of a mailbox
+#mail .email-tree .email-count {
+	display: inline-block;
+	min-width: dp(20);
+	height: dp(20);
+	padding: 0 dp(6);
+	border-radius: dp(10);
+	line-height: dp(20);
+	text-align: center;
+	font-size: dp(12);
+	font-weight: 600;
+	color: var(--bg-lowest);
+	background-color: $colorPrimary;
+}
