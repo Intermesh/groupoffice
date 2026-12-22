@@ -70,6 +70,7 @@ abstract class Node implements INode
 				FileNode::delete(['id' => $node->id]);
 			} else {
 				$node->moveToTrash();
+				LockPlugin::release($node);
 			}
 		});
 	}

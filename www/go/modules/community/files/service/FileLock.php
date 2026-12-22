@@ -35,4 +35,20 @@ final class FileLock
 	{
 		return $this->expiresAt === null;
 	}
+
+	/**
+	 * The ID of a lock that a user sets with "Lock" in the menu, before an editor uses it
+	 */
+	public static function newUserLockId(int $userId): string
+	{
+		return uniqid($userId . '-');
+	}
+
+	/**
+	 * Whether an editor has the file open, also when it uses the lock that a user set
+	 */
+	public function isUsedByEditor(): bool
+	{
+		return !$this->isUserLock() || !preg_match('/^' . $this->userId . '-[0-9a-f]{13}$/', $this->id);
+	}
 }

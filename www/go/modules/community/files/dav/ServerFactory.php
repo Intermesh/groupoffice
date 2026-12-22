@@ -31,6 +31,7 @@ class ServerFactory
 
 		$server->addPlugin(new DownloadPlugin());
 		$server->addPlugin(new WritePlugin());
+		$server->addPlugin(new LockPlugin());
 		// Shows the folders in a browser. It can't change anything: another website could make the browser do that.
 		$server->addPlugin(new Browser\Plugin(false));
 

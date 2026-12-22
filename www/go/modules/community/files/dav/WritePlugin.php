@@ -153,7 +153,12 @@ class WritePlugin extends ServerPlugin
 			// one that a user had for longer can have versions and links of its own.
 			$isNew = !FileVersion::find()->where('nodeId', '=', $source->id)->single() && $source->created !== null
 				&& $source->created > new DateTime('-' . self::NEW_FILE_AGE . ' seconds');
-			$isNew ? FileNode::delete(['id' => $source->id]) : $source->moveToTrash();
+			if ($isNew) {
+				FileNode::delete(['id' => $source->id]);
+			} else {
+				$source->moveToTrash();
+				LockPlugin::release($source);
+			}
 		});
 	}
 

@@ -1013,7 +1013,7 @@ class FileNode extends AclOwnerEntity
 			$this->lockId = null;
 			$this->lockExpiresAt = null;
 		} else if ($userId === (int) go()->getUserId()) {
-			$this->lockId = uniqid($userId . '-');
+			$this->lockId = FileLock::newUserLockId($userId);
 			$this->lockExpiresAt = null;
 		}
 	}
@@ -1049,6 +1049,40 @@ class FileNode extends AclOwnerEntity
 			throw new \LogicException("A lock needs a user");
 		}
 
+		// with the row locked, so two editors that lock at the same time don't both get the lock
+		$db = go()->getDbConnection();
+		$db->beginTransaction();
+		try {
+			$this->loadLock();
+			$this->lockLoaded($lockId, $oldLockId, $userId);
+			$db->commit();
+		} catch (\Throwable $e) {
+			if ($db->inTransaction()) {
+				$db->rollBack();
+			}
+			throw $e;
+		}
+	}
+
+	/**
+	 * The lock and content as they are in the database now, not as they were when the node was loaded. The row stays
+	 * locked until the transaction ends.
+	 *
+	 * @return string|null The blob ID of the content
+	 */
+	private function loadLock(): ?string
+	{
+		$current = go()->getDbConnection()->select('blobId, lockId, lockedBy, lockExpiresAt')->from('files_node')
+			->where('id', '=', $this->id)->forUpdate()->single();
+		$this->lockId = $current['lockId'];
+		$this->lockedBy = $current['lockedBy'] === null ? null : (int) $current['lockedBy'];
+		$this->lockExpiresAt = $current['lockExpiresAt'] === null ? null : new DateTime($current['lockExpiresAt'], new \DateTimeZone('UTC'));
+		return $current['blobId'];
+	}
+
+	/** The part of {@see lock()} that needs the lock as it is now */
+	private function lockLoaded(string $lockId, ?string $oldLockId, int $userId): void
+	{
 		$lock = $this->activeLock();
 		$isOwnUserLock = $lock && $lock->isUserLock() && $lock->userId === (int) go()->getUserId();
 		if ($lock && $lock->id !== $lockId && $lock->id !== $oldLockId && !$isOwnUserLock) {
@@ -1085,7 +1119,7 @@ class FileNode extends AclOwnerEntity
 		}
 
 		if ($lock->isUserLock()) {
-			$this->lockId = uniqid($lock->userId . '-');
+			$this->lockId = FileLock::newUserLockId($lock->userId);
 		} else {
 			$this->lockId = null;
 			$this->lockedBy = null;
@@ -2031,16 +2065,11 @@ class FileNode extends AclOwnerEntity
 		$db = go()->getDbConnection();
 		$db->beginTransaction();
 		try {
-			$current = $db->select('blobId, lockId, lockedBy, lockExpiresAt')->from('files_node')
-				->where('id', '=', $this->id)->forUpdate()->single();
-			if ($ifMatch !== null && $current['blobId'] !== $ifMatch) {
+			$currentBlobId = $this->loadLock();
+			if ($ifMatch !== null && $currentBlobId !== $ifMatch) {
 				$db->rollBack();
 				return false;
 			}
-			// the lock as it is now, not as it was when the node was loaded
-			$this->lockId = $current['lockId'];
-			$this->lockedBy = $current['lockedBy'] === null ? null : (int) $current['lockedBy'];
-			$this->lockExpiresAt = $current['lockExpiresAt'] === null ? null : new DateTime($current['lockExpiresAt'], new \DateTimeZone('UTC'));
 			if ($this->isLockedFor($lockId)) {
 				$db->rollBack();
 				throw new FileLocked($this->name);
@@ -2570,11 +2599,30 @@ class FileNode extends AclOwnerEntity
 			->from('files_node', 'n')
 			->join('files_node_tree', 't', 't.nodeId = n.id')
 			->where('t.ancestorId', 'IN', $ids)
-			->andWhere('n.lockedBy', 'IS NOT', null)
+			->andWhere(self::isLockedCriteria('n'))
 			->andWhere('n.lockedBy', '!=', (int) go()->getUserId())
-			->andWhere((new Criteria())->where('n.lockExpiresAt', 'IS', null)->orWhere('n.lockExpiresAt', '>', new DateTime()))
 			->single();
 		return $name === null || $name === false ? null : (string) $name;
+	}
+
+	/** Files with a lock that didn't expire */
+	private static function isLockedCriteria(string $alias): Criteria
+	{
+		return (new Criteria())->where($alias . '.lockedBy', 'IS NOT', null)
+			->andWhere((new Criteria())->where($alias . '.lockExpiresAt', 'IS', null)->orWhere($alias . '.lockExpiresAt', '>', new DateTime()));
+	}
+
+	/**
+	 * The locked files in a folder and the folders below it, also those that the current user locked or may not read
+	 *
+	 * @return static[]
+	 */
+	public function findLockedFiles(): array
+	{
+		return static::find()->join('files_node_tree', 'locktree', 'locktree.nodeId = node.id')
+			->where('locktree.ancestorId', '=', $this->id)
+			->andWhere(self::isLockedCriteria('node'))
+			->all();
 	}
 
 	/**
