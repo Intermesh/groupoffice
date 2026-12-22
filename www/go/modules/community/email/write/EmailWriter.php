@@ -150,6 +150,19 @@ final class EmailWriter
 		}
 		$this->index->setKeywords($done);
 
+		// The sync sets the counts from the server. Until then they follow the change, so a client sees it right away.
+		$unread = [];
+		foreach ($done as $emailId => $new) {
+			$wasSeen = in_array('$seen', $current[$emailId] ?? [], true);
+			$isSeen = in_array('$seen', $new, true);
+			if ($wasSeen !== $isSeen) {
+				foreach ($locations[$emailId] ?? [] as $location) {
+					$unread[$location['mailboxId']] = ($unread[$location['mailboxId']] ?? 0) + ($isSeen ? -1 : 1);
+				}
+			}
+		}
+		$this->index->changeUnreadEmails($unread);
+
 		return $errors;
 	}
 

@@ -2,6 +2,7 @@
 
 namespace go\modules\community\email\sync;
 
+use go\core\db\Expression;
 use go\core\db\Query;
 use go\core\imap\Message;
 use go\core\mail\Address;
@@ -467,6 +468,27 @@ final class EmailIndex
 			foreach ($mailboxIds as $mailboxId) {
 				$this->mailboxChanged((int) $mailboxId);
 			}
+		}
+	}
+
+	/**
+	 * Change the unread counts of mailboxes after the user changed $seen, until the next sync sets them from the server
+	 *
+	 * Not for changes that the sync finds: it reads the counts from the server itself.
+	 *
+	 * @param array<int, int> $changes The number to add, negative to subtract, by mailbox ID
+	 */
+	public function changeUnreadEmails(array $changes): void
+	{
+		foreach ($changes as $mailboxId => $change) {
+			if ($change === 0) {
+				continue;
+			}
+			go()->getDbConnection()->update('email_mailbox',
+				// an integer, and not below 0 when the count was off already
+				['unreadEmails' => new Expression('GREATEST(0, CAST(unreadEmails AS SIGNED) + ' . (int) $change . ')')],
+				['id' => $mailboxId])->execute();
+			$this->mailboxChanged($mailboxId);
 		}
 	}
 

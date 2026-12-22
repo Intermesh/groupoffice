@@ -143,8 +143,22 @@ class EmailWriterTest extends TestCase
 		return array_keys((array) Email::findById($this->emails[$email])->getKeywords());
 	}
 
+	private function setUnread(int $mailboxId, int $count): void
+	{
+		go()->getDbConnection()->update('email_mailbox', ['unreadEmails' => $count], ['id' => $mailboxId])->execute();
+	}
+
+	private function unread(int $mailboxId): int
+	{
+		return (int) go()->getDbConnection()->selectSingleValue('unreadEmails')->from('email_mailbox')->where('id', '=', $mailboxId)->single();
+	}
+
 	public function testMarkAsReadIsOneCommandPerMailbox(): void
 	{
+		// as the sync set them from the server
+		$this->setUnread($this->inboxId, 2);
+		$this->setUnread($this->archiveId, 1);
+
 		$this->serve(fn() => array_merge(
 			$this->select('INBOX'),
 			$this->command('UID STORE 5,7 +FLAGS.SILENT (\Seen)'),
@@ -168,11 +182,27 @@ class EmailWriterTest extends TestCase
 		$this->assertSame($emailState, $result['oldState']);
 		$this->assertNotSame($result['oldState'], $result['newState']);
 		$this->assertSame(Email::getState(), $result['newState']);
-		// the unread counts of the mailboxes changed
+		// the unread counts of the mailboxes changed, before the next sync reads them from the server
 		$this->assertNotSame($mailboxState, Mailbox::getState());
+		$this->assertSame([0, 0], [$this->unread($this->inboxId), $this->unread($this->archiveId)], '"second" was read already');
 
 		$this->assertSame(['$seen'], $this->keywords('first'));
 		$this->assertSame(['$flagged', '$seen'], $this->keywords('both'));
+	}
+
+	public function testMarkAsUnreadCountsInEveryMailbox(): void
+	{
+		$this->serve(fn() => array_merge(
+			$this->select('INBOX'),
+			$this->command('UID STORE 6 -FLAGS.SILENT (\Seen)'),
+		));
+
+		$this->actAs('writer');
+		$result = $this->set(['update' => [$this->emails['second'] => ['keywords/$seen' => null]]]);
+		$this->assertReplayComplete();
+
+		$this->assertArrayHasKey($this->emails['second'], $result['updated']);
+		$this->assertSame([1, 0], [$this->unread($this->inboxId), $this->unread($this->archiveId)]);
 	}
 
 	public function testKeywordsAsAWhole(): void
@@ -211,6 +241,7 @@ class EmailWriterTest extends TestCase
 		$this->assertReplayComplete();
 
 		$this->assertSetError($result, 'notUpdated', (string) $this->emails['second'], 'serverFail');
+		$this->assertSame(0, $this->unread($this->inboxId), 'not unread: the server refused');
 		$this->assertSame([$this->emails['first']], array_keys($result['updated']));
 		$this->assertSame(['$seen'], $this->keywords('second'));
 		$this->assertSame(['$flagged'], $this->keywords('first'));

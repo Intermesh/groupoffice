@@ -160,6 +160,14 @@ export const emailAccountDS = new JmapDataSource<EmailAccount>("EmailAccount");
 export const mailboxDS = new JmapDataSource<Mailbox>("Mailbox");
 export const emailDS = new JmapDataSource<Email>("Email");
 export const threadDS = new JmapDataSource<Thread>("Thread");
+
+// Marking messages read, moving and deleting them change the counts of their mailboxes. Push or polling would bring
+// the change later: ask for it right away.
+let mailboxUpdate: ReturnType<typeof setTimeout> | undefined;
+emailDS.on("change", () => {
+	clearTimeout(mailboxUpdate);
+	mailboxUpdate = setTimeout(() => void mailboxDS.updateFromServer(), 300);
+});
 export const identityDS = new JmapDataSource<Identity>("Identity");
 
 /**
