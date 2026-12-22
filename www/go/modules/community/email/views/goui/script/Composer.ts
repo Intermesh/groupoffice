@@ -32,6 +32,7 @@ import {
 	Draft,
 	DraftAttachment,
 	draftProperties,
+	previousRecipientRecords,
 	Priority,
 	sentCopyMailbox,
 	sentCopyPatch,
@@ -218,7 +219,8 @@ function addressField(label: string, hidden = false): AddressField {
 		columns: [
 			column({
 				id: "name",
-				renderer: (name: string, record: any) => record.email ? name + " <" + record.email + ">" : name
+				// an address the user wrote to may have no name
+				renderer: (name: string | null, record: any) => record.email ? (name ? name + " <" + record.email + ">" : record.email) : name ?? ""
 			})
 		]
 	}));
@@ -229,7 +231,7 @@ function addressField(label: string, hidden = false): AddressField {
 	field.chipRenderer = (chip: Component, value: EmailAddress) => {
 		chip.text = formatAddress(value);
 	};
-	field.pickerRecordToValue = (_field: any, record: any) => ({name: record.name, email: record.email ?? ""});
+	field.pickerRecordToValue = (_field: any, record: any) => ({name: record.name ?? null, email: record.email ?? ""});
 	// it's also called for the records in the list, which may have no address, like a user without one
 	field.valueToKey = (value: EmailAddress) => (value.email ?? "").toLowerCase();
 	field.textInputToValue = async (text: string) => {
@@ -242,9 +244,20 @@ function addressField(label: string, hidden = false): AddressField {
 			field.value = field.addresses().filter(a => a.email);
 		}
 	});
+	// the users and contacts, then the addresses that the user wrote to, see Email/addresses
+	let run = 0;
 	field.on("autocomplete", async ({input}) => {
+		const current = ++run;
 		store.setFilter("text", input ? {text: input} : undefined);
-		await store.load();
+		const [, previous] = await Promise.all([
+			store.load(),
+			input.trim().length >= 2
+				? client.jmap("Email/addresses", {text: input, limit: 10}).then(r => r.list as EmailAddress[], () => [])
+				: Promise.resolve([] as EmailAddress[])
+		]);
+		if (current === run && previous.length) {
+			store.loadData(previousRecipientRecords(store.getArray() as any[], previous) as any[], true);
+		}
 	});
 	return field;
 }

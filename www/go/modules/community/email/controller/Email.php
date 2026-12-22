@@ -948,6 +948,65 @@ class Email extends EntityController
 	}
 
 	/**
+	 * The addresses that the user wrote to, for the autocomplete of recipients: the recipients of the messages in the
+	 * sent mailboxes of the e-mail accounts that the user may read. Not the senders of received mail, which include
+	 * newsletters and spam. It finds the addresses that start with the text, or with a word of their name that does.
+	 * The most used come first, with the name they had most recently.
+	 *
+	 * @apiParam string text Required, at least 2 characters
+	 * @apiParam int limit At most 50, 10 by default
+	 * @apiPermission Checked here: only the messages of the e-mail accounts that the user may read (EmailAccount
+	 *   permissionLevel read), like Email/query
+	 * @apiReadOnly
+	 * @return ArrayObject With "list": [{"name": string|null, "email": string}]
+	 * @throws InvalidArguments
+	 */
+	public function addresses(array $params): ArrayObject
+	{
+		if (array_diff(array_keys($params), ['accountId', 'text', 'limit']) || !is_string($params['text'] ?? null)) {
+			throw new InvalidArguments("Give text, and limit optionally");
+		}
+		$text = trim($params['text']);
+		$limit = max(1, min(50, (int) ($params['limit'] ?? 10)));
+		if (mb_strlen($text) < 2) {
+			return new ArrayObject(['list' => []]);
+		}
+
+		$accountIds = model\EmailAccount::find()
+			->selectSingleValue('em_accounts.id')
+			->filter(['permissionLevel' => Acl::LEVEL_READ])
+			->all();
+		if (empty($accountIds)) {
+			return new ArrayObject(['list' => []]);
+		}
+
+		$like = addcslashes($text, '%_\\') . '%';
+		$rows = go()->getDbConnection()
+			// the name it had most recently: GROUP_CONCAT skips NULL
+			->select("a.email, SUBSTRING_INDEX(GROUP_CONCAT(NULLIF(a.name, '') ORDER BY e.receivedAt DESC SEPARATOR '\\n'), '\\n', 1) AS name, "
+				. "COUNT(*) AS uses, MAX(e.receivedAt) AS lastUsed")
+			->from('email_mailbox', 'm')
+			->join('email_map', 'p', 'p.mailboxId = m.id')
+			->join('email_address', 'a', 'a.emailId = p.emailId')
+			->join('email_email', 'e', 'e.id = a.emailId')
+			->where('m.emailAccountId', 'IN', $accountIds)
+			->andWhere('m.role', '=', 'sent')
+			->andWhere('a.type', 'IN', [EmailIndex::ADDRESS_TO, EmailIndex::ADDRESS_CC, EmailIndex::ADDRESS_BCC])
+			->andWhere('a.email', '!=', '')
+			->andWhere((new \go\core\db\Criteria())
+				->where('a.email', 'LIKE', $like)
+				->orWhere('a.name', 'LIKE', $like)
+				->orWhere('a.name', 'LIKE', '% ' . $like))
+			->groupBy(['a.email'])
+			->orderBy(['uses' => 'DESC', 'lastUsed' => 'DESC'])
+			->limit($limit)
+			->all();
+
+		$list = array_map(fn(array $row) => ['name' => $row['name'] ?: null, 'email' => $row['email']], $rows);
+		return new ArrayObject(['list' => $list]);
+	}
+
+	/**
 	 * Change or delete all messages that a filter finds, like all results of a search, also those a client didn't load
 	 *
 	 * The messages are found as with Email/query, which only finds the messages the user may read, and changed with

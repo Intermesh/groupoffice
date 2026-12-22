@@ -543,3 +543,24 @@ export function accountTemplateChoice(template: {templateId: EntityID | null} | 
 export function accountTemplate(choice: EntityID | null): {templateId: EntityID | null} | null {
 	return choice === USER_DEFAULT_TEMPLATE ? null : {templateId: choice};
 }
+
+/**
+ * The addresses that the user wrote to (Email/addresses) after the users and contacts of the autocomplete, without
+ * the addresses that one of them has
+ *
+ * @param principals The users and contacts that were found, with their address in email
+ * @param addresses The addresses of Email/addresses
+ * @return Records for the list, with an id that no principal has
+ */
+export function previousRecipientRecords(principals: {email?: string | null}[], addresses: EmailAddress[]): {id: string, name: string | null, email: string}[] {
+	const seen = new Set(principals.map(p => (p.email ?? "").toLowerCase()).filter(e => e));
+	const records = [];
+	for (const a of addresses) {
+		const key = a.email.toLowerCase();
+		if (!seen.has(key)) {
+			seen.add(key);
+			records.push({id: "address:" + key, name: a.name, email: a.email});
+		}
+	}
+	return records;
+}

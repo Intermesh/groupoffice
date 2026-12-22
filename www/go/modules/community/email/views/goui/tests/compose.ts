@@ -20,7 +20,8 @@ import {
 	templateBlock,
 	templateSubject,
 	threadHeaders,
-	USER_DEFAULT_TEMPLATE
+	USER_DEFAULT_TEMPLATE,
+	previousRecipientRecords
 } from "../script/compose.js";
 
 const alice = {name: "Alice", email: "alice@example.com"};
@@ -358,5 +359,12 @@ describe("compose", () => {
 			}
 			expect(accountTemplateChoice(undefined)).to.equal(USER_DEFAULT_TEMPLATE);
 		});
+	});
+
+	it("Adds the addresses the user wrote to after the users and contacts, once each", () => {
+		expect(previousRecipientRecords(
+			[{email: "Piet@example.com"}, {email: null}],
+			[{name: "Piet", email: "piet@EXAMPLE.com"}, {name: null, email: "anna@example.com"}, {name: "Anna", email: "Anna@example.com"}]
+		)).to.deep.equal([{id: "address:anna@example.com", name: null, email: "anna@example.com"}]);
 	});
 });
