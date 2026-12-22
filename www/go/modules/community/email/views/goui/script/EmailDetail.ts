@@ -1,4 +1,4 @@
-import {btn, Button, comp, Component, dl, E, EntityID, Format, h3, menu, Menu, t, tbar, Toolbar} from "@intermesh/goui";
+import {btn, Button, comp, Component, dl, E, EntityID, Format, h3, menu, Menu, router, t, tbar, Toolbar} from "@intermesh/goui";
 import {Email, EmailAddress, emailAccountDS, emailDS, EmailLabel, formatAddress, formatNames, Mailbox, mailboxDS, threadDS} from "./Index.js";
 import {MessageBody} from "./MessageBody.js";
 import {labelItem, mailboxPath} from "./emailActions.js";
@@ -146,7 +146,8 @@ export class EmailDetail extends Component {
 					icon: "person_search",
 					text: t("Messages from this sender"),
 					handler: () => this.searchSender!(address.email)
-				})] : []);
+				})] : [],
+				this.mayReplace(e) ? (copyId) => this.attachmentsDeleted(e.id, copyId) : undefined);
 			this.cards[e.id] = card;
 			this.content.items.add(card);
 		}
@@ -196,6 +197,26 @@ export class EmailDetail extends Component {
 				this.cards[email.id]?.showKeywords();
 			});
 		}
+	}
+
+	/**
+	 * Whether the user may replace a message by a copy, like one without its attachments: add it to and remove it from
+	 * all its mailboxes
+	 */
+	private mayReplace(email: Email): boolean {
+		const mailboxes = this.accountMailboxes.filter(m => email.mailboxIds[m.id]);
+		return mailboxes.length > 0 && mailboxes.every(m => m.myRights.mayAddItems && m.myRights.mayRemoveItems);
+	}
+
+	/**
+	 * Show the copy without attachments instead of the message, also in the address bar
+	 */
+	private attachmentsDeleted(emailId: EntityID, copyId: EntityID) {
+		const path = router.getPath();
+		if (path.endsWith("/" + emailId)) {
+			router.setPath(path.substring(0, path.length - String(emailId).length) + copyId);
+		}
+		void this.load(copyId);
 	}
 
 	private mailboxNames(email: Email): string {
@@ -407,8 +428,10 @@ class MessageCard extends Component {
 	 * @param onActivate Called when the user clicks the line of a collapsed or inactive message, to expand it and make it active
 	 * @param collapsible A click on the line of the active message collapses it, when the thread has more messages
 	 * @param extraItems The items of the module in the menu of an address
+	 * @param onAttachmentsDeleted Called with the copy without attachments, see {@link MessageBody.onAttachmentsDeleted}
 	 */
-	constructor(private readonly email: Email, mailboxNames: string, onActivate: () => void, collapsible: boolean, extraItems?: AddressMenu["extraItems"]) {
+	constructor(private readonly email: Email, mailboxNames: string, onActivate: () => void, collapsible: boolean, extraItems?: AddressMenu["extraItems"],
+				private readonly onAttachmentsDeleted?: (emailId: EntityID) => void) {
 		super();
 		this.cls = "email-message";
 
@@ -470,6 +493,7 @@ class MessageCard extends Component {
 		this.preview.hidden = true;
 		if (!this.body) {
 			this.body = new MessageBody();
+			this.body.onAttachmentsDeleted = this.onAttachmentsDeleted;
 			this.items.add(this.body);
 			void this.body.load(this.email.id);
 		}

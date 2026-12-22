@@ -1,7 +1,7 @@
 import {btn, comp, Component, EntityID, t, tbar} from "@intermesh/goui";
 import {client, modules, parseMailto, sharedAddressMenu} from "@intermesh/groupoffice-core";
 import type {EmailAddress} from "./Index.js";
-import {attachmentItem} from "./attachments.js";
+import {allAttachmentsButton, attachmentItem} from "./attachments.js";
 import {escapeHtml, frameDocument, hasExternalContent, sanitizeHtml, textToHtml} from "./MessageHtml.js";
 
 export interface EmailBodyPart {
@@ -112,6 +112,14 @@ export class MessageBody extends Component {
 	/** The parts that the client keeps a blob URL of, for the images in the message */
 	private imageBlobIds: string[] = [];
 	private resizeObserver?: ResizeObserver;
+	/** The stored message that is shown, when its attachments may be deleted: not one that a reader showed */
+	private storedEmailId?: EntityID;
+
+	/**
+	 * Called after the attachments of the message were deleted, with the ID of the copy that replaced it. Without it
+	 * the attachments can't be deleted: set it when the user may add and remove messages in the mailboxes.
+	 */
+	public onAttachmentsDeleted?: (emailId: EntityID) => void;
 
 	constructor() {
 		super();
@@ -156,6 +164,7 @@ export class MessageBody extends Component {
 	 * Show a message. Until it's loaded the previous message is cleared, so it's never shown under the headers of another.
 	 */
 	public load(emailId: EntityID) {
+		this.storedEmailId = emailId;
 		return this.loadWith("email-" + emailId, t("The message isn't on the mail server anymore."), async () => {
 			const response = await client.jmap("Email/get", {
 				ids: [emailId],
@@ -176,6 +185,8 @@ export class MessageBody extends Component {
 		if (!reader) {
 			return email;
 		}
+		// the attachments that a reader gives, like those of a decrypted message, aren't in the stored message
+		this.storedEmailId = undefined;
 		const key = this.loading;
 		return this.showRead(await reader.read(emailId, () => void this.load(emailId), email), key);
 	}
@@ -197,6 +208,7 @@ export class MessageBody extends Component {
 	 * @return The parsed Email with its subject, from, to, cc and sentAt, undefined when it can't be read
 	 */
 	public loadParsed(blobId: string): Promise<ParsedEmail | undefined> {
+		this.storedEmailId = undefined;
 		return this.loadWith("blob-" + blobId, t("The message could not be loaded."), async () => {
 			const response = await client.jmap("Email/parse", {
 				blobIds: [blobId],
@@ -373,6 +385,12 @@ export class MessageBody extends Component {
 		const files = attachments.filter(a => a.disposition === "attachment" || !a.cid);
 		for (const a of files) {
 			this.attachmentList.items.add(attachmentItem(a, files));
+		}
+		if (files.length) {
+			this.attachmentList.items.add(allAttachmentsButton(files, {
+				emailId: this.onAttachmentsDeleted ? this.storedEmailId : undefined,
+				onDeleted: this.onAttachmentsDeleted
+			}));
 		}
 	}
 }

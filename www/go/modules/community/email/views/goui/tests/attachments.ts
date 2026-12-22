@@ -1,5 +1,5 @@
 import {expect} from "chai";
-import {attachmentItem, attachmentMenuItems, attachmentServices} from "../script/attachments.js";
+import {allAttachmentsButton, allAttachmentsMenuItems, attachmentItem, attachmentMenuItems, attachmentServices, replaceWithoutAttachments} from "../script/attachments.js";
 import type {EmailBodyPart} from "../script/MessageBody.js";
 
 const part = (blobId: string, name: string, type: string): EmailBodyPart =>
@@ -21,7 +21,10 @@ describe("Attachments", () => {
 				return "browser";
 			},
 			showMessageBlob: (blobId: string) => calls.push(["message", blobId]),
-			download: async (p: EmailBodyPart) => calls.push(["download", p.blobId]),
+			download: async (blobId: string, name: string) => calls.push(["download", blobId, name]),
+			pickFolder: async () => ({id: 9, path: "users/john"}),
+			confirm: async () => true,
+			destroyEmail: async (id: string) => calls.push(["destroy", id]),
 			filesAvailable: () => true,
 			saveAs: (config: any, save: (r: any) => void) => {
 				calls.push(["saveAs", config.name, config.folderId]);
@@ -29,6 +32,12 @@ describe("Attachments", () => {
 			},
 			jmap: async (method: string, params: any) => {
 				calls.push([method, params]);
+				switch (method) {
+					case "core/Blob/zip": return {blobId: "zip1", name: "Attachments.zip"};
+					case "Email/withoutAttachments": return {blobId: "copy-blob", removed: 2};
+					case "Email/get": return {list: [{mailboxIds: {"1": true}, keywords: {"$seen": true}, receivedAt: "2026-12-21T10:00:00Z"}]};
+					case "Email/import": return {created: {copy: {id: "99"}}};
+				}
 				return {folderId: 42};
 			},
 			pickItem: async () => ({entity: "Project", entityId: "5"} as any),
@@ -100,6 +109,74 @@ describe("Attachments", () => {
 		click(photo, "Download");
 		click(photo, "Copy image");
 		await flush();
-		expect(calls).to.deep.equal([["download", "b2"], ["copy", "b2"]]);
+		expect(calls).to.deep.equal([["download", "b2", "photo.jpg"], ["copy", "b2"]]);
+	});
+
+	const clickAll = (parts: EmailBodyPart[], text: string, options = {}) => {
+		const item = allAttachmentsMenuItems(parts, options).find(i => (i as any).text === text)!;
+		item.render(document.body);
+		item.el.click();
+		item.remove();
+	};
+	const allTexts = (parts: EmailBodyPart[], options = {}) => allAttachmentsMenuItems(parts, options).map(i => (i as any).text);
+
+	it("Has a menu of all attachments like the old module, deleting only for a stored message", () => {
+		expect(allTexts([pdf, photo], {emailId: "5"})).to.deep.equal(["Download all as zipfile", "Delete all attachments", "Save all to personal folder", "Save all to item"]);
+		expect(allTexts([pdf]), "no zip of one file, no delete without a message").to.deep.equal(["Save all to personal folder", "Save all to item"]);
+		attachmentServices.filesAvailable = () => false;
+		expect(allAttachmentsButton([pdf]).hidden, "an empty menu").to.equal(true);
+	});
+
+	it("Downloads all as a zip file", async () => {
+		clickAll([pdf, photo], "Download all as zipfile");
+		await flush();
+		expect(calls).to.deep.equal([
+			["core/Blob/zip", {blobIds: ["b1", "b2"], name: "Attachments"}],
+			["download", "zip1", "Attachments.zip"]
+		]);
+	});
+
+	it("Saves all to the picked folder and to the folder of an item", async () => {
+		clickAll([pdf, photo], "Save all to personal folder");
+		await flush();
+		clickAll([pdf], "Save all to item");
+		await flush();
+		expect(calls).to.deep.equal([
+			["community/files/Files/addBlob", {folderId: 9, blobId: "b1", name: "report.pdf"}],
+			["community/files/Files/addBlob", {folderId: 9, blobId: "b2", name: "photo.jpg"}],
+			["community/files/Files/entityFolder", {entity: "Project", entityId: "5"}],
+			["community/files/Files/addBlob", {folderId: 42, blobId: "b1", name: "report.pdf"}]
+		]);
+	});
+
+	it("Replaces the message by a copy without attachments, in the same mailboxes, and destroys it after", async () => {
+		const deleted: string[] = [];
+		clickAll([pdf, photo], "Delete all attachments", {emailId: "5", onDeleted: (id: string) => deleted.push(id)});
+		await flush();
+		expect(calls.map(c => c[0])).to.deep.equal(["Email/withoutAttachments", "Email/get", "Email/import", "destroy"]);
+		expect(calls[2][1]).to.deep.equal({emails: {copy: {blobId: "copy-blob", mailboxIds: {"1": true}, keywords: {"$seen": true}, receivedAt: "2026-12-21T10:00:00Z"}}});
+		expect(calls[3]).to.deep.equal(["destroy", "5"]);
+		expect(deleted).to.deep.equal(["99"]);
+	});
+
+	it("Keeps the message when the copy can't be added, and asks first", async () => {
+		const jmap = attachmentServices.jmap;
+		attachmentServices.jmap = async (method: string, params: any) => method === "Email/import"
+			? {notCreated: {copy: {description: "Over quota"}}}
+			: jmap(method, params);
+		let error: unknown;
+		try {
+			await replaceWithoutAttachments("5");
+		} catch (e) {
+			error = e;
+		}
+		expect(error).to.equal("Over quota");
+		expect(calls.map(c => c[0])).to.not.include("destroy");
+
+		calls = [];
+		attachmentServices.confirm = async () => false;
+		clickAll([pdf], "Delete all attachments", {emailId: "5"});
+		await flush();
+		expect(calls, "nothing without confirming").to.deep.equal([]);
 	});
 });
