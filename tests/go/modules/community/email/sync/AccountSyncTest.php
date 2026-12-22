@@ -360,6 +360,32 @@ class AccountSyncTest extends TestCase
 	}
 
 	/**
+	 * A mailbox that a user opens while the account syncs is synced next, once
+	 */
+	public function testMailboxOpenedDuringTheSyncComesNext(): void
+	{
+		AccountSync::enable((int) $this->account->id);
+		$sync = new AccountSync(EmailAccount::findById($this->account->id));
+		$rows = ['a' => ['row' => ['id' => 1]], 'b' => ['row' => ['id' => 2]], 'c' => ['row' => ['id' => 3]]];
+		$queue = ['a', 'c'];
+		$incomplete = ['b'];
+		$next = new \ReflectionMethod(AccountSync::class, 'nextMailbox');
+		$take = function () use ($next, $sync, &$queue, &$incomplete, $rows) {
+			return $next->invokeArgs($sync, [&$queue, &$incomplete, $rows]);
+		};
+
+		go()->getDbConnection()->update('email_account_sync', ['wantedMailboxId' => 2], ['emailAccountId' => $this->account->id])->execute();
+		$this->assertSame('b', $take(), 'the opened one');
+		$this->assertSame([], $incomplete);
+		$this->assertSame(2, $sync->priorityMailboxId, 'it gets the time that is left');
+		$this->assertSame('a', $take(), 'it is taken once');
+
+		go()->getDbConnection()->update('email_account_sync', ['wantedMailboxId' => 3], ['emailAccountId' => $this->account->id])->execute();
+		$this->assertSame('c', $take());
+		$this->assertSame([], $queue);
+	}
+
+	/**
 	 * With QRESYNC the server reports what changed when the INBOX is selected: an expunged message, changed flags and a
 	 * new message. Unchanged mailboxes aren't selected.
 	 */

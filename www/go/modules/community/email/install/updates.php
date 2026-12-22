@@ -266,3 +266,6 @@ $updates['202612221800'][] = function () {
 	// clients keep accounts without the new property
 	\go\modules\community\email\model\EmailAccount::entityType()->resetSyncState();
 };
+
+// the mailbox that a user opened while the account syncs, see AccountSync::requestSync()
+$updates['202612221900'][] = "ALTER TABLE `email_account_sync` ADD COLUMN `wantedMailboxId` int(10) unsigned DEFAULT NULL";

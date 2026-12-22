@@ -234,9 +234,11 @@ final class AccountSync
 	 */
 	public static function requestSync(EmailAccount $account, int $minSeconds = 30, float $timeLimit = 25, ?int $mailboxId = null): void
 	{
-		// a mailbox that isn't complete yet, like one that waited for a large inbox, doesn't wait for the next minute
+		// a mailbox that isn't complete yet, like one that waited for a large inbox, doesn't wait for the next minute,
+		// and a sync that runs already takes it next
 		if (isset($mailboxId) && self::isIncomplete($mailboxId)) {
 			$minSeconds = 0;
+			go()->getDbConnection()->update('email_account_sync', ['wantedMailboxId' => $mailboxId], ['emailAccountId' => (int) $account->id])->execute();
 		}
 		if (self::isWanted($account, $minSeconds)) {
 			PostResponseProcessor::get()->addTask(function () use ($account, $timeLimit, $mailboxId) {
@@ -382,33 +384,82 @@ final class AccountSync
 		$this->index->flush();
 
 		$rows = array_filter($rows, fn(array $r) => !$r['row']['noSelect'] && $this->needsSync($r['row'], $r['imap'], $condStore));
+		$this->priorityMailboxId = $this->takeWantedMailbox() ?? $this->priorityMailboxId;
 		uasort($rows, fn(array $a, array $b) => $this->compareMailboxes($a['row'], $b['row']));
 
 		// First every mailbox gets its new messages and a slice of the ones that weren't indexed yet, so a large mailbox
 		// doesn't keep the others waiting. Then the time that's left goes to the mailboxes that aren't complete.
+		$queue = array_keys($rows);
 		$incomplete = [];
 		$synced = 0;
-		foreach ($rows as $key => ['row' => $row, 'imap' => $imap]) {
+		while ($queue) {
 			// at least one mailbox per run, so every run makes progress
 			if ($synced++ > 0 && microtime(true) > $deadline) {
 				return false;
 			}
+			$key = $this->nextMailbox($queue, $incomplete, $rows);
+			// the row as an earlier sync in this run left it
+			$row = $this->findMailboxRow((int) $rows[$key]['row']['id']);
+			if (!$row) {
+				continue;
+			}
 			$slice = (int) $row['id'] === $this->priorityMailboxId ? $deadline : min($deadline, microtime(true) + $this->mailboxSlice);
-			if (!$this->syncMailbox($row, $imap, $slice)) {
+			if (!$this->syncMailbox($row, $rows[$key]['imap'], $slice)) {
 				$incomplete[] = $key;
 			}
 		}
-		foreach ($incomplete as $key) {
+		$queue = $incomplete;
+		$incomplete = [];
+		while ($queue) {
 			if (microtime(true) > $deadline) {
 				return false;
 			}
-			// the row as the first pass left it
+			$key = $this->nextMailbox($queue, $incomplete, $rows);
 			$row = $this->findMailboxRow((int) $rows[$key]['row']['id']);
-			if (!$row || !$this->syncMailbox($row, $rows[$key]['imap'], $deadline)) {
+			if ($row && !$this->syncMailbox($row, $rows[$key]['imap'], $deadline)) {
 				return false;
 			}
 		}
 		return true;
+	}
+
+	/**
+	 * The next mailbox to sync: the one that a user opened while this sync ran, else the first of the queue
+	 *
+	 * @param array<int|string> $queue The keys of $rows still to sync, the one returned is removed
+	 * @param array<int|string> $incomplete Those synced in part, the one a user opened is removed from it
+	 * @param array<int|string, array{row: array, imap: ImapMailbox}> $rows
+	 * @return int|string
+	 */
+	private function nextMailbox(array &$queue, array &$incomplete, array $rows): int|string
+	{
+		$wanted = $this->takeWantedMailbox();
+		if (isset($wanted)) {
+			foreach ($rows as $key => $r) {
+				if ((int) $r['row']['id'] === $wanted) {
+					// it gets the time that's left
+					$this->priorityMailboxId = $wanted;
+					$queue = array_values(array_diff($queue, [$key]));
+					$incomplete = array_values(array_diff($incomplete, [$key]));
+					return $key;
+				}
+			}
+		}
+		return array_shift($queue);
+	}
+
+	/**
+	 * The mailbox that a user opened, see {@see requestSync()}, which is cleared so it's taken once
+	 */
+	private function takeWantedMailbox(): ?int
+	{
+		$db = go()->getDbConnection();
+		$id = $db->selectSingleValue('wantedMailboxId')->from('email_account_sync')->where('emailAccountId', '=', $this->accountId)->single();
+		if (!$id) {
+			return null;
+		}
+		$db->update('email_account_sync', ['wantedMailboxId' => null], ['emailAccountId' => $this->accountId, 'wantedMailboxId' => $id])->execute();
+		return (int) $id;
 	}
 
 	/**
