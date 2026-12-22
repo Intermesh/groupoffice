@@ -179,6 +179,100 @@ export function openEventWindow(data:any, editable = false) {
 	return dlg;
 }
 
+/**
+ * The invitation, cancellation or reply of an e-mail (iTIP), as the server processed it
+ */
+export interface Itip {
+	method: string,
+	event?: CalendarEvent | string,
+	feedback?: string,
+	recurrenceId?: string
+}
+
+/**
+ * A bar with the invitation, cancellation or reply of an e-mail and the buttons to respond, for the e-mail modules
+ *
+ * @param itip The invitation as the server processed it when the message was opened
+ * @param tagName "li" for the list of the old e-mail module
+ */
+export async function itipElement(itip: Itip, tagName: "li" | "div" = "div"): Promise<HTMLElement> {
+	if(!calendarStore.loaded) {
+		// CalendarItem depends on the store being loaded
+		await calendarStore.load();
+	}
+	const event = itip.event,
+		btns = E('div').cls('btns'),
+		names: any = {accepted: t("Accept"), tentative: t("Maybe"), declined: t("Decline")},
+		pressedNames: any = {accepted: t("Accepted"), tentative: t("Maybe"), declined: t("Declined")},
+		updateBtns = (item: CalendarItem) => {
+
+			btns.innerHTML = '';
+			if(!item.calendarPrincipal){
+				btns.append(
+					E('button', t("Import")).cls('goui-button').on('click', _ => {
+						item.save();
+					}));
+			} else {
+				btns.append(
+					E('div',
+						...['accepted', 'tentative', 'declined'].map(s => E('button', item.calendarPrincipal?.participationStatus == s ? pressedNames[s] : names[s])
+							.cls('goui-button')
+							.cls('disabled', item.calendarPrincipal?.participationStatus == s)
+							.cls('pressed', item.calendarPrincipal?.participationStatus == s)
+							.on('click', _ => {
+								item.updateParticipation(s as 'accepted'|'declined'|'tentative',() => {
+									updateBtns(item);
+								});
+							})
+						)
+					).cls('goui group')
+
+				);
+			}
+		};
+	let text = {
+		CANCEL: t("Cancellation"),
+		REQUEST: t("Invitation"),
+		NONE: t('Event'),
+		REPLY: t('Reply'),
+	}[itip.method] || "Unable to process appointment information.";
+
+
+	if(event && typeof event !== 'string') {
+		let item = new CalendarItem({data:event, key:event.id ? event.id + "" : ''});
+
+		if(itip.recurrenceId && item.isRecurring) {
+			item = item.patchedInstance(itip.recurrenceId);
+		}
+		if(itip.method === 'REQUEST' || itip.method === 'NONE')
+			updateBtns(item);
+
+		if(item.start) {
+			btns.append(E('button', t("Open Calendar")).cls('goui-button').on('click', _ => {
+				router.goto("calendar/day/" + item.start.format('Y-m-d'));
+			}));
+		}
+
+		if(itip.method !== 'REPLY') {
+
+			const date = item.start;
+
+			text += ' "' + item.title + '" ' + t('at') + ' ' + date.format('D j M H:i')
+		}
+
+	} else {
+		text += ', '+ (event ?? t('Unexisting event'));
+	}
+
+	const items = [text];
+
+	if(itip.feedback) {
+		items.push(itip.method != "REPLY" ? E("br") : ": ", itip.feedback);
+	}
+
+	return E(tagName, E('i', 'event').cls('icon'), E("div",  ...items).css({flex: "1"}), btns).cls('goui-toolbar');
+}
+
 function addEmailAction() {
 	if(window.go) {
 		go.openIcs = (p: any) => {
@@ -207,85 +301,9 @@ function addEmailAction() {
 		go.openEventWindow = openEventWindow;
 
 
-		if(GO.email) GO.email.handleITIP = async (container: HTMLUListElement, msg:{itip: {method:string, event: CalendarEvent|string, feedback?:string, recurrenceId?:string}} ) => {
+		if(GO.email) GO.email.handleITIP = async (container: HTMLUListElement, msg:{itip?: Itip}) => {
 			if(msg.itip) {
-				if(!calendarStore.loaded) {
-					// CalendarItem depends on the store being loaded
-					await calendarStore.load();
-				}
-				const event = msg.itip.event,
-					btns = E('div').cls('btns'),
-					names: any = {accepted: t("Accept"), tentative: t("Maybe"), declined: t("Decline")},
-					pressedNames: any = {accepted: t("Accepted"), tentative: t("Maybe"), declined: t("Declined")},
-					updateBtns = (item: CalendarItem) => {
-
-						btns.innerHTML = '';
-						if(!item.calendarPrincipal){
-							btns.append(
-								E('button', t("Import")).cls('goui-button').on('click', _ => {
-									item.save();
-								}));
-						} else {
-							btns.append(
-								E('div',
-									...['accepted', 'tentative', 'declined'].map(s => E('button', item.calendarPrincipal?.participationStatus == s ? pressedNames[s] : names[s])
-										.cls('goui-button')
-										.cls('disabled', item.calendarPrincipal?.participationStatus == s)
-										.cls('pressed', item.calendarPrincipal?.participationStatus == s)
-										.on('click', _ => {
-											item.updateParticipation(s as 'accepted'|'declined'|'tentative',() => {
-												updateBtns(item);
-											});
-										})
-									)
-								).cls('goui group')
-
-							);
-						}
-					};
-				let text = {
-					CANCEL: t("Cancellation"),
-					REQUEST: t("Invitation"),
-					NONE: t('Event'),
-					REPLY: t('Reply'),
-				}[msg.itip.method] || "Unable to process appointment information.";
-
-
-				if(event && typeof event !== 'string') {
-					let item = new CalendarItem({data:event, key:event.id ? event.id + "" : ''});
-
-					if(msg.itip.recurrenceId && item.isRecurring) {
-						item = item.patchedInstance(msg.itip.recurrenceId);
-					}
-					if(msg.itip.method === 'REQUEST' || msg.itip.method === 'NONE')
-						updateBtns(item);
-
-					if(item.start) {
-						btns.append(E('button', t("Open Calendar")).cls('goui-button').on('click', _ => {
-							router.goto("calendar/day/" + item.start.format('Y-m-d'));
-						}));
-					}
-
-					if(msg.itip.method !== 'REPLY') {
-
-						const date = item.start;
-
-						text += ' "' + item.title + '" ' + t('at') + ' ' + date.format('D j M H:i')
-					}
-
-				} else {
-					text += ', '+ (event ?? t('Unexisting event'));
-				}
-
-				const items = [text];
-
-				if(msg.itip.feedback) {
-					items.push(msg.itip.method != "REPLY" ? E("br") : ": ", msg.itip.feedback);
-				}
-
-				container.append(
-					E('li', E('i', 'event').cls('icon'), E("div",  ...items).css({flex: "1"}), btns).cls('goui-toolbar')
-				);
+				container.append(await itipElement(msg.itip, 'li'));
 			}
 		};
 
@@ -461,6 +479,11 @@ modules.register(  {
 
 	userSettingsPanels: [PreferencesPanel],
 	systemSettingsPanels: [SystemSettings],
+
+	extensions: {
+		// the invitations in messages of the new e-mail module
+		"community/email/messageInvitations": [(itip: Itip) => itipElement(itip)]
+	},
 
 	init () {
 		//const user = client.user;

@@ -11,6 +11,8 @@ use go\core\imap\Message;
 use go\core\imap\SinglePart;
 use go\modules\community\email\model\Email;
 use go\modules\community\email\model\EmailAccount;
+use Sabre\VObject\Component\VCalendar;
+use Sabre\VObject\Reader;
 
 /**
  * Reads the bodies of indexed messages from the IMAP server: the index has no bodies
@@ -157,6 +159,36 @@ class EmailBodyReader
 			ErrorHandler::logException($e, "Reading the headers of e-mail " . $email->id . " failed");
 		}
 		return $values;
+	}
+
+	/**
+	 * The calendar invitation of a message, see {@see invitation()}
+	 *
+	 * @return VCalendar|null Null when it has none or isn't on the server anymore
+	 * @throws \Sabre\VObject\ParseException When it can't be read
+	 */
+	public function readInvitation(Email $email): ?VCalendar
+	{
+		$message = $this->findMessage($email);
+		return self::invitation($message ? BodyParts::fromMessage($message) : null);
+	}
+
+	/**
+	 * The VCALENDAR of the first iCalendar attachment of a message (text/calendar or a .ics file), when it has an event,
+	 * like an invitation, a cancellation or a reply (iMIP, RFC 6047)
+	 *
+	 * @throws \Sabre\VObject\ParseException When it can't be read
+	 */
+	public static function invitation(?BodyParts $parts): ?VCalendar
+	{
+		foreach ($parts?->attachments ?? [] as $part) {
+			if (strtolower($part->getContentType()) !== 'text/calendar' && !str_ends_with(strtolower($part->getFilename() ?? ''), '.ics')) {
+				continue;
+			}
+			$vcalendar = Reader::read($part->getDataDecoded(), Reader::OPTION_FORGIVING);
+			return $vcalendar instanceof VCalendar && isset($vcalendar->VEVENT) ? $vcalendar : null;
+		}
+		return null;
 	}
 
 	/**

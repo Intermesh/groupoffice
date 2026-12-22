@@ -75,6 +75,12 @@
 		border-radius: $borderRadius;
 	}
 
+	.email-invitation > * {
+		background: $colorBackgroundDarker;
+		gap: dp(8);
+		padding: dp(8);
+	}
+
 	.email-images-bar {
 		background: $colorBackgroundDarker;
 		gap: dp(8);

@@ -93,6 +93,26 @@ export interface MessageReader {
 }
 
 /**
+ * The extension point of the calendar invitations in messages: a module shows the invitation, cancellation or reply of
+ * a message with `modules.register({..., extensions: {[MESSAGE_INVITATIONS]: [(itip) => element]}})`. The e-mail module
+ * calls Email/invitation for a message with an iCalendar attachment, which processes it for the user, and only when a
+ * module is registered here. The element is shown above the message.
+ */
+export const MESSAGE_INVITATIONS = "community/email/messageInvitations";
+
+/**
+ * @param itip The invitation as Email/invitation returns it: method, event, feedback and recurrenceId
+ */
+export type MessageInvitation = (itip: any) => Promise<HTMLElement | undefined>;
+
+/**
+ * Whether a part is an iCalendar file, like an invitation
+ */
+export function isICalendar(part: EmailBodyPart): boolean {
+	return part.type.toLowerCase() === "text/calendar" || !!part.name?.toLowerCase().endsWith(".ics");
+}
+
+/**
  * The body of a message and its attachments
  *
  * The message is shown in an iframe, see {@see MessageHtml} for the sanitizer and the Content Security Policy.
@@ -105,6 +125,8 @@ export class MessageBody extends Component {
 	private readonly imagesBar: Component;
 	/** What a {@link MessageReader} shows above the message */
 	private readonly banner: Component;
+	/** The calendar invitation of the message, see {@link MESSAGE_INVITATIONS} */
+	private readonly invitationBar: Component;
 	private readonly attachmentList: Component;
 	/** Shows the quote of a reply, which is hidden */
 	private readonly quoteButton: Button;
@@ -133,6 +155,7 @@ export class MessageBody extends Component {
 
 		this.items.add(
 			this.banner = comp({cls: "email-reader-banner", hidden: true}),
+			this.invitationBar = comp({cls: "email-invitation", hidden: true}),
 			this.imagesBar = tbar({cls: "email-images-bar", hidden: true},
 				comp({flex: 1, text: t("Images from other servers are blocked, so the sender can't see that you opened the message.")}),
 				btn({
@@ -170,6 +193,32 @@ export class MessageBody extends Component {
 			this.resizeObserver?.disconnect();
 			this.releaseImages();
 		});
+	}
+
+	/**
+	 * Let the calendar show the invitation of a stored message, see {@link MESSAGE_INVITATIONS}
+	 */
+	private async showInvitation(key: string, emailId: EntityID) {
+		const extensions = modules.getExtensions<MessageInvitation>(MESSAGE_INVITATIONS);
+		if (!extensions.length) {
+			return;
+		}
+		try {
+			const {itip} = await client.jmap("Email/invitation", {emailId});
+			if (!itip || this.loading !== key) {
+				return;
+			}
+			for (const extension of extensions) {
+				const element = await extension(itip);
+				if (element && this.loading === key) {
+					this.invitationBar.el.append(element);
+					this.invitationBar.hidden = false;
+				}
+			}
+		} catch (e) {
+			// the message is shown without it
+			console.error(e);
+		}
 	}
 
 	private releaseImages() {
@@ -257,6 +306,8 @@ export class MessageBody extends Component {
 		this.loading = key;
 		this.banner.items.clear();
 		this.banner.hidden = true;
+		this.invitationBar.el.replaceChildren();
+		this.invitationBar.hidden = true;
 		this.allowExternal = false;
 		this.hideQuote = false;
 		this.messageHtml = "";
@@ -288,6 +339,9 @@ export class MessageBody extends Component {
 
 			this.messageHtml = html;
 			this.messageStyle = style;
+			if (this.storedEmailId !== undefined && email?.attachments?.some(isICalendar)) {
+				void this.showInvitation(key, this.storedEmailId);
+			}
 			this.renderAttachments(email?.attachments ?? []);
 		} catch (e) {
 			if (this.loading !== key) {

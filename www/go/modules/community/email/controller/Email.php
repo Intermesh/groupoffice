@@ -11,9 +11,11 @@ use go\core\jmap\exception\InvalidArguments;
 use go\core\jmap\exception\StateMismatch;
 use go\core\jmap\SetError;
 use go\core\model\Acl;
+use go\core\model\Module;
 use go\core\orm\Query;
 use go\core\util\ArrayObject;
 use go\core\util\DateTime;
+use go\modules\community\calendar\model\Scheduler;
 use go\modules\community\email\body\EmailBodyReader;
 use go\modules\community\email\body\HeaderForm;
 use go\modules\community\email\body\EmailParser;
@@ -781,6 +783,54 @@ class Email extends EntityController
 			throw new \Exception("The message could not be saved");
 		}
 		return new ArrayObject(['blobId' => $blob->id, 'removed' => $removed]);
+	}
+
+	/**
+	 * Process the calendar invitation, cancellation or reply of a message, as the old e-mail module does when it shows
+	 * the message
+	 *
+	 * The iCalendar attachment is processed for the user who calls this, with {@see Scheduler::handleItip()}: when the
+	 * user is invited, or organizes the event of a reply, the event in the user's calendar is added or updated. The
+	 * client shows the buttons to respond with the event. Unlike the old module it isn't processed for the owner of a
+	 * shared account: that would put events in the calendar of another user and show them to the caller.
+	 *
+	 * @apiParam string emailId Required. The message
+	 * @apiPermission Read permission on the message (its e-mail account) and access to the calendar module. The event
+	 *   goes in the calendar of the user who calls it.
+	 * @return ArrayObject With "itip": null when the message has no event or the calendar module isn't available, else
+	 *   method, event, feedback, recurrenceId, status and alreadyProcessed as {@see Scheduler::handleItip()} returns them
+	 * @throws InvalidArguments
+	 * @throws NotFound
+	 */
+	public function invitation(array $params): ArrayObject
+	{
+		if (array_diff(array_keys($params), ['accountId', 'emailId']) || !isset($params['emailId']) || !ctype_digit((string) $params['emailId'])) {
+			throw new InvalidArguments("Email/invitation takes emailId");
+		}
+		$email = model\Email::findById($params['emailId']);
+		if (!$email || !$email->hasPermissionLevel(Acl::LEVEL_READ)) {
+			throw new NotFound("Message not found");
+		}
+		if (!Module::isAvailableFor('community', 'calendar')) {
+			return new ArrayObject(['itip' => null]);
+		}
+
+		$reader = new EmailBodyReader();
+		try {
+			$vcalendar = $reader->readInvitation($email);
+		} catch (\Throwable $e) {
+			ErrorHandler::logException($e, "Reading the invitation of e-mail " . $email->id . " failed");
+			$vcalendar = null;
+		} finally {
+			$reader->close();
+		}
+		if (!$vcalendar) {
+			return new ArrayObject(['itip' => null]);
+		}
+
+		$from = $email->getFrom()[0] ?? ['email' => '', 'name' => null];
+		$itip = Scheduler::handleItip($vcalendar, go()->getUserId(), (object) ['email' => $from['email'], 'name' => $from['name'] ?? null]);
+		return new ArrayObject(['itip' => $itip ?: null]);
 	}
 
 	/**

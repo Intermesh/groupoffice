@@ -25,7 +25,6 @@ use go\modules\community\email\sync\AccountSync;
 use go\modules\community\email\write\DraftBuilder;
 use go\modules\community\email\write\EmailWriter;
 use go\modules\community\calendar\model\Scheduler;
-use Sabre\VObject\Component\VCalendar;
 
 /**
  * The mail of the e-mail module (community/email) for ActiveSync, from its index
@@ -691,28 +690,13 @@ class EmailStore extends Store implements ISearchProvider
 	private function applyInvitation(SyncMail $message, ?BodyParts $parts): void
 	{
 		try {
-			$vcalendar = self::invitation($parts);
+			$vcalendar = EmailBodyReader::invitation($parts);
 			if ($vcalendar) {
 				MailStore::applyInvitation($message, $vcalendar);
 			}
 		} catch (Throwable $e) {
 			ZLog::Write(LOGLEVEL_WARN, 'EmailStore: the invitation of "' . $message->subject . '" could not be read: ' . $e->getMessage());
 		}
-	}
-
-	/**
-	 * The VCALENDAR of the first text/calendar attachment of a message
-	 */
-	private static function invitation(?BodyParts $parts): ?VCalendar
-	{
-		foreach ($parts?->attachments ?? [] as $part) {
-			if (strtolower($part->getContentType()) !== 'text/calendar') {
-				continue;
-			}
-			$vcalendar = \Sabre\VObject\Reader::read($part->getDataDecoded(), \Sabre\VObject\Reader::OPTION_FORGIVING);
-			return $vcalendar instanceof VCalendar && isset($vcalendar->vevent) ? $vcalendar : null;
-		}
-		return null;
 	}
 
 	private function isSentFolder($folderId): bool
@@ -894,7 +878,7 @@ class EmailStore extends Store implements ISearchProvider
 		}
 		try {
 			$imapMessage = $this->reader()->findMessage($email);
-			$vcalendar = $imapMessage ? self::invitation(BodyParts::fromMessage($imapMessage)) : null;
+			$vcalendar = $imapMessage ? EmailBodyReader::invitation(BodyParts::fromMessage($imapMessage)) : null;
 		} catch (Throwable $e) {
 			ErrorHandler::logException($e, "EmailStore: reading the invitation of e-mail " . $email->id . " failed");
 			throw new StatusException("EmailStore: the invitation could not be read", SYNC_MEETRESPSTATUS_MAILBOXERROR);

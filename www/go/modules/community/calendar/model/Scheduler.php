@@ -266,9 +266,13 @@ class Scheduler {
 
 
 	/**
+	 * Process the invitation, cancellation or reply of a message of the old e-mail module, see {@see handleItip()}
+	 *
+	 * The message is processed for the owner of its account.
+	 *
 	 * @param ImapMessage $imapMessage
 	 * @param null $ifMethod
-	 * @return array{method:string, feedback:string, event:CalendarEvent, scheduleId: int, status:string}|false
+	 * @return array{method: string, feedback?: string, event?: CalendarEvent, scheduleId?: string, status?: string, alreadyProcessed?: bool, recurrenceId?: ?string}|false
 	 * @throws SaveException
 	 * @throws JsonPointerException
 	 * @throws \go\core\http\Exception
@@ -280,6 +284,35 @@ class Scheduler {
 
 		$vcalendar = $imapMessage->getInvitationVcalendar();
 		if(!$vcalendar) {
+			return false;
+		}
+		$from = $imapMessage->from->getAddress();
+		return self::handleItip($vcalendar, $imapMessage->account->user_id, (object)[
+			'email' => $from['email'],
+			'name' => $from['personal']
+		], $ifMethod);
+	}
+
+	/**
+	 * Process the invitation, cancellation or reply (iTIP) that a user received by e-mail
+	 *
+	 * When the user is one of the attendees of an invitation or cancellation, or the organizer of the event of a reply,
+	 * the event in the user's calendar is added or updated, see {@see processMessage()}. Otherwise the event is only
+	 * parsed, with feedback why it wasn't processed.
+	 *
+	 * @param VCalendar $vcalendar The VCALENDAR of the message
+	 * @param int $userId The user who received it
+	 * @param object{email: string, name: ?string} $sender The sender of the message
+	 * @param string|null $ifMethod Only process it with this method, eg. "REPLY"
+	 * @return array{method: string, feedback?: string, event?: CalendarEvent, scheduleId?: string, status?: string, alreadyProcessed?: bool, recurrenceId?: ?string}|false False
+	 *   when it has no event or another method than $ifMethod
+	 * @throws SaveException
+	 * @throws JsonPointerException
+	 * @throws \go\core\http\Exception
+	 */
+	public static function handleItip(VCalendar $vcalendar, int $userId, object $sender, ?string $ifMethod = null): bool|array
+	{
+		if(!isset($vcalendar->VEVENT[0])) {
 			return false;
 		}
 		$method = $vcalendar->method ? $vcalendar->method->getValue() : "NONE";
@@ -299,9 +332,9 @@ class Scheduler {
 			if($replyTo) {
 				$userIds = User::findIdsByEmail($replyTo);
 
-				go()->debug(implode(', ', $userIds) . ' == '. $imapMessage->account->user_id);
+				go()->debug(implode(', ', $userIds) . ' == '. $userId);
 
-				if (in_array($imapMessage->account->user_id, $userIds)) {
+				if (in_array($userId, $userIds)) {
 					$accountEmail = $replyTo;
 				}
 			}
@@ -312,9 +345,9 @@ class Scheduler {
 					$attendeeEmail = str_replace('mailto:', '', strtolower((string)$vattendee));
 					$userIds = User::findIdsByEmail($attendeeEmail);
 
-					go()->debug("Find user for " . $attendeeEmail ." : " . implode(', ', $userIds) . ' == '. $imapMessage->account->user_id);
+					go()->debug("Find user for " . $attendeeEmail ." : " . implode(', ', $userIds) . ' == '. $userId);
 
-					if (in_array($imapMessage->account->user_id, $userIds)) {
+					if (in_array($userId, $userIds)) {
 						$accountEmail = $attendeeEmail;
 					}
 				}
@@ -329,11 +362,7 @@ class Scheduler {
 			];
 		} else {
 			try {
-				$from = $imapMessage->from->getAddress();
-				$event = Scheduler::processMessage($vcalendar, $imapMessage->account->user_id, (object)[
-					'email' => $from['email'],
-					'name' => $from['personal']
-				], $alreadyProcessed);
+				$event = Scheduler::processMessage($vcalendar, $userId, $sender, $alreadyProcessed);
 			}catch(Exception $e) {
 				ErrorHandler::logException($e, "Failed to process invitation");
 				return ['method' => $method,
@@ -354,7 +383,7 @@ class Scheduler {
 				$event = $event->patchedInstance($itip['recurrenceId']);
 			}
 
-			$p = $event->participantByScheduleId($from['email']);
+			$p = $event->participantByScheduleId($sender->email);
 			if ($p) {
 				$lang = go()->t('replyImipBody', 'community', 'calendar');
 				$itip['status'] = $p->participationStatus;

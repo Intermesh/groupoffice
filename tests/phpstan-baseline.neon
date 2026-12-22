@@ -8147,18 +8147,6 @@ parameters:
 			path: ../www/go/modules/community/calendar/model/Scheduler.php
 
 		-
-			message: '#^Method go\\modules\\community\\calendar\\model\\Scheduler\:\:handleIMIP\(\) should return array\{method\: string, feedback\: string, event\: go\\modules\\community\\calendar\\model\\CalendarEvent, scheduleId\: int, status\: string\}\|false but returns array\{method\: mixed, feedback\: mixed, event\: go\\modules\\community\\calendar\\model\\CalendarEvent\}\.$#'
-			identifier: return.type
-			count: 1
-			path: ../www/go/modules/community/calendar/model/Scheduler.php
-
-		-
-			message: '#^Method go\\modules\\community\\calendar\\model\\Scheduler\:\:handleIMIP\(\) should return array\{method\: string, feedback\: string, event\: go\\modules\\community\\calendar\\model\\CalendarEvent, scheduleId\: int, status\: string\}\|false but returns array\{method\: mixed, feedback\: string\}\.$#'
-			identifier: return.type
-			count: 1
-			path: ../www/go/modules/community/calendar/model/Scheduler.php
-
-		-
 			message: '#^PHPDoc tag @var has invalid value \(\$participant Participant\)\: Unexpected token "\$participant", expected type at offset 9 on line 1$#'
 			identifier: phpDoc.parseError
 			count: 1
