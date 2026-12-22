@@ -182,3 +182,8 @@
 #mail .email-tree i.icon {
 	color: var(--fg-main);
 }
+
+// the list is on the lowest surface: the sticky headings of the days have its colour
+#mail .email-grid {
+	--table-surface: #{$surfaceLowest};
+}
