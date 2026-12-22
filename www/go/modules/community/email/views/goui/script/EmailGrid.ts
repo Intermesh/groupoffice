@@ -51,6 +51,18 @@ export class EmailGrid extends Table<DataSourceStore> {
 			}),
 			[
 				column({
+					id: "mark",
+					header: "",
+					width: 32,
+					cls: "email-mark",
+					htmlEncode: false,
+					// at the left of a compact row, like Apple Mail
+					compactPosition: "start",
+					compactWidth: 24,
+					// only fixed markup: the values of the message are never put in HTML
+					renderer: (v, record: Email) => markIcon(record)
+				}),
+				column({
 					id: "status",
 					header: "",
 					width: 48,
@@ -59,14 +71,8 @@ export class EmailGrid extends Table<DataSourceStore> {
 					// only fixed markup: the values of the message are never put in HTML
 					renderer: (v, record: Email) => {
 						const icons: string[] = [];
-						if (!record.keywords?.["$seen"]) {
-							icons.push('<i class="icon accent" title="' + t("Unread") + '">circle</i>');
-						}
 						if (record.keywords?.["$flagged"]) {
 							icons.push('<i class="icon danger" title="' + t("Flagged") + '">flag</i>');
-						}
-						if (record.keywords?.["$answered"]) {
-							icons.push('<i class="icon" title="' + t("Answered") + '">reply</i>');
 						}
 						if (record.hasAttachment) {
 							icons.push('<i class="icon" title="' + t("Attachment") + '">attach_file</i>');
@@ -182,4 +188,24 @@ export class EmailGrid extends Table<DataSourceStore> {
 	public get view(): ListView {
 		return this._view;
 	}
+}
+
+/**
+ * The state of a message in the column at the start of a row: unread, else answered or forwarded
+ */
+export function markIcon(record: Pick<Email, "keywords">): string {
+	const keywords = record.keywords ?? {};
+	if (!keywords["$seen"]) {
+		return '<span class="email-unread-dot" title="' + t("Unread") + '"></span>';
+	}
+	if (keywords["$answered"] && keywords["$forwarded"]) {
+		return '<i class="icon" title="' + t("Answered and forwarded") + '">reply</i>';
+	}
+	if (keywords["$answered"]) {
+		return '<i class="icon" title="' + t("Answered") + '">reply</i>';
+	}
+	if (keywords["$forwarded"]) {
+		return '<i class="icon" title="' + t("Forwarded") + '">forward</i>';
+	}
+	return "";
 }

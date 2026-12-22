@@ -208,6 +208,31 @@
 	margin-right: dp(2);
 }
 
+// unread, answered or forwarded at the start of a row
+#mail .email-mark {
+	text-align: center;
+	// next to the sender, the first line of a compact row
+	vertical-align: top;
+	padding-top: dp(10);
+
+	i.icon {
+		font-size: dp(16);
+		width: dp(16);
+		height: dp(16);
+		line-height: dp(16);
+		color: $colorTextSecondary;
+	}
+
+	.email-unread-dot {
+		display: inline-block;
+		width: dp(10);
+		height: dp(10);
+		margin-top: dp(3);
+		border-radius: 50%;
+		background: $colorPrimary;
+	}
+}
+
 // the number of messages of a conversation, after the icons of a compact row
 #mail .email-status .email-thread-count {
 	color: var(--fg-main);
