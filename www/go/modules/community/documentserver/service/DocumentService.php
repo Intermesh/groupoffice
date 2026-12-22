@@ -39,10 +39,10 @@ class DocumentService
 	 * @return int
 	 * @throws \Exception
 	 */
-    function GetConvertedUri($document_uri, $from_extension, $to_extension, $document_revision_id, $is_async, &$converted_document_uri)
+    function GetConvertedUri($document_uri, $from_extension, $to_extension, $document_revision_id, $is_async, &$converted_document_uri, array $options = [])
     {
         $converted_document_uri = "";
-        $responseFromConvertService = $this->SendRequestToConvertService($document_uri, $from_extension, $to_extension, $document_revision_id, $is_async);
+        $responseFromConvertService = $this->SendRequestToConvertService($document_uri, $from_extension, $to_extension, $document_revision_id, $is_async, $options);
         $json = json_decode($responseFromConvertService, true);
 //go()->debug($json);
         $errorElement = isset($json["error"]) ? $json["error"] : null;
@@ -70,11 +70,12 @@ class DocumentService
 	 * @param string $to_extension Extension to which to convert
 	 * @param string $document_revision_id Key for caching on service
 	 * @param bool $is_async Perform conversions asynchronously
+	 * @param array $options Other parameters of the conversion, like "thumbnail"
 	 *
 	 * @return string Document request result of conversion
 	 * @throws \Exception
 	 */
-    function SendRequestToConvertService(string $document_uri, string $from_extension, string $to_extension, string $document_revision_id, bool $is_async): string
+    function SendRequestToConvertService(string $document_uri, string $from_extension, string $to_extension, string $document_revision_id, bool $is_async, array $options = []): string
     {
         $documentServerUrl = Settings::get()->documentServerUrl;
         if (empty($documentServerUrl)) {
@@ -102,9 +103,9 @@ class DocumentService
             "filetype" => trim($from_extension, '.'),
             "title" => $document_revision_id . "." . $from_extension,
             "key" => $document_revision_id
-        ];
+        ] + $options;
 
-        $options = [];
+        $curlOptions = [];
 
         $headers = [
             "Content-type: application/json; charset=utf-8",
@@ -124,9 +125,9 @@ class DocumentService
             $data["token"] = JWT::encode($data, Settings::get()->jwtSecret(), 'HS256');
         }
 
-        $options[CURLOPT_HTTPHEADER] = $headers;
+        $curlOptions[CURLOPT_HTTPHEADER] = $headers;
 
-        return $this->Request($urlToConverter, json_encode($data), 'POST', $options);
+        return $this->Request($urlToConverter, json_encode($data), 'POST', $curlOptions);
     }
 
 	/**

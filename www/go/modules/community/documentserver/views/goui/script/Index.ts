@@ -1,7 +1,7 @@
 import {t, translate} from "@intermesh/goui";
 import {Settings} from "./Settings";
 import {InviteDialog} from "./InviteDialog";
-import {moduleSystemSettings, client, modules, fileHandlers, fileShare, fileExtension} from "@intermesh/groupoffice-core";
+import {moduleSystemSettings, client, modules, fileHandlers, filePreviews, imagePreview, fileShare, fileExtension} from "@intermesh/groupoffice-core";
 
 
 modules.register({
@@ -27,6 +27,7 @@ modules.register({
 			registerFileShare();
 
 			registerFileHandler();
+			registerFilePreview();
 
 		});
 	}
@@ -62,6 +63,25 @@ function registerFileHandler() {
 			go.util.viewFile(target
 				? client.pageUrl('community/documentserver/editor/' + target.fileId)
 				: client.pageUrl('community/documentserver/blob/' + item.blobId) + "?name=" + encodeURIComponent(item.name));
+		}
+	});
+}
+
+/** See DocumentPreview::MAX_SIZE */
+const MAX_PREVIEW_SIZE = 20 * 1024 * 1024;
+
+/**
+ * The first page of a document as the preview of a file. The document server makes an image of it.
+ */
+function registerFilePreview() {
+	filePreviews.register({
+		id: "community/documentserver",
+		// the browser shows a PDF itself
+		supports: item => !!item.blobId && (item.size ?? 0) <= MAX_PREVIEW_SIZE && fileExtension(item.name) !== "pdf"
+			&& OPEN_EXTENSIONS.includes(fileExtension(item.name)),
+		create: async item => {
+			const {blobId} = await client.jmap("community/documentserver/DocumentServer/preview", {blobId: item.blobId, name: item.name});
+			return imagePreview(client.downloadUrl(blobId) + "&inline=1", item.name);
 		}
 	});
 }
