@@ -17,8 +17,18 @@ class FileSizeTest extends TestCase
 	private Folder $folder;
 	private File $file;
 
+	/**
+	 * The history registers the entity type of {@see UnreadableFile}, which would make the next run in the same database fail
+	 */
+	private static function removeEntityType(): void
+	{
+		go()->getDbConnection()->delete('core_entity', ['clientName' => 'UnreadableFile'])->execute();
+		go()->getCache()->delete('entity-types');
+	}
+
 	protected function setUp(): void
 	{
+		self::removeEntityType();
 		$this->ignoreAcl = \GO::setIgnoreAclPermissions(true);
 		$this->disableModelCache = \GO::$disableModelCache;
 		\GO::$disableModelCache = true;
@@ -32,6 +42,7 @@ class FileSizeTest extends TestCase
 	protected function tearDown(): void
 	{
 		$this->folder->delete(true);
+		self::removeEntityType();
 
 		\GO::setIgnoreAclPermissions($this->ignoreAcl);
 		\GO::$disableModelCache = $this->disableModelCache;
