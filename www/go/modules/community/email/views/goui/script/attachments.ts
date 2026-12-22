@@ -1,4 +1,5 @@
-import {btn, Button, comp, Component, EntityID, Format, menu, Menu, t, Window} from "@intermesh/goui";
+import {btn, Button, comp, Component, EntityID, Format, menu, Menu, Window} from "@intermesh/goui";
+import {t} from "./translate.js";
 import {client, FileHandlerItem, fileHandlers, files, isViewableImage, Search, SelectSearchWindow} from "@intermesh/groupoffice-core";
 import type {EmailBodyPart} from "./MessageBody.js";
 import {showMessageBlob} from "./MessageWindow.js";

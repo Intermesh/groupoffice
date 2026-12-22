@@ -1,4 +1,5 @@
-import {btn, Button, comp, Component, EntityID, menu, Menu, t, Window} from "@intermesh/goui";
+import {btn, Button, comp, Component, EntityID, menu, Menu, Window} from "@intermesh/goui";
+import {t} from "./translate.js";
 import {client} from "@intermesh/groupoffice-core";
 import {EmailAccount, emailDS, Mailbox, mailboxDS} from "./Index.js";
 import {mailboxName, mailboxPath} from "./emailActions.js";

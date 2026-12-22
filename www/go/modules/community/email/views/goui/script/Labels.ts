@@ -1,4 +1,5 @@
-import {btn, Button, colorfield, comp, Component, form, Form, t, tbar, textfield, Window} from "@intermesh/goui";
+import {btn, Button, colorfield, comp, Component, form, Form, tbar, textfield, Window} from "@intermesh/goui";
+import {t} from "./translate.js";
 import {AclLevel} from "@intermesh/groupoffice-core";
 import {EmailAccount, emailAccountDS, EmailLabel} from "./Index.js";
 import {labelColor} from "./emailActions.js";

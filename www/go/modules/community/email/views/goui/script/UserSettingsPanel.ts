@@ -9,9 +9,9 @@ import {
 	fieldset,
 	select,
 	Notifier,
-	SelectField,
-	t
+	SelectField
 } from "@intermesh/goui";
+import {t} from "./translate.js";
 import {AclLevel, AppSettingsPanel, EmailTemplatePanel, emailTemplateDS, main, modules, User, userDS} from "@intermesh/groupoffice-core";
 import {accountTemplate, accountTemplateChoice, USER_DEFAULT_TEMPLATE} from "./compose.js";
 import {EmailAccount, emailAccountDS} from "./Index.js";

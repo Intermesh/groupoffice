@@ -1,4 +1,5 @@
-import {browser, Button, btn, comp, Component, EntityID, QuoteStripper, t, tbar} from "@intermesh/goui";
+import {browser, Button, btn, comp, Component, EntityID, QuoteStripper, tbar} from "@intermesh/goui";
+import {t} from "./translate.js";
 import {client, modules, parseMailto, sharedAddressMenu} from "@intermesh/groupoffice-core";
 import type {EmailAddress} from "./Index.js";
 import {allAttachmentsButton, attachmentItem} from "./attachments.js";

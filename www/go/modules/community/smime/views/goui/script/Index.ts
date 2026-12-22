@@ -1,4 +1,4 @@
-import {t} from "@intermesh/goui";
+import {t} from "./translate.js";
 import {modules} from "@intermesh/groupoffice-core";
 import {smimeReader} from "./reader.js";
 import {SigningPlugin, SmimeAccount} from "./signing.js";

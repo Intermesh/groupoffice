@@ -1,4 +1,5 @@
-import {EntityID, Format, t} from "@intermesh/goui";
+import {EntityID, Format} from "@intermesh/goui";
+import {t} from "./translate.js";
 import {client, modules} from "@intermesh/groupoffice-core";
 import {Email, emailDS, formatAddress, identityDS, mailboxDS} from "./Index.js";
 import {Composer, ComposeOptions} from "./Composer.js";

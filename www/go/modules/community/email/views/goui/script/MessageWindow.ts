@@ -1,4 +1,5 @@
-import {comp, Component, Format, h3, t, Window} from "@intermesh/goui";
+import {comp, Component, Format, h3, Window} from "@intermesh/goui";
+import {t} from "./translate.js";
 import {MessageBody} from "./MessageBody.js";
 import {addresses, fieldList} from "./EmailDetail.js";
 

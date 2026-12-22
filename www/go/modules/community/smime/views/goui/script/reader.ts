@@ -1,4 +1,5 @@
-import {btn, comp, Component, EntityID, Format, t, tbar, textfield, Window} from "@intermesh/goui";
+import {btn, comp, Component, EntityID, Format, tbar, textfield, Window} from "@intermesh/goui";
+import {t} from "./translate.js";
 import {client} from "@intermesh/groupoffice-core";
 import {addPublicCertificate, untrustedWarning} from "./publicCertificates.js";
 

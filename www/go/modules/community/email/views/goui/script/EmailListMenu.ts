@@ -1,4 +1,5 @@
-import {btn, Button, comp, EntityID, menu, Menu, t, Window} from "@intermesh/goui";
+import {btn, Button, comp, EntityID, menu, Menu, Window} from "@intermesh/goui";
+import {t} from "./translate.js";
 import {Email, EmailAccount, EmailLabel, Mailbox} from "./Index.js";
 import {deleteEmails, emailsOfRows, labelItem, mailboxItems, moveTo, setKeyword, spamButton, spamTarget, transferTo} from "./emailActions.js";
 import {EmailGrid} from "./EmailGrid.js";

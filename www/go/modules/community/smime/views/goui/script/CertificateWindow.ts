@@ -13,12 +13,12 @@ import {
 	menu,
 	menucolumn,
 	Notifier,
-	t,
 	Table,
 	table,
 	tbar,
 	Window
 } from "@intermesh/goui";
+import {t} from "./translate.js";
 import {AclLevel, client, jmapds} from "@intermesh/groupoffice-core";
 
 import {askPassword, SmimeAccount} from "./signing.js";

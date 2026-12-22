@@ -1,4 +1,5 @@
-import {btn, comp, datefield, DateTime, fieldset, form, Form, Format, select, t, tbar, Window} from "@intermesh/goui";
+import {btn, comp, datefield, DateTime, fieldset, form, Form, Format, select, tbar, Window} from "@intermesh/goui";
+import {t} from "./translate.js";
 import {client} from "@intermesh/groupoffice-core";
 import {emailDS, Mailbox, mailboxDS} from "./Index.js";
 import {mailboxName, mailboxPath} from "./emailActions.js";

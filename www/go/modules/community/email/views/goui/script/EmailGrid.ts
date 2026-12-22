@@ -1,4 +1,5 @@
-import {column, datasourcestore, DataSourceStore, DateTime, Format, t, Table} from "@intermesh/goui";
+import {column, datasourcestore, DataSourceStore, DateTime, Format, Table} from "@intermesh/goui";
+import {t} from "./translate.js";
 import {Email, EmailLabel, emailDS, formatNames, threadDS} from "./Index.js";
 import {labelChips} from "./emailActions.js";
 

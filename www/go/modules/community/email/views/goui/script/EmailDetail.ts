@@ -1,4 +1,5 @@
-import {btn, Button, comp, Component, dl, E, EntityID, Format, h3, hr, menu, Menu, router, t, tbar, Toolbar, Window} from "@intermesh/goui";
+import {btn, Button, comp, Component, dl, E, EntityID, Format, h3, hr, menu, Menu, router, tbar, Toolbar, Window} from "@intermesh/goui";
+import {t} from "./translate.js";
 import {Email, EmailAccount, EmailAddress, emailAccountDS, emailDS, EmailLabel, formatAddress, formatNames, Mailbox, mailboxDS, threadDS} from "./Index.js";
 import {MessageBody} from "./MessageBody.js";
 import {escapeHtml} from "./MessageHtml.js";

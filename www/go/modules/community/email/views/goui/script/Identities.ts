@@ -1,4 +1,5 @@
-import {btn, Button, comp, Component, form, Form, t, tbar, textarea, textfield, Window} from "@intermesh/goui";
+import {btn, Button, comp, Component, form, Form, tbar, textarea, textfield, Window} from "@intermesh/goui";
+import {t} from "./translate.js";
 import {client} from "@intermesh/groupoffice-core";
 import {EmailAccount, Identity, identityDS} from "./Index.js";
 

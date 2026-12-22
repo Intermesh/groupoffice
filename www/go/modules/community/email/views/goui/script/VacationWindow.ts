@@ -1,4 +1,5 @@
-import {btn, checkbox, comp, datefield, DateField, fieldset, form, Form, t, tbar, textarea, textfield, Window} from "@intermesh/goui";
+import {btn, checkbox, comp, datefield, DateField, fieldset, form, Form, tbar, textarea, textfield, Window} from "@intermesh/goui";
+import {t} from "./translate.js";
 import {EmailAccount, VacationResponse, vacationResponseDS} from "./Index.js";
 import {dayToUtc, utcToDay} from "./rules.js";
 

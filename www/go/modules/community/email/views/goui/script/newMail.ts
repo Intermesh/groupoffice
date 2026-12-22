@@ -1,4 +1,5 @@
-import {EntityID, Notifier, router, t} from "@intermesh/goui";
+import {EntityID, Notifier, router} from "@intermesh/goui";
+import {t} from "./translate.js";
 import {client, main, modules} from "@intermesh/groupoffice-core";
 import type {EmailAddress, Mailbox} from "./Index.js";
 import {formatNames} from "./Index.js";

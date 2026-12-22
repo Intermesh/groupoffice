@@ -17,13 +17,13 @@ import {
 	Notifier,
 	select,
 	SelectField,
-	t,
 	table,
 	tbar,
 	textfield,
 	TextField,
 	Window
 } from "@intermesh/goui";
+import {t} from "./translate.js";
 import {LEVEL_USE} from "./emailActions.js";
 import {client, CreateLinkButton, createlinkbutton, files, jmapds, modules, RecipientPicker, validateEmail} from "@intermesh/groupoffice-core";
 import {EmailAccount, EmailAddress, emailAccountDS, emailDS, formatAddress, Identity, identityDS, Mailbox, mailboxDS} from "./Index.js";

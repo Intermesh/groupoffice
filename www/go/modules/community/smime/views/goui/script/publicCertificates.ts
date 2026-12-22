@@ -1,4 +1,5 @@
-import {Notifier, t, Window} from "@intermesh/goui";
+import {Notifier, Window} from "@intermesh/goui";
+import {t} from "./translate.js";
 import {client} from "@intermesh/groupoffice-core";
 
 /**

@@ -1,4 +1,5 @@
-import {btn, Button, CheckboxField, checkbox, comp, Component, EntityID, fab, Menu, menu, router, SearchButton, searchbtn, t, tbar, Window} from "@intermesh/goui";
+import {btn, Button, CheckboxField, checkbox, comp, Component, EntityID, fab, Menu, menu, router, SearchButton, searchbtn, tbar, Window} from "@intermesh/goui";
+import {t} from "./translate.js";
 import {client, emptystate, modules, MainThreeColumnPanel, TableTitle, tabletitle, userDS} from "@intermesh/groupoffice-core";
 import {EmailGrid, ListView} from "./EmailGrid.js";
 import {EmailListMenu} from "./EmailListMenu.js";

@@ -1,4 +1,5 @@
-import {btn, Button, EntityID, t, Window} from "@intermesh/goui";
+import {btn, Button, EntityID, Window} from "@intermesh/goui";
+import {t} from "./translate.js";
 import {client} from "@intermesh/groupoffice-core";
 import {originals} from "./reader.js";
 

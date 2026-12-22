@@ -14,11 +14,11 @@ import {
 	numberfield,
 	select,
 	SelectField,
-	t,
 	textfield,
 	TextField,
 	Window
 } from "@intermesh/goui";
+import {t} from "./translate.js";
 import {AclLevel, client, FormWindow, modules, principalcombo} from "@intermesh/groupoffice-core";
 import {EmailAccount, emailAccountDS, Mailbox, MailEncryption} from "./Index.js";
 import {templates} from "./templates.js";

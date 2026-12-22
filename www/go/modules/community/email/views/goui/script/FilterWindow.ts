@@ -7,7 +7,6 @@ import {
 	menucolumn,
 	store,
 	Store,
-	t,
 	table,
 	Table,
 	tbar,
@@ -18,6 +17,7 @@ import {
 	form,
 	fieldset
 } from "@intermesh/goui";
+import {t} from "./translate.js";
 import {client} from "@intermesh/groupoffice-core";
 import {EmailAccount, mailboxDS} from "./Index.js";
 import {isEditable, isEnabled, isRaw, RawRule, SieveRule, StructuredRule, VACATION_RULE, withEnabled} from "./rules.js";

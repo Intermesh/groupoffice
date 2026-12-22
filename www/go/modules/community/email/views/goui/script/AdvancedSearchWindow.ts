@@ -1,4 +1,5 @@
-import {btn, checkbox, CheckboxField, comp, Component, daterangefield, fieldset, form, Form, select, t, tbar, textfield, Window} from "@intermesh/goui";
+import {btn, checkbox, CheckboxField, comp, Component, daterangefield, fieldset, form, Form, select, tbar, textfield, Window} from "@intermesh/goui";
+import {t} from "./translate.js";
 import {EmailLabel} from "./Index.js";
 import {AdvancedSearch} from "./listFilters.js";
 import {dayToUtc, utcToDay} from "./rules.js";

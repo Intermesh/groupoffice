@@ -1,4 +1,5 @@
-import {btn, Button, comp, Component, ComponentEventMap, EntityID, Menu, menu, menucolumn, State, t, Tree, tree, treecolumn, TreeRecord, Window} from "@intermesh/goui";
+import {btn, Button, comp, Component, ComponentEventMap, EntityID, Menu, menu, menucolumn, State, Tree, tree, treecolumn, TreeRecord, Window} from "@intermesh/goui";
+import {t} from "./translate.js";
 import {AclLevel, client, modules} from "@intermesh/groupoffice-core";
 import {LEVEL_USE, mailboxName, transferTo} from "./emailActions.js";
 import {showMoveOldMail} from "./MoveOldMailWindow.js";

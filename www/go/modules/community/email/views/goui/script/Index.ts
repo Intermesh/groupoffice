@@ -1,6 +1,7 @@
 import {AclItemEntity, JmapDataSource, modules} from "@intermesh/groupoffice-core";
 import {UserSettingsPanel} from "./UserSettingsPanel.js";
-import {EntityID, t} from "@intermesh/goui";
+import {EntityID} from "@intermesh/goui";
+import {t} from "./translate.js";
 import {Main} from "./Main.js";
 import {composeFromConfig} from "./composeActions.js";
 import {MessagePanel, showMessageBlob} from "./MessageWindow.js";

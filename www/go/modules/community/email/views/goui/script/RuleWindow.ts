@@ -13,11 +13,11 @@ import {
 	Form,
 	select,
 	SelectField,
-	t,
 	tbar,
 	textfield,
 	Window
 } from "@intermesh/goui";
+import {t} from "./translate.js";
 import {Action, Condition, conditions, ruleFromEditor, StructuredRule, toAction} from "./rules.js";
 
 /**

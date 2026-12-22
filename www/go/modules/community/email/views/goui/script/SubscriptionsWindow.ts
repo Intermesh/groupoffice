@@ -1,4 +1,5 @@
-import {btn, checkbox, CheckboxField, comp, EntityID, fieldset, t, tbar, Window} from "@intermesh/goui";
+import {btn, checkbox, CheckboxField, comp, EntityID, fieldset, tbar, Window} from "@intermesh/goui";
+import {t} from "./translate.js";
 import {client} from "@intermesh/groupoffice-core";
 import {EmailAccount, Mailbox, mailboxDS} from "./Index.js";
 import {mailboxPath} from "./emailActions.js";
