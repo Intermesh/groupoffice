@@ -15,14 +15,14 @@ import {
 	select,
 	SelectField,
 	t,
-	textarea,
 	textfield,
 	TextField,
 	Window
 } from "@intermesh/goui";
 import {AclLevel, client, FormWindow, modules, principalcombo} from "@intermesh/groupoffice-core";
-import {EmailAccount, emailAccountDS, Identity, identityDS, Mailbox, MailEncryption} from "./Index.js";
+import {EmailAccount, emailAccountDS, Mailbox, MailEncryption} from "./Index.js";
 import {templates} from "./templates.js";
+import {IdentitiesPanel} from "./Identities.js";
 
 /**
  * The result of EmailAccount/detect: the settings of an address, in the properties of EmailAccount
@@ -61,8 +61,7 @@ const DEFAULT_TEMPLATE = "default", NO_TEMPLATE = "none";
  *
  * A new account starts with the name, address and password. The server looks up the settings of the address and logs
  * in with them, see EmailAccount/detect. When that works the account is created right away, otherwise the user checks
- * the server settings first. The default identity of the account, its name, address and signature, is edited here too,
- * like in the old module.
+ * the server settings first. The identities of an account have their own tab, see {@link IdentitiesPanel}.
  *
  * Only users with the "Change accounts" right create accounts and change the server settings; the other fields need
  * write permission and the permissions need manage permission on the account.
@@ -72,7 +71,8 @@ export class AccountWindow extends FormWindow<EmailAccount> {
 	/** A new account first asks for the address and password only */
 	private step: "address" | "settings";
 	private readonly notice: Component;
-	private readonly identityField: ContainerField;
+	/** The name and address of a new account, for its first identity */
+	private identityField?: ContainerField;
 	private readonly optionsFieldset: Fieldset;
 	private readonly templateField: SelectField;
 	private readonly passwordField: TextField;
@@ -83,8 +83,6 @@ export class AccountWindow extends FormWindow<EmailAccount> {
 	private readonly serverCards: Component[];
 	private manualButton?: Component;
 	private extrasLoaded = false;
-	/** The default identity of the account */
-	private identity?: Identity;
 	private loadedTemplate = DEFAULT_TEMPLATE;
 
 	/**
@@ -94,8 +92,8 @@ export class AccountWindow extends FormWindow<EmailAccount> {
 	constructor(private readonly account?: EmailAccount, private readonly mailboxes: Mailbox[] = []) {
 		super("EmailAccount");
 		this.title = account ? t("Account settings") + ": " + account.username : t("Add account");
-		// the five tabs fit, also with longer translations like "Toegangsrechten"
-		this.width = 700;
+		// the six tabs fit, also with longer translations like "Toegangsrechten"
+		this.width = 820;
 		this.height = 680;
 		this.step = account ? "settings" : "address";
 		this.mayChangeServer = modules.isAvailable("community", "email", undefined, "mayChangeAccounts");
@@ -117,12 +115,11 @@ export class AccountWindow extends FormWindow<EmailAccount> {
 		this.generalTab.items.add(
 			this.notice = comp({cls: "pad", hidden: true}),
 			fieldset({},
-				// not an account property: the default identity, saved by this window
-				this.identityField = containerfield({name: "identity", cls: "flow"},
+				// not an account property: the first identity of a new account. An account edits them on their own tab.
+				isNew ? this.identityField = containerfield({name: "identity", cls: "flow"},
 					textfield({name: "name", label: t("Name"), required: true}),
-					textfield({name: "email", type: "email", label: t("E-mail"), required: true}),
-					textarea({name: "textSignature", label: t("Signature"), autoHeight: true, hidden: isNew})
-				),
+					textfield({name: "email", type: "email", label: t("E-mail"), required: true})
+				) : comp(),
 				isNew ? this.passwordField : comp(),
 				principalcombo({entity: "User", name: "userId", label: t("User"), hidden: isNew || !this.mayChangeServer})
 			),
@@ -218,7 +215,10 @@ export class AccountWindow extends FormWindow<EmailAccount> {
 					checkbox({name: "sieveUseTls", label: t("Use STARTTLS for the filters"), readOnly})
 				)
 			));
-			this.cards.items.add(...this.serverCards);
+			const identities = new IdentitiesPanel(account);
+			// read when the tab is opened
+			identities.on("show", () => void identities.load(), {once: true});
+			this.cards.items.add(identities, ...this.serverCards);
 
 			if (account.permissionLevel >= AclLevel.MANAGE) {
 				this.addSharePanel();
@@ -253,7 +253,6 @@ export class AccountWindow extends FormWindow<EmailAccount> {
 			if (this.serverSettingsModified() && !await this.verifyLogin()) {
 				return;
 			}
-			await this.saveIdentity();
 			return save(form);
 		};
 		// an update sends the changed fields only, without the ones this window saves itself
@@ -364,7 +363,7 @@ export class AccountWindow extends FormWindow<EmailAccount> {
 	}
 
 	/**
-	 * The templates for the select, and the default identity of an account
+	 * The templates for the select, and the template of an account
 	 */
 	private async loadExtras() {
 		// ready fires again when the form loads
@@ -381,16 +380,6 @@ export class AccountWindow extends FormWindow<EmailAccount> {
 				this.templateField.value = this.loadedTemplate;
 				this.templateField.trackReset();
 
-				const ids = (await identityDS.query({filter: {emailAccountId: this.account.id}} as any)).ids;
-				this.identity = (await identityDS.get(ids)).list.find(i => i.isDefault);
-				if (this.identity) {
-					this.identityField.value = {
-						name: this.identity.name,
-						email: this.identity.email,
-						textSignature: this.identity.textSignature
-					};
-				}
-				this.identityField.trackReset();
 			}
 		} catch (e: any) {
 			void Window.error(e.description ?? e.message ?? e);
@@ -429,7 +418,7 @@ export class AccountWindow extends FormWindow<EmailAccount> {
 	 * Look up the settings of the address. When the server logs in with them, the account is created right away.
 	 */
 	private async detect() {
-		const identity = this.identityField.value as {email: string};
+		const identity = this.identityField!.value as {email: string};
 		const password = this.passwordField.value as string;
 		let detected: Detected;
 		try {
@@ -465,7 +454,7 @@ export class AccountWindow extends FormWindow<EmailAccount> {
 			this.manualButton!.hidden = true;
 		}
 
-		const email = (this.identityField.value as {email: string}).email.trim();
+		const email = (this.identityField!.value as {email: string}).email.trim();
 		if (!detected?.found) {
 			if (detected) {
 				this.showNotice(t("The settings of this address weren't found. Enter the settings of the mail server."), true);
@@ -564,21 +553,6 @@ export class AccountWindow extends FormWindow<EmailAccount> {
 		} finally {
 			this.unmask();
 		}
-	}
-
-	/**
-	 * Save the default identity when its name, address or signature changed
-	 */
-	private async saveIdentity() {
-		if (!this.identity || !this.identityField.isModified()) {
-			return;
-		}
-		const value = this.identityField.value as {name: string, email: string, textSignature: string};
-		const changes: Partial<Identity> = {};
-		if (value.name !== this.identity.name) changes.name = value.name.trim();
-		if (value.email !== this.identity.email) changes.email = value.email.trim();
-		if (value.textSignature !== this.identity.textSignature) changes.textSignature = value.textSignature;
-		await identityDS.update(this.identity.id, changes);
 	}
 
 	private async deleteAccount() {

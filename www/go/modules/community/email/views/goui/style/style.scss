@@ -256,3 +256,34 @@
 .email-account-warning {
 	color: var(--fg-error);
 }
+
+// the identities of an account, see IdentitiesPanel
+.email-identities {
+	.email-identity {
+		align-items: center;
+		padding: dp(8) dp(16);
+		border-bottom: 1px solid $colorBorder;
+		cursor: pointer;
+
+		&:hover {
+			background-color: $colorBackgroundDarker;
+		}
+
+		h3, h4 {
+			margin: 0;
+		}
+
+		h4 {
+			color: $colorTextSecondary;
+		}
+	}
+
+	.email-identity-default {
+		font-size: dp(12);
+		color: $colorTextSecondary;
+	}
+}
+
+.email-identity-signature textarea {
+	min-height: dp(120);
+}

@@ -105,6 +105,8 @@ export interface EmailAccount extends AclItemEntity {
 	template: {templateId: EntityID | null} | null,
 	/** The labels of the account, sorted by name: keywords of messages with a name and a colour. Read-only. */
 	labels: EmailLabel[],
+	/** The user may add and delete identities and change their addresses. Read-only. */
+	mayChangeIdentities: boolean,
 	/** The mail server searches the bodies with a full-text index, so searching them in all mailboxes is fast. Read-only. */
 	fullTextSearch: boolean
 }
@@ -126,7 +128,10 @@ export interface Identity extends AclItemEntity {
 	email: string,
 	textSignature: string,
 	htmlSignature: string,
-	isDefault: boolean
+	/** The default identity of the account, which can't be deleted */
+	isDefault: boolean,
+	/** The user may delete it. Read-only. */
+	mayDelete: boolean
 }
 
 export interface Mailbox extends AclItemEntity {
