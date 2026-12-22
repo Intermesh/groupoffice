@@ -15,7 +15,10 @@ use go\modules\community\files\dav\RootDirectory;
 use go\modules\community\files\model\FileNode;
 use go\modules\community\files\navigation\Navigation;
 use go\modules\community\files\navigation\NavigationItem;
+use go\modules\community\files\service\FilesService;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Sabre\DAV\Exception\Forbidden;
 use Sabre\DAV\Exception\NotFound;
 use Sabre\DAV\ICollection;
 use Sabre\DAV\Tree;
@@ -52,6 +55,7 @@ class ProjectNavigationTest extends TestCase
 	use ModuleTablesTrait;
 
 	private static User $reader;
+	private static User $writer;
 	private static User $stranger;
 	private static ?Business $business = null;
 	/** The reader may read it */
@@ -76,6 +80,7 @@ class ProjectNavigationTest extends TestCase
 			(new \ReflectionProperty(\go\core\acl\model\AclItemEntity::class, 'aclEntityCache'))->setValue(null, []);
 
 			self::$reader = self::newUser();
+			self::$writer = self::newUser();
 			self::$stranger = self::newUser();
 			self::$business = new Business();
 			self::$business->name = uniqid('navigation');
@@ -121,7 +126,7 @@ class ProjectNavigationTest extends TestCase
 		if (self::$business && !self::$business->isNew()) {
 			Business::delete(['id' => self::$business->id]);
 		}
-		foreach (['reader', 'stranger'] as $user) {
+		foreach (['reader', 'writer', 'stranger'] as $user) {
 			if (isset(self::$$user) && !self::$$user->isNew()) {
 				User::delete(['id' => self::$$user->id]);
 			}
@@ -303,5 +308,84 @@ class ProjectNavigationTest extends TestCase
 			go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
 			ProjectBook::delete(['id' => $book->id]);
 		}
+	}
+
+	/**
+	 * A project without a folder gets one with the first file, when the user may write in the project
+	 */
+	public function testAddingToAProjectInWebDav(): void
+	{
+		AvailableProjectNavigation::$active = true;
+		go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
+		$book = self::newBook('Writing ' . uniqid(), [
+			self::$reader->getPersonalGroup()->id => Acl::LEVEL_READ, self::$writer->getPersonalGroup()->id => Acl::LEVEL_WRITE]);
+		self::newProject($book, 'Gamma', '2026-01-02 12:00:00');
+		$id = end(self::$projectIds);
+		$path = 'Projects/' . $book->name . '/2026/Gamma';
+		try {
+			foreach (['createDirectory', 'createFile'] as $method) {
+				try {
+					self::webDavNodeAs(self::$reader, $path)->$method('test');
+					$this->fail('A user with read permission used ' . $method);
+				} catch (Forbidden) {
+					$this->assertNull(Project3::findById($id)->filesFolderId, 'The files folder of the project was created');
+				}
+			}
+
+			self::webDavNodeAs(self::$writer, $path)->createDirectory('test');
+			$this->assertNotNull(Project3::findById($id)->filesFolderId);
+			$this->assertSame(['test'], self::webDavAs(self::$reader, $path));
+		} finally {
+			go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
+			$folder = FilesService::system()->entityFolder($book, false);
+			$projectFolderId = Project3::findById($id)->filesFolderId;
+			Project3::delete(['id' => $id]);
+			ProjectBook::delete(['id' => $book->id]);
+			foreach (array_filter([$projectFolderId, $folder?->id]) as $folderId) {
+				FileNode::delete(['id' => $folderId]);
+			}
+		}
+	}
+
+	/**
+	 * The books, years and projects are changed in the projects module
+	 */
+	#[DataProvider('levels')]
+	public function testTheLevelsInWebDavStay(string $path, bool $isProject): void
+	{
+		AvailableProjectNavigation::$active = true;
+		$changes = [fn(ICollection $node) => $node->setName('renamed'), fn(ICollection $node) => $node->delete()];
+		if (!$isProject) {
+			$changes[] = fn(ICollection $node) => $node->createDirectory('new');
+			$changes[] = fn(ICollection $node) => $node->createFile('new.txt', 'x');
+		}
+		$node = self::webDavNodeAs(User::findById(User::ID_SUPER_ADMIN), $path);
+		foreach ($changes as $i => $change) {
+			try {
+				$change($node);
+				$this->fail('Change ' . $i . ' of ' . $path . ' was allowed');
+			} catch (Forbidden) {
+				$this->assertNotNull(self::webDavAs(self::$reader, $path));
+				go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
+			}
+		}
+	}
+
+	public static function levels(): array
+	{
+		return [
+			'projects' => ['Projects', false],
+			'book' => ['Projects/Shared books', false],
+			'year' => ['Projects/Shared books/2026', false],
+			'project' => ['Projects/Shared books/2026/Beta', true],
+		];
+	}
+
+	private static function webDavNodeAs(User $user, string $path): ICollection
+	{
+		go()->setAuthState(new TemporaryState($user->id));
+		$node = (new Tree(new RootDirectory()))->getNodeForPath($path);
+		self::assertInstanceOf(ICollection::class, $node);
+		return $node;
 	}
 }

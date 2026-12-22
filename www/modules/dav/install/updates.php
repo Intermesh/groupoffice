@@ -11,3 +11,6 @@ $updates["201507270954"][]="CREATE TABLE dav_locks (
     INDEX(token),
     INDEX(uri(100))
 );";
+
+// WebDAV uses the locks of the files module, see go/modules/community/files/dav/LockPlugin.php
+$updates["202612221200"][]="DROP TABLE IF EXISTS dav_locks;";

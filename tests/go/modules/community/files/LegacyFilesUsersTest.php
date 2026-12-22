@@ -23,10 +23,6 @@ class LegacyFilesUsersTest extends TestCase
 		'go/core/orm/EntityType.php' => [1, 'The ACL of legacy Folder models, removed with the old module'],
 		'go/core/customfield/Base.php' => [1, 'The File custom field of the old module, replaced in phase 2'],
 		'go/core/install/updates.php' => [3, 'Updates that already ran: never changed'],
-		'modules/dav/fs/Directory.php' => [3, 'Rewritten in phase 5'],
-		'modules/dav/fs/File.php' => [4, 'Rewritten in phase 5'],
-		'modules/dav/fs/RootDirectory.php' => [1, 'Rewritten in phase 5'],
-		'modules/dav/fs/SharedDirectory.php' => [3, 'Rewritten in phase 5'],
 		'promodules/email2folder/model/Attachmentfolder.php' => [1, 'Dropped with the old e-mail module'],
 		'promodules/emailencrypt/controller/EncryptController.php' => [1, 'Dropped with the old e-mail module'],
 
