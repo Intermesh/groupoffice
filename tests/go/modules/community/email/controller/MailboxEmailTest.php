@@ -165,6 +165,11 @@ class MailboxEmailTest extends TestCase
 			'from name' => [['from' => 'Bob'], ['reply']],
 			'text in subject' => [['text' => 'quote'], ['other']],
 			'text in address' => [['text' => 'bob@example.com'], ['reply']],
+			// "contains", as RFC 8621 defines it
+			'part of the subject' => [['subject' => 'kick'], ['reply', 'first']],
+			'text in part of the subject' => [['text' => 'Re: Kick'], ['reply']],
+			'part of an address' => [['from' => 'bob@example'], ['reply']],
+			'pattern of the client' => [['subject' => 'Kick%'], ['first']],
 			'after' => [['after' => '2026-12-02T00:00:00Z'], ['other', 'reply']],
 			'other mailbox' => [['inMailboxOtherThan' => [0]], ['other', 'reply', 'first']],
 			// not the reply, whose In-Reply-To is first@x

@@ -150,19 +150,19 @@ class Email extends AclItemEntity
 				$criteria->where('email_email.id', 'NOT IN', self::withKeyword($value));
 			})
 			->addText('subject', function (Criteria $criteria, $comparator, $value) {
-				$criteria->where('email_email.subject', $comparator, $value);
+				$criteria->where('email_email.subject', $comparator, self::contains($value));
 			})
 			->addText('from', function (Criteria $criteria, $comparator, $value) {
-				$criteria->where('email_email.id', 'IN', self::withAddress([EmailIndex::ADDRESS_FROM], $comparator, $value));
+				$criteria->where('email_email.id', 'IN', self::withAddress([EmailIndex::ADDRESS_FROM], $comparator, self::contains($value)));
 			})
 			->addText('to', function (Criteria $criteria, $comparator, $value) {
-				$criteria->where('email_email.id', 'IN', self::withAddress([EmailIndex::ADDRESS_TO], $comparator, $value));
+				$criteria->where('email_email.id', 'IN', self::withAddress([EmailIndex::ADDRESS_TO], $comparator, self::contains($value)));
 			})
 			->addText('cc', function (Criteria $criteria, $comparator, $value) {
-				$criteria->where('email_email.id', 'IN', self::withAddress([EmailIndex::ADDRESS_CC], $comparator, $value));
+				$criteria->where('email_email.id', 'IN', self::withAddress([EmailIndex::ADDRESS_CC], $comparator, self::contains($value)));
 			})
 			->addText('bcc', function (Criteria $criteria, $comparator, $value) {
-				$criteria->where('email_email.id', 'IN', self::withAddress([EmailIndex::ADDRESS_BCC], $comparator, $value));
+				$criteria->where('email_email.id', 'IN', self::withAddress([EmailIndex::ADDRESS_BCC], $comparator, self::contains($value)));
 			})
 			->add('body', function (Criteria $criteria, $value, Query $query, array $filter) {
 				$criteria->where('email_email.id', 'IN', isset($filter['inMailbox'])
@@ -171,6 +171,7 @@ class Email extends AclItemEntity
 			})
 			// the subject and the addresses: the bodies aren't in the index
 			->addText('text', function (Criteria $criteria, $comparator, $value) {
+				$value = self::contains($value);
 				$criteria->where((new Criteria())
 					->where('email_email.subject', $comparator, $value)
 					->orWhere('email_email.id', 'IN', self::withAddress(
@@ -344,6 +345,18 @@ class Email extends AclItemEntity
 	/**
 	 * @param int[] $types
 	 */
+	/**
+	 * The values of a text filter as "contains", as RFC 8621 defines the filters text, subject, from, to, cc and bcc.
+	 * A value with a % of its own is a LIKE pattern of the client and stays as it is.
+	 *
+	 * @param string[] $values
+	 * @return string[]
+	 */
+	private static function contains(array $values): array
+	{
+		return array_map(fn(string $value) => str_contains($value, '%') ? $value : '%' . $value . '%', $values);
+	}
+
 	private static function withAddress(array $types, string $comparator, $value): Query
 	{
 		return (new Query())->select('emailId')->from('email_address')
