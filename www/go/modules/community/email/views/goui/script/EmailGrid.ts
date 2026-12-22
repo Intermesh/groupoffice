@@ -58,7 +58,7 @@ export class EmailGrid extends Table<DataSourceStore> {
 					htmlEncode: false,
 					// at the left of a compact row, like Apple Mail
 					compactPosition: "start",
-					compactWidth: 24,
+					compactWidth: 20,
 					// only fixed markup: the values of the message are never put in HTML
 					renderer: (v, record: Email) => markIcon(record)
 				}),

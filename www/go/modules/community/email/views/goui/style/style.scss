@@ -214,6 +214,8 @@
 	// next to the sender, the first line of a compact row
 	vertical-align: top;
 	padding-top: dp(10);
+	// inside the rounded background of a hovered or selected row
+	padding-left: dp(10);
 
 	i.icon {
 		font-size: dp(16);
