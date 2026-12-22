@@ -2,6 +2,8 @@ import {
 	AclLevel,
 	addbutton,
 	client,
+	CustomFieldDetailFieldset,
+	customFields,
 	DetailPanel,
 	filesbutton,
 	img,
@@ -38,6 +40,7 @@ import {
 } from "@intermesh/goui";
 import {CommentsPanel} from "@intermesh/community-comments";
 import {ContactDialog} from "./ContactDialog.js";
+import {matchesFieldSetFilter} from "./CustomFieldSetFilter.js";
 
 /**
  * Translated text of a gender value
@@ -374,8 +377,27 @@ export class ContactDetail extends DetailPanel<Contact> {
 		return cmp;
 	}
 
+	/**
+	 * The custom field sets, each in a component that is hidden when the field set isn't meant for the contact. The
+	 * field set hides itself when it has no values.
+	 */
+	private customFieldSets: {fieldSet: CustomFieldDetailFieldset, cmp: Component}[] = [];
+
+	protected addCustomFields() {
+		this.customFieldSets = customFields.getFieldSets(this.entityName).map(fs => {
+			const fieldSet = new CustomFieldDetailFieldset(fs);
+			return {fieldSet, cmp: comp({}, fieldSet)};
+		});
+
+		this.form.items.add(...this.customFieldSets.map(fs => fs.cmp));
+	}
+
 	private async onEntityLoad(entity: Contact) {
 		const loadCount = ++this.loadCount;
+
+		this.customFieldSets.forEach(fs => {
+			fs.cmp.hidden = !matchesFieldSetFilter(fs.fieldSet.fieldSet, entity);
+		});
 
 		this.photo.items.replace(
 			entity.photoBlobId
