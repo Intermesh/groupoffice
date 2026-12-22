@@ -70,6 +70,8 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 	private tableTitle!: TableTitle;
 	private searchButton!: SearchButton;
 	private filterButton!: Button;
+	/** The floating "New message" button, for when the folders with the "New message" button aren't visible */
+	private newMessageFab!: Button;
 	/** What the list shows */
 	private listState: ListState = {allMailboxes: false, unread: false, flagged: false};
 	/** Counts the loads of the list, see {@link loadList} */
@@ -105,6 +107,7 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 		super("mail");
 
 		this.setup(this.createCenter(), this.createWest(), this.createEast());
+		this.showNewMessageFab();
 		this.applyCollapseThreads(this.collapseThreads());
 		this.emailGrid.view = this.listView();
 
@@ -885,8 +888,8 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 				},
 				this.emailGrid
 			),
-			// on a phone the folders with the "New message" button are hidden
-			fab({
+			// on a phone the folders with the "New message" button are hidden, see showNewMessageFab()
+			this.newMessageFab = fab({
 				icon: "edit",
 				title: t("New message"),
 				handler: () => composeNew({accountId: this.selectedNode().accountId, template: true})
@@ -949,6 +952,19 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 		} catch (e: any) {
 			void Window.error(e.description ?? e);
 		}
+	}
+
+	/**
+	 * Show the floating "New message" button on a phone, where the folders slide out, and on a larger screen when the
+	 * user hid the folders
+	 */
+	private showNewMessageFab() {
+		const update = () => this.newMessageFab.el.classList.toggle("for-small-device", !this.west.hidden);
+		this.west.on("show", update);
+		this.west.on("hide", update);
+		// the folders may be hidden by the state of the panel
+		this.on("render", update);
+		update();
 	}
 
 	public showEmail(id: EntityID) {
