@@ -1,6 +1,7 @@
-import {column, datasourcestore, DataSourceStore, datetimecolumn, Format, MaterialIcon, t, Table} from "@intermesh/goui";
+import {column, comp, datasourcestore, DataSourceStore, datetimecolumn, Format, MaterialIcon, t, Table} from "@intermesh/goui";
 import {principalDS} from "@intermesh/groupoffice-core";
 import {extension, FileNode, fileNodeDS, isDirectory} from "./Index.js";
+import {addThumbnail, hasThumbnail} from "./Thumbnails.js";
 
 /**
  * The name of the icon of a folder
@@ -43,7 +44,14 @@ export class FileTable extends Table<DataSourceStore<typeof fileNodeDS, FileNode
 					width: 48,
 					sticky: true,
 					htmlEncode: false,
-					renderer: (_v, record: FileNode) => nodeIcon(record)
+					renderer: (_v, record: FileNode) => {
+						if (!hasThumbnail(record)) {
+							return nodeIcon(record);
+						}
+						const icon = comp({cls: "files-icon", html: nodeIcon(record)});
+						addThumbnail(record, icon.el);
+						return icon;
+					}
 				}),
 				column({
 					header: t("Name"),

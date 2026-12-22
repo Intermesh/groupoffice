@@ -29,6 +29,32 @@
 	}
 }
 
+// the icon of an image, with the thumbnail over it when it's loaded
+.files-icon {
+	position: relative;
+	display: inline-block;
+	vertical-align: middle;
+
+	&.files-has-thumb > .icon {
+		visibility: hidden;
+	}
+
+	> .files-thumb {
+		position: absolute;
+		top: 50%;
+		left: 50%;
+		width: dp(32);
+		height: dp(32);
+		transform: translate(-50%, -50%);
+		border-radius: dp(4);
+		object-fit: cover;
+	}
+
+	> .files-thumb[hidden] {
+		display: none;
+	}
+}
+
 // files are dragged over the table to upload them
 .files-drop {
 	outline: dp(2) dashed var(--c-primary);
