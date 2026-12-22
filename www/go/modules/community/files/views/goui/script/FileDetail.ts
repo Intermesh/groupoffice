@@ -29,6 +29,14 @@ export class FileDetail extends DetailPanel<FileNode> {
 		);
 
 		this.toolbar.items.add(
+			this.restoreButton = btn({
+				icon: "restore_from_trash",
+				text: t("Restore"),
+				hidden: true,
+				handler: () => {
+					void restoreNodes([this.entity!], this);
+				}
+			}),
 			this.downloadButton = btn({
 				icon: "download",
 				title: t("Download"),
@@ -54,14 +62,6 @@ export class FileDetail extends DetailPanel<FileNode> {
 						handler: () => void this.toggleFavorite()
 					}),
 					"-",
-					this.restoreButton = btn({
-						icon: "restore_from_trash",
-						text: t("Restore"),
-						hidden: true,
-						handler: () => {
-							void restoreNodes([this.entity!], this);
-						}
-					}),
 					this.deleteButton = btn({
 						icon: "delete",
 						text: t("Delete"),
