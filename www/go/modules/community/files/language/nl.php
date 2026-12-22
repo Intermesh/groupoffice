@@ -25,4 +25,6 @@ return [
 	'Deleted at' => 'Verwijderd op',
 	'Deleted by' => 'Verwijderd door',
 	'Do you want to restore this version? The current content is kept as a version.' => 'Wil je deze versie herstellen? De huidige inhoud wordt als versie bewaard.',
+	'Own permissions for this folder' => 'Eigen toegangsrechten voor deze map',
+	"This folder has the same permissions as the folder that it's in." => 'Deze map heeft dezelfde toegangsrechten als de map waarin hij staat.',
 ];

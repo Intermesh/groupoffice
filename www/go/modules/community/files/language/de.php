@@ -25,4 +25,6 @@ return [
 	'Deleted at' => 'Gelöscht am',
 	'Deleted by' => 'Gelöscht von',
 	'Do you want to restore this version? The current content is kept as a version.' => 'Möchten Sie diese Version wiederherstellen? Der aktuelle Inhalt wird als Version aufbewahrt.',
+	'Own permissions for this folder' => 'Eigene Berechtigungen für diesen Ordner',
+	"This folder has the same permissions as the folder that it's in." => 'Dieser Ordner hat dieselben Berechtigungen wie der Ordner, in dem er sich befindet.',
 ];

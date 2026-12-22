@@ -25,6 +25,7 @@ import {deleteNodes} from "./DeleteNodes.js";
 import {restoreNodes} from "./RestoreNodes.js";
 import {mayMoveTo, moveNodes, renameNode} from "./MoveNodes.js";
 import {Clipboard, mayCopy, mayCut} from "./Clipboard.js";
+import {mayShare, ShareDialog} from "./ShareDialog.js";
 
 /** Files and folders can be dragged between the table and the tree */
 const DRAG_GROUP = "files-nodes";
@@ -386,6 +387,13 @@ export class Main extends MainThreeColumnPanel<Component, Component, FileDetail>
 					disabled: nodes.length !== 1 || !!nodes[0].role || !rightsOf(nodes[0], parent).mayRename,
 					handler: () => void renameNode(nodes[0])
 				}),
+			btn({
+				icon: "person_add",
+				text: t("Share"),
+				hidden: nodes.length !== 1 || !isDirectory(nodes[0]),
+				disabled: !mayShare(nodes[0], parent),
+				handler: () => new ShareDialog(nodes[0]).show()
+			}),
 			btn({
 				icon: "content_cut",
 				text: t("Cut"),

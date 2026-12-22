@@ -61,6 +61,10 @@ export interface FileNode {
 	/** Only of a folder, as in JMAP FileNode. Use {@link rightsOf} for files too. */
 	myRights?: FileNodeRights,
 	permissionLevel: AclLevel,
+	/** The permission level by group ID, of a folder. Null removes a group. */
+	acl?: Record<EntityID, number | null>,
+	/** Whether a folder has its own permissions, instead of those of the folder that it's in */
+	hasOwnAcl?: boolean,
 	isFavorite?: boolean,
 	favoriteName?: string | null,
 	comment?: string | null,
