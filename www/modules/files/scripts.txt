@@ -23,8 +23,6 @@ modules/files/RecentFilesGrid.js
 modules/files/PortletFolderBrowserGrid.js
 modules/files/FolderbrowserTabPanel.js
 modules/files/PortletFolderBrowser.js
-modules/files/PortletExpiredFilesGrid.js
-modules/files/PortletExpiredFiles.js
 modules/files/Portlet.js
 modules/files/FileBrowser.js
 modules/files/BookmarksGrid.js

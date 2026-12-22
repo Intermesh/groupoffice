@@ -4,6 +4,7 @@ import {Main} from "./Main.js";
 import {FileDetail} from "./FileDetail.js";
 import {registerSaveAs} from "./FileHandlers.js";
 import {registerActions} from "./FileActionButtons.js";
+import {registerExpiredFiles} from "./ExpiredFiles.js";
 import {filesProvider} from "./FilesProvider.js";
 
 export const TYPE_DIRECTORY = "Directory";
@@ -47,6 +48,7 @@ modules.register({
 				registerSaveAs();
 				registerActions();
 				files.setProvider(filesProvider);
+				registerExpiredFiles();
 			}
 		});
 	}
@@ -87,6 +89,8 @@ export interface FileNode {
 	isFavorite?: boolean,
 	favoriteName?: string | null,
 	comment?: string | null,
+	/** When the content of a file must be checked. Nothing happens to the file then. */
+	expiresAt?: string | null,
 	created?: string,
 	modified?: string,
 	createdBy?: string | null,

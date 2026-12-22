@@ -360,6 +360,18 @@ class FileNode extends AclOwnerEntity
 			->add('mediaType', function (Criteria $criteria, $value) {
 				$criteria->where('node.type', '=', self::TYPE_FILE)->andWhere('node.mediaType', '=', $value);
 			})
+			// files with content that must be checked, outside the trash
+			->add('isExpired', function (Criteria $criteria, $value) {
+				$expired = (new Criteria())->where('node.type', '=', self::TYPE_FILE)->andWhere('node.expiresAt', '<=', new DateTime());
+				$trash = self::findTrashId();
+				if ($trash !== null) {
+					$expired->andWhere("NOT EXISTS (SELECT 1 FROM files_node_tree et WHERE et.nodeId = node.id AND et.ancestorId = " . (int) $trash . ")");
+				}
+				$value ? $criteria->where($expired) : $criteria->where((new Criteria())->where('node.expiresAt', 'IS', null)->orWhereNot($expired));
+			})
+			->addDateTime('expiresAt', function (Criteria $criteria, $comparator, $value) {
+				$criteria->where('node.expiresAt', $comparator, $value);
+			})
 			->addDateTime('created', function (Criteria $criteria, $comparator, $value) {
 				$criteria->where('node.created', $comparator, $value);
 			})

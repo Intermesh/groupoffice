@@ -148,3 +148,6 @@ $updates['202612191000'][] = "CREATE TABLE `files_migration` (
 
 // Favourite folders per user, like the favourite mailboxes of the email module
 $updates['202612211600'][] = "ALTER TABLE `files_node_user` ADD `isFavorite` tinyint(1) NOT NULL DEFAULT 0 AFTER `notify`, ADD `favoriteName` varchar(255) DEFAULT NULL AFTER `isFavorite`";
+
+// The list of expired files
+$updates['202612222200'][] = "ALTER TABLE `files_node` ADD KEY `files_node_expires` (`expiresAt`)";

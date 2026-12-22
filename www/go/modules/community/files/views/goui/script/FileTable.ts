@@ -1,6 +1,7 @@
 import {column, comp, datasourcestore, DataSourceStore, datetimecolumn, Format, MaterialIcon, t, Table} from "@intermesh/goui";
 import {principalDS} from "@intermesh/groupoffice-core";
 import {extension, FileNode, fileNodeDS, isDirectory} from "./Index.js";
+import {isExpired} from "./PropertiesDialog.js";
 import {addThumbnail, hasThumbnail} from "./Thumbnails.js";
 
 /**
@@ -58,7 +59,13 @@ export class FileTable extends Table<DataSourceStore<typeof fileNodeDS, FileNode
 					id: "name",
 					sortable: true,
 					resizable: true,
-					minWidth: 200
+					minWidth: 200,
+					renderer: (v, record: FileNode, td) => {
+						const expired = isExpired(record);
+						td.classList.toggle("files-expired", expired);
+						td.title = expired ? t("Content expires at") + " " + Format.date(record.expiresAt!) : "";
+						return v;
+					}
 				}),
 				column({
 					header: t("Size"),

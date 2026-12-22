@@ -42,4 +42,7 @@ return [
 	"These files or folders weren't uploaded:" => 'Diese Dateien oder Ordner wurden nicht hochgeladen:',
 	'and {count} more' => 'und {count} weitere',
 	'Select folder' => 'Ordner auswählen',
+	'Content expires at' => 'Inhalt läuft ab am',
+	"The file is marked from this day. It isn't deleted." => 'Die Datei wird ab diesem Tag markiert. Sie wird nicht gelöscht.',
+	'Expired files' => 'Abgelaufene Dateien',
 ];

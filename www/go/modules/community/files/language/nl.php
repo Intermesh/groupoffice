@@ -42,4 +42,7 @@ return [
 	"These files or folders weren't uploaded:" => 'Deze bestanden of mappen zijn niet geüpload:',
 	'and {count} more' => 'en nog {count}',
 	'Select folder' => 'Selecteer map',
+	'Content expires at' => 'Inhoud verloopt op',
+	"The file is marked from this day. It isn't deleted." => 'Het bestand wordt vanaf deze dag gemarkeerd. Het wordt niet verwijderd.',
+	'Expired files' => 'Verlopen bestanden',
 ];

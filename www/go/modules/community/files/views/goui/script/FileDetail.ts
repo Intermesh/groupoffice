@@ -16,6 +16,7 @@ import {handlerItem, handlerTarget} from "./FileHandlers.js";
 import {deleteNodes} from "./DeleteNodes.js";
 import {restoreNodes} from "./RestoreNodes.js";
 import {renameNode} from "./MoveNodes.js";
+import {isExpired, mayEditProperties, PropertiesDialog} from "./PropertiesDialog.js";
 import {FileVersions} from "./FileVersions.js";
 import {canShare, shareMenu} from "./ShareMenu.js";
 import {actionButtons} from "./FileActionButtons.js";
@@ -38,6 +39,7 @@ export class FileDetail extends DetailPanel<FileNode> {
 	private actions: Button[] = [];
 	private moreMenu: Menu;
 	private renameButton: Button;
+	private propertiesButton: Button;
 	private deleteButton: Button;
 
 	constructor() {
@@ -47,7 +49,7 @@ export class FileDetail extends DetailPanel<FileNode> {
 			comp({cls: "card"},
 				this.header = comp({cls: "pad hbox gap files-detail-header"}),
 				this.preview = new FilePreviewPanel(filePreviews),
-				this.list = dl({cls: "pad"})
+				this.list = dl({cls: "pad files-detail-list"})
 			),
 			this.versions = new FileVersions()
 		);
@@ -102,6 +104,11 @@ export class FileDetail extends DetailPanel<FileNode> {
 						icon: "edit",
 						text: t("Rename"),
 						handler: () => void renameNode(this.entity!)
+					}),
+					this.propertiesButton = btn({
+						icon: "info",
+						text: t("Properties"),
+						handler: () => new PropertiesDialog(this.entity!).show()
 					}),
 					this.deleteButton = btn({
 						icon: "delete",
@@ -160,6 +167,9 @@ export class FileDetail extends DetailPanel<FileNode> {
 		if (node.created) {
 			records.push([t("Created at"), Format.dateTime(node.created)]);
 		}
+		if (node.expiresAt) {
+			records.push([t("Content expires at"), Format.date(node.expiresAt) + (isExpired(node) ? " (" + t("Expired").toLowerCase() + ")" : "")]);
+		}
 		if (node.comment) {
 			records.push([t("Description"), node.comment]);
 		}
@@ -174,7 +184,7 @@ export class FileDetail extends DetailPanel<FileNode> {
 		// both depend on the folder it's in. What's in a folder in the trash comes back with that folder.
 		this.restoreButton.hidden = this.shareButton.hidden = true;
 		this.setActions([]);
-		this.renameButton.disabled = this.deleteButton.disabled = true;
+		this.renameButton.disabled = this.propertiesButton.disabled = this.deleteButton.disabled = true;
 		const parent = node.parentId ? await fileNodeDS.single(node.parentId).catch(() => undefined) : undefined;
 		if (this.entity?.id === node.id) {
 			this.restoreButton.hidden = parent?.role !== "trash";
@@ -184,6 +194,7 @@ export class FileDetail extends DetailPanel<FileNode> {
 			const rights = rightsOf(node, parent);
 			// what's in the trash gets its old name back when it's restored
 			this.renameButton.disabled = !rights.mayRename || !!node.role || parent?.role === "trash";
+			this.propertiesButton.disabled = !mayEditProperties(node, parent);
 			this.deleteButton.disabled = !rights.mayDelete || !!node.role;
 			void this.versions.load(directory ? undefined : node, rights.mayModifyContent && !node.trashedFrom);
 		}

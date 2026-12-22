@@ -19,6 +19,7 @@ import {client, emptystate, MainThreeColumnPanel} from "@intermesh/groupoffice-c
 import {FileNode, fileNodeDS, isDirectory, rightsOf} from "./Index.js";
 import {FileTable} from "./FileTable.js";
 import {addFolder, folderPath, FolderTree, FolderTreeRecord} from "./FolderTree.js";
+import {mayEditProperties, PropertiesDialog} from "./PropertiesDialog.js";
 import {PathBar} from "./PathBar.js";
 import {FileDetail} from "./FileDetail.js";
 import {openNode} from "./FileHandlers.js";
@@ -482,6 +483,12 @@ export class FilesPanel extends MainThreeColumnPanel<Component, Component, FileD
 				// in the folder that was clicked, or next to the file
 				disabled: !this.clipboard.mayPasteIn(pasteIn),
 				handler: () => void this.clipboard.paste(pasteIn!, this.east)
+			}),
+			btn({
+				icon: "info",
+				text: t("Properties"),
+				disabled: nodes.length !== 1 || !mayEditProperties(nodes[0], parent),
+				handler: () => new PropertiesDialog(nodes[0]).show()
 			}),
 			btn({
 				icon: "delete",

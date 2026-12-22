@@ -32,6 +32,7 @@ CREATE TABLE `files_node` (
   KEY `files_node_role` (`role`, `quotaUserId`),
   KEY `files_node_entity` (`entityTypeId`, `entityId`),
   KEY `files_node_blob` (`blobId`),
+  KEY `files_node_expires` (`expiresAt`),
   CONSTRAINT `files_node_parent` FOREIGN KEY (`parentId`) REFERENCES `files_node` (`id`) ON DELETE CASCADE,
   CONSTRAINT `files_node_blob` FOREIGN KEY (`blobId`) REFERENCES `core_blob` (`id`),
   CONSTRAINT `files_node_acl` FOREIGN KEY (`aclId`) REFERENCES `core_acl` (`id`),

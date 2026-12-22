@@ -86,6 +86,30 @@
 	}
 }
 
+.card > .goui.pad.files-detail-list {
+	margin-top: 0;
+	padding-top: 0;
+
+	> :first-child {
+		margin-top: 0;
+		padding-top: 0;
+	}
+}
+
+// a file whose expiry date has passed
+.goui-table tbody td.files-expired {
+	color: var(--hue-red);
+}
+
+// on the start page
+.files-expired-list {
+	max-height: dp(300);
+
+	tbody tr {
+		cursor: pointer;
+	}
+}
+
 .files-versions > h4 {
 	margin-top: 0;
 }
@@ -97,7 +121,7 @@
 }
 
 .file-preview {
-	padding: 0 dp(16);
+	padding: 0 dp(16) dp(16);
 }
 
 .files-row {
