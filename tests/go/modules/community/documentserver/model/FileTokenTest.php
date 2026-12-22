@@ -87,4 +87,56 @@ class FileTokenTest extends TestCase
 	{
 		$this->assertFalse(FileToken::isFileToken(uniqid() . bin2hex(random_bytes(16))));
 	}
+
+	private const BLOB_ID = 'da39a3ee5e6b4b0d3255bfef95601890afd80709';
+	private const OTHER_BLOB_ID = '356a192b7913b04c54574d18c28d46e6395428ab';
+
+	public function testBlobTokenWorksForItsBlob(): void
+	{
+		$token = FileToken::createForBlob(self::BLOB_ID, 5);
+		$fileToken = FileToken::verifyBlob($token, self::BLOB_ID);
+
+		$this->assertNotNull($fileToken);
+		$this->assertSame(self::BLOB_ID, $fileToken->blobId);
+		$this->assertSame(5, $fileToken->userId);
+		$this->assertEqualsWithDelta(time() + FileToken::DOWNLOAD_LIFETIME, $this->expiry($token), 2);
+
+		$this->assertNull(FileToken::verifyBlob($token, self::OTHER_BLOB_ID));
+	}
+
+	/**
+	 * A blob opens read-only: its token doesn't work for the callback that saves, or for the pages of a file
+	 */
+	public function testBlobTokenIsRefusedForAFile(): void
+	{
+		$token = FileToken::createForBlob(self::BLOB_ID, 5);
+
+		foreach ([FileToken::PURPOSE_CALLBACK, FileToken::PURPOSE_DOWNLOAD, FileToken::PURPOSE_BUILDER] as $purpose) {
+			$this->assertNull(FileToken::verify($token, $purpose, 0), $purpose);
+			$this->assertNull(FileToken::verify($token, $purpose, 10), $purpose);
+		}
+	}
+
+	public function testFileTokenIsRefusedForABlob(): void
+	{
+		foreach ([FileToken::PURPOSE_CALLBACK, FileToken::PURPOSE_DOWNLOAD] as $purpose) {
+			$this->assertNull(FileToken::verifyBlob(FileToken::create($purpose, 10, 5), self::BLOB_ID), $purpose);
+		}
+	}
+
+	public function testChangedOrExpiredBlobTokenIsRefused(): void
+	{
+		$sign = fn(array $data) => ($body = rtrim(strtr(base64_encode(json_encode($data)), '+/', '-_'), '='))
+			. '.' . \go\core\util\Crypt::hmac('documentserver-file-token|' . $body);
+
+		// Signed the way FileToken does, to prove the fields are checked and not only the signature
+		$this->assertNotNull(FileToken::verifyBlob($sign(['p' => 'blob', 'b' => self::BLOB_ID, 'u' => 5, 'e' => time() + 60]), self::BLOB_ID));
+		$this->assertNull(FileToken::verifyBlob($sign(['p' => 'blob', 'b' => self::BLOB_ID, 'u' => 5, 'e' => time() - 1]), self::BLOB_ID));
+		$this->assertNull(FileToken::verifyBlob($sign(['p' => 'download', 'b' => self::BLOB_ID, 'u' => 5, 'e' => time() + 60]), self::BLOB_ID));
+
+		$token = FileToken::createForBlob(self::BLOB_ID, 5);
+		[$body, $signature] = explode('.', $token);
+		$this->assertNull(FileToken::verifyBlob($body . '.' . strrev($signature), self::BLOB_ID));
+		$this->assertNull(FileToken::verifyBlob($body, self::BLOB_ID));
+	}
 }

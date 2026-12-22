@@ -2037,3 +2037,72 @@ $updates['202612181400'][] = "CREATE TABLE `core_quota` (
 
 // The e-mail templates of a module can have permissions of their own, like the templates of the e-mail module
 $updates['202612181700'][] = "ALTER TABLE `core_email_template` ADD COLUMN `aclId` INT(11) NULL DEFAULT NULL AFTER `moduleId`, ADD CONSTRAINT `core_email_template_core_acl` FOREIGN KEY (`aclId`) REFERENCES `core_acl` (`id`)";
+// The program that a user opens files of an extension with by default, for every "Open with" menu. See
+// go\core\model\UserFileHandler.
+$updates['202612221700'][] = "CREATE TABLE `core_user_file_handler` (
+  `userId` INT(11) NOT NULL,
+  `extension` VARCHAR(20) NOT NULL,
+  `handlerId` VARCHAR(100) NOT NULL,
+  PRIMARY KEY (`userId`, `extension`),
+  CONSTRAINT `core_user_file_handler_core_user` FOREIGN KEY (`userId`) REFERENCES `core_user` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB";
+
+// Take over the choices that users made in the old files module. Its handlers are PHP classes; those without a
+// handler in the client, like the image viewer, are left out.
+$updates['202612221700'][] = function() {
+	if (!go()->getDatabase()->hasTable('fs_filehandlers')) {
+		return;
+	}
+
+	$handlers = [
+		'GO\\Files\\Filehandler\\Inline' => 'browser',
+		'GO\\Files\\Filehandler\\Download' => 'download',
+		'go\\modules\\community\\documentserver\\filehandler\\DocumentServer' => 'community/documentserver',
+		'go\\modules\\community\\wopi\\filehandler\\Collabora' => 'community/wopi/collabora',
+		'go\\modules\\community\\wopi\\filehandler\\Office365' => 'community/wopi/officeonline'
+	];
+
+	foreach ($handlers as $cls => $handlerId) {
+		go()->getDbConnection()->exec(
+			"INSERT IGNORE INTO core_user_file_handler (userId, extension, handlerId)
+			SELECT fh.user_id, LOWER(fh.extension), " . go()->getDbConnection()->getPDO()->quote($handlerId) . "
+			FROM fs_filehandlers fh
+			INNER JOIN core_user u ON u.id = fh.user_id
+			WHERE TRIM(LEADING '\\\\' FROM fh.cls) = " . go()->getDbConnection()->getPDO()->quote($cls) . "
+			AND fh.extension REGEXP '^[A-Za-z0-9_-]{1,20}$'"
+		);
+	}
+};
+
+// The image viewer is a handler in the client now too: take over that choice of the old files module
+$updates['202612221800'][] = function() {
+	if (!go()->getDatabase()->hasTable('fs_filehandlers')) {
+		return;
+	}
+
+	go()->getDbConnection()->exec(
+		"INSERT IGNORE INTO core_user_file_handler (userId, extension, handlerId)
+		SELECT fh.user_id, LOWER(fh.extension), 'imageviewer'
+		FROM fs_filehandlers fh
+		INNER JOIN core_user u ON u.id = fh.user_id
+		WHERE TRIM(LEADING '\\\\' FROM fh.cls) = 'GO\\\\Files\\\\Filehandler\\\\ImageViewer'
+		AND fh.extension REGEXP '^[A-Za-z0-9_-]{1,20}$'"
+	);
+};
+
+// The PDF editor registers its handler in the client now too: take over that choice of the old files module
+$updates['202612221830'][] = function() {
+	if (!go()->getDatabase()->hasTable('fs_filehandlers')) {
+		return;
+	}
+
+	go()->getDbConnection()->exec(
+		"INSERT IGNORE INTO core_user_file_handler (userId, extension, handlerId)
+		SELECT fh.user_id, LOWER(fh.extension), 'community/pdfeditor'
+		FROM fs_filehandlers fh
+		INNER JOIN core_user u ON u.id = fh.user_id
+		WHERE TRIM(LEADING '\\\\' FROM fh.cls) = 'go\\\\modules\\\\community\\\\pdfeditor\\\\filehandler\\\\PdfFileHandler'
+		AND fh.extension REGEXP '^[A-Za-z0-9_-]{1,20}$'"
+	);
+};
+

@@ -1368,6 +1368,19 @@ CREATE TABLE `core_acl_modseq`
             ON DELETE CASCADE
 ) ENGINE = InnoDB;
 
+-- The program that a user opens files of an extension with by default, see go\core\model\UserFileHandler
+CREATE TABLE `core_user_file_handler`
+(
+    `userId`    INT(11)      NOT NULL,
+    `extension` VARCHAR(20)  NOT NULL,
+    `handlerId` VARCHAR(100) NOT NULL,
+    PRIMARY KEY (`userId`, `extension`),
+    CONSTRAINT `core_user_file_handler_core_user`
+        FOREIGN KEY (`userId`)
+            REFERENCES `core_user` (`id`)
+            ON DELETE CASCADE
+) ENGINE = InnoDB;
+
 -- No foreign key to core_blob, because Blob::findStale() would see a grant as a reference. See Blob::mayRead().
 CREATE TABLE `core_blob_grant`
 (

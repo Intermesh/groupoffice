@@ -6,6 +6,7 @@ import {EntityID, t, translate} from "@intermesh/goui";
 import {Main} from "./Main.js";
 import {ContactCustomField} from "./ContactCustomField.js";
 import {MultiContactCustomField} from "./MultiContactCustomField.js";
+import {ContactFieldSetDialog} from "./ContactFieldSetDialog.js";
 import {AddressBookCombo} from "./AddressBookCombo.js";
 import {ContactDialog} from "./ContactDialog.js";
 import {ContactDetail} from "./ContactDetail.js";
@@ -114,6 +115,7 @@ function linkWindow(isOrganization: boolean, data: any) {
 
 customFields.registerType(new ContactCustomField());
 customFields.registerType(new MultiContactCustomField());
+customFields.registerFieldSetDialog("Contact", ContactFieldSetDialog);
 
 /**
  * Lets the user pick one contact, also one without an e-mail address. Used by the ExtJS e-mail module, see
