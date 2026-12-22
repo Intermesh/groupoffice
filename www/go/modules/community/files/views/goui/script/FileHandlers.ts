@@ -1,3 +1,4 @@
+import {EntityID} from "@intermesh/goui";
 import {FileHandlerItem, fileHandlers, FileHandlerTarget, files} from "@intermesh/groupoffice-core";
 import {FileNode, fileNodeDS, isDirectory, TYPE_FILE} from "./Index.js";
 
@@ -37,6 +38,29 @@ export function openNode(node: FileNode, siblings: FileNode[] = []) {
 }
 
 /**
+ * Save a blob as a file in a folder. A file with the name gets the blob as its new content, so it keeps its versions,
+ * links and history. That's why this doesn't use onExists "replace", which destroys the existing file.
+ *
+ * @returns The ID of the file
+ */
+async function saveBlob(folderId: EntityID, name: string, blobId: string, mediaType: string | null): Promise<EntityID> {
+	try {
+		const node = await fileNodeDS.create({"@type": TYPE_FILE, parentId: folderId, name, blobId, mediaType});
+		return node.id;
+	} catch (e: any) {
+		if (e?.type !== "alreadyExists" || !e.existingId) {
+			throw e;
+		}
+		// the dialog asked before it overwrites a file, but not for a folder with the name
+		if (isDirectory(await fileNodeDS.single(e.existingId))) {
+			throw e;
+		}
+		await fileNodeDS.update(e.existingId, {blobId, mediaType});
+		return e.existingId;
+	}
+}
+
+/**
  * "Save as" for the "Open with" menus of other modules, like that of an e-mail attachment: the user picks a folder and
  * a name, and the blob becomes a file there. The server checks that the user may add files to the folder and may read
  * the blob.
@@ -52,18 +76,10 @@ export function registerSaveAs() {
 		files.saveAs({name: item.name, stateId: "files-save-as-handler"}, async ({folderId, name, dialog}) => {
 			dialog.el?.mask?.();
 			try {
-				// the dialog asked before it replaces a file
-				fileNodeDS.setParams = {onExists: "replace"};
-				const node = await fileNodeDS.create({
-					"@type": TYPE_FILE,
-					parentId: String(folderId),
-					name,
-					blobId: item.blobId,
-					mediaType: item.mediaType ?? null
-				});
+				const fileId = await saveBlob(String(folderId), name, item.blobId!, item.mediaType ?? null);
 				dialog.hide();
-				// the user made the file, so may change it. The server decides in the end.
-				resolve({fileId: node.id, name: node.name ?? name, mayWrite: true});
+				// the user saved the file, so may change it. The server decides in the end.
+				resolve({fileId, name, mayWrite: true});
 			} catch (e) {
 				reject(e);
 			} finally {
