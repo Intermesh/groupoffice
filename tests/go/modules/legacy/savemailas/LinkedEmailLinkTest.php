@@ -273,6 +273,37 @@ class LinkedEmailLinkTest extends TestCase
 	}
 
 	/**
+	 * The links of a message, which the e-mail module shows under it: only the items the user may read
+	 */
+	public function testReaderSeesTheReadableLinksOfAMessage(): void
+	{
+		$this->actAs('reader');
+		$this->assertSame([], (new LinkedEmailController())->links(['emailId' => $this->emailId])['list'], 'not linked yet');
+
+		$this->serve();
+		$this->actAs('reader');
+		$this->link([['entity' => 'Contact', 'entityId' => self::$contact->id]]);
+		$this->assertReplayComplete();
+		$this->serve();
+		$this->actAs('admin');
+		$this->link([['entity' => 'Contact', 'entityId' => self::$privateContact->id]]);
+		$this->assertReplayComplete();
+
+		$this->actAs('reader');
+		$list = (new LinkedEmailController())->links(['emailId' => $this->emailId])['list'];
+		$this->assertCount(1, $list, 'not the contact the reader may not read');
+		$this->assertSame(['Contact', (string) self::$contact->id, self::$contact->name], [$list[0]['entity'], $list[0]['entityId'], $list[0]['name']]);
+		$this->assertTrue(Link::find()->where(['id' => $list[0]['id']])->single() !== false, 'the ID of the link, to unlink it');
+
+		$this->actAs('admin');
+		$this->assertCount(2, (new LinkedEmailController())->links(['emailId' => $this->emailId])['list']);
+
+		$this->actAs('stranger');
+		$this->expectException(NotFound::class);
+		(new LinkedEmailController())->links(['emailId' => $this->emailId]);
+	}
+
+	/**
 	 * A linked e-mail as a blob, which the e-mail module shows with Email/parse
 	 */
 	public function testReaderGetsTheBlobOfALinkedEmail(): void
