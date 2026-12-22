@@ -6,12 +6,14 @@ import {
 	filesbutton,
 	img,
 	linkbrowsebutton,
+	AddressLinkData,
 	modules,
 	streetAddressLink,
 	StreetAddressParts
 } from "@intermesh/groupoffice-core";
 import {addressBookDS, addressBookGroupDS, Contact, contactDS, ContactUrl} from "./Index.js";
 import {
+	a,
 	arrayfield,
 	avatar,
 	btn,
@@ -248,20 +250,16 @@ export class ContactDetail extends DetailPanel<Contact> {
 					name: "emailAddresses",
 					buildField: (value) => containerfield({},
 						// GroupOffice opens the menu of the address for it, which links a message to the contact
-						ContactDetail.link(
-							comp({tagName: "a", cls: "vbox addressbook-detail-link"},
-								comp({
-									tagName: "h5",
-									text: t("emailTypes", "community", "addressbook")[value.type] ?? value.type
-								}),
-								comp({text: value.email})
-							),
-							{
+						a({
+								cls: "vbox addressbook-detail-link",
 								href: "mailto:" + value.email,
-								"data-name": this.entity!.name ?? "",
-								"data-entity": "Contact",
-								"data-entity-id": String(this.entity!.id)
-							}
+								dataSet: {name: this.entity!.name, entity: "Contact", entityId: this.entity!.id} satisfies AddressLinkData
+							},
+							comp({
+								tagName: "h5",
+								text: t("emailTypes", "community", "addressbook")[value.type] ?? value.type
+							}),
+							comp({text: value.email})
 						)
 					)
 				})
@@ -273,15 +271,12 @@ export class ContactDetail extends DetailPanel<Contact> {
 					flex: 1,
 					name: "phoneNumbers",
 					buildField: (value) => containerfield({},
-						ContactDetail.link(
-							comp({tagName: "a", cls: "vbox addressbook-detail-link"},
-								comp({
-									tagName: "h5",
-									text: t("phoneTypes", "community", "addressbook")[value.type] ?? value.type
-								}),
-								comp({text: value.number})
-							),
-							{href: "tel:" + value.number.replace(/[^0-9+]/g, "")}
+						a({cls: "vbox addressbook-detail-link", href: "tel:" + value.number.replace(/[^0-9+]/g, "")},
+							comp({
+								tagName: "h5",
+								text: t("phoneTypes", "community", "addressbook")[value.type] ?? value.type
+							}),
+							comp({text: value.number})
 						)
 					)
 				})
@@ -294,15 +289,12 @@ export class ContactDetail extends DetailPanel<Contact> {
 					flex: 1,
 					name: "addresses",
 					buildField: (value) => containerfield({},
-						ContactDetail.link(
-							comp({tagName: "a", cls: "vbox addressbook-detail-link"},
-								comp({
-									tagName: "h5",
-									text: t("addressTypes", "community", "addressbook")[value.type] ?? value.type
-								}),
-								comp({cls: "addressbook-detail-address", text: value.formatted})
-							),
-							ContactDetail.mapLink(value)
+						a({cls: "vbox addressbook-detail-link", ...ContactDetail.mapLink(value)},
+							comp({
+								tagName: "h5",
+								text: t("addressTypes", "community", "addressbook")[value.type] ?? value.type
+							}),
+							comp({cls: "addressbook-detail-address", text: value.formatted})
 						)
 					)
 				})
@@ -366,25 +358,11 @@ export class ContactDetail extends DetailPanel<Contact> {
 	}
 
 	/**
-	 * Make a component an ordinary link, so the browser and the device handle it: a phone calls a tel: link, and
-	 * GroupOffice opens the menu of the address for a mailto link
-	 *
-	 * @param cmp A component with tagName "a"
-	 * @param attributes The href and other attributes
+	 * The href and target of a link that shows an address on a map
 	 */
-	private static link(cmp: Component, attributes: Record<string, string>): Component {
-		for (const [name, value] of Object.entries(attributes)) {
-			cmp.el.setAttribute(name, value);
-		}
-		return cmp;
-	}
-
-	/**
-	 * The attributes of a link that shows an address on a map
-	 */
-	private static mapLink(address: StreetAddressParts): Record<string, string> {
+	private static mapLink(address: StreetAddressParts): {href: string, target?: string} {
 		const {href, newWindow} = streetAddressLink(address);
-		return newWindow ? {href, target: "_blank", rel: "noopener noreferrer"} : {href};
+		return newWindow ? {href, target: "_blank"} : {href};
 	}
 
 	/**
