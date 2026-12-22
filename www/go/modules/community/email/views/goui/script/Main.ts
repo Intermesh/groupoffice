@@ -1,4 +1,4 @@
-import {btn, Button, checkbox, comp, Component, EntityID, Menu, menu, menucolumn, router, SearchButton, searchbtn, t, tbar, Tree, tree, treecolumn, TreeRecord, Window} from "@intermesh/goui";
+import {btn, Button, checkbox, comp, Component, EntityID, fab, Menu, menu, menucolumn, router, SearchButton, searchbtn, t, tbar, Tree, tree, treecolumn, TreeRecord, Window} from "@intermesh/goui";
 import {AclLevel, client, emptystate, MainThreeColumnPanel, modules, TableTitle, tabletitle, userDS} from "@intermesh/groupoffice-core";
 import {EmailGrid, ListView} from "./EmailGrid.js";
 import {EmailListMenu} from "./EmailListMenu.js";
@@ -811,7 +811,8 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 		});
 
 		return comp({
-				cls: "vbox bg-lowest"
+				// positioned, for the floating "New message" button
+				cls: "vbox bg-lowest email-center"
 			},
 			tbar({
 					cls: "bg-mid border-bottom table-aligned"
@@ -882,7 +883,13 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 					flex: 1
 				},
 				this.emailGrid
-			)
+			),
+			// on a phone the folders with the "New message" button are hidden
+			fab({
+				icon: "edit",
+				title: t("New message"),
+				handler: () => composeNew({accountId: this.selectedNode().accountId, template: true})
+			})
 		);
 	}
 

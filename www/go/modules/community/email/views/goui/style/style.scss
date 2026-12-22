@@ -213,3 +213,8 @@
 	color: $colorText;
 	background-color: $colorPrimary;
 }
+
+// the list, with the floating "New message" button of small devices
+#mail .email-center {
+	position: relative;
+}
