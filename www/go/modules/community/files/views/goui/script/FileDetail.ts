@@ -1,5 +1,15 @@
 import {btn, Button, comp, Component, DescriptionList, dl, Format, h3, Menu, menu, t, Window} from "@intermesh/goui";
-import {DetailPanel, fileHandlers, FilePreviewPanel, filePreviews, principalDS} from "@intermesh/groupoffice-core";
+import {
+	addbutton,
+	DetailPanel,
+	fileHandlers,
+	FilePreviewPanel,
+	filePreviews,
+	linkbrowsebutton,
+	modules,
+	principalDS
+} from "@intermesh/groupoffice-core";
+import {CommentsPanel} from "@intermesh/community-comments";
 import {downloadUrl, FileNode, fileNodeDS, isDirectory, rightsOf} from "./Index.js";
 import {nodeIcon} from "./FileTable.js";
 import {handlerItem, handlerTarget} from "./FileHandlers.js";
@@ -41,6 +51,10 @@ export class FileDetail extends DetailPanel<FileNode> {
 			),
 			this.versions = new FileVersions()
 		);
+		if (modules.isAvailable("community", "comments")) {
+			this.scroller.items.add(new CommentsPanel(this.entityName));
+		}
+		this.addLinks();
 
 		this.toolbar.items.add(
 			this.restoreButton = btn({
@@ -64,6 +78,8 @@ export class FileDetail extends DetailPanel<FileNode> {
 					window.open(downloadUrl(this.entity!));
 				}
 			}),
+			addbutton(),
+			linkbrowsebutton(),
 			btn({
 				icon: "more_vert",
 				menu: this.moreMenu = menu({},
@@ -145,7 +161,7 @@ export class FileDetail extends DetailPanel<FileNode> {
 			records.push([t("Created at"), Format.dateTime(node.created)]);
 		}
 		if (node.comment) {
-			records.push([t("Comment"), node.comment]);
+			records.push([t("Description"), node.comment]);
 		}
 		this.list.records = records;
 

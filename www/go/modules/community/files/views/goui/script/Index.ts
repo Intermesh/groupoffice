@@ -1,9 +1,13 @@
 import {AclLevel, client, files, JmapDataSource, modules} from "@intermesh/groupoffice-core";
 import {EntityID, t} from "@intermesh/goui";
 import {Main} from "./Main.js";
+import {FileDetail} from "./FileDetail.js";
 import {registerSaveAs} from "./FileHandlers.js";
 import {registerActions} from "./FileActionButtons.js";
 import {filesProvider} from "./FilesProvider.js";
+
+export const TYPE_DIRECTORY = "Directory";
+export const TYPE_FILE = "File";
 
 modules.register({
 	package: "community",
@@ -23,7 +27,19 @@ modules.register({
 	},
 	entities: [{
 		name: "FileNode",
-		title: t("File")
+		title: t("File"),
+		links: [{
+			// as the filter of the search, see FileNode::getSearchFilter()
+			filter: TYPE_FILE,
+			title: t("File"),
+			iconCls: "entity ic-description pink",
+			linkDetail: () => new FileDetail()
+		}, {
+			filter: TYPE_DIRECTORY,
+			title: t("Folder"),
+			iconCls: "entity ic-folder pink",
+			linkDetail: () => new FileDetail()
+		}]
 	}],
 	async init() {
 		client.on("authenticated", ({session}) => {
@@ -47,9 +63,6 @@ export interface FileNodeRights {
 	mayModifyContent: boolean,
 	mayShare: boolean
 }
-
-export const TYPE_DIRECTORY = "Directory";
-export const TYPE_FILE = "File";
 
 export interface FileNode {
 	id: EntityID,

@@ -2435,31 +2435,11 @@ go.Modules.register("legacy", 'files', {
 	customFieldTypes: [
 		"go.modules.community.files.customfield.File"
 	],
+	// without links: those are of the files and folders of the new files module now
 	entities: [{
-			name: "File",
-			links: [
-				
-				{
-					iconCls: 'entity File pink',
-					entity: "File",
-					linkDetail: function () {
-						return new GO.files.FilePanel();
-					}
-				}
-
-			]
+			name: "File"
 		}, {
-			name: "Folder",
-
-			links: [
-				{
-					iconCls: 'entity Folder pink',
-					entity: "Folder",
-					linkDetail: function () {
-						return new GO.files.FolderPanel();
-					}
-				}
-			]
+			name: "Folder"
 		}]
 
 });
