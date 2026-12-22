@@ -1086,6 +1086,11 @@ GO.mainLayout.onReady(function(){
 		}
 		countEmailShown = data.email_status.total_unseen;
 
+		// the Mail module alerts when the user writes e-mail with it, so it isn't told twice
+		if(go.Modules.isAvailable("community", "email") && go.User.mailSettings && go.User.mailSettings.mailClient === 'email') {
+			return;
+		}
+
 		if(go.User.emailSettings.notify_new_email) {
 			var title = t("New email"),
 				text = t("You have %d unread email(s)").replace('%d', data.email_status.total_unseen);
