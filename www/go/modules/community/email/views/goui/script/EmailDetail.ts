@@ -3,7 +3,7 @@ import {Email, EmailAddress, emailAccountDS, emailDS, EmailLabel, formatAddress,
 import {MessageBody} from "./MessageBody.js";
 import {labelItem, mailboxPath} from "./emailActions.js";
 import {composeForward, composeReply, editDraft} from "./composeActions.js";
-import {activeItem, client, modules} from "@intermesh/groupoffice-core";
+import {activeItem, addressLink, AddressMenu, client, modules} from "@intermesh/groupoffice-core";
 import {EmailContent, loadContent} from "./content.js";
 
 /**
@@ -141,7 +141,12 @@ export class EmailDetail extends Component {
 		this.cards = {};
 		this.content.items.add(h3(email.subject || t("No subject")));
 		for (const e of this.threadEmails) {
-			const card = new MessageCard(e, this.mailboxNames(e), () => this.activate(e), this.threadEmails.length > 1);
+			const card = new MessageCard(e, this.mailboxNames(e), () => this.activate(e), this.threadEmails.length > 1,
+				(address) => this.searchSender ? [btn({
+					icon: "person_search",
+					text: t("Messages from this sender"),
+					handler: () => this.searchSender!(address.email)
+				})] : []);
 			this.cards[e.id] = card;
 			this.content.items.add(card);
 		}
@@ -366,9 +371,24 @@ export class EmailDetail extends Component {
 
 }
 
-function addresses(addresses: EmailAddress[] | null): string {
-	return (addresses ?? []).map(formatAddress).join(", ");
+export function addresses(addresses: EmailAddress[] | null, extraItems?: AddressMenu["extraItems"]): FieldValue {
+	const list = addresses ?? [];
+	if (!list.length) {
+		return "";
+	}
+	// each address opens the menu of the address, like in the old module
+	return (dd: Component) => list.forEach((address, i) => {
+		if (i) {
+			dd.items.add(comp({tagName: "span", text: ", "}));
+		}
+		dd.items.add(addressLink(address, {text: formatAddress(address), extraItems}));
+	});
 }
+
+/**
+ * A value of {@link fieldList}: text, or a function that fills the element of the value
+ */
+export type FieldValue = string | ((dd: Component) => void);
 
 /**
  * A message of a thread in {@link EmailDetail}: a line with the sender, the date and the preview, which expands to the
@@ -386,8 +406,9 @@ class MessageCard extends Component {
 	 * @param mailboxNames The mailboxes it's in, for the details
 	 * @param onActivate Called when the user clicks the line of a collapsed or inactive message, to expand it and make it active
 	 * @param collapsible A click on the line of the active message collapses it, when the thread has more messages
+	 * @param extraItems The items of the module in the menu of an address
 	 */
-	constructor(private readonly email: Email, mailboxNames: string, onActivate: () => void, collapsible: boolean) {
+	constructor(private readonly email: Email, mailboxNames: string, onActivate: () => void, collapsible: boolean, extraItems?: AddressMenu["extraItems"]) {
 		super();
 		this.cls = "email-message";
 
@@ -409,14 +430,14 @@ class MessageCard extends Component {
 		});
 
 		const headers = fieldList([
-			[t("From"), addresses(email.from)],
-			[t("To"), addresses(email.to)],
-			[t("CC"), addresses(email.cc)],
-			[t("BCC"), addresses(email.bcc)],
+			[t("From"), addresses(email.from, extraItems)],
+			[t("To"), addresses(email.to, extraItems)],
+			[t("CC"), addresses(email.cc, extraItems)],
+			[t("BCC"), addresses(email.bcc, extraItems)],
 			[t("Date"), Format.dateTime(email.sentAt ?? email.receivedAt)]
 		]);
 		const more = fieldList([
-			[t("Reply to"), addresses(email.replyTo)],
+			[t("Reply to"), addresses(email.replyTo, extraItems)],
 			[t("Received"), Format.dateTime(email.receivedAt)],
 			[t("Size"), Format.fileSize(email.size)],
 			[t("Mailboxes"), mailboxNames],
@@ -478,6 +499,6 @@ class MessageCard extends Component {
 /**
  * The fields that have a value, with the label next to the value
  */
-export function fieldList(rows: [string, string][]): Component {
+export function fieldList(rows: [string, FieldValue][]): Component {
 	return dl({cls: "horizontal", records: rows.filter(([, value]) => value)});
 }

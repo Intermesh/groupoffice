@@ -1,7 +1,6 @@
 import {comp, Component, Format, h3, t, Window} from "@intermesh/goui";
 import {MessageBody} from "./MessageBody.js";
-import {fieldList} from "./EmailDetail.js";
-import {EmailAddress, formatAddress} from "./Index.js";
+import {addresses, fieldList} from "./EmailDetail.js";
 
 /**
  * A message that isn't in the mail store, like a linked e-mail, shown from its blob through Email/parse: its headers
@@ -39,7 +38,6 @@ export class MessagePanel extends Component {
 		if (!email) {
 			return undefined;
 		}
-		const addresses = (list: EmailAddress[] | null) => (list ?? []).map(formatAddress).join(", ");
 		this.headers.items.replace(
 			h3(email.subject || t("No subject")),
 			fieldList([

@@ -1,6 +1,6 @@
 import {expect} from "chai";
 import {Button, Menu, root} from "@intermesh/goui";
-import {activeItem, client, modules} from "@intermesh/groupoffice-core";
+import {activeItem, client, modules, sharedAddressMenu} from "@intermesh/groupoffice-core";
 import {EmailDetail} from "../script/EmailDetail.js";
 import {emailAccountDS, emailDS, mailboxDS, threadDS} from "../script/Index.js";
 
@@ -165,6 +165,22 @@ describe("EmailDetail", () => {
 		expect(senders()).to.deep.equal(["Sender 11"]);
 		cards()[0].querySelector<HTMLElement>(".email-message-summary")!.click();
 		expect(expanded()).to.deep.equal([true]);
+	});
+
+	it("Shows the addresses as links that open the menu of the address", async () => {
+		const searched: string[] = [];
+		detail.searchSender = (email) => searched.push(email);
+		await detail.load("11");
+		const link = cards()[1].querySelector<HTMLElement>(".email-message-details .go-address-link")!;
+		expect(link.innerText).to.equal("Sender 11 <11@example.com>");
+		link.dispatchEvent(new MouseEvent("click", {bubbles: true, cancelable: true}));
+		const menu = sharedAddressMenu();
+		const texts = menu.items.getArray().map(i => (i as Button).text);
+		expect(texts.slice(0, 3)).to.deep.equal(["Compose", "Search through GroupOffice", "Messages from this sender"]);
+		const own = menu.items.getArray()[2] as Button;
+		own.handler!.call(own, own, new MouseEvent("click"));
+		expect(searched).to.deep.equal(["11@example.com"]);
+		menu.close();
 	});
 
 	it("Searches the messages from the sender of the active message", async () => {
