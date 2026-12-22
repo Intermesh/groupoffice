@@ -149,7 +149,10 @@ export class FilesPanel extends MainThreeColumnPanel<Component, Component, FileD
 					if (target.selectMode || selected.length !== 1) {
 						return;
 					}
-					this.showDetail(selected[0].record.id);
+					const node = selected[0].record as FileNode;
+					// a file has its own address, that of a folder opens it
+					this.setRoute(isDirectory(node) ? this.folderId : node.id);
+					this.showDetail(node.id);
 				}
 			}
 		};
@@ -313,20 +316,35 @@ export class FilesPanel extends MainThreeColumnPanel<Component, Component, FileD
 
 	protected createEast() {
 		const detail = new FileDetail();
-		detail.toolbar.items.insert(0, this.config ? this.backButton() : this.hideEastButton(), this.closeEastButton());
+		detail.toolbar.items.insert(0, this.backButton(), this.closeEastButton());
+		// the file is deleted or moved
+		detail.on("reset", () => this.setRoute(this.folderId));
 		return detail;
 	}
 
 	/**
-	 * Back to the table on a phone, without changing the route
+	 * Back to the table on a phone
 	 */
 	private backButton() {
 		return btn({
 			cls: "small for-small-device",
 			title: t("Back"),
 			icon: "chevron_left",
-			handler: () => this.activatePanel(this.center)
+			handler: () => {
+				this.activatePanel(this.center);
+				this.setRoute(this.folderId);
+			}
 		});
+	}
+
+	/**
+	 * Put the ID of the open folder or the selected file in the address, so the user can reload the page and share the
+	 * address. Not in a window, or while another panel is open.
+	 */
+	private setRoute(id?: EntityID) {
+		if (id && !this.config && /^(files|filenode\/\d+)$/.test(router.getPath())) {
+			router.setPath("filenode/" + id);
+		}
 	}
 
 	private goTo(folderId: EntityID) {
@@ -515,6 +533,10 @@ export class FilesPanel extends MainThreeColumnPanel<Component, Component, FileD
 		}
 		if (node.parentId && node.parentId !== this.folderId) {
 			await this.openFolder(node.parentId);
+		}
+		const row = this.fileTable.store.findIndex(record => record.id === node.id);
+		if (row !== -1 && !this.fileTable.rowSelection!.selectMode) {
+			this.fileTable.rowSelection!.selectIndex(row);
 		}
 		this.showDetail(node.id);
 	}
