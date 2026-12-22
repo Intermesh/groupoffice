@@ -169,8 +169,39 @@ class FileShareWithTest extends FileNodeTestCase
 				$this->assertSame('invalidProperties', $set['notUpdated'][$a]['type'] ?? null, json_encode($set));
 			}
 			$this->assertEquals($bookLevels, $this->groupLevels($bookAcl), "The address book's ACL doesn't change");
+			$node = $this->call(User::ID_SUPER_ADMIN, 'FileNode/get', ['ids' => [$a]])['list'][0];
+			$this->assertFalse($node['myRights']['mayShare'], 'The client knows that it would be refused');
 		} finally {
 			go()->getDbConnection()->update('files_node', ['aclId' => $this->aclIdOf($this->root->id), 'hasOwnAcl' => 0], ['id' => $a])->execute();
 		}
+	}
+
+	/**
+	 * What the share dialog sends: the levels of all groups, or that the folder inherits again
+	 */
+	public function testAFolderGetsItsOwnPermissionsAndInheritsAgain(): void
+	{
+		$a = $this->folder('a');
+		$b = $this->folder('b', $a);
+		$group = self::$stranger->getPersonalGroup()->id;
+		$get = fn(int $userId, string $id) => $this->call($userId, 'FileNode/get', ['ids' => [$id]])['list'][0] ?? null;
+		$inherited = $get(self::$manager->id, $a);
+		$this->assertFalse($inherited['hasOwnAcl']);
+		$this->assertNull($get(self::$stranger->id, $b));
+
+		$acl = [$group => Acl::LEVEL_READ, self::$reader->getPersonalGroup()->id => null] + (array) json_decode(json_encode($inherited['acl']), true);
+		$this->assertSame('forbidden', $this->update(self::$writer->id, $a, ['acl' => $acl])['notUpdated'][$a]['type'] ?? null);
+		$set = $this->update(self::$manager->id, $a, ['acl' => $acl]);
+		$this->assertArrayHasKey($a, $set['updated'] ?? [], json_encode($set));
+		$this->assertTrue($get(self::$manager->id, $a)['hasOwnAcl']);
+		$this->assertNotNull($get(self::$stranger->id, $b), "Also what's in it");
+		$this->assertNull($get(self::$reader->id, $b));
+		$this->assertNull($get(self::$stranger->id, $this->root->id));
+
+		$this->assertSame('forbidden', $this->update(self::$writer->id, $a, ['hasOwnAcl' => false])['notUpdated'][$a]['type'] ?? null);
+		$set = $this->update(self::$manager->id, $a, ['hasOwnAcl' => false]);
+		$this->assertArrayHasKey($a, $set['updated'] ?? [], json_encode($set));
+		$this->assertNull($get(self::$stranger->id, $b));
+		$this->assertNotNull($get(self::$reader->id, $b));
 	}
 }

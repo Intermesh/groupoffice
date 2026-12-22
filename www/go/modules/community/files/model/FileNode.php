@@ -831,7 +831,8 @@ class FileNode extends AclOwnerEntity
 	 * What the current user may do with the node, as FileNodeRights
 	 *
 	 * GO levels map to rights: read to mayRead; write to mayAddChildren, mayRename and mayModifyContent; delete to
-	 * mayDelete; manage to mayShare. In the folder of an entity, write counts as delete, as for the entity.
+	 * mayDelete; manage to mayShare. In the folder of an entity, write counts as delete, as for the entity,
+	 * and nobody may share: its permissions are changed at the entity.
 	 *
 	 * @return array<string, bool>
 	 */
@@ -852,7 +853,7 @@ class FileNode extends AclOwnerEntity
 			'mayRename' => $write,
 			'mayDelete' => $level >= Acl::LEVEL_DELETE || ($isEntityAcl && $write),
 			'mayModifyContent' => $write,
-			'mayShare' => $level >= Acl::LEVEL_MANAGE,
+			'mayShare' => $level >= Acl::LEVEL_MANAGE && !$isEntityAcl,
 		];
 	}
 
