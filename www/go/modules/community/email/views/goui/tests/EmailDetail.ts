@@ -145,6 +145,20 @@ describe("EmailDetail", () => {
 		expect(bodies).to.deep.equal(["11"], "The body is loaded once");
 	});
 
+	it("Makes an expanded message that isn't active the active one on a click, instead of collapsing it", async () => {
+		await detail.load("11");
+		const first = cards()[0].querySelector<HTMLElement>(".email-message-summary")!;
+		first.click();
+		cards()[1].querySelector<HTMLElement>(".email-message-summary")!.click();
+		expect(expanded()).to.deep.equal([true, true, false]);
+		expect(cards()[1].classList.contains("active")).to.equal(true);
+		first.click();
+		expect(expanded()).to.deep.equal([true, true, false]);
+		expect(cards()[0].classList.contains("active")).to.equal(true);
+		first.click();
+		expect(expanded()).to.deep.equal([false, true, false], "the active message collapses");
+	});
+
 	it("Shows only the opened message without threads, and doesn't collapse it", async () => {
 		detail.showThread = false;
 		await detail.load("11");

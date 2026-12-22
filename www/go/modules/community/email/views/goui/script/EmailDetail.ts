@@ -384,8 +384,8 @@ class MessageCard extends Component {
 	/**
 	 * @param email The message
 	 * @param mailboxNames The mailboxes it's in, for the details
-	 * @param onActivate Called when the user clicks the line of a collapsed message, to expand it
-	 * @param collapsible A click on the line of an expanded message collapses it, when the thread has more messages
+	 * @param onActivate Called when the user clicks the line of a collapsed or inactive message, to expand it and make it active
+	 * @param collapsible A click on the line of the active message collapses it, when the thread has more messages
 	 */
 	constructor(private readonly email: Email, mailboxNames: string, onActivate: () => void, collapsible: boolean) {
 		super();
@@ -400,7 +400,8 @@ class MessageCard extends Component {
 			this.preview = comp({cls: "email-message-preview", text: email.preview ?? ""})
 		);
 		this.summary.el.addEventListener("click", () => {
-			if (!this.el.classList.contains("expanded")) {
+			// an expanded message that isn't the active one becomes active first, so switching doesn't collapse it
+			if (!this.el.classList.contains("expanded") || !this.el.classList.contains("active")) {
 				onActivate();
 			} else if (collapsible) {
 				this.collapse();
