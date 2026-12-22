@@ -124,4 +124,26 @@ class FileSharedTopLevelTest extends FileNodeTestCase
 		$this->assertNotContains($c, array_merge($changes['created'] ?? [], $changes['updated']), 'Only what the change is about');
 		$this->assertSame($this->root->id, $this->parentIdOf(self::$stranger->id, $b));
 	}
+
+	/**
+	 * The arrows in the tree
+	 */
+	public function testFoldersWithSubfolders(): void
+	{
+		$with = $this->folder('with');
+		$this->folder('sub', $with);
+		$files = $this->folder('only files');
+		$this->file('a.txt', $files);
+		$secret = $this->folder('secret inside');
+		$this->folder('secret', $secret, ['acl' => [self::$reader->getPersonalGroup()->id => null]]);
+		// the reader can't read this one, but may read what's in it: that's at the top level
+		$hidden = $this->folder('hidden', null, ['acl' => [self::$reader->getPersonalGroup()->id => null]]);
+		$this->folder('shared', $hidden, ['acl' => [self::$reader->getPersonalGroup()->id => Acl::LEVEL_READ]]);
+
+		$ids = [$with, $files, $secret, $hidden];
+		$this->assertSame([$with], $this->call(self::$reader->id, 'FileNode/withSubfolders', ['ids' => $ids])['ids']);
+		$this->assertEqualsCanonicalizing([$with, $secret, $hidden], $this->call(self::$manager->id, 'FileNode/withSubfolders', ['ids' => $ids])['ids']);
+		$this->assertSame([], $this->call(self::$stranger->id, 'FileNode/withSubfolders', ['ids' => $ids])['ids']);
+		$this->assertSame([], $this->call(self::$reader->id, 'FileNode/withSubfolders', ['ids' => []])['ids']);
+	}
 }

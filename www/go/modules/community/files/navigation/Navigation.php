@@ -58,7 +58,7 @@ final class Navigation
 		if ($id === null || $id === '') {
 			$items = [];
 			foreach ($providers as $provider) {
-				$items[] = ['id' => $provider->id(), 'name' => $provider->name(), 'hasChildren' => true,
+				$items[] = ['id' => $provider->id(), 'name' => $provider->name(), 'hasChildren' => (bool) $provider->children([]),
 					'folderId' => null, 'entity' => null, 'entityId' => null];
 			}
 			return $items;
@@ -75,13 +75,15 @@ final class Navigation
 		}
 
 		$folderIds = self::folderIds($children);
-		return array_map(function (NavigationItem $item) use ($id, $folderIds) {
+		$withSubfolders = array_flip(FileNode::findWithSubfolders(array_values($folderIds)));
+		return array_map(function (NavigationItem $item) use ($id, $folderIds, $withSubfolders) {
 			$key = $item->entity ? self::entityKey($item->entity) : null;
+			$folderId = $key !== null ? ($folderIds[$key] ?? null) : null;
 			return [
 				'id' => $id . '/' . $item->id,
 				'name' => $item->name,
-				'hasChildren' => $item->entity === null,
-				'folderId' => $key !== null ? ($folderIds[$key] ?? null) : null,
+				'hasChildren' => $item->entity === null ? $item->hasChildren : $folderId !== null && isset($withSubfolders[$folderId]),
+				'folderId' => $folderId,
 				'entity' => $item->entity ? $item->entity::entityType()->getName() : null,
 				'entityId' => $item->entity ? (string) $item->entity->id() : null,
 			];

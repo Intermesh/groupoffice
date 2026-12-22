@@ -388,4 +388,20 @@ class ProjectNavigationTest extends TestCase
 		self::assertInstanceOf(ICollection::class, $node);
 		return $node;
 	}
+
+	public function testABookWithoutProjectsHasNoChildren(): void
+	{
+		go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
+		$book = self::newBook('Empty ' . uniqid(), []);
+		try {
+			$hasChildren = [];
+			foreach ((new ProjectNavigation())->children([]) as $item) {
+				$hasChildren[$item->id] = $item->hasChildren;
+			}
+			$this->assertFalse($hasChildren[$book->id]);
+			$this->assertTrue($hasChildren[self::$shared->id]);
+		} finally {
+			ProjectBook::delete(['id' => $book->id]);
+		}
+	}
 }

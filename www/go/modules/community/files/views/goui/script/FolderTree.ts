@@ -25,6 +25,9 @@ export interface FolderTreeConfig {
 	withTrash?: boolean
 }
 
+/** The folders at the top level for the user, other than the home folder and the trash */
+const SHARED_FILTER = {isTopLevel: true, nodeType: TYPE_DIRECTORY, hasAnyRole: false};
+
 /**
  * The folders that the user can open: the favourites, the home folder, the shared folders, those that modules add and
  * the trash
@@ -53,9 +56,30 @@ export class FolderTree extends Tree {
 	}
 
 	/**
-	 * The nodes of the tree: the groups at the top, or what's in a node
+	 * The nodes of the tree: the groups at the top, or what's in a node. A folder without folders in it has no arrow.
 	 */
 	private async nodes(record?: FolderTreeRecord): Promise<FolderTreeRecord[]> {
+		const nodes = await this.findNodes(record);
+		// what isn't loaded yet
+		const closed = [...nodes, ...nodes.flatMap(node => (node.children ?? []) as FolderTreeRecord[])]
+			.filter(node => node.folderId && !node.expanded && node.children === undefined);
+		if (closed.length) {
+			try {
+				const {ids} = await client.jmap("FileNode/withSubfolders", {ids: [...new Set(closed.map(node => node.folderId))]});
+				for (const node of closed) {
+					if (!ids.includes(node.folderId)) {
+						node.children = [];
+					}
+				}
+			} catch (e) {
+				// all have an arrow then
+				console.error(e);
+			}
+		}
+		return nodes;
+	}
+
+	private async findNodes(record?: FolderTreeRecord): Promise<FolderTreeRecord[]> {
 		if (!record) {
 			return this.rootNodes();
 		}
@@ -63,7 +87,7 @@ export class FolderTree extends Tree {
 			return this.favoriteNodes();
 		}
 		if (record.id === "shared") {
-			return this.folderNodes({isTopLevel: true, nodeType: TYPE_DIRECTORY, hasAnyRole: false}, record.id);
+			return this.folderNodes(SHARED_FILTER, record.id);
 		}
 		if (record.navigationId !== undefined && !record.entity) {
 			return this.navigationNodes(record.navigationId);
@@ -75,11 +99,12 @@ export class FolderTree extends Tree {
 	}
 
 	private async rootNodes(): Promise<FolderTreeRecord[]> {
-		const [home, trash, navigation, favorites] = await Promise.all([
+		const [home, trash, navigation, favorites, shared] = await Promise.all([
 			client.jmap("FileNode/homeFolder", {}).catch(() => undefined),
 			this.withTrash ? fileNodeDS.query({filter: {role: "trash"}}) : {ids: [] as EntityID[]},
 			client.jmap("FileNode/navigation", {id: null}).catch(() => ({list: []})),
-			this.favoriteNodes()
+			this.favoriteNodes(),
+			fileNodeDS.query({filter: SHARED_FILTER, limit: 1})
 		]);
 
 		// the folders that something can be dropped on
@@ -94,9 +119,9 @@ export class FolderTree extends Tree {
 		if (home) {
 			nodes.push({id: "home", text: t("My files"), icon: "home", folderId: home.folderId, node: nodeOf(home.folderId), expanded: true});
 		}
-		nodes.push({id: "shared", text: t("Shared with me"), icon: "group"});
+		nodes.push({id: "shared", text: t("Shared with me"), icon: "group", children: shared.ids.length ? undefined : []});
 		for (const item of navigation.list as NavigationItem[]) {
-			nodes.push({id: "nav:" + item.id, text: item.name, icon: "folder_special", navigationId: item.id});
+			nodes.push({id: "nav:" + item.id, text: item.name, icon: "folder_special", navigationId: item.id, children: item.hasChildren ? undefined : []});
 		}
 		if (trash.ids[0]) {
 			nodes.push({id: "trash", text: t("Trash"), icon: "delete", folderId: trash.ids[0], node: nodeOf(trash.ids[0]), children: []});
@@ -143,8 +168,7 @@ export class FolderTree extends Tree {
 			folderId: item.folderId,
 			entity: item.entity,
 			entityId: item.entityId,
-			// a leaf leads to the folder of its entity, which can have subfolders
-			children: item.entity && !item.folderId ? [] : undefined
+			children: item.hasChildren ? undefined : []
 		}));
 	}
 

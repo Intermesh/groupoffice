@@ -63,7 +63,7 @@ class NavigationDirectory extends VirtualDirectory
 			$name = $counts[$names[$i]] > 1 ? $names[$i] . ' (' . self::lastId($item) . ')' : $names[$i];
 			$atPath = isset($stored[$name]) && $stored[$name]->isDirectory() ? $stored[$name] : null;
 			unset($stored[$name]);
-			if ($item['hasChildren']) {
+			if ($item['entity'] === null) {
 				$children[] = new NavigationDirectory($item['id'], $name, $atPath);
 			} else {
 				$folder = $folders[$item['folderId'] ?? ''] ?? $atPath;

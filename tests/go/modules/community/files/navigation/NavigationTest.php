@@ -182,4 +182,13 @@ class NavigationTest extends FileNodeTestCase
 		$this->assertNotContains('testnavigation', $ids);
 		$this->assertSame('notFound', $this->navigationError(self::$reader->id, 'testnavigation'));
 	}
+
+	public function testALeafHasChildrenWhenItsFolderHasFolders(): void
+	{
+		$hasChildren = fn() => $this->navigation(self::$reader->id, 'testnavigation/books')['list'][0]['hasChildren'];
+		$folderId = $this->folderOf($this->shared);
+		$this->assertFalse($hasChildren());
+		$this->folder('sub', $folderId);
+		$this->assertTrue($hasChildren());
+	}
 }

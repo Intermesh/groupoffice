@@ -56,7 +56,8 @@ class ContactNavigation extends NavigationProvider
 			return null;
 		}
 		if (count($path) === 1) {
-			return array_map(fn(string $type) => new NavigationItem($type, $type), [Contact::FILES_COMPANIES, Contact::FILES_CONTACTS]);
+			return array_map(fn(string $type) => new NavigationItem($type, $type, null, self::hasContacts($book, $type === Contact::FILES_COMPANIES)),
+				[Contact::FILES_COMPANIES, Contact::FILES_CONTACTS]);
 		}
 		if (!in_array($path[1], [Contact::FILES_COMPANIES, Contact::FILES_CONTACTS], true) || count($path) > 3) {
 			return null;
@@ -68,6 +69,13 @@ class ContactNavigation extends NavigationProvider
 		}
 		$names = self::folderNames($book, $isOrganization, $path[2]);
 		return $names === [] ? null : self::contacts($names);
+	}
+
+	private static function hasContacts(AddressBook $book, bool $isOrganization): bool
+	{
+		return (bool) go()->getDbConnection()->selectSingleValue('id')->from('addressbook_contact')
+			->where('addressBookId', '=', $book->id)->andWhere('isOrganization', '=', $isOrganization)
+			->limit(1)->single();
 	}
 
 	/**

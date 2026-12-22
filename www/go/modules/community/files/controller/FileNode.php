@@ -277,6 +277,25 @@ class FileNode extends EntityController
 	}
 
 	/**
+	 * Which folders have folders in them, for the arrows in a tree, as GroupOffice extension of JMAP FileNode
+	 *
+	 * It's no property of a folder: a client would keep the old value when someone adds or shares a folder in it.
+	 *
+	 * @apiParam string[] ids Required. The IDs of folders
+	 * @apiResponse {ids: string[]} Those with a folder in them that the user may read
+	 * @apiPermission Checked in FileNode::findWithSubfolders(): only counts folders that the user may read, in folders that they may read
+	 * @apiReadOnly
+	 */
+	public function withSubfolders(array $params): ArrayObject
+	{
+		$ids = $params['ids'] ?? null;
+		if (!is_array($ids) || array_filter($ids, fn($id) => !is_scalar($id) || !ctype_digit((string) $id))) {
+			throw new InvalidArguments("ids must be a list of IDs");
+		}
+		return new ArrayObject(['ids' => model\FileNode::findWithSubfolders($ids)]);
+	}
+
+	/**
 	 * The folder of an entity, like a project or a contact, as GroupOffice extension of JMAP FileNode
 	 *
 	 * Takes "entity", the name of the entity type as in FileNode/navigation, "entityId" and "create", default true.

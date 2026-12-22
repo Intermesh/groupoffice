@@ -944,6 +944,27 @@ class FileNode extends AclOwnerEntity
 	}
 
 	/**
+	 * Which of the folders have folders in them that the current user may read, with one query for all of them
+	 *
+	 * @param array<int|string> $ids The IDs of folders
+	 * @return string[]
+	 */
+	public static function findWithSubfolders(array $ids): array
+	{
+		if (!$ids) {
+			return [];
+		}
+		$query = go()->getDbConnection()->selectSingleValue('DISTINCT sub.parentId')->from('files_node', 'sub')
+			->where('sub.type', '=', self::TYPE_DIRECTORY)
+			->andWhere('sub.parentId', 'IN', array_map('intval', $ids));
+		if (($readable = self::readableAclsSql()) !== null) {
+			// what's in a folder that the user can't read is at the top level for the user
+			$query->andWhere("sub.aclId IN ($readable)")->andWhere('NOT ' . self::hiddenParentSql('sub'));
+		}
+		return array_map('strval', $query->all());
+	}
+
+	/**
 	 * The lock of the file, or null when it isn't locked or the lock expired
 	 */
 	public function activeLock(): ?FileLock

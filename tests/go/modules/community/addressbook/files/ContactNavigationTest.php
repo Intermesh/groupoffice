@@ -189,4 +189,11 @@ class ContactNavigationTest extends FileNodeTestCase
 		$item = $this->call(self::$reader->id, 'FileNode/navigation', ['id' => $level])['list'][0];
 		$this->assertSame($folder->id, $item['folderId']);
 	}
+
+	public function testATypeWithoutContactsHasNoChildren(): void
+	{
+		$this->contact($this->book, ['name' => 'Acme', 'isOrganization' => true]);
+		$types = array_map(fn($item) => $item->hasChildren, (new ContactNavigation())->children([(string) $this->book->id]));
+		$this->assertSame([true, false], $types);
+	}
 }
