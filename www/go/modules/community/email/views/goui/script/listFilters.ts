@@ -8,8 +8,8 @@ export interface ListState {
 	mailboxId?: EntityID,
 	/** Its account */
 	accountId?: EntityID,
-	/** The text of the search field, or an address from "Messages from this sender" */
-	search?: {text: string} | {from: string},
+	/** The text of the search field, an address from "Messages from this sender" or the advanced search */
+	search?: {text: string} | {from: string} | {advanced: AdvancedSearch},
 	/** Search all mailboxes of the account instead of the opened one */
 	allMailboxes: boolean,
 	/**
@@ -25,6 +25,77 @@ export interface ListState {
 }
 
 /**
+ * The fields of the advanced search, which all have to match. An empty or undefined field matches every message.
+ */
+export interface AdvancedSearch {
+	subject?: string,
+	from?: string,
+	to?: string,
+	cc?: string,
+	/** Searched by the mail server, see {@link listFilters} */
+	body?: string,
+	/** Received from this UTCDate */
+	after?: string,
+	/** Received before this UTCDate */
+	before?: string,
+	/** True for read messages, false for unread ones */
+	seen?: boolean,
+	flagged?: boolean,
+	answered?: boolean,
+	/** A keyword of a label */
+	label?: string,
+	hasAttachment?: boolean
+}
+
+/**
+ * The conditions of Email/query for an advanced search, undefined when it has none
+ *
+ * @param scope The mailbox or the account of the body search, see {@link listFilters}
+ * @param bodies Whether the mail server searches the bodies
+ */
+export function advancedConditions(search: AdvancedSearch, scope: Record<string, any>, bodies: boolean): Record<string, any> | undefined {
+	const conditions: Record<string, any>[] = [];
+	for (const key of ["subject", "from", "to", "cc"] as const) {
+		const value = search[key]?.trim();
+		if (value) {
+			conditions.push({[key]: value});
+		}
+	}
+	const body = search.body?.trim();
+	if (body && bodies) {
+		conditions.push({...scope, body});
+	}
+	if (search.after) {
+		conditions.push({after: search.after});
+	}
+	if (search.before) {
+		conditions.push({before: search.before});
+	}
+	const keyword = (name: string, value: boolean | undefined) => {
+		if (value !== undefined) {
+			conditions.push(value ? {hasKeyword: name} : {notKeyword: name});
+		}
+	};
+	keyword("$seen", search.seen);
+	keyword("$flagged", search.flagged);
+	keyword("$answered", search.answered);
+	if (search.label) {
+		conditions.push({hasKeyword: search.label});
+	}
+	if (search.hasAttachment) {
+		conditions.push({hasAttachment: true});
+	}
+	switch (conditions.length) {
+		case 0:
+			return undefined;
+		case 1:
+			return conditions[0];
+		default:
+			return {operator: "AND", conditions};
+	}
+}
+
+/**
  * The filters of the store of the list, by the key of {@link DataSourceStore.setFilter}
  *
  * The search text finds the subject and the addresses in the index, or the bodies, which the mail server searches in
@@ -36,11 +107,14 @@ export function listFilters(state: ListState, bodies = true): Record<string, any
 	const scope = all ? {emailAccountId: state.accountId} : {inMailbox: state.mailboxId};
 
 	let search: any = undefined;
-	if (state.search && "from" in state.search) {
+	const bodiesHere = bodies && (!all || !!state.fullTextSearch);
+	if (state.search && "advanced" in state.search) {
+		search = advancedConditions(state.search.advanced, scope, bodiesHere);
+	} else if (state.search && "from" in state.search) {
 		search = {from: state.search.from};
 	} else if (state.search) {
 		const text = state.search.text;
-		search = bodies && (!all || state.fullTextSearch) ? {operator: "OR", conditions: [{text}, {...scope, body: text}]} : {text};
+		search = bodiesHere ? {operator: "OR", conditions: [{text}, {...scope, body: text}]} : {text};
 	}
 
 	return {

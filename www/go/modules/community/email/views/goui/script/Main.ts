@@ -3,8 +3,9 @@ import {client, emptystate, modules, MainThreeColumnPanel, TableTitle, tabletitl
 import {EmailGrid, ListView} from "./EmailGrid.js";
 import {EmailListMenu} from "./EmailListMenu.js";
 import {SearchActions} from "./searchActions.js";
+import {showAdvancedSearch} from "./AdvancedSearchWindow.js";
 import {labelItem, mailboxName} from "./emailActions.js";
-import {listFilters, ListState} from "./listFilters.js";
+import {AdvancedSearch, listFilters, ListState} from "./listFilters.js";
 import {EmailDetail} from "./EmailDetail.js";
 import {Mailbox} from "./Index.js";
 import {composeNew} from "./composeActions.js";
@@ -156,7 +157,7 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 			await this.emailGrid.store.load();
 		} catch (e) {
 			const search = this.listState.search;
-			if (run == this.listRun && search && "text" in search) {
+			if (run == this.listRun && search && ("text" in search || ("advanced" in search && search.advanced.body))) {
 				this.setListFilters(listFilters(this.listState, false));
 				void this.emailGrid.store.load();
 			}
@@ -223,6 +224,41 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 	/**
 	 * Search the messages from an address, in the search field like a search of the user
 	 */
+	/**
+	 * Open the advanced search, with the one of the list if it has one
+	 */
+	private openAdvancedSearch() {
+		const search = this.listState.search;
+		const accountId = this.listState.accountId;
+		showAdvancedSearch({
+			search: search && "advanced" in search ? search.advanced : undefined,
+			allMailboxes: this.listState.allMailboxes,
+			fullTextSearch: !!this.listState.fullTextSearch,
+			labels: accountId === undefined ? [] : this.accounts[accountId]?.labels ?? [],
+			onSearch: (advanced, allMailboxes) => this.advancedSearch(advanced, allMailboxes)
+		});
+	}
+
+	/**
+	 * Search with the advanced search, or stop searching without one. The search field shows that an advanced search is
+	 * active, and typing in it replaces it.
+	 */
+	private advancedSearch(advanced: AdvancedSearch | undefined, allMailboxes: boolean) {
+		this.listState.allMailboxes = allMailboxes;
+		this.searchAllSwitch.value = allMailboxes;
+		if (!advanced) {
+			// fires input, which loads the list without a search
+			this.searchButton.reset();
+			return;
+		}
+		this.searchButton.searchField.value = "";
+		this.searchButton.searchField.placeholder = t("Advanced search");
+		this.searchButton.text = t("Advanced search");
+		this.searchButton.el.classList.add("accent", "filled");
+		this.listState.search = {advanced};
+		void this.loadList();
+	}
+
 	private searchSender(email: string) {
 		this.searchButton.searchField.value = email;
 		this.searchButton.text = email;
@@ -338,8 +374,15 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 				this.searchButton = searchbtn({
 					listeners: {
 						input: ({text}) => {
+							this.searchButton.searchField.placeholder = t("Search") + "...";
 							this.listState.search = text ? {text} : undefined;
 							void this.loadList();
+						},
+						// the button shows the text of the field when it closes, which is empty for an advanced search
+						close: () => {
+							if (this.listState.search && "advanced" in this.listState.search) {
+								this.searchButton.text = t("Advanced search");
+							}
 						}
 					}
 				}),
@@ -398,7 +441,13 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 				handler: () => composeNew({accountId: this.mailboxTree.selectedNode().accountId, template: true})
 			})
 		);
-		// after the clear button, like the buttons "Move all" and "Delete all" in the search of the old module
+		// after the clear button, like the advanced search and the buttons "Move all" and "Delete all" in the search of
+		// the old module
+		this.searchButton.searchField.addButton(btn({
+			icon: "tune",
+			title: t("Advanced search"),
+			handler: () => this.openAdvancedSearch()
+		}));
 		this.searchButton.searchField.addButton(this.searchActions.button);
 		return center;
 	}

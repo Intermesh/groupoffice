@@ -53,4 +53,41 @@ describe("listFilters", () => {
 			hasAttachment: {hasAttachment: true}
 		});
 	});
+
+	describe("advanced search", () => {
+		it("Has every field that was filled in, and all have to match", () => {
+			const search = listFilters(state({search: {advanced: {
+				subject: " invoice ", from: "alice", to: "", cc: "bob", body: "total",
+				after: "2026-12-01T00:00:00Z", before: "2026-12-21T22:59:59Z",
+				seen: false, flagged: true, answered: undefined, label: "$label1", hasAttachment: true
+			}}})).search;
+			expect(search).to.deep.equal({operator: "AND", conditions: [
+				{subject: "invoice"},
+				{from: "alice"},
+				{cc: "bob"},
+				{inMailbox: "7", body: "total"},
+				{after: "2026-12-01T00:00:00Z"},
+				{before: "2026-12-21T22:59:59Z"},
+				{notKeyword: "$seen"},
+				{hasKeyword: "$flagged"},
+				{hasKeyword: "$label1"},
+				{hasAttachment: true}
+			]});
+		});
+
+		it("Is one condition for one field, and none for an empty search", () => {
+			expect(listFilters(state({search: {advanced: {answered: true}}})).search).to.deep.equal({hasKeyword: "$answered"});
+			expect(listFilters(state({search: {advanced: {subject: " "}}})).search).to.equal(undefined);
+		});
+
+		it("Searches the bodies of all mailboxes only with a full-text index", () => {
+			const advanced = {subject: "invoice", body: "total"};
+			expect(listFilters(state({search: {advanced}, allMailboxes: true})).search).to.deep.equal({subject: "invoice"});
+			expect(listFilters(state({search: {advanced}, allMailboxes: true, fullTextSearch: true})).search).to.deep.equal({operator: "AND", conditions: [
+				{subject: "invoice"},
+				{emailAccountId: "1", body: "total"}
+			]});
+			expect(listFilters(state({search: {advanced}}), false).search).to.deep.equal({subject: "invoice"}, "after a body search failed");
+		});
+	});
 });
