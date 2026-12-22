@@ -603,4 +603,5 @@ Juhul, kui sa parooli vahetamist ei palunud, siis kustuta see e-kiri',
   'Drafts' => 'Mustandid',
   'Trash' => 'Prügikast',
   'Spam' => 'Rämpspost',
+  'Compose' => 'Koosta',
 );

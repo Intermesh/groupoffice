@@ -463,4 +463,5 @@ If you did not request a new password please delete this mail.',
   'Drafts' => 'Drafts',
   'Trash' => 'Trash',
   'Spam' => 'Spam',
+  'Compose' => '쓰기',
 );

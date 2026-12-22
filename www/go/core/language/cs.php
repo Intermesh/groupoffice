@@ -2326,4 +2326,7 @@ Pokud jste o nové heslo nežádali, tento e-mail prosím smažte.',
   'Inbox' => 'Příchozí pošta',
   'Drafts' => 'Koncepty',
   'Spam' => 'Spam',
+  'Search through {product_name}' => 'Hledat pomocí {product_name}',
+  'Create contact' => 'Vytvořit kontakt',
+  'Add to contact' => 'Přidat kontakt',
 );

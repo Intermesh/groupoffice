@@ -489,4 +489,6 @@ Kullanıcı Adı: %s<br />;
   'Drafts' => 'Taslaklar',
   'Trash' => 'Çöp',
   'Spam' => 'Spam',
+  'Compose' => 'Yeni',
+  'Search through {product_name}' => '{product_name} içersinde ara',
 );

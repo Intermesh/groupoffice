@@ -2196,4 +2196,6 @@ Si vous n\'avez pas demandé de nouveau mot de passe, veuillez supprimer cet e-m
   'Inbox' => 'Boite de réception',
   'Drafts' => 'Brouillons',
   'Spam' => 'Spam',
+  'Create contact' => 'Créer contact',
+  'Add to contact' => 'Ajouter au contact',
 );

@@ -2302,4 +2302,7 @@ Si no ha solicitado una nueva contraseña, elimine este correo.',
   'Inbox' => 'Bandeja de entrada',
   'Drafts' => 'Borradores',
   'Spam' => 'Spam',
+  'Search through {product_name}' => 'Buscar en todo {product_name}',
+  'Create contact' => 'Crear contacto',
+  'Add to contact' => 'Añadir a contacto',
 );

@@ -619,4 +619,6 @@ If you did not request a new password please delete this mail.' => '%s,
   'Drafts' => 'Черновики',
   'Trash' => 'Корзина',
   'Spam' => 'Спам',
+  'Compose' => 'Новое',
+  'Search through {product_name}' => 'Искать в  {product_name}',
 );

@@ -1042,4 +1042,6 @@ If you did not request a new password please delete this mail.' => '%s,
   'Drafts' => 'ร่างจดหมาย',
   'Trash' => 'ถังขยะ',
   'Spam' => 'สแปม',
+  'Compose' => 'สร้างจดหมาย',
+  'Search through {product_name}' => 'ค้นหาผ่าน {product_name}',
 );

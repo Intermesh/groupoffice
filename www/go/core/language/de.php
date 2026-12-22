@@ -2366,4 +2366,7 @@ Sollten Sie kein neues Kennwort angefordert haben, können Sie diese Nachricht e
   'Inbox' => 'Eingang',
   'Drafts' => 'Entwürfe',
   'Spam' => 'Spam',
+  'Search through {product_name}' => '{product_name} durchsuchen',
+  'Create contact' => 'Kontakt erstellen',
+  'Add to contact' => 'Zu Kontakt hinzufügen',
 );

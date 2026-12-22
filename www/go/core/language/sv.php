@@ -1080,4 +1080,6 @@ Radera det här meddelandet om du inte begärt ett nytt lösenord.',
   'Drafts' => 'Utkast',
   'Trash' => 'Papperskorgen',
   'Spam' => 'Skräppost',
+  'Compose' => 'Nytt meddelande',
+  'Search through {product_name}' => 'Sök i {product_name}',
 );

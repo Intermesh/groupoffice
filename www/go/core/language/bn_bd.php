@@ -1138,4 +1138,6 @@ If you did not request a new password please delete this mail.' => '%s,
   'Drafts' => 'খসড়া',
   'Trash' => 'আবর্জনাস্তুপ',
   'Spam' => 'অযাচিত',
+  'Compose' => 'লিখন',
+  'Search through {product_name}' => '{product_name} এ খোঁজ',
 );

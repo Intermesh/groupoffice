@@ -666,4 +666,7 @@ Password: %s',
   'Drafts' => 'Drafts',
   'Trash' => 'Gunoi',
   'Spam' => 'Spam',
+  'Compose' => 'Compune',
+  'Create contact' => 'Crează contact',
+  'Add to contact' => 'Adaugă la contactul',
 );

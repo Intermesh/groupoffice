@@ -2193,4 +2193,5 @@ Se non hai richiesto una nuova password, elimina questa e-mail.',
   'Inbox' => 'Posta in arrivo',
   'Drafts' => 'Bozze',
   'Spam' => 'Spam',
+  'Search through {product_name}' => 'Cerca con {product_name}',
 );

@@ -1310,4 +1310,8 @@ Ukoliko niste zatražili novu lozinku izbrišite ovu poruku.',
   'Drafts' => 'Nacrti',
   'Trash' => 'Smeće',
   'Spam' => 'Spam',
+  'Compose' => 'Nova poruka',
+  'Search through {product_name}' => 'Traži u {product_name}',
+  'Create contact' => 'Stvori kontakt',
+  'Add to contact' => 'Dodaj u kontakt',
 );

@@ -1148,4 +1148,8 @@ Se você não solicitou uma nova senha por favor ignore esta mensagem.',
   'Drafts' => 'Rascunhos',
   'Trash' => 'Lixeira',
   'Spam' => 'Spam',
+  'Compose' => 'Criar mensagem',
+  'Search through {product_name}' => 'Buscar através do {product_name}',
+  'Create contact' => 'Criar contato',
+  'Add to contact' => 'Adicionar aos contatos',
 );

@@ -912,4 +912,7 @@ return array (
   'Drafts' => 'Rascunhos',
   'Trash' => 'Itens Eliminados',
   'Spam' => 'Spam',
+  'Compose' => 'Criar mensagem',
+  'Create contact' => 'Criar contacto',
+  'Add to contact' => 'Adicionar aos contactos',
 );

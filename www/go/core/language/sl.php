@@ -1238,4 +1238,7 @@ return array (
   'Primary actions, Save buttons' => 'Glavna dejanja, gumbi za shranjevanje',
   'Active tab indication' => 'Oznaka aktivnega zavihka',
   'Badges, warnings' => 'Značke, opozorila',
+  'Compose' => 'Sestavi sporočilo',
+  'Create contact' => 'Ustvarite stik',
+  'Add to contact' => 'Dodajte v stik',
 );

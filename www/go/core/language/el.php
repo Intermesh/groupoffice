@@ -735,4 +735,6 @@ All rights reserved.<br />
   'Drafts' => 'Προσχέδια',
   'Trash' => 'Απορίματα',
   'Spam' => 'Ενοχλητικά μηνύματα',
+  'Compose' => 'Δημιουργία',
+  'Search through {product_name}' => 'Αναζήτηση μέσω του {product_name}',
 );

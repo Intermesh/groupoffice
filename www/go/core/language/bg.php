@@ -1588,4 +1588,8 @@ If you did not request a new password please delete this mail.' => '%s,
   'Drafts' => 'Чернови',
   'Trash' => 'Боклук',
   'Spam' => 'Спам',
+  'Compose' => 'Създаване',
+  'Search through {product_name}' => 'Търсене през {product_name}',
+  'Create contact' => 'Създай контакт',
+  'Add to contact' => 'Добави към контакт',
 );

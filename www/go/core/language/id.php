@@ -851,4 +851,5 @@ return array (
   'Primary actions, Save buttons' => 'Tindakan utama, tombol simpan',
   'Active tab indication' => 'Penanda tab aktif',
   'Badges, warnings' => 'Lencana, peringatan',
+  'Compose' => 'Tulis',
 );

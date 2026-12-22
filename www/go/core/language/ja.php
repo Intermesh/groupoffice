@@ -1297,4 +1297,7 @@ return array (
   'Primary actions, Save buttons' => '主なアクション、保存ボタン',
   'Active tab indication' => 'アクティブなタブの表示',
   'Badges, warnings' => 'バッジ、警告',
+  'Compose' => '作成する',
+  'Create contact' => '連絡先を作成する',
+  'Add to contact' => '連絡先に追加',
 );

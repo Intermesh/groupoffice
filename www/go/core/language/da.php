@@ -654,4 +654,6 @@ Kodeord: %s',
   'Drafts' => 'Kladder',
   'Trash' => 'Affald',
   'Spam' => 'Spam',
+  'Compose' => 'Ny meddelelse',
+  'Search through {product_name}' => 'Søg i {product_name}',
 );

@@ -1083,4 +1083,7 @@ return array (
   'Primary actions, Save buttons' => 'Үндсэн үйлдлүүд, хадгалах товчнууд',
   'Active tab indication' => 'Идэвхтэй табын тэмдэглэгээ',
   'Badges, warnings' => 'Тэмдэг, анхааруулга',
+  'Compose' => 'Бичих',
+  'Create contact' => 'Create contact',
+  'Add to contact' => 'Add to contact',
 );

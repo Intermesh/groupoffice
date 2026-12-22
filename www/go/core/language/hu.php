@@ -1327,4 +1327,8 @@ Minden jog fenntartva.<br />
   'Drafts' => 'Drafts',
   'Trash' => 'Trash',
   'Spam' => 'Spam',
+  'Compose' => 'Új e-mail',
+  'Create contact' => 'Kontakt létrehozása',
+  'Add to contact' => 'Hozzáadás kontakthoz',
+  'Open' => 'megnyitás',
 );

@@ -1054,4 +1054,5 @@ return array (
   'Drafts' => '草稿',
   'Trash' => '垃圾',
   'Spam' => '垃圾Spam',
+  'Compose' => '编写',
 );

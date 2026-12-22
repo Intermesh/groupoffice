@@ -836,4 +836,6 @@ Si no heu sol·licitat una nova contrasenya, si us plau esborreu aquest e-mail.'
   'Drafts' => 'Pendents d\'enviament',
   'Trash' => 'Brossa',
   'Spam' => 'Spam',
+  'Compose' => 'Compondre',
+  'Search through {product_name}' => 'Cercar en tot {product_name}',
 );

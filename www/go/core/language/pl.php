@@ -2209,4 +2209,7 @@ Jeśli nie prosiłeś(-aś) o nowe hasło, usuń tę wiadomość.',
   'Inbox' => 'Skrzynka odbiorcza',
   'Drafts' => 'Szkice',
   'Spam' => 'Spam',
+  'Search through {product_name}' => 'Szukaj poprzez {product_name}',
+  'Create contact' => 'Utwórz kontakt',
+  'Add to contact' => 'Dodaj do kontaktu',
 );

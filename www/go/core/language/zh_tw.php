@@ -594,4 +594,5 @@ return array (
   'Drafts' => '草稿',
   'Trash' => '刪除',
   'Spam' => '垃圾郵件',
+  'Compose' => '編輯',
 );

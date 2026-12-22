@@ -699,4 +699,6 @@ Salasana: %s',
   'Drafts' => 'Luonnokset',
   'Trash' => 'Roskakori',
   'Spam' => 'Roskaposti',
+  'Compose' => 'Kirjoita',
+  'Search through {product_name}' => 'Etsi {product_name}sta',
 );

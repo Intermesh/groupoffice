@@ -2309,4 +2309,7 @@ Als u niet om een nieuw wachtwoord heeft gevraagd verwijder dan deze e-mail.',
   '1 year' => '1 jaar',
   'Inbox' => 'Postvak in',
   'Spam' => 'Spam',
+  'Search through {product_name}' => '{product_name} doorzoeken',
+  'Create contact' => 'Contact maken',
+  'Add to contact' => 'Toevoegen aan contact',
 );
