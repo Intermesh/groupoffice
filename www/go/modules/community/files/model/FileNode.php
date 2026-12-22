@@ -273,6 +273,15 @@ class FileNode extends AclOwnerEntity
 			->addUserTable('files_node_user', 'nodeUser', ['id' => 'nodeId'], ['notify', 'isFavorite', 'favoriteName']);
 	}
 
+	/**
+	 * Core leaves "modified" out, as getModified() gives the changed properties of a model. Here it's the date of the
+	 * content.
+	 */
+	public static function atypicalApiProperties(): array
+	{
+		return array_values(array_diff(parent::atypicalApiProperties(), ['modified']));
+	}
+
 	protected static function defineFilters(): Filters
 	{
 		return parent::defineFilters()

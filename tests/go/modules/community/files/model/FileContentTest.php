@@ -226,4 +226,22 @@ class FileContentTest extends FileNodeTestCase
 		[$status] = $this->request(self::$writer->id, 'abc', 'GET');
 		$this->assertSame(404, $status);
 	}
+
+	public function testTheModifiedDateIsThatOfTheContent(): void
+	{
+		$id = $this->file('a.txt', $this->root->id);
+		$past = '2020-01-02 03:04:05';
+		go()->getDbConnection()->update('files_node', ['modified' => $past], ['id' => $id])->execute();
+		$modified = fn() => substr(str_replace('T', ' ', $this->call(self::$reader->id, 'FileNode/get', ['ids' => [$id]])['list'][0]['modified'] ?? ''), 0, 19);
+		$this->assertSame($past, $modified(), 'The client gets it');
+
+		$folder = $this->folder('to');
+		$set = $this->call(self::$manager->id, 'FileNode/set', ['update' => [$id => ['name' => 'b.txt', 'parentId' => $folder]]]);
+		$this->assertArrayHasKey($id, $set['updated'] ?? [], json_encode($set));
+		$this->assertSame($past, $modified(), "A new name or folder doesn't change it");
+
+		$set = $this->call(self::$manager->id, 'FileNode/set', ['update' => [$id => ['blobId' => $this->blobId('new', self::$manager->id)]]]);
+		$this->assertArrayHasKey($id, $set['updated'] ?? [], json_encode($set));
+		$this->assertGreaterThan($past, $modified(), 'New content does');
+	}
 }
