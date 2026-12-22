@@ -3,7 +3,6 @@
 namespace go\core\mail;
 
 use go\core\http\Client;
-use go\core\imap\Connection;
 
 /**
  * Finds the IMAP and SMTP settings of an e-mail address, so a user only has to enter the address and password
@@ -348,37 +347,18 @@ class AccountDetector
 	}
 
 	/**
-	 * Connect to an IMAP server with a valid certificate
-	 *
-	 * @return Connection|string The connection, or why it failed
-	 */
-	protected function connectImap(string $host, int $port, string $encryption): Connection|string
-	{
-		$connection = new Connection();
-		if (!$connection->connect($host, $port, $encryption === 'ssl', $this->timeout)) {
-			return (string) $connection->connectError;
-		}
-		if ($encryption === 'tls' && (!$connection->hasCapability('STARTTLS') || !$connection->startTLS())) {
-			$connection->disconnect();
-			return "The server doesn't offer STARTTLS";
-		}
-		return $connection;
-	}
-
-	/**
-	 * Whether an IMAP server answers with encryption
+	 * Whether an IMAP server answers with encryption and a valid certificate
 	 */
 	protected function probeImap(string $host, int $port, string $encryption): bool
 	{
-		try {
-			$connection = $this->connectImap($host, $port, $encryption);
-		} catch (\Throwable) {
-			return false;
-		}
+		$connection = LoginCheck::connectImap($host, $port, $encryption, false, $this->timeout);
 		if (is_string($connection)) {
 			return false;
 		}
-		$connection->disconnect();
+		try {
+			$connection->disconnect();
+		} catch (\Throwable) {
+		}
 		return true;
 	}
 
@@ -388,72 +368,24 @@ class AccountDetector
 	 */
 	private function checkImap(array &$result, #[\SensitiveParameter] string $password): void
 	{
-		$usernames = array_unique([$result['username'], $this->localPart]);
-		try {
-			$connection = $this->connectImap($result['host'], $result['port'], $result['imapEncryption']);
-			if (is_string($connection)) {
-				$result['imapLogin'] = 'failed';
-				$result['imapError'] = $connection;
-				return;
+		$check = LoginCheck::imap($result['host'], $result['port'], $result['imapEncryption'], false,
+			[$result['username'], $this->localPart], $password, $this->timeout);
+		$result['imapLogin'] = $check['status'];
+		$result['imapError'] = $check['error'];
+		if (isset($check['username'])) {
+			if ($result['smtpUsername'] === $result['username']) {
+				$result['smtpUsername'] = $check['username'];
 			}
-			try {
-				foreach ($usernames as $username) {
-					if ($connection->authenticate($username, $password)) {
-						$result['imapLogin'] = 'ok';
-						$result['imapError'] = null;
-						if ($result['smtpUsername'] === $result['username']) {
-							$result['smtpUsername'] = $username;
-						}
-						$result['username'] = $username;
-						return;
-					}
-					$result['imapLogin'] = 'refused';
-					$result['imapError'] = $connection->getLoginError();
-					if (!$connection->isConnected()) {
-						return;
-					}
-				}
-			} finally {
-				$connection->disconnect();
-			}
-		} catch (\Throwable $e) {
-			$result['imapLogin'] = 'failed';
-			$result['imapError'] = $e->getMessage();
+			$result['username'] = $check['username'];
 		}
 	}
 
 	/**
-	 * Connect to an SMTP server with a valid certificate and greet it
-	 *
-	 * @return PHPMailerSMTP|string The connection, or why it failed
-	 */
-	protected function connectSmtp(string $host, int $port, string $encryption): PHPMailerSMTP|string
-	{
-		$smtp = new PHPMailerSMTP();
-		$smtp->Timeout = $this->timeout;
-		$helo = gethostname() ?: 'localhost';
-		if (!$smtp->connect(($encryption === 'ssl' ? 'ssl://' : '') . $host, $port, $this->timeout) || !$smtp->hello($helo)) {
-			$error = $smtp->getError()['error'] ?? '';
-			$smtp->close();
-			return $error ?: "Could not connect";
-		}
-		if ($encryption === 'tls' && (!$smtp->getServerExt('STARTTLS') || !$smtp->startTLS() || !$smtp->hello($helo))) {
-			$smtp->close();
-			return "The server doesn't offer STARTTLS";
-		}
-		return $smtp;
-	}
-
-	/**
-	 * Whether an SMTP server answers with encryption
+	 * Whether an SMTP server answers with encryption and a valid certificate
 	 */
 	protected function probeSmtp(string $host, int $port, string $encryption): bool
 	{
-		try {
-			$smtp = $this->connectSmtp($host, $port, $encryption);
-		} catch (\Throwable) {
-			return false;
-		}
+		$smtp = LoginCheck::connectSmtp($host, $port, $encryption, false, $this->timeout);
 		if (is_string($smtp)) {
 			return false;
 		}
@@ -466,29 +398,10 @@ class AccountDetector
 	 */
 	private function checkSmtp(array &$result, #[\SensitiveParameter] string $password): void
 	{
-		try {
-			$smtp = $this->connectSmtp($result['smtpHost'], $result['smtpPort'], $result['smtpEncryption']);
-			if (is_string($smtp)) {
-				$result['smtpLogin'] = 'failed';
-				$result['smtpError'] = $smtp;
-				return;
-			}
-			try {
-				if (!isset($result['smtpUsername'])) {
-					return;
-				}
-				if ($smtp->authenticate($result['smtpUsername'], $password)) {
-					$result['smtpLogin'] = 'ok';
-				} else {
-					$result['smtpLogin'] = 'refused';
-					$result['smtpError'] = $smtp->getError()['error'] ?? null;
-				}
-			} finally {
-				$smtp->quit();
-			}
-		} catch (\Throwable $e) {
-			$result['smtpLogin'] = 'refused';
-			$result['smtpError'] = $e->getMessage();
-		}
+		$check = LoginCheck::smtp($result['smtpHost'], $result['smtpPort'], $result['smtpEncryption'], false,
+			$result['smtpUsername'], $password, $this->timeout);
+		// without a login only the connection was checked
+		$result['smtpLogin'] = isset($result['smtpUsername']) || $check['status'] !== 'ok' ? $check['status'] : null;
+		$result['smtpError'] = $check['error'];
 	}
 }
