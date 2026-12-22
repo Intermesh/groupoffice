@@ -168,7 +168,8 @@ class EditorController extends Controller
 			throw new \go\core\http\Exception(404);
 		}
 
-		$this->render($config, App::get()->getAuthState()->getUser(), null, false);
+		// "Save copy as" saves the document as a file in a folder of the files module, and opens that file to edit it
+		$this->render($config, App::get()->getAuthState()->getUser(), null, Module::isAvailableFor('legacy', 'files'), true);
 	}
 
 	/**
@@ -302,8 +303,10 @@ class EditorController extends Controller
 	 * @param User $userEntity The current user
 	 * @param array|null $assistantConfig The config of the plugin for AI assistants, null without the plugin
 	 * @param bool $saveAs Whether "Save copy as" saves to the files module
+	 * @param bool $openSavedFile Whether the file that "Save copy as" made opens in this window. For a blob: the
+	 *   file can be edited.
 	 */
-	private function render(array $config, User $userEntity, ?array $assistantConfig, bool $saveAs = true): void
+	private function render(array $config, User $userEntity, ?array $assistantConfig, bool $saveAs = true, bool $openSavedFile = false): void
 	{
 		if (!empty(Settings::get()->documentServerSecret)) {
 			$config["token"] = JWT::encode($config, Settings::get()->jwtSecret(), 'HS256');
@@ -538,7 +541,9 @@ class EditorController extends Controller
 
 							var saveAsDialog = new go.modules.community.documentserver.SaveAsDialog({
 								stateId: 'documentserver-save-as',
-								stateful: true
+								stateful: true,
+								openSavedFile: <?= $openSavedFile ? 'true' : 'false' ?>
+
 							});
 
 							saveAsDialog.show({

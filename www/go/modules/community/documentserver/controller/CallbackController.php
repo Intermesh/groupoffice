@@ -177,14 +177,14 @@ class CallbackController extends Controller
 		try {
 			$this->download($params['url'], $tmp);
 			// Needs create permission on the folder
-			FilesService::get()->add($folder->id, $tmp, $name, OnExists::Rename);
+			$file = FilesService::get()->add($folder->id, $tmp, $name, OnExists::Rename);
 		} finally {
 			if ($tmp->exists()) {
 				$tmp->delete();
 			}
 		}
 
-		return ['success' => true];
+		return ['success' => true, 'fileId' => $file->id];
 	}
 
 	/**
