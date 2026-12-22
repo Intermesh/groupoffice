@@ -218,3 +218,9 @@
 #mail .email-center {
 	position: relative;
 }
+
+// shows the quote of a reply, under the message, see MessageBody
+.goui.email-quote-button {
+	align-self: flex-start;
+	margin: dp(4) dp(16) 0;
+}

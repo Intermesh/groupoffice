@@ -1,4 +1,4 @@
-import {btn, comp, Component, EntityID, t, tbar} from "@intermesh/goui";
+import {Button, btn, comp, Component, EntityID, QuoteStripper, t, tbar} from "@intermesh/goui";
 import {client, modules, parseMailto, sharedAddressMenu} from "@intermesh/groupoffice-core";
 import type {EmailAddress} from "./Index.js";
 import {allAttachmentsButton, attachmentItem} from "./attachments.js";
@@ -23,6 +23,8 @@ export interface EmailBodyValue {
  * The body properties of an Email
  */
 export interface BodyOf {
+	/** The Message-IDs it replies to: the quote of a reply is hidden */
+	inReplyTo?: string[] | null,
 	htmlBody?: EmailBodyPart[] | null,
 	attachments?: EmailBodyPart[] | null,
 	bodyValues?: Record<string, EmailBodyValue>
@@ -104,6 +106,10 @@ export class MessageBody extends Component {
 	/** What a {@link MessageReader} shows above the message */
 	private readonly banner: Component;
 	private readonly attachmentList: Component;
+	/** Shows the quote of a reply, which is hidden */
+	private readonly quoteButton: Button;
+	/** Hide the quote: the message is a reply, so the quote is the message it replies to */
+	private hideQuote = false;
 	/** What is shown: the e-mail ID or the blob ID of a parsed message, to ignore what an earlier load returns */
 	private loading?: string;
 	private messageHtml = "";
@@ -145,6 +151,16 @@ export class MessageBody extends Component {
 					title: t("Message")
 				}
 			}),
+			this.quoteButton = btn({
+				cls: "small email-quote-button",
+				icon: "more_horiz",
+				title: t("Show quoted text"),
+				hidden: true,
+				handler: () => {
+					this.hideQuote = false;
+					this.showMessage();
+				}
+			}),
 			this.attachmentList = comp({cls: "email-attachments"})
 		);
 
@@ -168,11 +184,15 @@ export class MessageBody extends Component {
 		return this.loadWith("email-" + emailId, t("The message isn't on the mail server anymore."), async () => {
 			const response = await client.jmap("Email/get", {
 				ids: [emailId],
-				properties: ["htmlBody", "attachments", "bodyValues"],
+				properties: ["inReplyTo", "htmlBody", "attachments", "bodyValues"],
 				fetchHTMLBodyValues: true,
 				maxBodyValueBytes: MAX_BODY_BYTES
 			});
 			const email: BodyOf | undefined = response.list[0];
+			// a forward isn't a reply: what the stripper sees as its quote is the forwarded message
+			if (this.loading === "email-" + emailId) {
+				this.hideQuote = !!email?.inReplyTo?.length;
+			}
 			return email ? this.read(emailId, email) : email;
 		});
 	}
@@ -237,6 +257,7 @@ export class MessageBody extends Component {
 		this.banner.items.clear();
 		this.banner.hidden = true;
 		this.allowExternal = false;
+		this.hideQuote = false;
 		this.messageHtml = "";
 		this.messageStyle = "";
 		this.releaseImages();
@@ -334,7 +355,17 @@ export class MessageBody extends Component {
 			this.fitFrame(iframe);
 			iframe.contentDocument?.addEventListener("click", e => this.onLinkClick(e, iframe));
 		};
-		iframe.srcdoc = frameDocument(this.messageHtml, this.messageStyle, this.allowExternal);
+		iframe.srcdoc = frameDocument(this.visibleHtml(), this.messageStyle, this.allowExternal);
+	}
+
+	/**
+	 * The message without the quote of a reply, until the user shows it with the button under the message
+	 */
+	private visibleHtml(): string {
+		const stripper = this.hideQuote ? new QuoteStripper(this.messageHtml) : undefined;
+		const hasQuote = !!stripper?.getQuote();
+		this.quoteButton.hidden = !hasQuote;
+		return hasQuote ? stripper!.getBodyWithoutQuote() : this.messageHtml;
 	}
 
 	/**
