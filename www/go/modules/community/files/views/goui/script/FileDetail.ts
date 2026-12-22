@@ -1,7 +1,8 @@
 import {btn, Button, comp, Component, DescriptionList, dl, Format, h3, menu, t, Window} from "@intermesh/goui";
-import {DetailPanel, principalDS} from "@intermesh/groupoffice-core";
+import {DetailPanel, fileHandlers, principalDS} from "@intermesh/groupoffice-core";
 import {downloadUrl, FileNode, fileNodeDS, isDirectory} from "./Index.js";
 import {nodeIcon} from "./FileTable.js";
+import {handlerItem, handlerTarget} from "./FileHandlers.js";
 
 /**
  * The properties of the selected file or folder, with its actions
@@ -37,10 +38,12 @@ export class FileDetail extends DetailPanel<FileNode> {
 				menu: menu({},
 					this.openButton = btn({
 						icon: "open_in_new",
-						text: t("Open in the browser"),
-						handler: () => {
-							window.open(downloadUrl(this.entity!, true));
-						}
+						text: t("Open with"),
+						// the programs that open the file, see the file handlers of GroupOffice core
+						menu: fileHandlers.openWithMenu(
+							() => this.entity && !isDirectory(this.entity) ? handlerItem(this.entity) : undefined,
+							() => this.entity && !isDirectory(this.entity) ? handlerTarget(this.entity) : undefined
+						)
 					}),
 					this.favoriteButton = btn({
 						icon: "star",

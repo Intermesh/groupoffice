@@ -19,9 +19,10 @@ import {
 	Window
 } from "@intermesh/goui";
 import {client, emptystate, MainThreeColumnPanel} from "@intermesh/groupoffice-core";
-import {downloadUrl, FileNode, fileNodeDS, isDirectory, NavigationItem, TYPE_DIRECTORY, TYPE_FILE} from "./Index.js";
+import {FileNode, fileNodeDS, isDirectory, NavigationItem, TYPE_DIRECTORY, TYPE_FILE} from "./Index.js";
 import {FileTable} from "./FileTable.js";
 import {FileDetail} from "./FileDetail.js";
+import {openNode} from "./FileHandlers.js";
 
 /**
  * A node of the tree: a folder, a level of the navigation of a module, or a group like the favourites
@@ -122,7 +123,8 @@ export class Main extends MainThreeColumnPanel<Component, Component, FileDetail>
 			if (isDirectory(node)) {
 				router.goto("filenode/" + node.id);
 			} else {
-				window.open(downloadUrl(node));
+				// with the other files of the folder, so the image viewer browses through its images
+				openNode(node, target.store.data);
 			}
 		});
 		this.fileTable.on("delete", () => {

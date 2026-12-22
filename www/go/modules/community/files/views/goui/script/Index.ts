@@ -1,6 +1,7 @@
 import {client, JmapDataSource, modules} from "@intermesh/groupoffice-core";
 import {EntityID, t} from "@intermesh/goui";
 import {Main} from "./Main.js";
+import {registerSaveAs} from "./FileHandlers.js";
 
 modules.register({
 	package: "community",
@@ -21,7 +22,14 @@ modules.register({
 	entities: [{
 		name: "FileNode",
 		title: t("File")
-	}]
+	}],
+	async init() {
+		client.on("authenticated", ({session}) => {
+			if (session.capabilities["go:community:files"]) {
+				registerSaveAs();
+			}
+		});
+	}
 });
 
 /**
