@@ -1,6 +1,7 @@
 import {EntityID, t, Tree, TreeRecord, Window} from "@intermesh/goui";
 import {client} from "@intermesh/groupoffice-core";
 import {FileNode, fileNodeDS, NavigationItem, TYPE_DIRECTORY} from "./Index.js";
+import {showError} from "./Errors.js";
 import {folderIcon} from "./FileTable.js";
 
 /**
@@ -160,7 +161,7 @@ export class FolderTree extends Tree {
 				record.folderId = folderId;
 				this.onOpen(folderId);
 			} catch (e: any) {
-				void Window.error(e.type === "forbidden" ? t("This item has no folder yet, and you may not create it.") : (e.description ?? e));
+				void showError(e.type === "forbidden" ? t("This item has no folder yet, and you may not create it.") : (e.description ?? e));
 			}
 			return;
 		}
@@ -214,7 +215,7 @@ export async function addFolder(parentId: EntityID): Promise<EntityID | undefine
 	try {
 		return (await fileNodeDS.create({"@type": TYPE_DIRECTORY, parentId, name: name.trim()})).id;
 	} catch (e: any) {
-		void Window.error(e.type === "alreadyExists" ? t("A file or folder with this name exists already.") : (e.description ?? e));
+		void showError(e.type === "alreadyExists" ? t("A file or folder with this name exists already.") : (e.description ?? e));
 		return undefined;
 	}
 }

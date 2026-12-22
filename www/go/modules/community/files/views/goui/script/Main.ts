@@ -12,11 +12,11 @@ import {
 	searchbtn,
 	selectmodebtn,
 	t,
-	tbar,
-	Window
+	tbar
 } from "@intermesh/goui";
 import {client, emptystate, MainThreeColumnPanel} from "@intermesh/groupoffice-core";
 import {FileNode, fileNodeDS, isDirectory, rightsOf, TYPE_FILE} from "./Index.js";
+import {showError} from "./Errors.js";
 import {FileTable} from "./FileTable.js";
 import {addFolder, folderName, folderPath, FolderTree, FolderTreeRecord} from "./FolderTree.js";
 import {FileDetail} from "./FileDetail.js";
@@ -220,7 +220,7 @@ export class Main extends MainThreeColumnPanel<Component, Component, FileDetail>
 								this.clipboard.cut(nodes);
 								b.parent!.hide();
 							} else {
-								void Window.error(t("Permission denied"));
+								void showError(t("Permission denied"));
 							}
 						}
 					}),
@@ -436,7 +436,7 @@ export class Main extends MainThreeColumnPanel<Component, Component, FileDetail>
 	public async openNode(id: EntityID) {
 		const node = await fileNodeDS.single(id).catch(() => undefined);
 		if (!node) {
-			void Window.error(t("The file or folder wasn't found."));
+			void showError(t("The file or folder wasn't found."));
 			return;
 		}
 		if (isDirectory(node)) {
@@ -532,7 +532,7 @@ export class Main extends MainThreeColumnPanel<Component, Component, FileDetail>
 				if (e?.name === "AbortError") {
 					return;
 				}
-				void Window.error(e.type === "overQuota" ? t("There is not enough disk space for this file") : (e.description ?? e));
+				void showError(e.type === "overQuota" ? t("There is not enough disk space for this file") : (e.description ?? e));
 			}
 		}
 	}

@@ -1,6 +1,7 @@
 import {btn, comp, Component, EntityID, Format, h4, t, Window} from "@intermesh/goui";
 import {JmapDataSource, principalDS} from "@intermesh/groupoffice-core";
 import {downloadUrl, FileNode, fileNodeDS} from "./Index.js";
+import {showError} from "./Errors.js";
 
 /**
  * An earlier content of a file, see the FileVersion entity
@@ -97,7 +98,7 @@ export class FileVersions extends Component {
 		try {
 			await fileNodeDS.update(node.id, {blobId: version.blobId, mediaType: version.mediaType});
 		} catch (e) {
-			void Window.error(e);
+			void showError(e);
 		}
 	}
 }
