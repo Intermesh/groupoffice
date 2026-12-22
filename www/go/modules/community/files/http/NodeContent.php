@@ -2,6 +2,8 @@
 
 namespace go\modules\community\files\http;
 
+use go\core\exception\Forbidden;
+use go\core\exception\NotFound;
 use go\core\fs\Blob;
 use go\core\fs\File;
 use go\core\http\Request;
@@ -11,6 +13,7 @@ use go\modules\community\files\model\FileNode;
 use go\modules\community\files\model\FileShareLink;
 use go\modules\community\files\model\FileVersion;
 use go\modules\community\files\service\FileLocked;
+use go\modules\community\files\service\FilesService;
 use go\modules\community\files\service\QuotaExceeded;
 
 /**
@@ -80,7 +83,7 @@ class NodeContent
 		switch ($method) {
 			case 'GET':
 			case 'HEAD':
-				self::download($node, $method);
+				self::download($node, $method, !empty($_GET['inline']), isset($_GET['version']) ? (int) $_GET['version'] : null);
 				break;
 			case 'PUT':
 				self::write($node);
@@ -94,6 +97,35 @@ class NodeContent
 				}
 				self::status(405);
 		}
+	}
+
+	/**
+	 * Download a file by its path, like "users/john/report.pdf"
+	 *
+	 * This is the address of the old files module, index.php?r=files/file/download&path=..., which the installed
+	 * GroupOffice Assistants use. A file that the user may not read is "not found" here too.
+	 *
+	 * @param bool $inline Whether the browser may show the file, instead of saving it
+	 */
+	public static function downloadByPath(string $path, bool $inline = true): void
+	{
+		self::$lastStatus = null;
+		self::$headers = null;
+
+		if (!go()->getUserId()) {
+			self::status(403);
+			return;
+		}
+		try {
+			$node = FileNode::findById((string) FilesService::get()->findFileByPath($path)->id);
+		} catch (NotFound | Forbidden) {
+			$node = null;
+		}
+		if (!$node) {
+			self::status(404);
+			return;
+		}
+		self::download($node, 'GET', $inline);
 	}
 
 	private static function header(string $name): ?string
@@ -120,12 +152,15 @@ class NodeContent
 		return '"' . $blobId . '"';
 	}
 
-	private static function download(FileNode $node, string $method): void
+	/**
+	 * @param int|null $versionNumber An earlier content of the file, null for the current content
+	 */
+	private static function download(FileNode $node, string $method, bool $inline, ?int $versionNumber = null): void
 	{
 		$version = null;
-		if (isset($_GET['version'])) {
+		if ($versionNumber !== null) {
 			// who may read the file may read its versions
-			$version = FileVersion::find()->where(['nodeId' => $node->id, 'version' => (int) $_GET['version']])->single();
+			$version = FileVersion::find()->where(['nodeId' => $node->id, 'version' => $versionNumber])->single();
 			if (!$version) {
 				self::status(404);
 				return;
@@ -140,7 +175,7 @@ class NodeContent
 			self::status(403);
 			return;
 		}
-		self::output($node, $blob, !empty($_GET['inline']), $version);
+		self::output($node, $blob, $inline, $version);
 	}
 
 	/**

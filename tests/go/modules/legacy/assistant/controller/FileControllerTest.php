@@ -4,10 +4,14 @@ namespace go\modules\legacy\assistant\controller;
 
 use GO\Assistant\Controller\FileController;
 use GO\Base\Exception\AccessDenied;
+use GO\Base\Exception\NotFound;
 use go\core\model\Acl;
 use go\core\auth\TemporaryState;
 use go\core\exception\Forbidden;
+use go\core\fs\File;
+use go\core\model\Module;
 use go\core\model\User;
+use go\modules\community\files\model\FileNode;
 use go\modules\community\files\service\FileInfo;
 use go\modules\community\files\service\FilesService;
 use go\modules\community\files\service\FolderInfo;
@@ -112,6 +116,116 @@ class FileControllerTest extends TestCase
 	private function lock(): ?\go\modules\community\files\service\FileLock
 	{
 		return FilesService::system()->getFile($this->file->id)->lock;
+	}
+
+	/**
+	 * The address for the assistant, as the client asks for it
+	 */
+	private function launch(): array
+	{
+		$controller = (new \ReflectionClass(FileController::class))->newInstanceWithoutConstructor();
+		return (new \ReflectionMethod(FileController::class, 'actionLaunch'))->invoke($controller, ['id' => $this->file->id]);
+	}
+
+	/**
+	 * Download the file as an installed assistant does, with the address of the old files module
+	 *
+	 * In its own process, see download.php
+	 *
+	 * @param int|null $userId Null for a request without login
+	 * @return array{0: ?int, 1: string} The status, null when the file was sent, and the body
+	 */
+	private function download(?int $userId, string $path): array
+	{
+		$config = array_intersect_key(go()->getConfig(), array_flip(['db_name', 'db_host', 'db_user', 'db_pass', 'file_storage_path', 'tmpdir']));
+		$process = proc_open(
+			[PHP_BINARY, __DIR__ . '/download.php', (string) $userId, $path],
+			[1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+			$pipes,
+			null,
+			['GO_TEST_CONFIG' => json_encode($config)] + getenv()
+		);
+		$body = stream_get_contents($pipes[1]);
+		$errors = stream_get_contents($pipes[2]);
+		proc_close($process);
+		$this->assertMatchesRegularExpression('/status:\d*$/', $errors, $body);
+		$status = substr($errors, strrpos($errors, ':') + 1);
+
+		return [$status === '' ? null : (int) $status, $body];
+	}
+
+	/**
+	 * The path in the address, which the assistant sends back with each request
+	 */
+	private static function pathOf(string $url): string
+	{
+		self::assertMatchesRegularExpression('~^groupoffices?://[^@/]+@[^/]*/[A-Za-z0-9+/=]+\?~', $url);
+		return base64_decode(preg_replace('~^groupoffices?://[^/]*/([^?]+)\?.*$~', '$1', $url));
+	}
+
+	/**
+	 * Open, lock, save and unlock, as the installed assistant does. The upload itself needs a real request, so the
+	 * content is saved with the call that actionUpload() makes.
+	 */
+	public function testTheWholeRound(): void
+	{
+		self::actAs(self::$other->id);
+		$answer = $this->launch();
+		$this->assertTrue($answer['success']);
+		$path = self::pathOf($answer['url']);
+		$this->assertSame(FilesService::system()->path($this->file->id), $path);
+		parse_str(parse_url($answer['url'], PHP_URL_QUERY), $query);
+		$this->assertSame(['apiPath', 'lang', 'accessToken'], array_keys($query));
+
+		$this->assertSame([null, 'content'], $this->download((int) self::$other->id, $path));
+
+		$this->invoke('actionLock');
+		$lock = $this->lock();
+		$this->assertSame((int) self::$other->id, $lock->userId);
+
+		// another user can't open it now, but can still download it
+		self::actAs(self::$user->id);
+		$this->assertSame(['success' => true, 'url' => null], $this->launch());
+		$this->assertSame([null, 'content'], $this->download((int) self::$user->id, $path));
+
+		self::actAs(self::$other->id);
+		$this->assertNotNull($this->launch()['url'], 'the user can open the file again with an own lock');
+		$tmp = File::tempFile('txt');
+		$tmp->putContents('changed');
+		FilesService::get()->replace($this->file->id, $tmp, $lock->id);
+		$this->assertSame([null, 'changed'], $this->download((int) self::$other->id, $path));
+
+		$this->invoke('actionUnlock');
+		$this->assertNull($this->lock());
+	}
+
+	public function testOpeningNeedsAccessToTheFile(): void
+	{
+		$path = FilesService::system()->path($this->file->id);
+
+		self::actAs(self::$stranger->id);
+		$this->assertSame([404, ''], $this->download((int) self::$stranger->id, $path));
+		$this->assertSame([404, ''], $this->download((int) self::$stranger->id, $path . '-unknown'));
+		$this->expectException(NotFound::class);
+		$this->launch();
+	}
+
+	public function testDownloadNeedsLogin(): void
+	{
+		$this->assertSame([403, ''], $this->download(null, FilesService::system()->path($this->file->id)));
+	}
+
+	public function testDownloadIsLogged(): void
+	{
+		if (!Module::isInstalled('community', 'history')) {
+			$this->markTestSkipped('The history module is required');
+		}
+		$this->download((int) self::$user->id, FilesService::system()->path($this->file->id));
+
+		$users = go()->getDbConnection()->selectSingleValue('createdBy')->from('history_log_entry')
+			->where('entityTypeId', '=', FileNode::entityType()->getId())->andWhere('entityId', '=', $this->file->id)
+			->andWhere('action', '=', 7)->all();
+		$this->assertSame([(int) self::$user->id], array_map('intval', $users));
 	}
 
 	public function testOwnLockIsTakenOver(): void

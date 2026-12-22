@@ -117,6 +117,17 @@ class Router{
 
 		go()->getDebugger()->setRequestId('index.php?r=' . $this->_r);
 
+		// The download address of the old files module. Installed GroupOffice Assistants keep using it.
+		if(strtolower($this->_r) === 'files/file/download' && isset($params['path']) && is_string($params['path'])
+			&& \go\core\model\Module::isInstalled('community', 'files')) {
+			// also logs in the user of the session
+			\GO::user();
+			\GO::session()->closeWriting();
+			\GO::setMaxExecutionTime(0);
+			\go\modules\community\files\http\NodeContent::downloadByPath($params['path'], !in_array($params['inline'] ?? '1', ['0', '', 'false', false, 0], true));
+			return;
+		}
+
 	
 		$first = isset($r[0]) ? ucfirst($r[0]) : 'Auth';
 
