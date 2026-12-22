@@ -106,7 +106,7 @@ export interface EmailAccount extends AclItemEntity {
 	signatureBelowReply: boolean,
 	/** The e-mail template of new messages: null for the default of the user, a null templateId for none */
 	template: {templateId: EntityID | null} | null,
-	/** The labels of the account, sorted by name: keywords of messages with a name and a colour. Read-only. */
+	/** The labels of the account, sorted by name: keywords of messages with a name and a colour. Set them all at once: one without a keyword is new, and the ones left out are deleted. */
 	labels: EmailLabel[],
 	/** The user may add and delete identities and change their addresses. Read-only. */
 	mayChangeIdentities: boolean,

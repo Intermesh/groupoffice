@@ -23,6 +23,7 @@ import {AclLevel, client, FormWindow, modules, principalcombo} from "@intermesh/
 import {EmailAccount, emailAccountDS, Mailbox, MailEncryption} from "./Index.js";
 import {templates} from "./templates.js";
 import {IdentitiesPanel} from "./Identities.js";
+import {LabelsPanel} from "./Labels.js";
 
 /**
  * The result of EmailAccount/detect: the settings of an address, in the properties of EmailAccount
@@ -92,8 +93,8 @@ export class AccountWindow extends FormWindow<EmailAccount> {
 	constructor(private readonly account?: EmailAccount, private readonly mailboxes: Mailbox[] = []) {
 		super("EmailAccount");
 		this.title = account ? t("Account settings") + ": " + account.username : t("Add account");
-		// the six tabs fit, also with longer translations like "Toegangsrechten"
-		this.width = 820;
+		// the seven tabs fit, also with longer translations like "Toegangsrechten"
+		this.width = 920;
 		this.height = 680;
 		this.step = account ? "settings" : "address";
 		this.mayChangeServer = modules.isAvailable("community", "email", undefined, "mayChangeAccounts");
@@ -218,7 +219,9 @@ export class AccountWindow extends FormWindow<EmailAccount> {
 			const identities = new IdentitiesPanel(account);
 			// read when the tab is opened
 			identities.on("show", () => void identities.load(), {once: true});
-			this.cards.items.add(identities, ...this.serverCards);
+			const labels = new LabelsPanel(account);
+			labels.on("show", () => void labels.load(), {once: true});
+			this.cards.items.add(identities, labels, ...this.serverCards);
 
 			if (account.permissionLevel >= AclLevel.MANAGE) {
 				this.addSharePanel();

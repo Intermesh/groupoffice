@@ -238,6 +238,8 @@ class EmailAccount extends AclOwnerEntity implements SendingAccount
 			$this->setValidationError('template', ErrorCode::NOT_FOUND, "The template was not found");
 		}
 
+		$this->validateLabels();
+
 		parent::internalValidate();
 	}
 
@@ -266,6 +268,8 @@ class EmailAccount extends AclOwnerEntity implements SendingAccount
 		if (!parent::internalSave()) {
 			return false;
 		}
+
+		$this->saveLabels();
 
 		if ($resetSync) {
 			AccountSync::reset((int) $this->id);
@@ -359,8 +363,15 @@ class EmailAccount extends AclOwnerEntity implements SendingAccount
 	}
 
 	/**
+	 * The labels set with {@see setLabels()}, which are saved with the account
+	 *
+	 * @var array{keyword: ?string, name: string, color: string}[]|null
+	 */
+	private ?array $newLabels = null;
+
+	/**
 	 * The labels of the account, sorted by name: a label is a keyword of messages with a name and a colour. They're
-	 * the labels of the old module. GroupOffice extension, read-only.
+	 * the labels of the old module. GroupOffice extension.
 	 *
 	 * @return array{keyword: string, name: string, color: string}[]
 	 */
@@ -379,6 +390,115 @@ class EmailAccount extends AclOwnerEntity implements SendingAccount
 			$labels[] = ['keyword' => strtolower($row['flag']), 'name' => $row['name'], 'color' => $row['color']];
 		}
 		return $labels;
+	}
+
+	/**
+	 * Replace the labels of the account. A label with the keyword of a label of the account changes its name and colour,
+	 * one without a keyword is new and gets the next free keyword "$labelN", like the labels of the old module, and the
+	 * labels that aren't in the list are deleted. Messages keep the keywords of deleted labels. Who may change the
+	 * account may change its labels.
+	 *
+	 * @param array<array{keyword?: ?string, name?: string, color?: string}> $labels
+	 */
+	public function setLabels(array $labels): void
+	{
+		$this->newLabels = [];
+		foreach ($labels as $label) {
+			$label = (array) $label;
+			$this->newLabels[] = [
+				'keyword' => isset($label['keyword']) && is_string($label['keyword']) ? strtolower($label['keyword']) : null,
+				'name' => is_string($label['name'] ?? null) ? trim($label['name']) : '',
+				'color' => is_string($label['color'] ?? null) ? strtoupper($label['color']) : '',
+			];
+		}
+	}
+
+	private function validateLabels(): void
+	{
+		if ($this->newLabels === null) {
+			return;
+		}
+		// the labels are no column, which the write check of the JMAP controller looks at
+		if (!$this->hasPermissionLevel(Acl::LEVEL_WRITE)) {
+			$this->setValidationError('labels', ErrorCode::FORBIDDEN, go()->t("Permission denied"));
+			return;
+		}
+		$existing = array_column($this->getLabels(), 'keyword');
+		$keywords = [];
+		foreach ($this->newLabels as $label) {
+			if ($label['name'] === '' || mb_strlen($label['name']) > 100) {
+				$this->setValidationError('labels', ErrorCode::INVALID_INPUT, go()->t("A label needs a name of at most 100 characters", "community", "email"));
+				return;
+			}
+			if (!preg_match('/^[0-9A-F]{6}$/', $label['color'])) {
+				$this->setValidationError('labels', ErrorCode::INVALID_INPUT, "The colour of a label is a hexadecimal RGB colour like FF5959");
+				return;
+			}
+			if (isset($label['keyword'])) {
+				// only the labels of this account, once
+				if (!in_array($label['keyword'], $existing, true) || in_array($label['keyword'], $keywords, true)) {
+					$this->setValidationError('labels', ErrorCode::INVALID_INPUT, "Unknown label " . $label['keyword']);
+					return;
+				}
+				$keywords[] = $label['keyword'];
+			}
+		}
+	}
+
+	/**
+	 * Write the labels of {@see setLabels()} to the table of the old module
+	 */
+	private function saveLabels(): void
+	{
+		if ($this->newLabels === null) {
+			return;
+		}
+		$db = go()->getDbConnection();
+		$rows = $db->select('id, flag')->from('em_labels')->where('account_id', '=', $this->id)->all();
+		$byKeyword = [];
+		$next = 1;
+		foreach ($rows as $row) {
+			$byKeyword[strtolower($row['flag'])] = (int) $row['id'];
+			if (preg_match('/^\$label(\d+)$/i', $row['flag'], $m)) {
+				$next = max($next, (int) $m[1] + 1);
+			}
+		}
+		$kept = [];
+		foreach ($this->newLabels as $label) {
+			if (isset($label['keyword'])) {
+				$db->update('em_labels', ['name' => $label['name'], 'color' => $label['color']], ['id' => $byKeyword[$label['keyword']]])->execute();
+				$kept[] = $byKeyword[$label['keyword']];
+			} else {
+				$db->insert('em_labels', [
+					'name' => $label['name'],
+					'flag' => '$label' . $next++,
+					'color' => $label['color'],
+					'account_id' => $this->id,
+					'default' => 0
+				])->execute();
+			}
+		}
+		$deleted = array_diff(array_values($byKeyword), $kept);
+		if ($deleted) {
+			$db->delete('em_labels', ['id' => array_values($deleted)])->execute();
+		}
+		$this->newLabels = null;
+		$this->labelsSaved = true;
+	}
+
+	/** The labels changed in this save, which changes no column: the change is logged for the clients, see commitToDatabase() */
+	private bool $labelsSaved = false;
+
+	protected function commitToDatabase(): bool
+	{
+		if (!parent::commitToDatabase()) {
+			return false;
+		}
+		if ($this->labelsSaved) {
+			$this->labelsSaved = false;
+			$this->change(true);
+		}
+		return true;
 	}
 
 	/**

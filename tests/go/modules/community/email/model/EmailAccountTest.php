@@ -287,6 +287,51 @@ class EmailAccountTest extends TestCase
 	}
 
 	/**
+	 * Labels are changed, added and deleted through Email/set of the account, by who may change the account
+	 */
+	public function testSetLabels(): void
+	{
+		$db = go()->getDbConnection();
+		$db->delete('em_labels', ['account_id' => $this->account->id])->execute();
+		$db->insert('em_labels', ['account_id' => $this->account->id, 'name' => 'Later', 'flag' => '$label1', 'color' => '7A7AFF', 'default' => 0])->execute();
+		$db->insert('em_labels', ['account_id' => $this->account->id, 'name' => 'Urgent', 'flag' => '$Label2', 'color' => 'FF5959', 'default' => 0])->execute();
+		$controller = new \go\modules\community\email\controller\EmailAccount();
+		$id = (string) $this->account->id;
+		$labels = fn() => EmailAccount::findById($this->account->id)->getLabels();
+
+		// a user who may only read the account
+		$this->actAs($this->other->id);
+		$result = $controller->set(['update' => [$id => ['labels' => []]]])->getArray();
+		$this->assertArrayHasKey($id, (array) $result['notUpdated'], json_encode($result));
+		$this->assertCount(2, $labels());
+
+		$this->actAs($this->owner->id);
+		$result = $controller->set(['update' => [$id => ['labels' => [
+			['keyword' => '$label2', 'name' => 'Very urgent', 'color' => 'ff0000'],
+			['name' => ' Waiting ', 'color' => '59BD59'],
+			['name' => 'Read later', 'color' => 'BD7ABD']
+		]]]])->getArray();
+		$this->assertArrayHasKey($id, (array) $result['updated'], json_encode($result['notUpdated']));
+		$this->assertSame([
+			['keyword' => '$label4', 'name' => 'Read later', 'color' => 'BD7ABD'],
+			['keyword' => '$label2', 'name' => 'Very urgent', 'color' => 'FF0000'],
+			['keyword' => '$label3', 'name' => 'Waiting', 'color' => '59BD59']
+		], $labels(), 'Later is deleted, the new ones get the next keywords');
+		$this->assertNotSame($result['oldState'], $result['newState'], 'clients see that the account changed');
+
+		foreach ([
+			'no name' => [['name' => ' ', 'color' => 'FF0000']],
+			'no colour' => [['name' => 'Red', 'color' => 'red']],
+			'a keyword of no label' => [['keyword' => '$label9', 'name' => 'Red', 'color' => 'FF0000']],
+			'a keyword twice' => [['keyword' => '$label2', 'name' => 'A', 'color' => 'FF0000'], ['keyword' => '$label2', 'name' => 'B', 'color' => 'FF0000']],
+		] as $case => $invalid) {
+			$result = $controller->set(['update' => [$id => ['labels' => $invalid]]])->getArray();
+			$this->assertArrayHasKey($id, (array) $result['notUpdated'], $case);
+		}
+		$this->assertCount(3, $labels(), 'nothing changed');
+	}
+
+	/**
 	 * Deleting an account through community/email deletes the identities too
 	 */
 	public function testDeleteRemovesIdentities(): void

@@ -345,6 +345,31 @@
 	}
 }
 
+// the labels of an account, see LabelsPanel
+.email-account-labels {
+	.email-account-label {
+		align-items: center;
+		padding: dp(8) dp(16);
+		border-bottom: 1px solid $colorBorder;
+		cursor: pointer;
+
+		&:hover {
+			background-color: $colorBackgroundDarker;
+		}
+
+		h3 {
+			margin: 0;
+		}
+	}
+
+	.email-account-label-color {
+		width: dp(16);
+		height: dp(16);
+		border-radius: 50%;
+		background-color: var(--email-label-color, $colorTextSecondary);
+	}
+}
+
 .email-identity-signature textarea {
 	min-height: dp(120);
 }

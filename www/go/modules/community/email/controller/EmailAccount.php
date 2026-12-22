@@ -40,6 +40,14 @@ class EmailAccount extends EntityController
 	}
 
 	/**
+	 * The labels are no column, so canUpdate() doesn't see them as a change that needs write permission
+	 */
+	protected function canUpdateBeforePatch(\go\core\jmap\Entity $entity, array $properties): bool
+	{
+		return !array_key_exists('labels', $properties) || $entity->hasPermissionLevel(Acl::LEVEL_WRITE);
+	}
+
+	/**
 	 * Handles EmailAccount/query
 	 *
 	 * @throws InvalidArguments
