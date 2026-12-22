@@ -191,6 +191,8 @@
 // the number of unread messages of a mailbox
 #mail .email-tree .email-count {
 	display: inline-block;
+	flex-shrink: 0;
+	margin: 0 dp(4) 0 dp(8);
 	min-width: dp(20);
 	height: dp(20);
 	padding: 0 dp(6);

@@ -1,4 +1,4 @@
-import {btn, Button, checkbox, column, comp, Component, EntityID, Menu, menu, menucolumn, router, SearchButton, searchbtn, t, tbar, Tree, tree, treecolumn, TreeRecord, Window} from "@intermesh/goui";
+import {btn, Button, checkbox, comp, Component, EntityID, Menu, menu, menucolumn, router, SearchButton, searchbtn, t, tbar, Tree, tree, treecolumn, TreeRecord, Window} from "@intermesh/goui";
 import {AclLevel, client, emptystate, MainThreeColumnPanel, modules, TableTitle, tabletitle, userDS} from "@intermesh/groupoffice-core";
 import {EmailGrid, ListView} from "./EmailGrid.js";
 import {EmailListMenu} from "./EmailListMenu.js";
@@ -43,6 +43,22 @@ const ROLE_ICONS: Record<string, string> = {
 	archive: "archive",
 	all: "all_inbox"
 };
+
+/**
+ * The column of the tree with the name of a mailbox and its unread messages in a badge on the right, in the same cell
+ */
+function unreadTreeColumn() {
+	const col = treecolumn({id: "text"});
+	const render = col.renderer!;
+	col.renderer = (v, record, ...rest) => {
+		const node = render(v, record, ...rest);
+		if (record.unread) {
+			node.items.add(comp({tagName: "span", cls: "email-count", text: String(record.unread)}));
+		}
+		return node;
+	};
+	return col;
+}
 
 /**
  * The new e-mail client: the accounts with their mailboxes, the messages of a mailbox and a message
@@ -693,14 +709,7 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 			// all nodes come with their children, so only the root is asked for
 			nodeProvider: (record) => record ? [] : this.loadNodes(),
 			columns: [
-				treecolumn({id: "text"}),
-				// the unread messages, in a badge on the right
-				column({
-					id: "unread",
-					width: 64,
-					align: "right",
-					renderer: (v: number | undefined) => v ? comp({tagName: "span", cls: "email-count", text: String(v)}) : ""
-				}),
+				unreadTreeColumn(),
 				// the actions of each node, on its own button
 				menucolumn({menu: this.mailboxMenu})
 			],
