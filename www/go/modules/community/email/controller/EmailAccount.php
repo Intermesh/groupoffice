@@ -292,6 +292,7 @@ class EmailAccount extends EntityController
 	 * Only the accounts that the user may read and that have mailboxes that aren't indexed completely are in the list.
 	 * The total counts the mailboxes that were synced at least once, so it grows during the first sync.
 	 *
+	 * @apiNoParams
 	 * @apiPermission Read permission on each account; the others are left out
 	 * @apiReadOnly
 	 * @return ArrayObject With "list": {id, indexed, total}[]

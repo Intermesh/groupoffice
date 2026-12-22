@@ -402,10 +402,11 @@ class Mailbox extends EntityController
 	/**
 	 * Who the IMAP server shares a mailbox with, and their rights (GETACL, RFC 4314)
 	 *
-	 * Arguments: mailboxId. Returns mailboxId and acl: a list of {identifier, rights}, like
+	 * Returns mailboxId and acl: a list of {identifier, rights}, like
 	 * [{"identifier": "anne@example.com", "rights": "lrswipkxtea"}]. The identifiers are logins of the mail server, not
 	 * users of GroupOffice.
 	 *
+	 * @apiParam string mailboxId Required. The mailbox
 	 * @apiPermission Checked in Mailbox::managedMailbox(): manage permission on the e-mail account of the mailbox. The
 	 *   mail server checks the right "a" of the IMAP user on the mailbox.
 	 * @apiReadOnly
@@ -434,10 +435,12 @@ class Mailbox extends EntityController
 	/**
 	 * Share a mailbox with a user of the mail server, change their rights or stop sharing (SETACL and DELETEACL)
 	 *
-	 * Arguments: mailboxId, identifier (a login of the mail server) and rights: letters of {@see IMAP_RIGHT_LETTERS},
-	 * or "" to stop sharing. The rights of the account's own login can't be changed, so the account can't lock itself
-	 * out. Returns the new acl, as {@see getImapAcl()}.
+	 * The rights of the account's own login can't be changed, so the account can't lock itself out. Returns the new
+	 * acl, as {@see getImapAcl()}.
 	 *
+	 * @apiParam string mailboxId Required. The mailbox
+	 * @apiParam string identifier Required. A login of the mail server
+	 * @apiParam string rights Required. Letters of "lrswipkxtea", the rights of RFC 4314, or "" to stop sharing
 	 * @apiPermission Checked in Mailbox::managedMailbox(): manage permission on the e-mail account of the mailbox. The
 	 *   mail server checks the right "a" of the IMAP user on the mailbox.
 	 * @throws InvalidArguments For an invalid identifier or rights, or when the mailbox isn't found or the user may not

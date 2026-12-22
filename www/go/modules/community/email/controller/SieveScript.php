@@ -270,12 +270,13 @@ class SieveScript extends EntityController
 	/**
 	 * The filter rules of the active script of an account, for the filter editor
 	 *
-	 * Arguments: emailAccountId. Returns:
+	 * Returns:
 	 * - scriptName: the name of the active script, or null when there is none yet;
 	 * - blobId: the version of the script, which setRules checks, or null;
 	 * - rules: the rules, see {@see \go\core\sieve\Script}. A rule that the editor can't show has "raw" with its Sieve;
 	 * - extensions: the Sieve extensions of the server, like "fileinto" and "vacation".
 	 *
+	 * @apiParam string emailAccountId Required. The e-mail account
 	 * @apiPermission Checked in SieveScript::account(): manage permission on the e-mail account.
 	 * @apiReadOnly
 	 * @throws InvalidArguments
@@ -304,13 +305,14 @@ class SieveScript extends EntityController
 	/**
 	 * Replace the filter rules of the active script of an account, which is created when there is none
 	 *
-	 * Arguments: emailAccountId, rules (see {@see getRules()}) and ifInBlobId, the blobId that getRules returned: when
-	 * the script changed since, nothing is stored and the error is "stateMismatch". The comments at the start of the
-	 * script stay.
+	 * The comments at the start of the script stay.
 	 *
 	 * Returns "error": null, or a SetError "invalidProperties" for a value that can't be written or "invalidSieve" with
 	 * the errors of the server; and the new blobId and rules.
 	 *
+	 * @apiParam string emailAccountId Required. The e-mail account
+	 * @apiParam object[] rules Required. All rules of the script, as SieveScript/getRules returns them
+	 * @apiParam string|null ifInBlobId The blobId that SieveScript/getRules returned. When the script changed since, nothing is stored and the error is "stateMismatch".
 	 * @apiPermission Checked in SieveScript::account(): manage permission on the e-mail account.
 	 * @throws InvalidArguments
 	 * @throws StateMismatch When the script changed since ifInBlobId
@@ -364,9 +366,10 @@ class SieveScript extends EntityController
 	/**
 	 * Handles SieveScript/validate: whether the server accepts a script, without storing it
 	 *
-	 * Arguments: emailAccountId and blobId. Returns "error": null or a SetError "invalidSieve" with the errors of the
-	 * server.
+	 * Returns "error": null or a SetError "invalidSieve" with the errors of the server.
 	 *
+	 * @apiParam string emailAccountId Required. The e-mail account
+	 * @apiParam string blobId Required. The blob with the script
 	 * @apiPermission Checked in SieveScript::account(): manage permission on the e-mail account.
 	 * @apiReadOnly
 	 * @throws InvalidArguments
