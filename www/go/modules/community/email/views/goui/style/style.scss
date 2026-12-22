@@ -318,3 +318,12 @@
 	color: $colorTextSecondary;
 	white-space: normal;
 }
+
+// the request of the sender for a read notification, above the message
+.email-read-notification {
+	background: $colorBackgroundDarker;
+	gap: dp(8);
+	padding: dp(4) dp(8);
+	border-radius: $borderRadius;
+	margin-bottom: dp(8);
+}

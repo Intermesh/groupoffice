@@ -231,6 +231,9 @@ export class EmailDetail extends Component {
 					handler: () => this.searchSender!(address.email)
 				})] : [],
 				this.mayReplace(e) ? (copyId) => this.attachmentsDeleted(e.id, copyId) : undefined);
+			// not for the copy of a message that the user sent, which has the header of the user's own request
+			card.mayAnswerReadNotification = !!this.accountMailboxes.find(m => e.mailboxIds[m.id] && m.role !== "sent" && m.role !== "drafts")
+				&& !e.keywords["$draft"];
 			this.cards[e.id] = card;
 			this.content.items.add(card);
 		}
@@ -535,6 +538,12 @@ class MessageCard extends Component {
 	private readonly preview: Component;
 	private readonly details: Component;
 	private body?: MessageBody;
+	private readNotificationBar?: Toolbar;
+
+	/**
+	 * Whether to offer to send the read notification that the sender asks for, see {@link offerReadNotification}
+	 */
+	public mayAnswerReadNotification = false;
 
 	/**
 	 * @param email The message
@@ -622,9 +631,49 @@ class MessageCard extends Component {
 			this.body = new MessageBody();
 			this.body.onAttachmentsDeleted = this.onAttachmentsDeleted;
 			this.items.add(this.body);
-			void this.body.load(this.email.id);
+			void this.body.load(this.email.id).then(() => this.offerReadNotification());
 		}
 		this.body.hidden = false;
+	}
+
+	/**
+	 * A bar above the body when the sender asks for a read notification. It's only sent when the user chooses to, and
+	 * the bar doesn't keep the user from reading the message.
+	 */
+	private offerReadNotification() {
+		const to = this.body?.readNotificationTo;
+		if (!this.mayAnswerReadNotification || !to?.length || this.email.keywords[READ_NOTIFICATION_KEYWORD] || this.readNotificationBar) {
+			return;
+		}
+		const emailId = this.email.id;
+		const bar: Toolbar = this.readNotificationBar = tbar({cls: "email-read-notification"},
+			comp({tagName: "i", cls: "icon", text: "mark_email_read"}),
+			comp({flex: 1, text: t("{sender} asks for a notification that you read this message.").replace("{sender}", formatAddresses(to))}),
+			btn({
+				cls: "filled primary",
+				text: t("Send notification"),
+				handler: async (button) => {
+					button.disabled = true;
+					try {
+						await client.jmap("Email/sendReadNotification", {emailId});
+						bar.remove();
+						void emailDS.updateFromServer();
+					} catch (e: any) {
+						button.disabled = false;
+						void Window.error(e.description ?? e);
+					}
+				}
+			}),
+			btn({
+				text: t("Don't send"),
+				handler: () => {
+					bar.remove();
+					// so it isn't asked again, also by other mail programs
+					void emailDS.update(emailId, {["keywords/" + READ_NOTIFICATION_KEYWORD]: true}).catch((e: any) => Window.error(e.description ?? e));
+				}
+			})
+		);
+		this.items.insert(this.items.indexOf(this.body!), bar);
 	}
 
 	/**
@@ -668,6 +717,11 @@ class MessageCard extends Component {
 		this.from.el.classList.toggle("email-unread", !this.email.keywords["$seen"]);
 	}
 }
+
+/**
+ * The keyword of a message that was answered with a read notification, or that the user chose not to answer (RFC 9007)
+ */
+const READ_NOTIFICATION_KEYWORD = "$mdnsent";
 
 /**
  * The fields that have a value, with the label next to the value

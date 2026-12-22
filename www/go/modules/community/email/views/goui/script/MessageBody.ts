@@ -4,6 +4,11 @@ import type {EmailAddress} from "./Index.js";
 import {allAttachmentsButton, attachmentItem} from "./attachments.js";
 import {escapeHtml, frameDocument, hasExternalContent, sanitizeHtml, textToHtml} from "./MessageHtml.js";
 
+/**
+ * The header in which a sender asks for a read notification (RFC 8098)
+ */
+const READ_NOTIFICATION_HEADER = "header:Disposition-Notification-To:asAddresses";
+
 export interface EmailBodyPart {
 	partId: string,
 	blobId: string,
@@ -28,6 +33,8 @@ export interface BodyOf {
 	htmlBody?: EmailBodyPart[] | null,
 	attachments?: EmailBodyPart[] | null,
 	bodyValues?: Record<string, EmailBodyValue>
+	/** Where the sender asks to send a read notification to, see {@link MessageBody.readNotificationTo} */
+	"header:Disposition-Notification-To:asAddresses"?: EmailAddress[] | null
 }
 
 /**
@@ -154,6 +161,11 @@ export class MessageBody extends Component {
 	 */
 	public onAttachmentsDeleted?: (emailId: EntityID) => void;
 
+	/**
+	 * The addresses that the sender of the stored message asks to send a read notification to, after {@link load}
+	 */
+	public readNotificationTo?: EmailAddress[];
+
 	constructor() {
 		super();
 		this.cls = "vbox email-body";
@@ -239,11 +251,14 @@ export class MessageBody extends Component {
 		return this.loadWith("email-" + emailId, t("The message isn't on the mail server anymore."), async () => {
 			const response = await client.jmap("Email/get", {
 				ids: [emailId],
-				properties: ["inReplyTo", "htmlBody", "attachments", "bodyValues"],
+				properties: ["inReplyTo", "htmlBody", "attachments", "bodyValues", READ_NOTIFICATION_HEADER],
 				fetchHTMLBodyValues: true,
 				maxBodyValueBytes: MAX_BODY_BYTES
 			});
 			const email: BodyOf | undefined = response.list[0];
+			if (this.loading === "email-" + emailId) {
+				this.readNotificationTo = email?.[READ_NOTIFICATION_HEADER] ?? undefined;
+			}
 			// a forward isn't a reply: what the stripper sees as its quote is the forwarded message
 			if (this.loading === "email-" + emailId) {
 				this.hideQuote = !!email?.inReplyTo?.length;
@@ -309,6 +324,7 @@ export class MessageBody extends Component {
 	 */
 	private async loadWith<T extends BodyOf>(key: string, missing: string, fetch: () => Promise<T | undefined>): Promise<T | undefined> {
 		this.loading = key;
+		this.readNotificationTo = undefined;
 		this.banner.items.clear();
 		this.banner.hidden = true;
 		this.invitationBar.el.replaceChildren();
