@@ -72,7 +72,7 @@ if ($cacheFile->exists()) {
 } 
 
 $image = new Image($blob->path());
-if (!$image->loadSuccess) {
+if (!$image->canResize()) {
 	http_response_code(415);
 	exit("Could not load image");
 } else {
@@ -102,7 +102,13 @@ if (!$image->loadSuccess) {
 			$image->resizeToHeight($h);
 		}
 	}
-	$image->save($cacheFile->getPath());
+
+	// Another request for the same thumbnail must not read a file that is only written partly
+	$tmpFile = $cacheFile->getPath() . '.' . uniqid('', true);
+	if (!$image->save($tmpFile) || !rename($tmpFile, $cacheFile->getPath())) {
+		http_response_code(500);
+		exit("Could not save thumbnail");
+	}
 }
 
 $cacheFile->output(true, true, [], true);
