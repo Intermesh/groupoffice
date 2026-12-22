@@ -27,6 +27,8 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 	private newMessageFab!: Button;
 	/** Search all mailboxes of the account, see {@link ListState.allMailboxes} */
 	private searchAllSwitch!: CheckboxField;
+	/** Under the switch: a menu doesn't show the hint of a field */
+	private searchAllHint!: Component;
 	/** What the list shows */
 	private listState: ListState = {allMailboxes: false, unread: false, flagged: false, hasAttachment: false};
 	/** Counts the loads of the list, see {@link loadList} */
@@ -131,9 +133,7 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 		this.listState.mailboxId = mailboxId;
 		this.listState.accountId = mailbox?.emailAccountId;
 		this.listState.fullTextSearch = !!(mailbox && this.accounts[mailbox.emailAccountId]?.fullTextSearch);
-		this.searchAllSwitch.hint = this.listState.fullTextSearch
-			? ""
-			: t("Without a full-text index on the mail server, only the subjects and addresses are searched in all folders");
+		this.searchAllHint.hidden = this.listState.fullTextSearch;
 		void this.loadList();
 	}
 
@@ -345,6 +345,10 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 									}
 								}
 							}
+						}),
+						this.searchAllHint = comp({
+							cls: "email-menu-hint",
+							text: t("Without a full-text index on the mail server, only the subjects and addresses are searched in all folders")
 						}),
 						checkbox({
 							type: "switch",

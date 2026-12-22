@@ -309,3 +309,12 @@
 	font-size: dp(12);
 	color: $colorTextSecondary;
 }
+
+// a line of explanation under an item of a menu, which doesn't show the hint of a field
+.email-menu-hint {
+	max-width: dp(280);
+	padding: 0 dp(16) dp(8) dp(16);
+	font-size: dp(12);
+	color: $colorTextSecondary;
+	white-space: normal;
+}
