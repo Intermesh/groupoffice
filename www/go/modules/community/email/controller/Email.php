@@ -33,6 +33,7 @@ use go\modules\community\email\write\DraftBuilder;
 use go\modules\community\email\write\EmailWriter;
 use go\modules\community\email\write\InvalidPatch;
 use go\modules\community\email\write\ReadNotification;
+use go\modules\community\email\write\SetInParts;
 
 /**
  * The JMAP methods of messages (RFC 8621)
@@ -944,5 +945,39 @@ class Email extends EntityController
 			ErrorHandler::log("The read notification of e-mail " . $email->id . " was sent, but the keyword couldn't be set: " . json_encode($result['notUpdated']));
 		}
 		return new ArrayObject(['sent' => true]);
+	}
+
+	/**
+	 * Change or delete all messages that a filter finds, like all results of a search, also those a client didn't load
+	 *
+	 * The messages are found as with Email/query, which only finds the messages the user may read, and changed with
+	 * Email/set in parts, which checks every message. Returns the numbers updated and notUpdated, or destroyed and
+	 * notDestroyed.
+	 *
+	 * @apiParam object filter Required, not empty. The filter of Email/query
+	 * @apiParam object update The patch of Email/set for every message, like {"mailboxIds": {"5": true}} or {"keywords/$seen": true}
+	 * @apiParam bool destroy Delete the messages for good, instead of update
+	 * @apiPermission Checked in Email/set (Email::set()) for every message, like "Use account" on its e-mail account to move or delete it. Email/query finds only the messages the user may read.
+	 * @throws InvalidArguments
+	 */
+	public function setAll(array $params): ArrayObject
+	{
+		if (array_diff(array_keys($params), ['accountId', 'filter', 'update', 'destroy'])) {
+			throw new InvalidArguments("Email/setAll takes filter and update or destroy");
+		}
+		// not every message of the user by mistake
+		if (empty($params['filter']) || !is_array($params['filter'])) {
+			throw new InvalidArguments("Email/setAll needs a filter");
+		}
+		$update = $params['update'] ?? null;
+		$destroy = !empty($params['destroy']);
+		if ($destroy === isset($update) || (isset($update) && (!is_array($update) || !$update))) {
+			throw new InvalidArguments("Email/setAll takes either a patch in update or destroy");
+		}
+
+		$ids = (array) $this->defaultQuery(['filter' => $params['filter']])['ids'];
+		return $destroy
+			? SetInParts::run($ids, fn(array $chunk) => ['destroy' => $chunk], 'destroyed', 'notDestroyed')
+			: SetInParts::run($ids, fn(array $chunk) => ['update' => array_fill_keys($chunk, $update)], 'updated', 'notUpdated');
 	}
 }

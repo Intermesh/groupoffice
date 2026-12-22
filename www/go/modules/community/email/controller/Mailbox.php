@@ -13,6 +13,7 @@ use go\core\jmap\Entity;
 use go\core\util\ArrayObject;
 use go\core\util\JSON;
 use go\modules\community\email\model;
+use go\modules\community\email\write\SetInParts;
 use go\modules\community\email\sync\AccountSync;
 use go\modules\community\email\sync\EmailIndex;
 use go\modules\community\email\write\MailboxWriter;
@@ -500,7 +501,7 @@ class Mailbox extends EntityController
 			->from('email_map')
 			->where('mailboxId', '=', $mailbox->id)
 			->all();
-		return $this->setInParts($ids, fn(array $chunk) => ['destroy' => $chunk], 'destroyed', 'notDestroyed');
+		return SetInParts::run($ids, fn(array $chunk) => ['destroy' => $chunk], 'destroyed', 'notDestroyed');
 	}
 
 	/**
@@ -523,29 +524,7 @@ class Mailbox extends EntityController
 			->where('m.mailboxId', '=', $mailbox->id)
 			->andWhere('k.emailId', 'IS', null)
 			->all();
-		return $this->setInParts($ids, fn(array $chunk) => ['update' => array_fill_keys($chunk, ['keywords/$seen' => true])], 'updated', 'notUpdated');
-	}
-
-	/**
-	 * Run Email/set on many messages, in parts of at most maxObjectsInSet
-	 *
-	 * @param array<int|string> $ids
-	 * @param \Closure(array): array $arguments The arguments of Email/set for a part
-	 * @param string $done The result property of the messages that were changed
-	 * @param string $failed The result property of those that failed
-	 * @return ArrayObject With the numbers of $done and $failed
-	 */
-	private function setInParts(array $ids, \Closure $arguments, string $done, string $failed): ArrayObject
-	{
-		go()->getEnvironment()->setMaxExecutionTime(300);
-		$counts = [$done => 0, $failed => 0];
-		$controller = new Email();
-		foreach (array_chunk(array_map('strval', array_unique($ids)), \go\core\jmap\Capabilities::get()->maxObjectsInSet) as $chunk) {
-			$result = $controller->set($arguments($chunk));
-			$counts[$done] += count((array) ($result[$done] ?? []));
-			$counts[$failed] += count((array) ($result[$failed] ?? []));
-		}
-		return new ArrayObject($counts);
+		return SetInParts::run($ids, fn(array $chunk) => ['update' => array_fill_keys($chunk, ['keywords/$seen' => true])], 'updated', 'notUpdated');
 	}
 
 	/**
