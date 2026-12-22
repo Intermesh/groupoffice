@@ -293,6 +293,7 @@ class LinkedEmailLinkTest extends TestCase
 		$list = (new LinkedEmailController())->links(['emailId' => $this->emailId])['list'];
 		$this->assertCount(1, $list, 'not the contact the reader may not read');
 		$this->assertSame(['Contact', (string) self::$contact->id, self::$contact->name], [$list[0]['entity'], $list[0]['entityId'], $list[0]['name']]);
+		$this->assertSame('isContact', $list[0]['filter'], 'a person, for the icon');
 		$this->assertTrue(Link::find()->where(['id' => $list[0]['id']])->single() !== false, 'the ID of the link, to unlink it');
 
 		$this->actAs('admin');
