@@ -20,4 +20,5 @@ $updates['202611161200'][] = "alter table community_maildomains_domain add defau
 
 // The e-mail module (community/email) registers "Mailbox" as RFC 8621 names it. Client names are unique
 // case-insensitively, so this entity is renamed. The ID stays, so links, custom fields and the change log stay valid.
-$updates['202612171600'][] = "UPDATE core_entity e INNER JOIN core_module m ON m.id = e.moduleId SET e.clientName = 'MaildomainsMailbox' WHERE e.clientName = 'MailBox' AND m.name = 'maildomains' AND m.package = 'community'";
+// It must run before update 202612171200 of the old e-mail module, which installs community/email.
+$updates['202612171100'][] = "UPDATE core_entity e INNER JOIN core_module m ON m.id = e.moduleId SET e.clientName = 'MaildomainsMailbox' WHERE e.clientName = 'MailBox' AND m.name = 'maildomains' AND m.package = 'community'";

@@ -2016,27 +2016,6 @@ $updates['202612171400'][] = "CREATE TABLE `core_blob_grant` (
   CONSTRAINT `core_blob_grant_core_user` FOREIGN KEY (`userId`) REFERENCES `core_user` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB";
 
-// JMAP Quota (RFC 9425): the quotas of a user, which modules keep up to date. See go\core\model\Quota.
-$updates['202612181400'][] = "CREATE TABLE `core_quota` (
-  `id` INT(11) NOT NULL AUTO_INCREMENT,
-  `userId` INT(11) NOT NULL,
-  `provider` VARCHAR(190) NOT NULL,
-  `name` VARCHAR(255) NOT NULL,
-  `description` TEXT DEFAULT NULL,
-  `resourceType` ENUM('count','octets') NOT NULL DEFAULT 'octets',
-  `scope` ENUM('account','domain','global') NOT NULL DEFAULT 'account',
-  `types` VARCHAR(255) NOT NULL,
-  `used` BIGINT(20) UNSIGNED NOT NULL DEFAULT 0,
-  `hardLimit` BIGINT(20) UNSIGNED NOT NULL,
-  `warnLimit` BIGINT(20) UNSIGNED DEFAULT NULL,
-  `softLimit` BIGINT(20) UNSIGNED DEFAULT NULL,
-  PRIMARY KEY (`id`),
-  UNIQUE KEY `core_quota_user_provider` (`userId`, `provider`),
-  CONSTRAINT `core_quota_core_user` FOREIGN KEY (`userId`) REFERENCES `core_user` (`id`) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci";
-
-// The e-mail templates of a module can have permissions of their own, like the templates of the e-mail module
-$updates['202612181700'][] = "ALTER TABLE `core_email_template` ADD COLUMN `aclId` INT(11) NULL DEFAULT NULL AFTER `moduleId`, ADD CONSTRAINT `core_email_template_core_acl` FOREIGN KEY (`aclId`) REFERENCES `core_acl` (`id`)";
 // The program that a user opens files of an extension with by default, for every "Open with" menu. See
 // go\core\model\UserFileHandler.
 $updates['202612221700'][] = "CREATE TABLE `core_user_file_handler` (
@@ -2106,3 +2085,24 @@ $updates['202612221830'][] = function() {
 	);
 };
 
+// JMAP Quota (RFC 9425): the quotas of a user, which modules keep up to date. See go\core\model\Quota.
+$updates['202612222000'][] = "CREATE TABLE `core_quota` (
+  `id` INT(11) NOT NULL AUTO_INCREMENT,
+  `userId` INT(11) NOT NULL,
+  `provider` VARCHAR(190) NOT NULL,
+  `name` VARCHAR(255) NOT NULL,
+  `description` TEXT DEFAULT NULL,
+  `resourceType` ENUM('count','octets') NOT NULL DEFAULT 'octets',
+  `scope` ENUM('account','domain','global') NOT NULL DEFAULT 'account',
+  `types` VARCHAR(255) NOT NULL,
+  `used` BIGINT(20) UNSIGNED NOT NULL DEFAULT 0,
+  `hardLimit` BIGINT(20) UNSIGNED NOT NULL,
+  `warnLimit` BIGINT(20) UNSIGNED DEFAULT NULL,
+  `softLimit` BIGINT(20) UNSIGNED DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `core_quota_user_provider` (`userId`, `provider`),
+  CONSTRAINT `core_quota_core_user` FOREIGN KEY (`userId`) REFERENCES `core_user` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci";
+
+// The e-mail templates of a module can have permissions of their own, like the templates of the e-mail module
+$updates['202612222010'][] = "ALTER TABLE `core_email_template` ADD COLUMN `aclId` INT(11) NULL DEFAULT NULL AFTER `moduleId`, ADD CONSTRAINT `core_email_template_core_acl` FOREIGN KEY (`aclId`) REFERENCES `core_acl` (`id`)";
