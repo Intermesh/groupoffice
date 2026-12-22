@@ -74,7 +74,9 @@ export interface EmailAccount extends AclItemEntity {
 	/** The e-mail template of new messages: null for the default of the user, a null templateId for none */
 	template: {templateId: EntityID | null} | null,
 	/** The labels of the account, sorted by name: keywords of messages with a name and a colour. Read-only. */
-	labels: EmailLabel[]
+	labels: EmailLabel[],
+	/** The mail server searches the bodies with a full-text index, so searching them in all mailboxes is fast. Read-only. */
+	fullTextSearch: boolean
 }
 
 /**

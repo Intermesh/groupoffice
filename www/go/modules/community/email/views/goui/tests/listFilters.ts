@@ -17,10 +17,17 @@ describe("listFilters", () => {
 		]});
 	});
 
-	it("Searches all mailboxes of the account", () => {
-		const filters = listFilters(state({search: {text: "invoice"}, allMailboxes: true}));
+	it("Searches the bodies of all mailboxes of an account with a full-text index", () => {
+		const filters = listFilters(state({search: {text: "invoice"}, allMailboxes: true, fullTextSearch: true}));
 		expect(filters.mailbox).to.deep.equal({emailAccountId: "1"});
 		expect(filters.search.conditions[1]).to.deep.equal({emailAccountId: "1", body: "invoice"});
+	});
+
+	it("Searches only the index of all mailboxes without a full-text index, and the bodies of one mailbox", () => {
+		const all = listFilters(state({search: {text: "invoice"}, allMailboxes: true}));
+		expect(all.mailbox).to.deep.equal({emailAccountId: "1"});
+		expect(all.search).to.deep.equal({text: "invoice"});
+		expect(listFilters(state({search: {text: "invoice"}})).search.conditions[1]).to.deep.equal({inMailbox: "7", body: "invoice"});
 	});
 
 	it("Lists the opened mailbox again without a search, also with all mailboxes on", () => {

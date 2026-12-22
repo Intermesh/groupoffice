@@ -1,4 +1,4 @@
-import {btn, Button, checkbox, comp, Component, EntityID, fab, Menu, menu, menucolumn, router, SearchButton, searchbtn, t, tbar, Tree, tree, treecolumn, TreeRecord, Window} from "@intermesh/goui";
+import {btn, Button, CheckboxField, checkbox, comp, Component, EntityID, fab, Menu, menu, menucolumn, router, SearchButton, searchbtn, t, tbar, Tree, tree, treecolumn, TreeRecord, Window} from "@intermesh/goui";
 import {AclLevel, client, emptystate, MainThreeColumnPanel, modules, TableTitle, tabletitle, userDS} from "@intermesh/groupoffice-core";
 import {EmailGrid, ListView} from "./EmailGrid.js";
 import {EmailListMenu} from "./EmailListMenu.js";
@@ -72,6 +72,8 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 	private filterButton!: Button;
 	/** The floating "New message" button, for when the folders with the "New message" button aren't visible */
 	private newMessageFab!: Button;
+	/** Search all mailboxes of the account, see {@link ListState.allMailboxes} */
+	private searchAllSwitch!: CheckboxField;
 	/** What the list shows */
 	private listState: ListState = {allMailboxes: false, unread: false, flagged: false};
 	/** Counts the loads of the list, see {@link loadList} */
@@ -485,6 +487,10 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 		}
 		this.listState.mailboxId = mailboxId;
 		this.listState.accountId = mailbox?.emailAccountId;
+		this.listState.fullTextSearch = !!(mailbox && this.accounts[mailbox.emailAccountId]?.fullTextSearch);
+		this.searchAllSwitch.hint = this.listState.fullTextSearch
+			? ""
+			: t("Without a full-text index on the mail server, only the subjects and addresses are searched in all folders");
 		void this.loadList();
 	}
 
@@ -850,7 +856,7 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 					menu: menu({},
 						// the visible columns of the table; in compact rows, which have no columns, the sort
 						this.emailGrid.getVisibleColumnButton(),
-						checkbox({
+						this.searchAllSwitch = checkbox({
 							type: "switch",
 							label: t("Search all folders"),
 							value: this.listState.allMailboxes,

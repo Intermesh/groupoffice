@@ -12,6 +12,11 @@ export interface ListState {
 	search?: {text: string} | {from: string},
 	/** Search all mailboxes of the account instead of the opened one */
 	allMailboxes: boolean,
+	/**
+	 * The mail server of the account searches the bodies with a full-text index. Without one the bodies are only searched
+	 * in one mailbox: in all of them the server would read every message.
+	 */
+	fullTextSearch?: boolean,
 	/** A keyword of a label */
 	label?: string,
 	unread: boolean,
@@ -22,8 +27,8 @@ export interface ListState {
  * The filters of the store of the list, by the key of {@link DataSourceStore.setFilter}
  *
  * The search text finds the subject and the addresses in the index, or the bodies, which the mail server searches in
- * one mailbox or in all mailboxes of the account. With bodies false only the index is searched, like after a body
- * search failed.
+ * one mailbox, or in all mailboxes of the account when it has a full-text index. With bodies false only the index is
+ * searched, like after a body search failed.
  */
 export function listFilters(state: ListState, bodies = true): Record<string, any> {
 	const all = !!state.search && state.allMailboxes && state.accountId !== undefined;
@@ -34,7 +39,7 @@ export function listFilters(state: ListState, bodies = true): Record<string, any
 		search = {from: state.search.from};
 	} else if (state.search) {
 		const text = state.search.text;
-		search = bodies ? {operator: "OR", conditions: [{text}, {...scope, body: text}]} : {text};
+		search = bodies && (!all || state.fullTextSearch) ? {operator: "OR", conditions: [{text}, {...scope, body: text}]} : {text};
 	}
 
 	return {
