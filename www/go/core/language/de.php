@@ -2363,4 +2363,6 @@ Sollten Sie kein neues Kennwort angefordert haben, können Sie diese Nachricht e
   '1 day' => '1 Tag',
   '1 month' => '1 Monat',
   '1 year' => '1 Jahr',
+  'Open with' => 'Öffnen mit',
+  'Open in browser' => 'Im Browser öffnen',
 );
