@@ -62,7 +62,7 @@ export interface ComposerExtension {
  * The part of another module in one composer
  */
 export interface ComposerPlugin {
-	/** Components in the toolbar at the bottom, before the buttons to save and send */
+	/** Components behind the subject, like the icon buttons to sign and encrypt */
 	items?: Component[],
 
 	/**
@@ -318,21 +318,35 @@ export class Composer extends Window {
 		this.items.add(
 			comp({cls: "vbox fit"},
 				comp({cls: "pad email-composer-headers"},
-					this.identityField = select({
-						label: t("From"),
-						name: "identityId",
-						listeners: {
-							change: () => this.updateSignature()
-						}
-					}),
+					comp({cls: "hbox email-composer-to"},
+						this.identityField = select({
+							label: t("From"),
+							name: "identityId",
+							listeners: {
+								change: () => this.updateSignature()
+							}
+						}),
+						this.templateButton = btn({icon: "description", title: t("Template"), hidden: true, menu: this.templateMenu = menu()})
+					),
 					comp({cls: "hbox email-composer-to"},
 						this.toField = addressField(t("To")),
-						this.ccButton = btn({text: t("CC"), handler: () => this.showField(this.ccField, this.ccButton)}),
-						this.bccButton = btn({text: t("BCC"), handler: () => this.showField(this.bccField, this.bccButton)})
+						this.ccButton = btn({cls: "small", text: t("CC"), handler: () => this.showField(this.ccField, this.ccButton)}),
+						this.bccButton = btn({cls: "small", text: t("BCC"), handler: () => this.showField(this.bccField, this.bccButton)})
 					),
 					this.ccField = addressField(t("CC"), true),
 					this.bccField = addressField(t("BCC"), true),
-					this.subjectField = textfield({label: t("Subject"), name: "subject"})
+					comp({cls: "hbox email-composer-to"},
+						this.subjectField = textfield({label: t("Subject"), name: "subject"}),
+						this.priorityButton = btn({
+							icon: "priority_high",
+							menu: menu({},
+								btn({icon: "priority_high", text: t("High priority"), handler: () => this.setPriority("1")}),
+								btn({icon: "remove", text: t("Normal priority"), handler: () => this.setPriority("3")}),
+								btn({icon: "low_priority", text: t("Low priority"), handler: () => this.setPriority("5")})
+							)
+						}),
+						...this.plugins.flatMap(p => p.items ?? [])
+					)
 				),
 				this.bodyField = htmlfield({
 					name: "body",
@@ -346,25 +360,15 @@ export class Composer extends Window {
 				this.attachmentList = comp({cls: "pad email-attachments"}),
 				tbar({cls: "border-top"},
 					this.attachButton(),
-					this.templateButton = btn({icon: "description", text: t("Template"), hidden: true, menu: this.templateMenu = menu()}),
 					// not in a form, so it doesn't make links itself: the savemailas module links the message when it's sent,
 					// so only with that module
 					this.linkButton = createlinkbutton({hidden: !mayLinkMessages()}),
-					this.priorityButton = btn({
-						icon: "priority_high",
-						menu: menu({},
-							btn({icon: "priority_high", text: t("High priority"), handler: () => this.setPriority("1")}),
-							btn({icon: "remove", text: t("Normal priority"), handler: () => this.setPriority("3")}),
-							btn({icon: "low_priority", text: t("Low priority"), handler: () => this.setPriority("5")})
-						)
-					}),
 					this.readNotificationButton = btn({
 						icon: "mark_email_read",
 						handler: () => this.setReadNotification(!this.readNotification)
 					}),
-					...this.plugins.flatMap(p => p.items ?? []),
 					"->",
-					btn({text: t("Save draft"), handler: () => void this.save()}),
+					btn({icon: "save", title: t("Save draft"), handler: () => void this.save()}),
 					btn({icon: "send", cls: "filled primary", text: t("Send"), handler: () => void this.send()})
 				)
 			)

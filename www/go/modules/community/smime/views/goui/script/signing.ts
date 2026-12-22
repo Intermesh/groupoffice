@@ -111,14 +111,12 @@ export class SigningPlugin {
 		this.items = [
 			this.signButton = btn({
 				icon: "verified_user",
-				text: t("Sign"),
 				title: t("Sign the message with your certificate, so the recipients can check that you sent it"),
 				hidden: true,
 				handler: () => this.setOptions(!this.sign, this.encrypt)
 			}),
 			this.encryptButton = btn({
 				icon: "lock",
-				text: t("Encrypt"),
 				title: t("Encrypt the message, so only the recipients can read it. You need a certificate of each recipient."),
 				hidden: true,
 				handler: () => this.setOptions(this.sign, !this.encrypt)
