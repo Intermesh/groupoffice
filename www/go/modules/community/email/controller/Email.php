@@ -3,6 +3,7 @@
 namespace go\modules\community\email\controller;
 
 use go\core\ErrorHandler;
+use go\core\exception\Forbidden;
 use go\core\exception\NotFound;
 use go\core\fs\Blob;
 use go\core\jmap\Capabilities;
@@ -10,6 +11,7 @@ use go\core\jmap\EntityController;
 use go\core\jmap\exception\InvalidArguments;
 use go\core\jmap\exception\StateMismatch;
 use go\core\jmap\SetError;
+use go\core\mail\Mailer;
 use go\core\model\Acl;
 use go\core\model\Module;
 use go\core\orm\Query;
@@ -30,6 +32,7 @@ use go\modules\community\email\write\AutoLinkTags;
 use go\modules\community\email\write\DraftBuilder;
 use go\modules\community\email\write\EmailWriter;
 use go\modules\community\email\write\InvalidPatch;
+use go\modules\community\email\write\ReadNotification;
 
 /**
  * The JMAP methods of messages (RFC 8621)
@@ -881,5 +884,65 @@ class Email extends EntityController
 
 		return new ArrayObject(['templateId' => $template->id, 'name' => $template->name] +
 			TemplateFiller::fill($template, $identity, $contact));
+	}
+
+	/**
+	 * Send the read notification that a message asks for in its Disposition-Notification-To header (RFC 8098)
+	 *
+	 * The address is read from the message on the server, never taken from the client. The notification is sent from
+	 * the identity that the message was sent to, else the default identity of the account. The message gets the keyword
+	 * "$mdnsent" (RFC 9007), so it isn't sent twice. To not send one, set that keyword with Email/set.
+	 *
+	 * @apiParam string emailId Required. The message that was displayed
+	 * @apiPermission Read permission on the message and "Use account" on its e-mail account, which the notification is sent from
+	 * @return ArrayObject With "sent": true, or false when it was sent before
+	 * @throws InvalidArguments When the message doesn't ask for a read notification
+	 * @throws NotFound|Forbidden
+	 */
+	public function sendReadNotification(array $params): ArrayObject
+	{
+		if (array_diff(array_keys($params), ['accountId', 'emailId']) || !isset($params['emailId']) || !ctype_digit((string) $params['emailId'])) {
+			throw new InvalidArguments("Email/sendReadNotification takes emailId");
+		}
+		$email = model\Email::findById($params['emailId']);
+		if (!$email || !$email->hasPermissionLevel(Acl::LEVEL_READ)) {
+			throw new NotFound("Message not found");
+		}
+		$account = model\EmailAccount::findById($email->emailAccountId);
+		if (!$account || !$account->hasPermissionLevel(model\EmailAccount::LEVEL_USE)) {
+			throw new Forbidden(go()->t("Permission denied"));
+		}
+		if (isset(((array) $email->getKeywords())[ReadNotification::KEYWORD])) {
+			return new ArrayObject(['sent' => false]);
+		}
+
+		$property = 'header:Disposition-Notification-To:asAddresses';
+		$reader = new EmailBodyReader();
+		try {
+			$header = $reader->readHeaders($email, [$property => HeaderForm::parse($property)])[$property];
+		} finally {
+			$reader->close();
+		}
+		$recipients = ReadNotification::recipients($header);
+		if (!$recipients) {
+			throw new InvalidArguments("The message doesn't ask for a read notification");
+		}
+		$identities = model\Identity::find()->where('account_id', '=', $account->id)->all();
+		$identity = ReadNotification::identity($email, $identities);
+		if (!$identity) {
+			throw new InvalidArguments("The e-mail account has no identity to send from");
+		}
+
+		$mailer = (new Mailer())->setEmailAccount($account);
+		if (!$mailer->sendMime(ReadNotification::build($email, $identity, $recipients))) {
+			throw new \Exception("The read notification wasn't sent");
+		}
+
+		$result = $this->set(['update' => [(string) $email->id => ['keywords/' . ReadNotification::KEYWORD => true]]]);
+		if (!empty($result['notUpdated'])) {
+			// it was sent: the client shouldn't offer to send it again, but it doesn't fail
+			ErrorHandler::log("The read notification of e-mail " . $email->id . " was sent, but the keyword couldn't be set: " . json_encode($result['notUpdated']));
+		}
+		return new ArrayObject(['sent' => true]);
 	}
 }
