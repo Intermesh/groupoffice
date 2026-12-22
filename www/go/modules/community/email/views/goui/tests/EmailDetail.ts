@@ -1,6 +1,6 @@
 import {expect} from "chai";
 import {Button, Menu, root} from "@intermesh/goui";
-import {activeItem, client, modules, sharedAddressMenu} from "@intermesh/groupoffice-core";
+import {activeItem, client, listenToMailtoLinks, modules, sharedAddressMenu} from "@intermesh/groupoffice-core";
 import {EmailDetail} from "../script/EmailDetail.js";
 import {emailAccountDS, emailDS, mailboxDS, threadDS} from "../script/Index.js";
 
@@ -173,7 +173,10 @@ describe("EmailDetail", () => {
 		await detail.load("11");
 		const link = cards()[1].querySelector<HTMLElement>(".email-message-details .go-address-link")!;
 		expect(link.innerText).to.equal("Sender 11 <11@example.com>");
+		// GroupOffice's Main listens to the mailto links of the page
+		const stop = listenToMailtoLinks();
 		link.dispatchEvent(new MouseEvent("click", {bubbles: true, cancelable: true}));
+		stop();
 		const menu = sharedAddressMenu();
 		const texts = menu.items.getArray().map(i => (i as Button).text);
 		expect(texts.slice(0, 3)).to.deep.equal(["Compose", "Search through GroupOffice", "Messages from this sender"]);
