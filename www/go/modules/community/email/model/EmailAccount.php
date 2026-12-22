@@ -375,6 +375,16 @@ class EmailAccount extends AclOwnerEntity implements SendingAccount
 	}
 
 	/**
+	 * Whether the current user may add and delete identities of this account and change their addresses: write
+	 * permission, and the "Change accounts" right when aliases are disabled with "email_disable_aliases". The name and
+	 * signature only need write permission. GroupOffice extension, read-only.
+	 */
+	public function getMayChangeIdentities(): bool
+	{
+		return !$this->isNew() && $this->hasPermissionLevel(Acl::LEVEL_WRITE) && Identity::mayChangeIdentities();
+	}
+
+	/**
 	 * The ID of the ACL. Change the permissions with "acl".
 	 */
 	public function getAclId(): ?int

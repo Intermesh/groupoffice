@@ -148,6 +148,23 @@ class IdentityTest extends TestCase
 		$this->assertEquals($this->account->id, $this->storedIdentity($this->identity->id)['account_id']);
 	}
 
+	/**
+	 * The account tells a client whether to offer adding and deleting identities
+	 */
+	public function testAccountMayChangeIdentities(): void
+	{
+		$may = function (string $role): bool {
+			$this->actAs($role);
+			return (new EmailAccount())->get(['ids' => [$this->account->id], 'properties' => ['mayChangeIdentities']])->getArray()['list'][0]['mayChangeIdentities'];
+		};
+		$this->assertTrue($may('writer'));
+		$this->assertFalse($may('reader'), 'changing identities needs write permission');
+
+		$this->disableAliases();
+		$this->assertFalse($may('owner'), 'without aliases only users with the "Change accounts" right add addresses');
+		$this->assertTrue($may('changer'));
+	}
+
 	public function testDisabledAliasesNeedChangeAccounts(): void
 	{
 		$this->disableAliases();
