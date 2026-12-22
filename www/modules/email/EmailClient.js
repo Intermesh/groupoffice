@@ -1428,6 +1428,11 @@ GO.email.extraTreeContextMenuItems = [];
 
 	function checkForMailto(e, target) {
 
+		// handled already, like by the address menu of GroupOffice core (AddressMenu.ts)
+		if(e.browserEvent && e.browserEvent.defaultPrevented) {
+			return;
+		}
+
 		if(target.tagName=='A' && target.attributes.href) {
 			var href=target.attributes.href.value;
 
