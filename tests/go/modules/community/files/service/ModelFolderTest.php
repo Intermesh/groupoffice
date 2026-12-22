@@ -8,6 +8,9 @@ use go\core\exception\NotFound;
 use go\core\model\Acl;
 use go\core\model\User;
 use go\modules\business\ModuleTablesTrait;
+use go\core\util\DateTime;
+use GO\Tickets\Controller\TicketController;
+use GO\Tickets\Model\Message;
 use GO\Tickets\Model\Ticket;
 use GO\Tickets\Model\Type;
 use PHPUnit\Framework\TestCase;
@@ -272,6 +275,80 @@ class ModelFolderTest extends TestCase
 				$call();
 				$this->fail('Still there after deleting the ticket');
 			} catch (NotFound) {
+			}
+		}
+	}
+
+	/**
+	 * A private method of the ticket controller, on the implementation of this test
+	 */
+	private function ticketController(string $method, mixed ...$args): mixed
+	{
+		return (new \ReflectionMethod(TicketController::class, $method))->invoke(new TicketController(), ...$args);
+	}
+
+	/**
+	 * The e-mail that a ticket is made from has its attachments as temporary files
+	 */
+	public function testTicketGetsTheTemporaryFiles(): void
+	{
+		$ticket = $this->newTicket(self::$shared);
+		$this->assertSame([], $this->ticketController('ticketFiles', $ticket));
+
+		$name = uniqid('attachment') . '.txt';
+		$tmpFile = \GO::config()->tmpdir . $name;
+		file_put_contents($tmpFile, 'test');
+		$this->ticketController('saveTemporaryFiles', $ticket, [['name' => $name, 'tmp_file' => $name]]);
+
+		$this->assertFileDoesNotExist($tmpFile);
+		$files = $this->ticketController('ticketFiles', $ticket);
+		$this->assertSame([$name], array_column($files, 'name'));
+		$this->assertSame(4, $files[0]['size']);
+		$this->assertSame('txt', $files[0]['extension']);
+
+		$message = new Message();
+		$message->ticket_id = $ticket->id;
+		$message->attachments = $name . '/gone.txt';
+		$this->assertSame([$name], array_keys($message->getFiles()));
+	}
+
+	/**
+	 * The path of a temporary file comes from the browser
+	 */
+	public function testOnlyTemporaryFilesGoToATicket(): void
+	{
+		$ticket = $this->newTicket(self::$shared);
+		$outside = tempnam(dirname(rtrim(realpath(\GO::config()->tmpdir), '/')), 'outside');
+		$this->assertNotFalse($outside);
+		try {
+			$this->ticketController('saveTemporaryFiles', $ticket, [['tmp_file' => '../' . basename($outside)]]);
+			$this->fail('A file outside the temporary folder was added');
+		} catch (NotFound) {
+			$this->assertFileExists($outside);
+			$this->assertSame([], $this->ticketController('ticketFiles', $ticket));
+		} finally {
+			unlink($outside);
+		}
+	}
+
+	/**
+	 * A share link publishes the file
+	 */
+	public function testShareUrlNeedsWritePermission(): void
+	{
+		$ticket = $this->newTicket(self::$shared);
+		$system = FilesService::system();
+		$file = $system->add($system->entityFolder($ticket)->id, 'test', 'share.txt');
+		$expiresAt = new DateTime('+1 day');
+
+		$this->assertStringStartsWith('http', $system->shareUrl($file->id, $expiresAt));
+		foreach ([self::$reader, self::$stranger] as $user) {
+			self::actAs($user->id);
+			try {
+				FilesService::get()->shareUrl($file->id, $expiresAt);
+				$this->fail('Shared without write permission');
+			} catch (Forbidden | NotFound $e) {
+				$this->addToAssertionCount(1);
 			}
 		}
 	}

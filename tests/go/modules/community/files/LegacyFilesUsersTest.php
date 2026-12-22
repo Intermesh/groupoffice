@@ -32,7 +32,6 @@ class LegacyFilesUsersTest extends TestCase
 
 		// To port to the files service
 		'go/base/db/ActiveRecord.php' => [4, 'getFilesFolder() for the modules that are not ported yet, and the ACL of legacy Folder models in checkAcl(), removed with the old module'],
-		'go/base/view/JsonView.php' => [1, 'Uses the responses of the old folder controller, replaced in phase 2'],
 		'go/modules/community/addressbook/filehandler/VCard.php' => [4, 'File handler of the old module, replaced in phase 2'],
 		'go/modules/community/calendar/filehandlers/Ics.php' => [4, 'File handler of the old module, replaced in phase 2'],
 		'go/modules/community/documentserver/filehandler/DocumentServer.php' => [4, 'File handler of the old module, replaced in phase 2'],
@@ -56,7 +55,6 @@ class LegacyFilesUsersTest extends TestCase
 		'promodules/projects2/controller/ProjectController.php' => [1, 'Migration from the old projects module'],
 		'promodules/projects2/customfield/Project.php' => [1, 'Only the namespace, which identifies the stored field type'],
 		'promodules/savemailas/filehandler/EmailViewer.php' => [4, 'File handler of the old module, replaced in phase 2'],
-		'promodules/tickets/controller/TicketController.php' => [3, 'Uses the responses of the old folder controller, replaced in phase 2'],
 		'promodules/workflow/WorkflowModule.php' => [7, 'Workflows run on the files of the old module, replaced in phase 2'],
 		'promodules/workflow/action/Copy.php' => [2, 'Workflows run on the files of the old module, replaced in phase 2'],
 		'promodules/workflow/action/EmailFile.php' => [2, 'Workflows run on the files of the old module, replaced in phase 2'],
