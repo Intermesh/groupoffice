@@ -823,6 +823,8 @@ export class Main extends MainThreeColumnPanel<Component, Component, EmailDetail
 					icon: "more_vert",
 					title: t("More options"),
 					menu: menu({},
+						// the visible columns of the table; in compact rows, which have no columns, the sort
+						this.emailGrid.getVisibleColumnButton(),
 						checkbox({
 							type: "switch",
 							label: t("Search all folders"),
