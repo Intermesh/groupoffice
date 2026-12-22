@@ -41,4 +41,5 @@ return [
 	'{count} files' => '{count} bestanden',
 	"These files or folders weren't uploaded:" => 'Deze bestanden of mappen zijn niet geüpload:',
 	'and {count} more' => 'en nog {count}',
+	'Select folder' => 'Selecteer map',
 ];

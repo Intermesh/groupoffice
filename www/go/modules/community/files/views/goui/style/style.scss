@@ -114,6 +114,13 @@
 	}
 }
 
+.files-pick-label {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
 .files-link {
 	min-width: 0;
 }

@@ -41,4 +41,5 @@ return [
 	'{count} files' => '{count} Dateien',
 	"These files or folders weren't uploaded:" => 'Diese Dateien oder Ordner wurden nicht hochgeladen:',
 	'and {count} more' => 'und {count} weitere',
+	'Select folder' => 'Ordner auswählen',
 ];

@@ -1,7 +1,8 @@
-import {AclLevel, client, JmapDataSource, modules} from "@intermesh/groupoffice-core";
+import {AclLevel, client, files, JmapDataSource, modules} from "@intermesh/groupoffice-core";
 import {EntityID, t} from "@intermesh/goui";
 import {Main} from "./Main.js";
 import {registerSaveAs} from "./FileHandlers.js";
+import {filesDialogs} from "./FilesDialogs.js";
 
 modules.register({
 	package: "community",
@@ -27,6 +28,7 @@ modules.register({
 		client.on("authenticated", ({session}) => {
 			if (session.capabilities["go:community:files"]) {
 				registerSaveAs();
+				files.setDialogs(filesDialogs);
 			}
 		});
 	}
