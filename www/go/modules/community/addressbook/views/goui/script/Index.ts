@@ -1,4 +1,4 @@
-import {AclItemEntity, AclOwnerEntity, customFields, JmapDataSource, modules, GroupCombo, RecipientPicker} from "@intermesh/groupoffice-core";
+import {AclItemEntity, AclOwnerEntity, client, customFields, JmapDataSource, modules, GroupCombo, RecipientPicker} from "@intermesh/groupoffice-core";
 import {Settings} from "./Settings.js";
 import {UserAddressbookSettingsPanel} from "./UserAddressbookSettingsPanel.js";
 import {UserProfileSettingsPanel} from "./UserProfileSettingsPanel.js";
@@ -12,6 +12,7 @@ import {ContactDialog} from "./ContactDialog.js";
 import {ContactDetail} from "./ContactDetail.js";
 // also adds the address book to the recipient picker of core
 import {ContactPicker} from "./ContactPicker.js";
+import {registerVCardHandler} from "./VCardHandler.js";
 
 export * from "./AddressBookCombo.js";
 export * from "./ContactCombo.js";
@@ -215,6 +216,12 @@ modules.register({
 		go.modules.community.addressbook.selectContact = selectContact;
 		go.modules.community.addressbook.createContact = createContact;
 		go.modules.community.addressbook.addEmailToContact = addEmailToContact;
+
+		client.on("authenticated", ({session}) => {
+			if (session.capabilities["go:community:addressbook"]) {
+				registerVCardHandler();
+			}
+		});
 	},
 
 	panels: {

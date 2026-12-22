@@ -2319,4 +2319,5 @@ Als u niet om een nieuw wachtwoord heeft gevraagd verwijder dan deze e-mail.',
   'Video player' => 'Videospeler',
   'Audio player' => 'Audiospeler',
   'Open in browser' => 'Openen in browser',
+  'The file could not be read' => 'Het bestand kon niet worden gelezen',
 );
