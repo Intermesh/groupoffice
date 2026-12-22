@@ -110,6 +110,8 @@ export class MailboxTree extends Component<MailboxTreeEventMap> {
 	private vacationButton!: Button;
 	private accountButton!: Button;
 	private accountSeparator!: Component;
+	private moveUpButton!: Button;
+	private moveDownButton!: Button;
 	private renameButton!: Button;
 	private deleteButton!: Button;
 
@@ -224,6 +226,7 @@ export class MailboxTree extends Component<MailboxTreeEventMap> {
 	 */
 	private async loadNodes(): Promise<TreeRecord[]> {
 		const accounts = await emailAccountDS.get((await emailAccountDS.query({sort: [{property: "id", isAscending: true}]})).ids);
+		accounts.list.sort(compareAccounts);
 		// without a remembered state, the accounts, the favourites and the mailboxes with children are expanded
 		const remembered = Array.isArray(State.get().getItem(STATE_ID)?.expanded);
 
@@ -305,6 +308,8 @@ export class MailboxTree extends Component<MailboxTreeEventMap> {
 			},
 			// the menu of an account starts with its settings
 			this.accountButton = btn({icon: "settings", text: t("Account settings"), handler: () => this.openAccount()}),
+			this.moveUpButton = btn({icon: "arrow_upward", text: t("Move up"), handler: () => this.moveAccount(-1)}),
+			this.moveDownButton = btn({icon: "arrow_downward", text: t("Move down"), handler: () => this.moveAccount(1)}),
 			this.accountSeparator = comp({tagName: "hr"}),
 			btn({icon: "create_new_folder", text: t("New mailbox"), handler: () => this.createMailbox()}),
 			this.renameButton = btn({icon: "edit", text: t("Rename"), handler: () => this.renameMailbox()}),
@@ -401,7 +406,13 @@ export class MailboxTree extends Component<MailboxTreeEventMap> {
 		const managed = this.managedAccount() !== undefined;
 		this.filtersSeparator.hidden = this.filtersButton.hidden = this.vacationButton.hidden = !managed;
 		// the settings in the menu of the account, for who may write; renaming and deleting are for mailboxes
-		this.accountButton.hidden = this.accountSeparator.hidden = !!mailbox || !(this._accounts[accountId]?.permissionLevel >= AclLevel.WRITE);
+		this.accountButton.hidden = !!mailbox || !(this._accounts[accountId]?.permissionLevel >= AclLevel.WRITE);
+		// every user orders the accounts for themselves
+		const order = this.accountOrder();
+		const index = order.indexOf(String(accountId));
+		this.moveUpButton.hidden = !!mailbox || index <= 0;
+		this.moveDownButton.hidden = !!mailbox || index < 0 || index >= order.length - 1;
+		this.accountSeparator.hidden = this.accountButton.hidden && this.moveUpButton.hidden && this.moveDownButton.hidden;
 		this.renameButton.hidden = this.deleteButton.hidden = !mailbox;
 		this.updateAccountActions(this._accounts[accountId]);
 		return true;
@@ -591,6 +602,40 @@ export class MailboxTree extends Component<MailboxTreeEventMap> {
 	}
 
 	/**
+	 * The IDs of the accounts in the order of the tree
+	 */
+	private accountOrder(): string[] {
+		return Object.values(this._accounts).sort(compareAccounts).map(a => String(a.id));
+	}
+
+	/**
+	 * Move the account of the menu one place up or down
+	 */
+	private async moveAccount(step: -1 | 1) {
+		const order = this.accountOrder();
+		const index = order.indexOf(String(this.menuNode.accountId));
+		if (index < 0 || !order[index + step]) {
+			return;
+		}
+		[order[index], order[index + step]] = [order[index + step], order[index]];
+		await this.saveAccountOrder(order);
+	}
+
+	/**
+	 * Save the order of the accounts for the user: the ones whose place changed
+	 */
+	private async saveAccountOrder(order: string[]) {
+		try {
+			await Promise.all(order
+				.map((id, i) => ({id, sortOrder: i + 1}))
+				.filter(({id, sortOrder}) => this._accounts[id]?.sortOrder !== sortOrder)
+				.map(({id, sortOrder}) => emailAccountDS.update(id, {sortOrder})));
+		} catch (e: any) {
+			void Window.error(e.description ?? e);
+		}
+	}
+
+	/**
 	 * What a drop on a node of the tree does, or undefined when it's not allowed there
 	 *
 	 * @param record The node it's dropped on
@@ -598,12 +643,28 @@ export class MailboxTree extends Component<MailboxTreeEventMap> {
 	 * @param dragDataSet The drag data, with the dragged rows in selectedRowIndexes
 	 */
 	private dropTarget(record: TreeRecord | undefined, source: Component, dragDataSet: Record<string, any>):
-		{mailboxes: Mailbox[], parentId: EntityID | null} | {emails: Email[], mailboxId: EntityID} | undefined {
+		{mailboxes: Mailbox[], parentId: EntityID | null} | {emails: Email[], mailboxId: EntityID} | {accountOrder: string[]} | undefined {
 		if (!record) {
 			return undefined;
 		}
 		const target = this.nodeOf(record);
 		const dragged: any[] = (dragDataSet.selectedRowIndexes ?? []).map((row: any) => row.record);
+
+		if (source === this.tree && dragged.length === 1 && String(dragged[0].id).startsWith("account-")) {
+			// an account onto another account takes its place
+			if (!String(record.id).startsWith("account-") || record.id === dragged[0].id) {
+				return undefined;
+			}
+			const order = this.accountOrder();
+			const from = order.indexOf(String(dragged[0].accountId));
+			const to = order.indexOf(String(record.accountId));
+			if (from < 0 || to < 0) {
+				return undefined;
+			}
+			order.splice(from, 1);
+			order.splice(to, 0, String(dragged[0].accountId));
+			return {accountOrder: order};
+		}
 
 		if (source === this.tree) {
 			// a mailbox into another mailbox of the account, or into the root of the account
@@ -669,7 +730,9 @@ export class MailboxTree extends Component<MailboxTreeEventMap> {
 			return;
 		}
 		try {
-			if ("mailboxes" in target) {
+			if ("accountOrder" in target) {
+				await this.saveAccountOrder(target.accountOrder);
+			} else if ("mailboxes" in target) {
 				for (const mailbox of target.mailboxes) {
 					await mailboxDS.update(mailbox.id, {parentId: target.parentId});
 				}
@@ -685,4 +748,11 @@ export class MailboxTree extends Component<MailboxTreeEventMap> {
 			void Window.error(e.description ?? e);
 		}
 	}
+}
+
+/**
+ * The order of the accounts in the tree: the ones the user placed, then the others in the order they were added
+ */
+export function compareAccounts(a: EmailAccount, b: EmailAccount): number {
+	return (a.sortOrder ?? Number.MAX_SAFE_INTEGER) - (b.sortOrder ?? Number.MAX_SAFE_INTEGER) || Number(a.id) - Number(b.id);
 }

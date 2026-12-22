@@ -107,6 +107,8 @@ export interface EmailAccount extends AclItemEntity {
 	labels: EmailLabel[],
 	/** The user may add and delete identities and change their addresses. Read-only. */
 	mayChangeIdentities: boolean,
+	/** The place of the account in the tree of the user, from 1, or null when the user didn't place it. Per user. */
+	sortOrder: number | null,
 	/** The mail server searches the bodies with a full-text index, so searching them in all mailboxes is fast. Read-only. */
 	fullTextSearch: boolean
 }

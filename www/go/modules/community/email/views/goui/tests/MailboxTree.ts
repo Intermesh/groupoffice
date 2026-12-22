@@ -1,7 +1,7 @@
 import {expect} from "chai";
 import {comp, root, State} from "@intermesh/goui";
 import {emailAccountDS, mailboxDS} from "../script/Index.js";
-import {MailboxTree} from "../script/MailboxTree.js";
+import {compareAccounts, MailboxTree} from "../script/MailboxTree.js";
 
 describe("MailboxTree", () => {
 	const rights = {mayReadItems: true, mayAddItems: true, mayRemoveItems: true, maySetSeen: true, maySetKeywords: true, mayCreateChild: true, mayRename: true, mayDelete: true, maySubmit: true};
@@ -123,5 +123,45 @@ describe("MailboxTree", () => {
 		expect(target("mailbox-10", list, drag(email)), "into its own mailbox").to.equal(undefined);
 		expect(target("mailbox-20", list, drag(email)), "into another account").to.equal(undefined);
 		expect(target("mailbox-11", comp(), drag(email)), "from another list").to.equal(undefined);
+	});
+
+	it("Orders the accounts the user placed first, then the others in the order they were added", () => {
+		const account = (id: string, sortOrder: number | null) => ({id, sortOrder} as any);
+		const list = [account("3", null), account("1", null), account("4", 2), account("2", 1)];
+		expect(list.sort(compareAccounts).map(a => a.id)).to.deep.equal(["2", "4", "1", "3"]);
+	});
+
+	it("Moves an account up and down, and onto another account, saving only the places that changed", async () => {
+		const updates: [string, any][] = [];
+		saved.accountUpdate = emailAccountDS.update;
+		(emailAccountDS as any).update = async (id: string, changes: any) => updates.push([id, changes]);
+		try {
+			accounts.push({id: "3", username: "carol", syncStatus: "ok", permissionLevel: 10, labels: [], sortOrder: null} as any);
+			await createTree();
+			expect(texts().filter(t => ["anne", "bob", "carol"].includes(t as string))).to.deep.equal(["anne", "bob", "carol"]);
+
+			(mailboxTree as any).menuNode = {accountId: "2"};
+			await (mailboxTree as any).moveAccount(-1);
+			expect(updates).to.deep.equal([["2", {sortOrder: 1}], ["1", {sortOrder: 2}], ["3", {sortOrder: 3}]]);
+
+			// with the places saved, only the two that swap change
+			Object.assign(mailboxTree.accounts["1"], {sortOrder: 2});
+			Object.assign(mailboxTree.accounts["2"], {sortOrder: 1});
+			Object.assign(mailboxTree.accounts["3"], {sortOrder: 3});
+			updates.length = 0;
+			(mailboxTree as any).menuNode = {accountId: "1"};
+			await (mailboxTree as any).moveAccount(1);
+			expect(updates).to.deep.equal([["3", {sortOrder: 2}], ["1", {sortOrder: 3}]]);
+
+			// a reader drags an account too: the order is their own
+			const target = (mailboxTree as any).dropTarget(node("account-1"), mailboxTree.tree, {selectedRowIndexes: [{record: node("account-3")}]});
+			expect(target).to.deep.equal({accountOrder: ["2", "3", "1"]});
+			expect((mailboxTree as any).dropTarget(node("mailbox-10"), mailboxTree.tree, {selectedRowIndexes: [{record: node("account-3")}]}),
+				"an account into a mailbox").to.equal(undefined);
+		} finally {
+			accounts.pop();
+			accounts.forEach(a => delete (a as any).sortOrder);
+			(emailAccountDS as any).update = saved.accountUpdate;
+		}
 	});
 });
