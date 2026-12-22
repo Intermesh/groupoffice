@@ -2,6 +2,7 @@
 namespace go\modules\legacy\smime;
 
 use go\core\auth\TemporaryState;
+use go\core\model\Module;
 use go\core\model\User;
 use GO\Base\Exception\AccessDenied;
 use GO\Smime\Controller\PublicCertificateController;
@@ -16,6 +17,8 @@ use ReflectionMethod;
 class PublicCertificateTest extends TestCase
 {
 	private static bool $installedModule = false;
+	/** Whether community/smime was installed with it, which owns the tables */
+	private static bool $installedDependency = false;
 	private static $server;
 	private static int $port;
 	private static string $docRoot;
@@ -29,6 +32,7 @@ class PublicCertificateTest extends TestCase
 		go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
 		\GO::session()->setCurrentUser(User::ID_SUPER_ADMIN);
 		if (!\GO::modules()->isInstalled('smime')) {
+			self::$installedDependency = !Module::findByName('community', 'smime');
 			\GO\Base\Model\Module::install('smime');
 			self::$installedModule = true;
 		}
@@ -74,7 +78,16 @@ PHP
 
 		if (self::$installedModule) {
 			go()->getDbConnection()->delete('core_module', ['name' => 'smime', 'package' => null])->execute();
-			go()->getDbConnection()->exec('DROP TABLE IF EXISTS smi_account_settings, smi_pkcs12, smi_certs');
+			go()->getCache()->delete('module-legacy/smime');
+			\GO::modelCache()->remove(\GO\Base\Model\Module::class);
+			self::$installedModule = false;
+		}
+		if (self::$installedDependency) {
+			// with its tables and listeners: the accounts of the e-mail module have its settings while it's installed
+			go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
+			\go\modules\community\smime\Module::get()->uninstall();
+			\go\core\event\Listeners::get()->clear();
+			self::$installedDependency = false;
 		}
 	}
 
