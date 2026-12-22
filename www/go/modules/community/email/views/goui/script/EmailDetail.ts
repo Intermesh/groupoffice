@@ -537,6 +537,8 @@ class MessageCard extends Component {
 	private readonly from: Component;
 	private readonly preview: Component;
 	private readonly details: Component;
+	/** Shows the other headers, after the date when the message is expanded */
+	private readonly moreButton: Button;
 	private body?: MessageBody;
 	private readNotificationBar?: Toolbar;
 
@@ -562,7 +564,13 @@ class MessageCard extends Component {
 			comp({cls: "hbox gap"},
 				this.from = comp({cls: "email-message-from", flex: 1, text: formatNames(email.from) || t("Unknown sender")}),
 				comp({tagName: "i", cls: "icon email-message-attachment", text: "attach_file", title: t("Attachment"), hidden: !email.hasAttachment}),
-				comp({cls: "email-message-date", text: Format.smartDateTime(email.receivedAt)})
+				comp({cls: "email-message-date", text: Format.smartDateTime(email.receivedAt), title: Format.dateTime(email.sentAt ?? email.receivedAt)}),
+				this.moreButton = btn({
+					cls: "small",
+					icon: "more_horiz",
+					title: t("Details"),
+					hidden: true
+				})
 			),
 			this.preview = comp({cls: "email-message-preview", text: email.preview ?? ""})
 		);
@@ -579,8 +587,7 @@ class MessageCard extends Component {
 			[t("From"), addresses(email.from, extraItems)],
 			[t("To"), addresses(email.to, extraItems)],
 			[t("CC"), addresses(email.cc, extraItems)],
-			[t("BCC"), addresses(email.bcc, extraItems)],
-			[t("Date"), Format.dateTime(email.sentAt ?? email.receivedAt)]
+			[t("BCC"), addresses(email.bcc, extraItems)]
 		]);
 		const more = fieldList([
 			[t("Reply to"), addresses(email.replyTo, extraItems)],
@@ -593,15 +600,14 @@ class MessageCard extends Component {
 			["ID", email.id + " / " + t("Thread") + " " + email.threadId]
 		]);
 		more.hidden = true;
-		const moreButton = btn({
-			cls: "small",
-			text: t("Details"),
-			handler: () => {
-				more.hidden = !more.hidden;
-				moreButton.text = more.hidden ? t("Details") : t("Hide details");
-			}
+		// with the date in the line of the sender, which collapses the message on a click
+		this.moreButton.el.addEventListener("click", (ev) => {
+			ev.stopPropagation();
+			more.hidden = !more.hidden;
+			this.moreButton.title = more.hidden ? t("Details") : t("Hide details");
+			this.moreButton.el.classList.toggle("pressed", !more.hidden);
 		});
-		this.details = comp({cls: "email-message-details", hidden: true}, headers, more, moreButton);
+		this.details = comp({cls: "email-message-details", hidden: true}, headers, more);
 
 		this.items.add(this.summary, this.details);
 		this.showKeywords();
@@ -613,9 +619,10 @@ class MessageCard extends Component {
 	public expand() {
 		this.el.classList.add("expanded");
 		this.details.hidden = false;
+		this.moreButton.hidden = false;
 		this.preview.hidden = true;
 		if (!this.body) {
-			// under the headers, above the other headers and the "Details" button
+			// under the headers, above the other headers
 			let index = 1;
 			for (const details of modules.getExtensions<MessageDetails>(MESSAGE_DETAILS)) {
 				try {
@@ -682,6 +689,7 @@ class MessageCard extends Component {
 	public collapse() {
 		this.el.classList.remove("expanded");
 		this.details.hidden = true;
+		this.moreButton.hidden = true;
 		this.preview.hidden = false;
 		if (this.body) {
 			this.body.hidden = true;

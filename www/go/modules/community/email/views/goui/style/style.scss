@@ -59,6 +59,18 @@
 
 	.email-message-details {
 		padding: 0 dp(8) dp(8);
+		// the headers and the other headers share the column of the labels, so their values line up
+		display: grid;
+		grid-template-columns: max-content 1fr;
+		column-gap: dp(16);
+
+		> * {
+			grid-column: 1 / -1;
+		}
+
+		> dl.horizontal {
+			grid-template-columns: subgrid;
+		}
 	}
 }
 
