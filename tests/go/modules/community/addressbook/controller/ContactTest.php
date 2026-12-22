@@ -266,6 +266,50 @@ class ContactTest extends TestCase
 		}
 	}
 
+	/**
+	 * A VCard in a blob, like an e-mail attachment, is only read when the user may read the blob
+	 */
+	public function testLoadVcfFromBlobNeedsReadPermissionOnTheBlob(): void
+	{
+		$vcard = fn(string $name) => "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:$name\r\nN:$name;;;;\r\nEND:VCARD\r\n";
+
+		// an administrator's blob has no grant for other users
+		go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
+		$private = \go\core\fs\Blob::fromString($vcard(uniqid('PrivateBlob')));
+		$private->name = 'private.vcf';
+		$private->type = 'text/vcard';
+		$private->staleAt = new \DateTime('+1 hour');
+		$this->assertTrue($private->save(), var_export($private->getValidationErrors(), true));
+
+		go()->setAuthState(new TemporaryState($this->attacker->id));
+		$name = uniqid('OwnBlob');
+		$own = \go\core\fs\Blob::fromString($vcard($name));
+		$own->name = 'own.vcf';
+		$own->type = 'text/vcard';
+		$own->staleAt = new \DateTime('+1 hour');
+		$this->assertTrue($own->save(), var_export($own->getValidationErrors(), true));
+
+		$contactId = null;
+		try {
+			$contactId = (new Contact())->loadVCF(['blobId' => $own->id])['contactId'];
+			$this->assertSame($name, ContactModel::findById($contactId)->name);
+
+			try {
+				(new Contact())->loadVCF(['blobId' => $private->id]);
+				$this->fail('Loaded a blob the user may not read');
+			} catch (\go\core\exception\NotFound $e) {
+				$this->assertNull(ContactModel::find()->where('name', 'LIKE', 'PrivateBlob%')->single());
+			}
+		} finally {
+			go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
+			if ($contactId) {
+				ContactModel::delete(['id' => $contactId]);
+			}
+			go()->getDbConnection()->delete('core_blob_grant', ['blobId' => [$own->id, $private->id]])->execute();
+			\go\core\fs\Blob::delete(['id' => [$own->id, $private->id]]);
+		}
+	}
+
 	public function testLoadVcfNeedsCreatePermissionOnTheDefaultAddressBook(): void
 	{
 		go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));

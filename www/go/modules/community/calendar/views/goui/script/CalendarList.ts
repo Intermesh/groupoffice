@@ -30,6 +30,7 @@ import {SubscribeWindow} from "./SubscribeWindow.js";
 import {SubscribeWebCalWindow} from "./SubscribeWebCalWindow";
 import {ViewWindow} from "./ViewWindow";
 import {ResourceWindow} from "./ResourceWindow.js";
+import {showIcsImport} from "./IcsImport.js";
 
 export interface CalendarListEventMap extends ComponentEventMap {
 	changevisible: {ids: string[]}
@@ -318,54 +319,9 @@ export class CalendarList extends Component<CalendarListEventMap> {
 	}
 
 	private importIcs(blob: any, data:any) {
-		const calendarSelect = select({
-				label: t('Calendar'), name: 'calendarId', required: true, flex: '1 30%',value:data.id,
-				store: this.store, valueField: 'id', textRenderer: (r: any) => r.name,
-			}),
-			uidCheckbox = checkbox({name:'ignoreUID', label: t('Import events as new (Ignore UID)')}),
-			statusReport = comp({hidden:true}),
-			bbar = tbar({},'->',btn({text:t('Start'), handler: (b) => {
-					w.mask();
-					b.disabled = true;
-					client.jmap("CalendarEvent/import", {
-						blobIds:[blob.id],
-						calendarId:calendarSelect.value,
-						ignoreUid: uidCheckbox.value
-					}, 'pIcs').then(r => {
-						w.unmask();
-						const main = this.findAncestor(cmp => cmp instanceof Main) as Main;
-						if(main) main.adapter.byType('event').store!.load();
-						let statuses = [];
-						if(r.saved) {
-							statuses.push(displayfield({icon: 'done', cls:'green',value: t('Imported %s events successful.').replace('%s', r.saved)}));
-						}
-						if(r.skipped > 0) {
-							statuses.push(displayfield({icon: 'remove_done', cls:'orange',value: t('Skipped %s event(s) because UID already existed.').replace('%s', r.skipped)}));
-						}
-						if(r.failed > 0) {
-							statuses.push(
-								displayfield({icon: 'cancel', cls:'red',value: t('%s events were not imported.').replace('%s', r.failed)}),
-								displayfield({label:t('Reasons'), html: '<ul><li>'+r.failureReasons.join('<li>')+'</ul>'})
-							);
-						}
-						calendarSelect.hidden = true;
-						statusReport.hidden = false;
-						statusReport.items.add(...statuses);
-						bbar.hidden = true;
-						uidCheckbox.hidden = true;
-					}).catch(e => {
-						alert(t('ICS file could not be imported, error: ') + e.message);
-						w.close();
-					});
-				}}));
-		const w = win({title: t('Import ICS file'), width: 500},
-			fieldset({cls:'pad flow'},
-				comp({cls:'pad',html:t('Import')+ ' '+blob.name + ' ('+Format.fileSize(blob.size)+')'}),
-				calendarSelect, uidCheckbox,statusReport
-			),
-			bbar
-		);
-		w.show();
-
+		showIcsImport(blob, data.id, this.store, () => {
+			const main = this.findAncestor(cmp => cmp instanceof Main) as Main;
+			if(main) main.adapter.byType('event').store!.load();
+		});
 	}
 }

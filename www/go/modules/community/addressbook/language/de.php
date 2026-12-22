@@ -174,4 +174,6 @@ return array (
   'Organization not found' => 'Organisation nicht gefunden',
   'Press Enter or click the button to create it.' => 'Drücken Sie die Eingabetaste oder klicken Sie auf die Schaltfläche, um die Organisation anzulegen.',
   'contacts' => 'Kontakte',
+  'This file has no contacts' => 'Diese Datei enthält keine Kontakte',
+  'Import {count} contacts from {name}' => '{count} Kontakte aus {name} importieren',
 );
