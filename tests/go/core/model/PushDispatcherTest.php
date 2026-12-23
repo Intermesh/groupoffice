@@ -219,4 +219,23 @@ class PushDispatcherTest extends TestCase
 		$this->assertTrue($should());
 		$this->assertTrue($should());
 	}
+
+	/**
+	 * A change on the command line, like by the cron job that syncs mail, can't raise the counter in the APCu of the web
+	 * server: it raises the counter in a file too, which SSE reads
+	 */
+	public function testChangeOnTheCommandLineReachesTheWebServer()
+	{
+		$before = PushDispatcher::getStateCounter('B');
+
+		// the APCu of the web server, which doesn't see the counter of the command line
+		$key = go()->getConfig()['db_name'] . '_state_sse_B';
+		$apcu = apcu_fetch($key);
+		PushDispatcher::incStateCounter('B');
+		apcu_store($key, $apcu);
+
+		$this->assertGreaterThan($before, PushDispatcher::getStateCounter('B'));
+		$counters = json_decode(file_get_contents(PushDispatcher::cliCounterFile()), true);
+		$this->assertIsInt($counters['B']);
+	}
 }

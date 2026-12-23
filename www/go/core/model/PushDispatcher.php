@@ -248,25 +248,106 @@ class PushDispatcher
 	public static function getStateCounter(string $name) : int {
 		$cnt = apcu_fetch(go()->getConfig()['db_name'] . '_state_sse_'. $name);
 		if($cnt === false) {
-			return self::incStateCounter($name);
+			$cnt = (int) apcu_inc(go()->getConfig()['db_name'] . '_state_sse_'. $name);
 		}
 
-		return $cnt;
+		// both only go up, so the sum changes on every change of either
+		return $cnt + (self::readCliCounters()[$name] ?? 0);
 	}
 
 	/**
 	 * Will cause all SSE connections to query the state from DB
 	 *
+	 * A change on the command line, like by a cron job, can't reach the APCu of the web server, so it raises a counter
+	 * in a file too, see {@see cliCounterFile()}.
+	 *
 	 * @param string $name
-	 * @return void
+	 * @return int The counter in APCu
 	 */
 	public static function incStateCounter(string $name) : int {
 //		go()->debug("PushDispatcher::incStateCounter($name)");
+		if(PHP_SAPI === 'cli') {
+			self::incCliCounter($name);
+		}
 		if(function_exists("apcu_inc")) {
-			return apcu_inc(go()->getConfig()['db_name'] . '_state_sse_' . $name);
+			return (int) apcu_inc(go()->getConfig()['db_name'] . '_state_sse_' . $name);
 		}else {
 			return 0;
 		}
+	}
+
+	/**
+	 * The file with the counters of the changes made on the command line, by entity name. It's in the data folder, which
+	 * the web server and the cron jobs share.
+	 */
+	public static function cliCounterFile(): string
+	{
+		return go()->getDataFolder()->getPath() . '/sse-cli-counters.json';
+	}
+
+	/**
+	 * Raise the counter of an entity in {@see cliCounterFile()}
+	 */
+	private static function incCliCounter(string $name): void
+	{
+		try {
+			$path = self::cliCounterFile();
+			$new = !file_exists($path);
+			$fp = @fopen($path, 'c+');
+			if($fp === false) {
+				return;
+			}
+			if($new) {
+				// cron jobs may run as another user than the web server
+				@chmod($path, 0666);
+			}
+			try {
+				flock($fp, LOCK_EX);
+				$counters = json_decode((string) stream_get_contents($fp), true);
+				if(!is_array($counters)) {
+					$counters = [];
+				}
+				$counters[$name] = ($counters[$name] ?? 0) + 1;
+				ftruncate($fp, 0);
+				rewind($fp);
+				fwrite($fp, json_encode($counters));
+				fflush($fp);
+			} finally {
+				flock($fp, LOCK_UN);
+				fclose($fp);
+			}
+			if(function_exists('apcu_delete')) {
+				apcu_delete(self::cliCountersKey());
+			}
+		} catch(\Throwable $e) {
+			// the change itself was saved: the clients see it at their next reconnect
+			ErrorHandler::logException($e, "Raising the SSE counter of " . $name . " failed");
+		}
+	}
+
+	private static function cliCountersKey(): string
+	{
+		return go()->getConfig()['db_name'] . '_state_sse_cli';
+	}
+
+	/**
+	 * The counters of {@see cliCounterFile()}. All SSE connections share them in APCu for a second, so the file is read
+	 * once a second at most.
+	 *
+	 * @return array<string, int>
+	 */
+	private static function readCliCounters(): array
+	{
+		$read = function() {
+			$path = self::cliCounterFile();
+			$json = is_file($path) ? @file_get_contents($path) : false;
+			$counters = $json ? json_decode($json, true) : null;
+			return is_array($counters) ? $counters : [];
+		};
+		if(function_exists('apcu_enabled') && apcu_enabled()) {
+			return apcu_entry(self::cliCountersKey(), $read, 1);
+		}
+		return $read();
 	}
 
 
