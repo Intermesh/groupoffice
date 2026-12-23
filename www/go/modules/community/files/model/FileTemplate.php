@@ -4,13 +4,19 @@ namespace go\modules\community\files\model;
 
 use go\core\acl\model\AclOwnerEntity;
 use go\core\fs\Blob;
+use go\core\fs\File;
 use go\core\fs\TextExtractor;
 use go\core\fs\TextExtractorException;
+use go\core\orm\exception\SaveException;
 use go\core\orm\Mapping;
 use go\core\template\LegacyTemplateParser;
 use go\core\util\DateTime;
+use go\core\util\Lock;
+use go\core\util\StringUtil;
 use go\core\validate\ErrorCode;
 use go\modules\community\files\Module;
+use go\modules\community\files\service\FileInfo;
+use go\modules\community\files\service\FilesService;
 
 /**
  * A file that users copy to start a new document, like a blank document or a letter with the letterhead
@@ -57,6 +63,18 @@ class FileTemplate extends AclOwnerEntity
 	protected string $extension = '';
 
 	private bool $extensionGiven = false;
+
+	/**
+	 * The folder with {@see $fileId}. It has the permissions of the template.
+	 */
+	public ?string $filesFolderId = null;
+
+	/**
+	 * The file that programs edit, see {@see editableFile()}
+	 */
+	protected ?string $fileId = null;
+
+	private bool $savedByFile = false;
 
 	protected bool $hasTags = false;
 
@@ -127,6 +145,12 @@ class FileTemplate extends AclOwnerEntity
 			&& !preg_match('/^[\p{L}\p{N}_-]{1,20}$/u', $this->extension)) {
 			$this->setValidationError('blobId', ErrorCode::INVALID_INPUT, go()->t("The file has no extension", "community", "files"));
 		}
+		if ($this->isModified(['filesFolderId']) && $this->filesFolderId !== null && !$this->ownsFolder($this->filesFolderId)) {
+			$this->setValidationError('filesFolderId', ErrorCode::FORBIDDEN);
+		}
+		if (!$this->savedByFile && $this->isModified(['blobId']) && $this->findFile()?->isLockedFor()) {
+			$this->setValidationError('blobId', ErrorCode::FORBIDDEN, go()->t("Someone is editing this template", "community", "files"));
+		}
 		$this->groupName = trim((string) $this->groupName) ?: null;
 		$this->fileName = trim((string) $this->fileName) ?: null;
 
@@ -138,7 +162,113 @@ class FileTemplate extends AclOwnerEntity
 		if ($this->isModified(['blobId', 'fileName'])) {
 			$this->hasTags = self::isTagged((string) $this->fileName) || self::blobHasTags(Blob::findById($this->blobId));
 		}
-		return parent::internalSave();
+		$contentChanged = !$this->isNew() && $this->isModified(['blobId']);
+		if (!parent::internalSave()) {
+			return false;
+		}
+		if ($contentChanged && !$this->savedByFile) {
+			$this->updateFile();
+		}
+		return true;
+	}
+
+	/**
+	 * The folder is deleted with the template, so it may not be one of something else
+	 */
+	private function ownsFolder(string $folderId): bool
+	{
+		return !$this->isNew() && go()->getDbConnection()->selectSingleValue('id')->from('files_node')->where([
+			'id' => $folderId,
+			'entityTypeId' => static::entityType()->getId(),
+			'entityId' => $this->id
+		])->single();
+	}
+
+	/**
+	 * The file for editing, when it was made and it's still in the folder of the template, so not in the trash
+	 */
+	private function findFile(): ?FileNode
+	{
+		$file = $this->fileId === null || $this->filesFolderId === null ? null : FileNode::findById($this->fileId);
+		return $file && $file->parentId === $this->filesFolderId ? $file : null;
+	}
+
+	/**
+	 * The template as a file, which the programs that open files can edit
+	 *
+	 * They save to a file by its ID, through the files service, with its lock and versions. The file is made when it's
+	 * needed for the first time. Saving it changes the template, see {@see fileSaved()}. Check that the user may write
+	 * the template first.
+	 *
+	 * @throws \Exception
+	 */
+	public function editableFile(): FileInfo
+	{
+		// two users who open it at the same time must get the same file
+		$lock = new Lock('files-template-' . $this->id);
+		$lock->lock();
+		try {
+			$current = static::findById($this->id);
+			$folder = FilesService::system()->entityFolder($current);
+			$file = $current->findFile();
+			if ($file) {
+				$current->updateFile();
+				$info = FilesService::system()->getFile((int) $file->id);
+			} else {
+				$info = FilesService::system()->add($folder->id, Blob::findById($current->blobId), $current->editableFileName());
+				go()->getDbConnection()->update('files_template', ['fileId' => $info->id], ['id' => $this->id])->execute();
+			}
+			return $info;
+		} finally {
+			$lock->unlock();
+		}
+	}
+
+	private function editableFileName(): string
+	{
+		$name = StringUtil::normalize(File::stripInvalidChars($this->name, '-') . '.' . $this->extension);
+		return FileNode::isValidName($name) ? $name : 'template.' . $this->extension;
+	}
+
+	/**
+	 * Give the file the name and the content of the template
+	 */
+	private function updateFile(): void
+	{
+		$file = $this->findFile();
+		// it keeps its name while someone else is editing it
+		if (!$file || $file->isLockedFor()) {
+			return;
+		}
+		if ($file->name !== $this->editableFileName()) {
+			FilesService::system()->rename((int) $file->id, $this->editableFileName());
+		}
+		if ($file->blobId !== $this->blobId) {
+			FilesService::system()->replace((int) $file->id, Blob::findById($this->blobId));
+		}
+	}
+
+	/**
+	 * A program saved the file of a template: the template gets the new content
+	 *
+	 * @throws SaveException
+	 */
+	public static function fileSaved(FileNode $file): void
+	{
+		if ($file->isNew() || $file->isDirectory() || !$file->isModified(['blobId'])) {
+			return;
+		}
+		$template = static::find()->where('fileId', '=', $file->id)->single();
+		if (!$template || $template->blobId === $file->blobId) {
+			return;
+		}
+		$template->blobId = $file->blobId;
+		$template->setExtension($template->getExtension());
+		// the file has the content already, and its lock is of the program that saves it
+		$template->savedByFile = true;
+		if (!$template->save()) {
+			throw new SaveException($template);
+		}
 	}
 
 	private static function isTagged(string $text): bool

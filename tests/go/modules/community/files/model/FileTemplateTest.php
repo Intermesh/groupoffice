@@ -3,6 +3,7 @@
 namespace go\modules\community\files\model;
 
 use go\core\event\Listeners;
+use go\core\exception\Forbidden;
 use go\core\fs\Blob;
 use go\core\model\Acl;
 use go\core\model\Group;
@@ -10,6 +11,7 @@ use go\core\model\Permission;
 use go\core\model\User;
 use go\modules\community\files\migration\TemplateMigrator;
 use go\modules\community\files\Module;
+use go\modules\community\files\service\FilesService;
 use go\modules\community\files\service\NewDocument;
 use ReflectionMethod;
 
@@ -191,6 +193,72 @@ class FileTemplateTest extends FileNodeTestCase
 		$this->assertSame('filled', Blob::findById(FileNode::findById($file['id'])->blobId)->getFile()->getContents());
 		$this->assertSame($sources, self::$filled->sources);
 		$this->assertSame((int) $this->root->id, self::$filled->folderId);
+	}
+
+	/**
+	 * Programs like GroupOffice Docs save to a file by its ID. Saving the file of a template changes the template.
+	 */
+	public function testEditWithAFile(): void
+	{
+		$template = $this->template(['name' => 'Offer: a/b'], 'old', 'offer.txt');
+		$edit = fn(User $user) => $this->call($user->id, 'FileTemplate/editableFile', ['id' => $template->id]);
+		foreach ([self::$reader, self::$stranger] as $user) {
+			$this->assertSame('error', $this->callRaw($user->id, 'FileTemplate/editableFile', ['id' => $template->id])[0], 'Write permission is needed');
+		}
+		$file = $edit(self::$writer);
+		$this->assertStringEndsWith('.txt', $file['name']);
+		$this->assertSame($file['id'], $edit(self::$writer)['id'], 'The same file the next time');
+
+		// the permissions of the template
+		$id = (int) $file['id'];
+		$level = function (User $user) use ($id): int {
+			self::actAs($user->id);
+			try {
+				return FilesService::get()->permissionLevel($id);
+			} catch (Forbidden) {
+				return 0;
+			}
+		};
+		$this->assertGreaterThanOrEqual(Acl::LEVEL_WRITE, $level(self::$writer));
+		$this->assertSame(Acl::LEVEL_READ, $level(self::$reader));
+		$this->assertSame(0, $level(self::$stranger));
+
+		// an editor that saves it with its lock, also when someone else holds that
+		self::actAs(self::$writer->id);
+		FilesService::get()->lock($id, 'editor');
+		FilesService::get()->replace($id, 'Dear {contact:name}', 'editor');
+		self::actAs(User::ID_SUPER_ADMIN);
+		$template = FileTemplate::findById($template->id);
+		$this->assertSame('Dear {contact:name}', Blob::findById($template->blobId)->getFile()->getContents());
+		$this->assertSame('txt', $template->getExtension());
+		$this->assertSame((string) self::$writer->id, (string) $template->modifiedBy);
+
+		// meanwhile its file can't be replaced in the window with the templates
+		$template->setValues(['blobId' => $this->blob('new.md', uniqid('new'))]);
+		$this->assertFalse($template->save());
+		$this->assertNotNull($template->getValidationError('blobId'));
+
+		self::actAs(self::$writer->id);
+		FilesService::get()->unlock($id, 'editor');
+		self::actAs(User::ID_SUPER_ADMIN);
+		$template = FileTemplate::findById($template->id);
+		$template->setValues(['blobId' => $this->blob('new.md', 'replaced ' . uniqid()), 'extension' => 'md']);
+		$this->assertTrue($template->save(), $template->getValidationErrorsAsString());
+		$info = FilesService::system()->getFile($id);
+		$this->assertStringEndsWith('.md', $info->name);
+		$this->assertStringStartsWith('replaced', FilesService::system()->contents($id));
+
+		// a file that went to the trash isn't the file of the template anymore
+		FilesService::system()->delete($id);
+		$this->assertNotSame($file['id'], $edit(self::$writer)['id']);
+		FileNode::delete(['id' => $id]);
+	}
+
+	public function testTheFolderOfSomethingElse(): void
+	{
+		$template = $this->template();
+		$template->setValues(['filesFolderId' => $this->root->id]);
+		$this->assertFalse($template->save(), 'It would be deleted with the template');
 	}
 
 	public function testHasTags(): void

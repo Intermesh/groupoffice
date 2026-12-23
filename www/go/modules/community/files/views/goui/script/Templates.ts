@@ -22,7 +22,7 @@ import {
 	Window
 } from "@intermesh/goui";
 import {t} from "./Translate.js";
-import {AclLevel, client, DocumentTemplate, fileExtension, FormWindow, JmapDataSource, modules, UploadResponse} from "@intermesh/groupoffice-core";
+import {AclLevel, client, DocumentTemplate, fileExtension, FileHandlerItem, fileHandlers, FileHandlerTarget, FormWindow, JmapDataSource, modules, UploadResponse} from "@intermesh/groupoffice-core";
 
 /**
  * A file that users copy to start a new document, see FileTemplate on the server
@@ -208,6 +208,7 @@ class TemplateDialog extends FormWindow<FileTemplate> {
  */
 export class TemplatesWindow extends Window {
 	private readonly table: Table;
+	private readonly openButton: Button;
 	private readonly editButton: Button;
 	private readonly deleteButton: Button;
 
@@ -229,6 +230,7 @@ export class TemplatesWindow extends Window {
 				multiSelect: false,
 				listeners: {
 					selectionchange: ({selected}) => {
+						this.openButton.disabled = !selected[0];
 						this.editButton.disabled = !selected[0] || selected[0].record.permissionLevel < AclLevel.WRITE;
 						this.deleteButton.disabled = !selected[0] || selected[0].record.permissionLevel < AclLevel.DELETE;
 					}
@@ -252,6 +254,17 @@ export class TemplatesWindow extends Window {
 		this.items.add(
 			tbar({cls: "border-bottom"},
 				"->",
+				this.openButton = btn({
+					icon: "open_in_new",
+					title: t("Open with"),
+					disabled: true,
+					handler: button => {
+						const [selected] = this.table.rowSelection!.getSelected();
+						if (selected) {
+							void this.openWith(selected.record as FileTemplate, button);
+						}
+					}
+				}),
 				this.editButton = btn({
 					icon: "edit",
 					title: t("Edit"),
@@ -301,6 +314,31 @@ export class TemplatesWindow extends Window {
 		} finally {
 			this.unmask();
 		}
+	}
+
+	/**
+	 * Show the programs that open the template. They save to a file, so the server gives the template as a file to who
+	 * may change it. The file is there before the menu shows, because browsers block a window that isn't opened directly
+	 * by a click. Others open it read-only.
+	 */
+	private async openWith(template: FileTemplate, button: Button) {
+		const item: FileHandlerItem = {name: template.name + "." + template.extension, blobId: template.blobId};
+		let target: FileHandlerTarget | undefined;
+		if (template.permissionLevel >= AclLevel.WRITE) {
+			this.mask();
+			try {
+				const file = await client.jmap("FileTemplate/editableFile", {id: template.id});
+				target = {fileId: file.id, name: file.name, mayWrite: true};
+			} catch (e) {
+				void Window.error(e);
+				return;
+			} finally {
+				this.unmask();
+			}
+		}
+		const openWith = fileHandlers.openWithMenu(item, target);
+		openWith.isDropdown = true;
+		openWith.showFor(button.el);
 	}
 
 	private async edit(id: EntityID) {

@@ -61,6 +61,7 @@ class Module extends core\Module
 		core\model\Quota::on(core\model\Quota::EVENT_REFRESH, static::class, 'onQuotaRefresh');
 		core\model\User::on(core\model\User::EVENT_SAVE, static::class, 'onUserSave');
 		core\model\User::on(core\model\User::EVENT_BEFORE_DELETE, static::class, 'onUserBeforeDelete');
+		model\FileNode::on(model\FileNode::EVENT_SAVE, static::class, 'onFileSave');
 		go()->getInstaller()->on(core\Installer::EVENT_UPGRADE, static::class, 'onUpgrade');
 
 		// Files tools for AI assistants, only when the MCP server module is available
@@ -106,6 +107,14 @@ class Module extends core\Module
 		if ($user->isNew()) {
 			service\FilesService::system()->userCreated((int) $user->id);
 		}
+	}
+
+	/**
+	 * The file of a template changes the template, see {@see model\FileTemplate::fileSaved()}
+	 */
+	public static function onFileSave(model\FileNode $file): void
+	{
+		model\FileTemplate::fileSaved($file);
 	}
 
 	/**

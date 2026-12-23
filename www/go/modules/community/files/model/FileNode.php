@@ -2394,9 +2394,10 @@ class FileNode extends AclOwnerEntity
 
 	/**
 	 * Entities whose files folder must not be searched: their ACL gives more than the entity, like the ticket type
-	 * that every agent and customer of a ticket can read. The same as in the old module.
+	 * that every agent and customer of a ticket can read, as in the old module. The file of a template is only there to
+	 * edit the template.
 	 */
-	const SEARCH_EXCLUDED_ENTITIES = ['Ticket'];
+	const SEARCH_EXCLUDED_ENTITIES = ['Ticket', 'FileTemplate'];
 
 	protected function getSearchDescription(): string
 	{

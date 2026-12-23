@@ -148,6 +148,8 @@ CREATE TABLE `files_template` (
   `blobId` binary(40) NOT NULL,
   `extension` varchar(20) NOT NULL,
   `hasTags` tinyint(1) NOT NULL DEFAULT 0,
+  `filesFolderId` int(11) DEFAULT NULL,
+  `fileId` int(11) DEFAULT NULL,
   `aclId` int(11) NOT NULL,
   `createdBy` int(11) DEFAULT NULL,
   `createdAt` datetime NOT NULL,
@@ -156,8 +158,10 @@ CREATE TABLE `files_template` (
   PRIMARY KEY (`id`),
   KEY `files_template_acl` (`aclId`),
   KEY `files_template_blob` (`blobId`),
+  KEY `files_template_file` (`fileId`),
   CONSTRAINT `files_template_acl` FOREIGN KEY (`aclId`) REFERENCES `core_acl` (`id`),
   CONSTRAINT `files_template_blob` FOREIGN KEY (`blobId`) REFERENCES `core_blob` (`id`),
+  CONSTRAINT `files_template_file` FOREIGN KEY (`fileId`) REFERENCES `files_node` (`id`) ON DELETE SET NULL,
   CONSTRAINT `files_template_created_by` FOREIGN KEY (`createdBy`) REFERENCES `core_user` (`id`) ON DELETE SET NULL,
   CONSTRAINT `files_template_modified_by` FOREIGN KEY (`modifiedBy`) REFERENCES `core_user` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

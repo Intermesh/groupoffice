@@ -59,4 +59,5 @@ return [
 	'Microsoft Word document' => 'Microsoft Word-document',
 	'OpenDocument text' => 'OpenDocument-tekst',
 	'This template has tags like {{contact.name}}. They\'re only filled in with the business module "Document templates".' => 'Dit sjabloon bevat tags zoals {{contact.name}}. Ze worden alleen ingevuld met de zakelijke module "Documentsjablonen".',
+	'Someone is editing this template' => 'Iemand bewerkt dit sjabloon',
 ];

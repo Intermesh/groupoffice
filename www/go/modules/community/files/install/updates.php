@@ -177,3 +177,6 @@ $updates['202612231200'][] = "CREATE TABLE `files_template` (
 $updates['202612231200'][] = function () {
 	\go\modules\community\files\migration\TemplateMigrator::run();
 };
+
+// The file of a template that programs edit, in the folder of the template
+$updates['202612232200'][] = "ALTER TABLE `files_template` ADD `filesFolderId` int(11) DEFAULT NULL AFTER `hasTags`, ADD `fileId` int(11) DEFAULT NULL AFTER `filesFolderId`, ADD KEY `files_template_file` (`fileId`), ADD CONSTRAINT `files_template_file` FOREIGN KEY (`fileId`) REFERENCES `files_node` (`id`) ON DELETE SET NULL";

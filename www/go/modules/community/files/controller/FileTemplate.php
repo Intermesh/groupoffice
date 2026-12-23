@@ -58,6 +58,31 @@ class FileTemplate extends EntityController
 	}
 
 	/**
+	 * The template as a file, to edit it with a program that opens files. Saving the file changes the template.
+	 *
+	 * @apiParam string id Required. The ID of the template
+	 * @apiResponse {id: string, name: string} The FileNode to edit
+	 * @apiPermission Write permission on the template
+	 */
+	public function editableFile(array $params): ArrayObject
+	{
+		if (!isset($params['id']) || !is_scalar($params['id'])) {
+			throw new InvalidArguments("id is required");
+		}
+		/** @var model\FileTemplate|null $template */
+		$template = $this->getEntity((string) $params['id']);
+		if (!$template) {
+			throw new NotFound();
+		}
+		if (!$template->hasPermissionLevel(Acl::LEVEL_WRITE)) {
+			throw new Forbidden();
+		}
+		$file = $template->editableFile();
+
+		return new ArrayObject(['id' => (string) $file->id, 'name' => $file->name]);
+	}
+
+	/**
 	 * Make a new document from a template
 	 *
 	 * The document gets a number in its name when the folder has a file with the name already. Modules can fill in the
