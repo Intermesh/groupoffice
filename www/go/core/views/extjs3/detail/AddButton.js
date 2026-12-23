@@ -59,26 +59,17 @@ go.detail.addButton = Ext.extend(Ext.Button, {
 						}, this, {single: true});
 					}
 				});
+			}
 
-				this.menu.add(	{
+			if(window.groupofficeCore.files.canFillDocuments()) {
+				this.menu.add({
 					iconCls: 'ic-description pink',
-					text:  t("Document from template", "documenttemplates", "legacy"),
+					text: t("Document from template"),
 					scope: this,
 					handler: function() {
-						if(!GO.documenttemplates.templateDocumentDialog){
-							GO.documenttemplates.templateDocumentDialog = new GO.documenttemplates.TemplateDocumentDialog();
-						}
-
-
-						GO.documenttemplates.templateDocumentDialog.entity = this.getEntity();
-						GO.documenttemplates.templateDocumentDialog.entityId = this.getEntityId();
-						GO.documenttemplates.templateDocumentDialog.folderId = this.detailView.data.files_folder_id;
-
-						GO.documenttemplates.templateDocumentDialog.show();//.show(this.entityId, this.entity);
-
-						GO.documenttemplates.templateDocumentDialog.on('hide', function(){
+						window.groupofficeCore.files.newDocument(this.getEntity(), this.getEntityId()).then(() => {
 							this.detailView.reload();
-						}, this, {single: true});
+						});
 					}
 				});
 			}
