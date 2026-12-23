@@ -14,6 +14,7 @@ use go\core\model\Module as CoreModule;
 use go\core\ldap\Record;
 use go\core\model\User;
 use go\core\fs\Blob;
+use go\core\mail\Util;
 
 class Module extends core\Module implements DomainProvider
 {
@@ -145,6 +146,39 @@ class Module extends core\Module implements DomainProvider
 		return $mapping;
 	}
 
+
+	/**
+	 * Find the GroupOffice user of an LDAP account by username or e-mail address
+	 *
+	 * @return User|null null when the user doesn't exist yet
+	 * @throws Exception When the username or address of the found user only looks like the one of the LDAP account
+	 */
+	public static function findUserForRecord(string $username, ?string $email): ?User
+	{
+		$query = User::find()->where(['username' => $username]);
+		if (!empty($email)) {
+			$query->orWhere(['email' => $email]);
+		}
+		$users = $query->all();
+
+		// The database also finds look-alikes, see Util::isSameAddress()
+		foreach ($users as $user) {
+			if (Util::isSameAddress($user->username, $username)) {
+				return $user;
+			}
+		}
+		foreach ($users as $user) {
+			if (Util::isSameAddress($user->email, $email)) {
+				return $user;
+			}
+		}
+
+		if (!empty($users)) {
+			throw new Exception("LDAP account '" . $username . "' with e-mail address '" . $email . "' only differs in accents from user '" . $users[0]->username . "' with e-mail address '" . $users[0]->email . "'. Change one of them.");
+		}
+
+		return null;
+	}
 
 	/**
 	 * @throws Exception

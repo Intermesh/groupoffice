@@ -144,12 +144,12 @@ class Sync extends Controller
 			return false;
 		}
 
-		$user = User::find()->where(['username' => $username]);
-
-		if (!empty($record->mail[0])) {
-			$user->orWhere(['email' => $record->mail[0]]);
+		try {
+			$user = Module::findUserForRecord($username, $record->mail[0] ?? null);
+		} catch (Exception $e) {
+			$this->output("Skipping '" . $username . "': " . $e->getMessage());
+			return false;
 		}
-		$user = $user->single();
 
 		if (!$user) {
 			$this->output("Creating user '" . $username . "'");
