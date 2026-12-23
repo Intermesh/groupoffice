@@ -75,6 +75,14 @@ class FindUserForRecordTest extends TestCase
 		$this->assertSame(self::$user->id, $user->id);
 	}
 
+	public function testRefusesUserWithLookAlikeEmail(): void
+	{
+		// The database ignores accents, so it finds kiosk@ for kiösk@
+		$this->expectException(Exception::class);
+		$this->expectExceptionMessage('only differs in accents');
+		Module::findUserForRecord('kiosk2@' . self::$domain, 'kiösk@' . self::$domain, 'CN=Kiosk2', fn() => null);
+	}
+
 	public function testRefusesUserOfOtherLdapAccountWithSameEmail(): void
 	{
 		$lookedUp = null;

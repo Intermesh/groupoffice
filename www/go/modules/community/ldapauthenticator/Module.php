@@ -18,6 +18,7 @@ use go\core\model\Module as CoreModule;
 use go\core\ldap\Record;
 use go\core\model\User;
 use go\core\fs\Blob;
+use go\core\mail\Util;
 use go\core\util\DateTime;
 
 class Module extends core\Module implements DomainProvider
@@ -267,7 +268,7 @@ class Module extends core\Module implements DomainProvider
 	 * @param string $dn DN of the LDAP account
 	 * @param callable(string): ?string $findDn Returns the DN of the LDAP account of a GroupOffice username, or null when it doesn't exist
 	 * @return User|null null when the user doesn't exist yet
-	 * @throws Exception When the user with the e-mail address belongs to another LDAP account
+	 * @throws Exception When the user with the e-mail address belongs to another LDAP account or has a look-alike address
 	 */
 	public static function findUserForRecord(string $username, ?string $email, string $dn, callable $findDn): ?User
 	{
@@ -279,6 +280,10 @@ class Module extends core\Module implements DomainProvider
 		$user = User::find()->where(['email' => $email])->single();
 		if (!$user) {
 			return null;
+		}
+
+		if (!Util::isSameAddress($user->email, $email)) {
+			throw new Exception("The e-mail address '" . $email . "' of LDAP account '" . $dn . "' only differs in accents from '" . $user->email . "' of user '" . $user->username . "'. Change one of the addresses.");
 		}
 
 		$otherDn = $findDn($user->username);
