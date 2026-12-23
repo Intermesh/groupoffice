@@ -2448,7 +2448,7 @@ abstract class ActiveRecord extends \GO\Base\Model{
 		foreach ($attributes as $key => $value) {
 
 			//only set writable properties. It should either be a column or setter method.
-			if (isset($this->columns[$key]) || property_exists($this, $key) || method_exists($this, 'set' . $key)) {
+			if (isset($this->columns[$key]) || $this->isAttributeProperty((string) $key)) {
 				$this->$key = $value;
 			} elseif (is_array($value) && $this->getRelation($key)) {
 				$this->_joinRelationAttr[$key] = $value;
@@ -2457,6 +2457,32 @@ abstract class ActiveRecord extends \GO\Base\Model{
 	}
 
 
+
+	/**
+	 * Check if setAttributes() may set a property that isn't a column
+	 *
+	 * The attributes can come from the request. A model may declare properties and setters for them, but the ones of the
+	 * framework are internal. For example _permissionLevel would give the user more permissions, and newAcl would make the
+	 * user the owner.
+	 */
+	private function isAttributeProperty(string $name): bool
+	{
+		$setter = 'set' . $name;
+
+		// The permissions panel submits this one
+		if (strcasecmp($name, 'acl_overwritten') === 0) {
+			return true;
+		}
+
+		foreach ([self::class, MultilingualActiveRecord::class] as $framework) {
+			// A model can declare a property that replaces a getter, like isJoinedAclField
+			if (is_a($this, $framework) && (property_exists($framework, $name) || method_exists($framework, $setter) || method_exists($framework, 'get' . $name))) {
+				return false;
+			}
+		}
+
+		return property_exists($this, $name) || method_exists($this, $setter);
+	}
 
 	/**
 	 * Returns all column attribute values.
