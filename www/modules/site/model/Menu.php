@@ -31,7 +31,18 @@
 namespace GO\Site\Model;
 
 
+/**
+ * @property int $site_id
+ */
 class Menu extends \GO\Base\Db\ActiveRecord{
+
+	use SitePermissionTrait;
+
+	public function getPermissionSiteIds(): array
+	{
+		return array_unique(array_filter([$this->site_id, $this->getOldAttributeValue('site_id')]));
+	}
+
 	
 	/**
 	 * Returns the table name

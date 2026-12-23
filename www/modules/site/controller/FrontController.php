@@ -69,6 +69,9 @@ class FrontController extends \GO\Site\Components\Controller {
 										->addSearchCondition('content', $searchString, false)
 							);
 		
+		// The store would delete these records
+		unset($params['delete_keys']);
+
 		$columnModel = new \GO\Base\Data\ColumnModel();
 		$store = new \GO\Base\Data\DbStore('GO\Site\Model\Content',$columnModel,$params,$searchParams);
 	
