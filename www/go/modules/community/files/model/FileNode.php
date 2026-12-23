@@ -2176,8 +2176,9 @@ class FileNode extends AclOwnerEntity
 		if (static::maxVersions() === 0 || $old['blobId'] === null || $old['blobId'] === $this->blobId) {
 			return;
 		}
-		if ((int) $old['version'] === 1 && (int) $old['size'] === 0) {
-			// many programs make an empty file first and then upload the content
+		if ((int) $old['size'] === 0) {
+			// Many programs make an empty file first and then upload the content. On macOS they also empty a file before they
+			// save it, so half of the versions would be empty.
 			return;
 		}
 

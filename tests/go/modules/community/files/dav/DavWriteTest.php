@@ -218,6 +218,19 @@ class DavWriteTest extends DavTestCase
 		$this->assertTrue(FileNode::findById($id)->isInTrash(), 'has a version');
 	}
 
+	/**
+	 * Programs on macOS empty a file before they save it
+	 */
+	public function testAnEmptyContentIsNoVersion(): void
+	{
+		$id = $this->file('report.docx', $this->root->id);
+		foreach (['', 'second', '', 'third'] as $content) {
+			$this->assertSame(204, $this->send(self::$manager, 'PUT', 'report.docx', [], $content));
+		}
+		$this->assertEqualsCanonicalizing(['report.docx', 'second'], $this->versions($id));
+		$this->assertSame('third', $this->contentOf('report.docx'));
+	}
+
 	public function testNamesOfUsersAreNotTemporary(): void
 	{
 		foreach (['20261222', 'notes.tmp', 'lunch.tmp', 'report~.docx', '.htaccess', 'DS_Store', '~plan.docx'] as $name) {
