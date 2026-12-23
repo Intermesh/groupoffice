@@ -1,4 +1,5 @@
-import {btn, checkbox, CheckboxField, comp, Component, EntityID, t, tbar, Window} from "@intermesh/goui";
+import {btn, checkbox, CheckboxField, comp, Component, EntityID, tbar, Window} from "@intermesh/goui";
+import {t} from "./Translate.js";
 import {AclLevel, client, sharepanel, SharePanel} from "@intermesh/groupoffice-core";
 import {FileNode, fileNodeDS, isDirectory, rightsOf} from "./Index.js";
 import {folderName} from "./FolderTree.js";

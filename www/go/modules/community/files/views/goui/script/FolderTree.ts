@@ -1,4 +1,5 @@
-import {EntityID, t, Tree, TreeRecord, Window} from "@intermesh/goui";
+import {EntityID, Tree, TreeRecord, Window} from "@intermesh/goui";
+import {t} from "./Translate.js";
 import {client} from "@intermesh/groupoffice-core";
 import {FileNode, fileNodeDS, NavigationItem, TYPE_DIRECTORY} from "./Index.js";
 import {folderIcon} from "./FileTable.js";

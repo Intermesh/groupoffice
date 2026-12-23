@@ -1,4 +1,5 @@
-import {EntityID, t, Window} from "@intermesh/goui";
+import {EntityID, Window} from "@intermesh/goui";
+import {t} from "./Translate.js";
 import {FileHandlerItem, fileHandlers, FileHandlerTarget} from "@intermesh/groupoffice-core";
 import {FileNode, fileNodeDS, isDirectory, rightsOf, TYPE_FILE} from "./Index.js";
 import {SaveDialog} from "./SaveDialog.js";

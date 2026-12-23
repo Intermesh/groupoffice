@@ -11,10 +11,10 @@ import {
 	router,
 	searchbtn,
 	selectmodebtn,
-	t,
 	tbar,
 	Window
 } from "@intermesh/goui";
+import {t} from "./Translate.js";
 import {client, emptystate, MainThreeColumnPanel} from "@intermesh/groupoffice-core";
 import {FileNode, fileNodeDS, isDirectory, rightsOf} from "./Index.js";
 import {FileTable} from "./FileTable.js";

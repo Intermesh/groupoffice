@@ -1,4 +1,5 @@
-import {btn, Button, comp, Component, DescriptionList, dl, Format, h3, Menu, menu, t, Window} from "@intermesh/goui";
+import {btn, Button, comp, Component, DescriptionList, dl, Format, h3, Menu, menu, Window} from "@intermesh/goui";
+import {t} from "./Translate.js";
 import {
 	addbutton,
 	DetailPanel,

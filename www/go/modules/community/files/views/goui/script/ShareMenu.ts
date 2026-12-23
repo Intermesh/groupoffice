@@ -1,4 +1,5 @@
-import {btn, Button, hr, Menu, menu, t} from "@intermesh/goui";
+import {btn, Button, hr, Menu, menu} from "@intermesh/goui";
+import {t} from "./Translate.js";
 import {fileShare, FileShareItem} from "@intermesh/groupoffice-core";
 import {FileNode, isDirectory, rightsOf} from "./Index.js";
 import {mayShare, ShareDialog} from "./ShareDialog.js";

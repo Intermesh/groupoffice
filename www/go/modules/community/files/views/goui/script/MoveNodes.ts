@@ -1,4 +1,5 @@
-import {t, Window} from "@intermesh/goui";
+import {Window} from "@intermesh/goui";
+import {t} from "./Translate.js";
 import {DetailPanel} from "@intermesh/groupoffice-core";
 import {FileNode, fileNodeDS, isDirectory, rightsOf} from "./Index.js";
 import {deleteNodes} from "./DeleteNodes.js";

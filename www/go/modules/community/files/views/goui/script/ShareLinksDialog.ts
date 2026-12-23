@@ -11,10 +11,10 @@ import {
 	EntityID,
 	Format,
 	h4,
-	t,
 	tbar,
 	Window
 } from "@intermesh/goui";
+import {t} from "./Translate.js";
 import {JmapDataSource, principalDS} from "@intermesh/groupoffice-core";
 import {FileNode, isDirectory, rightsOf} from "./Index.js";
 import {folderName} from "./FolderTree.js";

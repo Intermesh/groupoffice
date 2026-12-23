@@ -1,4 +1,5 @@
-import {EntityID, Format, t, Window} from "@intermesh/goui";
+import {EntityID, Format, Window} from "@intermesh/goui";
+import {t} from "./Translate.js";
 import {client, FilesProvider, PickedFolder, PickFilesConfig, principalDS} from "@intermesh/groupoffice-core";
 import {downloadUrl, extension, FileNode, fileNodeDS, isDirectory, rightsOf} from "./Index.js";
 import {PickDialog, PickDialogConfig} from "./PickDialog.js";

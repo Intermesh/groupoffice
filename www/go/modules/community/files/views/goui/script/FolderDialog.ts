@@ -1,4 +1,5 @@
-import {btn, Button, comp, Component, EntityID, form, t, tbar, Window} from "@intermesh/goui";
+import {btn, Button, comp, Component, EntityID, form, tbar, Window} from "@intermesh/goui";
+import {t} from "./Translate.js";
 import {FileNode, fileNodeDS, isDirectory} from "./Index.js";
 import {FileTable} from "./FileTable.js";
 import {addFolder, folderPath, FolderTree} from "./FolderTree.js";

@@ -1,4 +1,5 @@
-import {btn, datefield, DateField, fieldset, form, t, tbar, textarea, TextAreaField, Window} from "@intermesh/goui";
+import {btn, datefield, DateField, fieldset, form, tbar, textarea, TextAreaField, Window} from "@intermesh/goui";
+import {t} from "./Translate.js";
 import {FileNode, fileNodeDS, isDirectory, rightsOf} from "./Index.js";
 import {folderName} from "./FolderTree.js";
 

@@ -1,4 +1,5 @@
-import {column, comp, datasourcestore, DataSourceStore, datetimecolumn, Format, MaterialIcon, t, Table} from "@intermesh/goui";
+import {column, comp, datasourcestore, DataSourceStore, datetimecolumn, Format, MaterialIcon, Table} from "@intermesh/goui";
+import {t} from "./Translate.js";
 import {principalDS} from "@intermesh/groupoffice-core";
 import {extension, FileNode, fileNodeDS, isDirectory} from "./Index.js";
 import {isExpired} from "./PropertiesDialog.js";

@@ -1,4 +1,5 @@
-import {btn, Button, Component, EntityID, t, TextField, textfield, Window} from "@intermesh/goui";
+import {btn, Button, Component, EntityID, TextField, textfield, Window} from "@intermesh/goui";
+import {t} from "./Translate.js";
 import {FileNode, isDirectory} from "./Index.js";
 import {FolderDialog} from "./FolderDialog.js";
 

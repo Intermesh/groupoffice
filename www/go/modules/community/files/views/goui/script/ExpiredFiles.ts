@@ -1,4 +1,5 @@
-import {column, comp, datasourcestore, datecolumn, router, t, table} from "@intermesh/goui";
+import {column, comp, datasourcestore, datecolumn, router, table} from "@intermesh/goui";
+import {t} from "./Translate.js";
 import {modules} from "@intermesh/groupoffice-core";
 import {FileNode, fileNodeDS} from "./Index.js";
 import {nodeIcon} from "./FileTable.js";

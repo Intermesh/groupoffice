@@ -1,4 +1,5 @@
-import {EntityID, Notifier, t, Window} from "@intermesh/goui";
+import {EntityID, Notifier, Window} from "@intermesh/goui";
+import {t} from "./Translate.js";
 import type {INotification} from "@intermesh/goui";
 import {client} from "@intermesh/groupoffice-core";
 import {fileNodeDS, TYPE_DIRECTORY, TYPE_FILE} from "./Index.js";

@@ -1,5 +1,6 @@
 import {AclLevel, client, files, JmapDataSource, modules} from "@intermesh/groupoffice-core";
-import {EntityID, t} from "@intermesh/goui";
+import {EntityID} from "@intermesh/goui";
+import {t} from "./Translate.js";
 import {Main} from "./Main.js";
 import {FileDetail} from "./FileDetail.js";
 import {registerSaveAs} from "./FileHandlers.js";

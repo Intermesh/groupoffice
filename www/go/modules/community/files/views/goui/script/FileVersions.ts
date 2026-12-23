@@ -1,4 +1,5 @@
-import {btn, comp, Component, EntityID, Format, h4, t, Window} from "@intermesh/goui";
+import {btn, comp, Component, EntityID, Format, h4, Window} from "@intermesh/goui";
+import {t} from "./Translate.js";
 import {JmapDataSource, principalDS} from "@intermesh/groupoffice-core";
 import {downloadUrl, FileNode, fileNodeDS} from "./Index.js";
 

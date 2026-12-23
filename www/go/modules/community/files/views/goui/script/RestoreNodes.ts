@@ -1,4 +1,5 @@
-import {EntityID, t, Window} from "@intermesh/goui";
+import {EntityID, Window} from "@intermesh/goui";
+import {t} from "./Translate.js";
 import {client, DetailPanel} from "@intermesh/groupoffice-core";
 import {FileNode, fileNodeDS} from "./Index.js";
 

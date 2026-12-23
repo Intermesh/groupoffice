@@ -1,4 +1,5 @@
-import {Observable, ObservableEventMap, t, Window} from "@intermesh/goui";
+import {Observable, ObservableEventMap, Window} from "@intermesh/goui";
+import {t} from "./Translate.js";
 import {client, DetailPanel} from "@intermesh/groupoffice-core";
 import {FileNode, fileNodeDS, isDirectory, rightsOf} from "./Index.js";
 import {moveNodes} from "./MoveNodes.js";
