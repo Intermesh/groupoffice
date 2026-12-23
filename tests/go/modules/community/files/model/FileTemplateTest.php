@@ -254,13 +254,6 @@ class FileTemplateTest extends FileNodeTestCase
 		FileNode::delete(['id' => $id]);
 	}
 
-	public function testTheFolderOfSomethingElse(): void
-	{
-		$template = $this->template();
-		$template->setValues(['filesFolderId' => $this->root->id]);
-		$this->assertFalse($template->save(), 'It would be deleted with the template');
-	}
-
 	public function testHasTags(): void
 	{
 		$docx = function (string $text, string $part = 'word/document.xml'): FileTemplate {

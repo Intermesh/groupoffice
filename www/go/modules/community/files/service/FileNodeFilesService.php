@@ -334,7 +334,7 @@ class FileNodeFilesService extends FilesService
 			return;
 		}
 
-		$entity->setValues(['filesFolderId' => $folderId]);
+		$entity->setValues(['filesFolderId' => $folderId], false);
 		self::storeFolderId($entity, $oldFolderId ?: null);
 	}
 

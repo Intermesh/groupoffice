@@ -145,9 +145,6 @@ class FileTemplate extends AclOwnerEntity
 			&& !preg_match('/^[\p{L}\p{N}_-]{1,20}$/u', $this->extension)) {
 			$this->setValidationError('blobId', ErrorCode::INVALID_INPUT, go()->t("The file has no extension", "community", "files"));
 		}
-		if ($this->isModified(['filesFolderId']) && $this->filesFolderId !== null && !$this->ownsFolder($this->filesFolderId)) {
-			$this->setValidationError('filesFolderId', ErrorCode::FORBIDDEN);
-		}
 		if (!$this->savedByFile && $this->isModified(['blobId']) && $this->findFile()?->isLockedFor()) {
 			$this->setValidationError('blobId', ErrorCode::FORBIDDEN, go()->t("Someone is editing this template", "community", "files"));
 		}
@@ -170,18 +167,6 @@ class FileTemplate extends AclOwnerEntity
 			$this->updateFile();
 		}
 		return true;
-	}
-
-	/**
-	 * The folder is deleted with the template, so it may not be one of something else
-	 */
-	private function ownsFolder(string $folderId): bool
-	{
-		return !$this->isNew() && go()->getDbConnection()->selectSingleValue('id')->from('files_node')->where([
-			'id' => $folderId,
-			'entityTypeId' => static::entityType()->getId(),
-			'entityId' => $this->id
-		])->single();
 	}
 
 	/**
