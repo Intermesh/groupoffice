@@ -151,12 +151,15 @@ class EmailAddressesTest extends TestCase
 		$this->assertSame(['annelies@example.com', 'annet@example.com'], array_column($this->addresses(['text' => 'anne']), 'email'));
 	}
 
-	public function testMatchesAWordOfTheName(): void
+	/**
+	 * The address or the name starts with the text: a later word of the name doesn't match, so the indexes are used
+	 */
+	public function testMatchesTheStartOfTheName(): void
 	{
 		$this->actAs('reader');
-		$this->assertSame(['anna@example.com'], array_column($this->addresses(['text' => 'vries']), 'email'));
-		$this->assertSame(['anna@example.com'], array_column($this->addresses(['text' => 'de v']), 'email'));
-		$this->assertSame([], $this->addresses(['text' => 'ries']), 'not inside a word');
+		$this->assertSame(['anna@example.com'], array_column($this->addresses(['text' => 'Anna de']), 'email'));
+		$this->assertSame([], $this->addresses(['text' => 'vries']), 'not a later word');
+		$this->assertSame([], $this->addresses(['text' => 'example']), 'not the domain');
 	}
 
 	public function testWildcardsAreText(): void

@@ -990,9 +990,9 @@ class Email extends EntityController
 	 * The addresses that the user wrote to or received mail from, for the autocomplete of recipients, in the e-mail
 	 * accounts that the user may read: the recipients of the messages in the sent mailboxes, and the senders of the
 	 * messages in the other mailboxes, except drafts, spam, trash and "All Mail", which has the sent messages too. The
-	 * user's own identities and senders like noreply@ and mailer-daemon@ are left out. It finds the addresses that start
-	 * with the text, or with a word of their name that does. The addresses the user wrote to come first, then the most
-	 * used, with the name they had most recently.
+	 * user's own identities and senders like noreply@ and mailer-daemon@ are left out. It finds the addresses or names
+	 * that start with the text, not a later word of the name, so the indexes on email and name are used. The addresses
+	 * the user wrote to come first, then the most used, with the name they had most recently.
 	 *
 	 * @apiParam string text Required, at least 2 characters
 	 * @apiParam int limit At most 50, 10 by default
@@ -1023,12 +1023,14 @@ class Email extends EntityController
 
 		$like = addcslashes($text, '%_\\') . '%';
 		$query = go()->getDbConnection()
-			// the name it had most recently: GROUP_CONCAT skips NULL. A message in several mailboxes counts once.
-			->select("a.email, SUBSTRING_INDEX(GROUP_CONCAT(NULLIF(a.name, '') ORDER BY e.receivedAt DESC SEPARATOR '\\n'), '\\n', 1) AS name, "
+			// STRAIGHT_JOIN: start with the addresses that match, through the indexes on email and name. For a text that
+			// many messages match, the database would read all of email_map first otherwise.
+			// The name it had most recently: GROUP_CONCAT skips NULL. A message in several mailboxes counts once.
+			->select("STRAIGHT_JOIN a.email, SUBSTRING_INDEX(GROUP_CONCAT(NULLIF(a.name, '') ORDER BY e.receivedAt DESC SEPARATOR '\\n'), '\\n', 1) AS name, "
 				. "MAX(m.role = 'sent') AS wrote, COUNT(DISTINCT e.id) AS uses, MAX(e.receivedAt) AS lastUsed")
-			->from('email_mailbox', 'm')
-			->join('email_map', 'p', 'p.mailboxId = m.id')
-			->join('email_address', 'a', 'a.emailId = p.emailId')
+			->from('email_address', 'a')
+			->join('email_map', 'p', 'p.emailId = a.emailId')
+			->join('email_mailbox', 'm', 'm.id = p.mailboxId')
 			->join('email_email', 'e', 'e.id = a.emailId')
 			->where('m.emailAccountId', 'IN', $accountIds)
 			->andWhere((new \go\core\db\Criteria())
@@ -1049,8 +1051,7 @@ class Email extends EntityController
 		$rows = $query
 			->andWhere((new \go\core\db\Criteria())
 				->where('a.email', 'LIKE', $like)
-				->orWhere('a.name', 'LIKE', $like)
-				->orWhere('a.name', 'LIKE', '% ' . $like))
+				->orWhere('a.name', 'LIKE', $like))
 			->groupBy(['a.email'])
 			->orderBy(['wrote' => 'DESC', 'uses' => 'DESC', 'lastUsed' => 'DESC'])
 			->limit($limit)

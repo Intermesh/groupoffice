@@ -281,3 +281,6 @@ $updates['202612222130'][] = "ALTER TABLE `email_user_settings` ADD COLUMN `askU
 $updates['202612222130'][] = function () {
 	\go\modules\community\email\model\UserSettings::copyLegacySkipUnknown();
 };
+
+// the autocomplete of recipients finds names that start with the text, see controller\Email::addresses()
+$updates['202612231000'][] = "ALTER TABLE `email_address` ADD INDEX `name` (`name`)";

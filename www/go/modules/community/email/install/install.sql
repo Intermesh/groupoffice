@@ -167,6 +167,7 @@ CREATE TABLE IF NOT EXISTS `email_address` (
   `email` varchar(255) NOT NULL DEFAULT '',
   PRIMARY KEY (`emailId`, `type`, `position`),
   KEY `email` (`email`),
+  KEY `name` (`name`),
   CONSTRAINT `email_address_email` FOREIGN KEY (`emailId`) REFERENCES `email_email` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
