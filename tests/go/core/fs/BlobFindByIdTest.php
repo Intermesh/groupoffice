@@ -40,6 +40,8 @@ class BlobFindByIdTest extends TestCase
 		'promodules/documenttemplates/controller/DocumentController.php' => [1, 'Stored photo of the contact'],
 		'promodules/tickets/controller/SiteController.php' => [1, 'Avatar, readable by every user'],
 		'go/modules/community/files/service/LegacyFilesService.php' => [1, 'Pre-hashed blob of a file, after the read check on the file'],
+		'go/modules/community/files/model/FileTemplate.php' => [2, 'Its own blobId, which the entity checks when it is saved'],
+		'go/modules/community/files/service/NewDocument.php' => [1, 'Stored column of the template, after the read check of the template'],
 		'go/modules/business/support/Module.php' => [2, 'Stored attachments and images of the comment, checked when it was saved'],
 		'go/modules/business/newsletters/model/Newsletter.php' => [2, 'Images in the body and stored attachments, checked on save and by controller\\Newsletter::test()'],
 	];

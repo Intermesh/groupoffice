@@ -151,3 +151,29 @@ $updates['202612211600'][] = "ALTER TABLE `files_node_user` ADD `isFavorite` tin
 
 // The list of expired files
 $updates['202612222200'][] = "ALTER TABLE `files_node` ADD KEY `files_node_expires` (`expiresAt`)";
+
+// Templates for new documents, with those of the old files module and the old documenttemplates module
+$updates['202612231200'][] = "CREATE TABLE `files_template` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `name` varchar(190) NOT NULL,
+  `groupName` varchar(100) DEFAULT NULL,
+  `fileName` varchar(190) DEFAULT NULL,
+  `blobId` binary(40) NOT NULL,
+  `extension` varchar(20) NOT NULL,
+  `hasTags` tinyint(1) NOT NULL DEFAULT 0,
+  `aclId` int(11) NOT NULL,
+  `createdBy` int(11) DEFAULT NULL,
+  `createdAt` datetime NOT NULL,
+  `modifiedBy` int(11) DEFAULT NULL,
+  `modifiedAt` datetime NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `files_template_acl` (`aclId`),
+  KEY `files_template_blob` (`blobId`),
+  CONSTRAINT `files_template_acl` FOREIGN KEY (`aclId`) REFERENCES `core_acl` (`id`),
+  CONSTRAINT `files_template_blob` FOREIGN KEY (`blobId`) REFERENCES `core_blob` (`id`),
+  CONSTRAINT `files_template_created_by` FOREIGN KEY (`createdBy`) REFERENCES `core_user` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `files_template_modified_by` FOREIGN KEY (`modifiedBy`) REFERENCES `core_user` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci";
+$updates['202612231200'][] = function () {
+	\go\modules\community\files\migration\TemplateMigrator::run();
+};

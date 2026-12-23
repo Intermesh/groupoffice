@@ -145,6 +145,7 @@ class Module extends core\Module
 		cron\DeleteExpiredShareLinks::install("0 * * * *");
 		cron\SendNotifications::install("*/15 * * * *");
 		migration\Migrator::skipWhenEmpty();
+		migration\TemplateMigrator::run();
 		return parent::afterInstall($model);
 	}
 
@@ -165,11 +166,11 @@ class Module extends core\Module
 	}
 
 	/**
-	 * Only add new rights at the end. The bits are the same as the ones of the old module.
+	 * Only add new rights at the end. The first two bits are the same as the ones of the old module.
 	 */
 	protected function rights(): array
 	{
-		return ['mayManage', 'mayAccessMainPanel'];
+		return ['mayManage', 'mayAccessMainPanel', 'mayManageTemplates'];
 	}
 
 	/**
