@@ -213,6 +213,35 @@ class ExternalUserLinkTest extends TestCase
 		$this->assertRefused(['sub' => 'old-2', 'email' => $user->email, 'email_verified' => true]);
 	}
 
+	/**
+	 * The database ignores accents, so it finds a user with an address at exämple.com for example.com
+	 */
+	private function newUserWithLookAlikeAddress(string $name): User
+	{
+		$user = $this->newUser($name, false);
+		$user->email = $user->recoveryEmail = $this->prefix . $name . '@exämple.com';
+		$this->assertTrue($user->save(), var_export($user->getValidationErrors(), true));
+
+		return $user;
+	}
+
+	public function testLookAlikeAddressIsNotLinked(): void
+	{
+		$user = $this->newUserWithLookAlikeAddress('alike');
+
+		$this->assertRefused(['sub' => 'alike-1', 'email' => $this->email('alike'), 'email_verified' => true]);
+		$this->assertNull($this->subOf($user->id));
+	}
+
+	public function testLookAlikeAddressDoesNotGetExistingLink(): void
+	{
+		$user = $this->newUserWithLookAlikeAddress('oldalike');
+		go()->getDbConnection()->insert('oidc_user', ['userId' => $user->id, 'clientId' => $this->clientId])->execute();
+
+		$this->assertRefused(['sub' => 'oldalike-1', 'email' => $this->email('oldalike'), 'email_verified' => true]);
+		$this->assertNull($this->subOf($user->id));
+	}
+
 	public function testMissingSubjectIsRefused(): void
 	{
 		$this->assertRefused(['email' => $this->email('nosub'), 'email_verified' => true]);
