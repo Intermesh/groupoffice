@@ -21,6 +21,21 @@ class Util {
 	}
 
 	/**
+	 * Check if two e-mail addresses are the same, ignoring the case of ASCII letters.
+	 *
+	 * Use this after finding an account by e-mail address, before giving access or sending something secret. The
+	 * collation of the database ignores accents: a query for john@exämple.com also finds john@example.com, but that
+	 * domain can belong to somebody else.
+	 */
+	public static function isSameAddress(?string $a, ?string $b): bool
+	{
+		$a = trim($a ?? '');
+
+		// Not mb_strtolower(): it changes some look-alikes, like the Kelvin sign, into ASCII letters
+		return $a !== '' && strtolower($a) === strtolower(trim($b ?? ''));
+	}
+
+	/**
 	 * Decodes MIME message header extensions that are non ASCII text (see RFC2047).
 	 *
 	 * {@see http://www.faqs.org/rfcs/rfc2047}
