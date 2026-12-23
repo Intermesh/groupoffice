@@ -149,6 +149,8 @@ export class NewDocumentDialog extends Window {
 		// the user has picked another template in the meantime
 		if (current === this.loading) {
 			this.proposeName(name || template.fileName || template.name);
+			// the filler can add fields, which would put the button below the screen
+			this.center();
 			this.saveButton.disabled = false;
 		}
 	}
