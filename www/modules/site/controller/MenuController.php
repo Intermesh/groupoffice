@@ -36,13 +36,13 @@ class MenuController extends \GO\Base\Controller\AbstractJsonController {
 	 */
 	public function actionContentStore($menu_id){
 		
-		$menu = \GO\Site\Model\Menu::model()->findByPk($menu_id);
+		$menu = $this->_loadModel(null, $menu_id);
 		
 		$findCriteria = \GO\Base\Db\FindCriteria::newInstance()->addCondition('site_id', $menu->site_id);
 		$findParams = \GO\Base\Db\FindParams::newInstance()->criteria($findCriteria);
 		
-		$store = new \GO\Base\Data\DbStore('GO\Site\Model\Content', new \GO\Base\Data\ColumnModel('GO\Site\Model\Content'), $_REQUEST,$findParams);
-		
+		$store = new \GO\Base\Data\DbStore('GO\Site\Model\Content', new \GO\Base\Data\ColumnModel('GO\Site\Model\Content'), array_diff_key($_REQUEST, ['delete_keys' => true]),$findParams);
+
 		echo $this->renderStore($store);
 	}
 	
@@ -53,7 +53,7 @@ class MenuController extends \GO\Base\Controller\AbstractJsonController {
 	 * @param int $id
 	 * @param int $site_id
 	 */
-	public function actionLoad($id = false,$site_id){
+	public function actionLoad($id, $site_id){
 		$remoteComboFields = array();
 		
 		$model = $this->_loadModel($site_id,$id);
@@ -75,7 +75,7 @@ class MenuController extends \GO\Base\Controller\AbstractJsonController {
 		$model = $this->_loadModel($site_id);
 		
 		if(\GO\Base\Util\Http::isPostRequest()){
-			$model->setAttributes($_POST);
+			$model->setAttributes(\GO\Site\SiteModule::editableAttributes($model, $_POST));
 			$model->save();
 		}
 		
@@ -97,7 +97,7 @@ class MenuController extends \GO\Base\Controller\AbstractJsonController {
 			$remoteComboFields['content_id']=var_export($model->content->title, true);
 		
 		if(\GO\Base\Util\Http::isPostRequest()){
-			$model->setAttributes($_POST);
+			$model->setAttributes(\GO\Site\SiteModule::editableAttributes($model, $_POST));
 			$model->save();
 		}
 		
@@ -137,6 +137,8 @@ class MenuController extends \GO\Base\Controller\AbstractJsonController {
 		
 		if(!$model)
 			Throw new \Exception('Model with id: '.$id.' not found.');
+
+		$model->requireSitePermission(\GO\Base\Model\Acl::READ_PERMISSION);
 		
 		return $model;
 	}

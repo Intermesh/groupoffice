@@ -59,6 +59,21 @@ class SiteModule extends \GO\Base\Module{
 		return false;
 	}
 	
+	/**
+	 * Only the submitted attributes a user may edit, so not the owner and the ACL or an internal property of the model
+	 *
+	 * @param \GO\Base\Db\ActiveRecord $model
+	 * @param array $params The request
+	 * @return array
+	 */
+	public static function editableAttributes(\GO\Base\Db\ActiveRecord $model, array $params): array
+	{
+		$editable = array_merge($model->getColumns(), ['customFields' => true, 'baseslug' => true]);
+		unset($editable['id'], $editable['user_id'], $editable['acl_id'], $editable['files_folder_id'], $editable['ctime'], $editable['mtime']);
+
+		return array_intersect_key($params, $editable);
+	}
+
 	public static function getModelNameFromTreeNodeType($nodeType){
 		
 		switch($nodeType){

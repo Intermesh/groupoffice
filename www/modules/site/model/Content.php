@@ -51,9 +51,23 @@ use Michelf\MarkdownExtra;
 use GO\Base\Util\TagParser;
 use GO\Site\Model\Site As SiteModel;
 
+/**
+ * @property int $site_id
+ * @property int|null $parent_id
+ */
 class Content extends \GO\Base\Db\ActiveRecord{
 	
 	use \go\core\orm\CustomFieldsTrait;
+	use SitePermissionTrait;
+
+	public function getPermissionSiteIds(): array
+	{
+		$ids = [$this->site_id, $this->getOldAttributeValue('site_id')];
+		if(!empty($this->parent_id) && ($parent = self::model()->findByPk($this->parent_id))) {
+			$ids[] = $parent->site_id;
+		}
+		return array_unique(array_filter($ids));
+	}
 
 //	private $_cf=array();	
 	

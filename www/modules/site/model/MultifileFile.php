@@ -31,7 +31,37 @@
 namespace GO\Site\Model;
 
 
+/**
+ * @property int $model_id
+ * @property int $field_id
+ * @property int $file_id
+ */
 class MultifileFile extends \GO\Base\Db\ActiveRecord{
+
+	use SitePermissionTrait;
+
+	/**
+	 * model_id is the content item or website that has the custom field
+	 */
+	public function getPermissionSiteIds(): array
+	{
+		$entity = go()->getDbConnection()
+			->selectSingleValue('e.name')
+			->from('core_customfields_field', 'f')
+			->join('core_customfields_field_set', 's', 's.id = f.fieldSetId')
+			->join('core_entity', 'e', 'e.id = s.entityId')
+			->where(['f.id' => $this->field_id])
+			->single();
+
+		if($entity == 'Site') {
+			return [$this->model_id];
+		}
+
+		$content = $entity == 'Content' ? Content::model()->findByPk($this->model_id) : null;
+
+		return $content ? [$content->site_id] : [];
+	}
+
 
 	/**
 	 * Returns the table name
