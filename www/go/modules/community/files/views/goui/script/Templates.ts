@@ -14,6 +14,7 @@ import {
 	hr,
 	Menu,
 	menu,
+	menucolumn,
 	table,
 	Table,
 	tbar,
@@ -22,7 +23,7 @@ import {
 	Window
 } from "@intermesh/goui";
 import {t} from "./Translate.js";
-import {AclLevel, client, DocumentTemplate, fileExtension, FileHandlerItem, fileHandlers, FileHandlerTarget, FormWindow, JmapDataSource, modules, UploadResponse} from "@intermesh/groupoffice-core";
+import {AclLevel, client, DocumentTemplate, fileExtension, fileHandlers, FileHandlerTarget, FormWindow, JmapDataSource, modules, UploadResponse} from "@intermesh/groupoffice-core";
 
 /**
  * A file that users copy to start a new document, see FileTemplate on the server
@@ -115,12 +116,27 @@ async function pickFile(): Promise<UploadResponse | undefined> {
 }
 
 /**
+ * The file of a template, for the programs that open files
+ *
+ * They save to a file, so the server gives the template as a file to who may change it. Others open it read-only.
+ */
+async function editableFile(template: FileTemplate): Promise<FileHandlerTarget | undefined> {
+	if (template.permissionLevel < AclLevel.WRITE) {
+		return undefined;
+	}
+	const file = await client.jmap("FileTemplate/editableFile", {id: template.id});
+	return {fileId: file.id, name: file.name, mayWrite: true};
+}
+
+/**
  * The properties, file and permissions of a template
  */
 class TemplateDialog extends FormWindow<FileTemplate> {
 	private readonly nameField: TextField;
 	private readonly blobField: HiddenField;
-	private readonly fileButton: Button;
+	private readonly fileName: Component;
+	/** As it's stored, to open its file */
+	private template?: FileTemplate;
 	/** Of a new file. The server may know the file by the name of an earlier upload with the same content. */
 	private newExtension?: string;
 
@@ -145,13 +161,17 @@ class TemplateDialog extends FormWindow<FileTemplate> {
 			}),
 			this.blobField = hiddenfield({name: "blobId"}) as HiddenField,
 			comp({cls: "hbox files-row"},
-				this.fileButton = btn({
+				this.fileName = comp({flex: 1, cls: "files-pick-label"}),
+				btn({
 					type: "button",
-					icon: "download",
-					title: t("Download"),
-					handler: () => void this.download()
+					icon: "open_in_new",
+					text: t("Open with"),
+					menu: fileHandlers.openWithMenu(
+						() => this.blobField.value ? {name: this.fileName.text, blobId: this.blobField.value as string} : undefined,
+						// a file that isn't saved yet isn't in the template, so it opens read-only
+						() => this.template && this.newExtension === undefined ? editableFile(this.template) : undefined
+					)
 				}),
-				comp({flex: 1}),
 				btn({
 					type: "button",
 					icon: "upload",
@@ -168,7 +188,8 @@ class TemplateDialog extends FormWindow<FileTemplate> {
 			}
 		});
 		this.form.on("load", ({data}) => {
-			this.fileButton.text = data.name + "." + data.extension;
+			this.template = data as FileTemplate;
+			this.fileName.text = data.name + "." + data.extension;
 		});
 	}
 
@@ -178,7 +199,7 @@ class TemplateDialog extends FormWindow<FileTemplate> {
 	public setFile(blob: UploadResponse) {
 		this.blobField.value = blob.id;
 		this.newExtension = fileExtension(blob.name);
-		this.fileButton.text = blob.name;
+		this.fileName.text = blob.name;
 		if (!this.nameField.value) {
 			this.nameField.value = blob.name.replace(/\.[^.]+$/, "");
 		}
@@ -197,10 +218,6 @@ class TemplateDialog extends FormWindow<FileTemplate> {
 			this.unmask();
 		}
 	}
-
-	private async download() {
-		await client.downloadBlobId(this.blobField.value as string, this.fileButton.text);
-	}
 }
 
 /**
@@ -208,9 +225,6 @@ class TemplateDialog extends FormWindow<FileTemplate> {
  */
 export class TemplatesWindow extends Window {
 	private readonly table: Table;
-	private readonly openButton: Button;
-	private readonly editButton: Button;
-	private readonly deleteButton: Button;
 
 	constructor() {
 		super();
@@ -227,19 +241,13 @@ export class TemplatesWindow extends Window {
 				sort: [{property: "name", isAscending: true}]
 			}),
 			rowSelectionConfig: {
-				multiSelect: false,
-				listeners: {
-					selectionchange: ({selected}) => {
-						this.openButton.disabled = !selected[0];
-						this.editButton.disabled = !selected[0] || selected[0].record.permissionLevel < AclLevel.WRITE;
-						this.deleteButton.disabled = !selected[0] || selected[0].record.permissionLevel < AclLevel.DELETE;
-					}
-				}
+				multiSelect: false
 			},
 			columns: [
 				column({id: "name", header: t("Name"), sortable: true, resizable: true}),
 				column({id: "groupName", header: t("Group"), sortable: true, resizable: true, width: 180}),
-				column({id: "extension", header: t("Type"), width: 90})
+				column({id: "extension", header: t("Type"), width: 90}),
+				menucolumn({menu: this.rowMenu()})
 			],
 			listeners: {
 				rowdblclick: ({target, storeIndex}) => {
@@ -252,52 +260,62 @@ export class TemplatesWindow extends Window {
 		});
 
 		this.items.add(
-			tbar({cls: "border-bottom"},
+			tbar({cls: "border-bottom", hidden: !mayAddTemplates()},
 				"->",
-				this.openButton = btn({
-					icon: "open_in_new",
-					title: t("Open with"),
-					disabled: true,
-					handler: button => {
-						const [selected] = this.table.rowSelection!.getSelected();
-						if (selected) {
-							void this.openWith(selected.record as FileTemplate, button);
-						}
-					}
-				}),
-				this.editButton = btn({
-					icon: "edit",
-					title: t("Edit"),
-					disabled: true,
-					handler: () => {
-						const [selected] = this.table.rowSelection!.getSelected();
-						if (selected) {
-							void this.edit(selected.record.id);
-						}
-					}
-				}),
-				this.deleteButton = btn({
-					icon: "delete",
-					title: t("Delete"),
-					disabled: true,
-					handler: () => {
-						const [selected] = this.table.rowSelection!.getSelected();
-						if (selected) {
-							void fileTemplateDS.confirmDestroy([selected.record.id]);
-						}
-					}
-				}),
 				btn({
 					cls: "filled primary",
 					icon: "add",
 					text: t("Add"),
-					hidden: !mayAddTemplates(),
 					handler: () => void this.add()
 				})
 			),
 			comp({cls: "scroll bg-lowest", flex: 1}, this.table)
 		);
 		this.on("render", () => void this.table.store.load());
+	}
+
+	private rowMenu(): Menu {
+		let m: Menu | undefined;
+		// there's no row before the menu shows
+		const template = () => m ? this.table.store.get(parseInt(m.dataSet.rowIndex)) as FileTemplate | undefined : undefined;
+		m = menu({
+				listeners: {
+					beforeshow: ({target}) => {
+						const level = template()?.permissionLevel ?? 0;
+						target.findChild("edit")!.disabled = level < AclLevel.WRITE;
+						target.findChild("delete")!.disabled = level < AclLevel.DELETE;
+					}
+				}
+			},
+			btn({
+				text: t("Open with"),
+				icon: "open_in_new",
+				menu: fileHandlers.openWithMenu(
+					() => {
+						const record = template();
+						return record && {name: record.name + "." + record.extension, blobId: record.blobId};
+					},
+					() => {
+						const record = template()!;
+						return record.permissionLevel >= AclLevel.WRITE ? editableFile(record) : undefined;
+					}
+				)
+			}),
+			btn({
+				itemId: "edit",
+				text: t("Edit"),
+				icon: "edit",
+				handler: () => void this.edit(template()!.id)
+			}),
+			"-",
+			btn({
+				itemId: "delete",
+				text: t("Delete"),
+				icon: "delete",
+				handler: () => void fileTemplateDS.confirmDestroy([template()!.id])
+			})
+		);
+		return m;
 	}
 
 	private async add() {
@@ -314,31 +332,6 @@ export class TemplatesWindow extends Window {
 		} finally {
 			this.unmask();
 		}
-	}
-
-	/**
-	 * Show the programs that open the template. They save to a file, so the server gives the template as a file to who
-	 * may change it. The file is there before the menu shows, because browsers block a window that isn't opened directly
-	 * by a click. Others open it read-only.
-	 */
-	private async openWith(template: FileTemplate, button: Button) {
-		const item: FileHandlerItem = {name: template.name + "." + template.extension, blobId: template.blobId};
-		let target: FileHandlerTarget | undefined;
-		if (template.permissionLevel >= AclLevel.WRITE) {
-			this.mask();
-			try {
-				const file = await client.jmap("FileTemplate/editableFile", {id: template.id});
-				target = {fileId: file.id, name: file.name, mayWrite: true};
-			} catch (e) {
-				void Window.error(e);
-				return;
-			} finally {
-				this.unmask();
-			}
-		}
-		const openWith = fileHandlers.openWithMenu(item, target);
-		openWith.isDropdown = true;
-		openWith.showFor(button.el);
 	}
 
 	private async edit(id: EntityID) {

@@ -127,6 +127,11 @@
 .files-row {
 	align-items: center;
 	padding: dp(4) 0;
+
+	// .goui.hbox stretches its items
+	> .files-pick-label {
+		align-self: center;
+	}
 }
 
 .files-row-info {
