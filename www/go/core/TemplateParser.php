@@ -202,6 +202,16 @@ class TemplateParser {
 
 	private bool $enableBlocks = true;
 
+	/**
+	 * @var callable(string): string|null See {@see setValueEncoder()}
+	 */
+	private $valueEncoder = null;
+
+	/**
+	 * See {@see setCheckPermissions()}
+	 */
+	private bool $checkPermissions = false;
+
 
 	/**
 	 * Configuration which can be altered with:
@@ -482,7 +492,8 @@ class TemplateParser {
 			throw new Exception("Entity '$entityName' doesn't exist");
 		}
 		$entityCls = $entityType->getClassName();
-		return $entityCls::findByLink($entity,!empty($properties) ? explode(",", $properties) : [], true);
+		$query = $entityCls::findByLink($entity,!empty($properties) ? explode(",", $properties) : [], true);
+		return $this->checkPermissions ? $entityCls::applyAclToQuery($query, Acl::LEVEL_READ) : $query;
 	}
 
 	private function filterMarkDown(?string $text): string
@@ -1045,7 +1056,14 @@ class TemplateParser {
 		} else {
 
 			// Otherwise parse template and evaluate possible math expressions
-			$sum = $this->parse($tag['expression']);
+			// The value is a variable, so it's encoded when it's written
+			$encoder = $this->valueEncoder;
+			$this->valueEncoder = null;
+			try {
+				$sum = $this->parse($tag['expression']);
+			} finally {
+				$this->valueEncoder = $encoder;
+			}
 			$sum = html_entity_decode(trim($sum));
 
 			try {
@@ -1197,6 +1215,8 @@ class TemplateParser {
 			!isset($value) ||
 			(is_object($value) && method_exists($value, '__toString')) ? '"' . addslashes((string) $value) . '"' : !empty($value);
 
+		} else if($this->valueEncoder !== null) {
+			$value = ($this->valueEncoder)((string) $value);
 		}
 
 		return $value;
@@ -1253,7 +1273,7 @@ class TemplateParser {
 			if(!isset($this->filters[$filterName])) {
 				throw new Exception("Filter '" . $filterName . "' is undefined");
 			}
-			$value = call_user_func_array($this->filters[$filterName], $args);
+			$value = $this->readable(call_user_func_array($this->filters[$filterName], $args));
 			$hasVar = true;
 
 		}
@@ -1274,7 +1294,10 @@ class TemplateParser {
 			$model = $this;
 		}
 
-		foreach ($pathParts as $pathPart) {
+		foreach ($pathParts as $depth => $pathPart) {
+			// The models that were added are for the template, and users may use what they are themselves
+			$checked = $depth === 0 || $model === $this->_currentUser;
+
 			//check for array access eg. contact.emailAddresses[0];
 			if(preg_match('/(.*)\[(\d+)]/', $pathPart, $matches)) {
 				$index = (int) $matches[2];
@@ -1314,6 +1337,10 @@ class TemplateParser {
 				$model = $model[$index];
 				
 			}
+
+			if(!$checked) {
+				$model = $this->readable($model);
+			}
 		}
 
 		return $model;
@@ -1336,6 +1363,59 @@ class TemplateParser {
 		$this->models[$name] = $model;
 
 		return $this;
+	}
+
+	/**
+	 * Encode every value that's written by {{...}}, like for XML in a document. By default values are written as they
+	 * are.
+	 *
+	 * A value may contain the syntax of a template, so encode "{" and "[" too when it comes from a user.
+	 *
+	 * @param callable(string): string|null $encoder
+	 * @return $this
+	 */
+	public function setValueEncoder(?callable $encoder): TemplateParser
+	{
+		$this->valueEncoder = $encoder;
+
+		return $this;
+	}
+
+	/**
+	 * Leave out related items, like links, that the current user may not read. The models added with
+	 * {@see addModel()} aren't checked.
+	 *
+	 * Use it when the user gets what the template gives. By default only the filters that look up items check it.
+	 *
+	 * @param bool $check
+	 * @return $this
+	 */
+	public function setCheckPermissions(bool $check): TemplateParser
+	{
+		$this->checkPermissions = $check;
+
+		return $this;
+	}
+
+	/**
+	 * The value without the entities that the current user may not read, when permissions are checked
+	 */
+	private function readable(mixed $value): mixed
+	{
+		if(!$this->checkPermissions) {
+			return $value;
+		}
+		$mayRead = fn($v) => match(true) {
+			$v instanceof Entity => $v->hasPermissionLevel(Acl::LEVEL_READ),
+			$v instanceof ActiveRecord => $v->checkPermissionLevel(Acl::LEVEL_READ),
+			default => true
+		};
+		if(is_array($value)) {
+			$readable = array_filter($value, $mayRead);
+			// keep the numbers of a list for {{contacts[0]}}
+			return array_is_list($value) ? array_values($readable) : $readable;
+		}
+		return $mayRead($value) ? $value : null;
 	}
 
 	private ?LegacyTemplateParser $legacyTags = null;

@@ -404,5 +404,66 @@ ID;
 		}
 	}
 
+	/**
+	 * A document is XML, so its values are encoded, but not what's compared or assigned
+	 */
+	public function testValueEncoder()
+	{
+		$parser = (new TemplateParser())->addModel('contact', ['name' => 'Smith & {{contact.secret}}', 'secret' => 'hidden']);
+		$parser->setValueEncoder(fn(string $value): string => str_replace('{', '(', htmlspecialchars($value)));
 
+		$this->assertSame('<a>Smith &amp; ((contact.secret}}</a>', $parser->parse('<a>{{contact.name}}</a>'));
+		$this->assertSame('<b>yes</b>', $parser->parse('[assign x = "a & b"][if {{x}} == "a & b"]<b>yes</b>[/if]'));
+		$this->assertSame('a &amp; b', $parser->parse('[assign x = "a & b"]{{x}}'));
+		$this->assertSame('', $parser->parse('{{contact.missing}}'));
+	}
+
+	/**
+	 * A link to an item doesn't give access to it
+	 */
+	public function testCheckPermissionsOfLinks()
+	{
+		$authState = go()->getAuthState();
+		$public = new AddressBook();
+		$public->name = uniqid('public');
+		$private = new AddressBook();
+		$private->name = uniqid('private');
+		$name = uniqid('tplparser');
+		$user = new User();
+		$user->setValues(['username' => $name, 'displayName' => $name, 'email' => $name . '@example.com', 'password' => 'Pa55word!!xyz']);
+		try {
+			$this->assertTrue($user->save());
+			$public->setAcl([$user->getPersonalGroup()->id => \go\core\model\Acl::LEVEL_READ]);
+			$private->setAcl([]);
+			$this->assertTrue($public->save() && $private->save());
+			$contacts = [];
+			foreach (['Main' => $public, 'Visible' => $public, 'Hidden' => $private] as $lastName => $book) {
+				$contacts[$lastName] = $c = new Contact();
+				$c->addressBookId = $book->id;
+				$c->firstName = 'Test';
+				$c->lastName = $lastName;
+				$this->assertTrue($c->save());
+			}
+			Link::create($contacts['Main'], $contacts['Visible']);
+			Link::create($contacts['Main'], $contacts['Hidden']);
+
+			go()->setAuthState(new \go\core\auth\TemporaryState($user->id));
+			$tpl = '[each c in contact | links:Contact]{{c.lastName}};[/each]{{list.0.lastName}}{{holder.item.lastName}}{{user.displayName}}';
+			$make = fn() => (new TemplateParser())->addModel('contact', Contact::findById($contacts['Main']->id))
+				->addModel('holder', ['item' => Contact::findById($contacts['Hidden']->id)]);
+
+			$this->assertStringContainsString('Hidden', $make()->parse($tpl));
+			$this->assertSame('Visible;' . $name, $make()->setCheckPermissions(true)->parse($tpl));
+		} finally {
+			go()->setAuthState($authState);
+			foreach ([$public, $private] as $book) {
+				if (!$book->isNew()) {
+					AddressBook::delete(['id' => $book->id]);
+				}
+			}
+			if (!$user->isNew()) {
+				User::delete(['id' => $user->id]);
+			}
+		}
+	}
 }

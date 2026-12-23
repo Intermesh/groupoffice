@@ -250,6 +250,27 @@ class LegacyTemplateParserTest extends TestCase
 		$this->assertSame('{contact:last_name} Doe', $parser->parse('{contact:last_name} {{contact.lastName}}'));
 	}
 
+	public function testCompanyOfTheTemplateIsNotReplacedByTheOneOfTheContact(): void
+	{
+		$parser = (new LegacyTemplateParser())->addModel('company', ['name' => 'Other company'])->addModel('contact', self::$contact);
+		$this->assertSame('Other company Doe', $parser->parse('{company:name} {contact:last_name}'));
+	}
+
+	public function testOrganizationNeedsReadPermission(): void
+	{
+		$authState = go()->getAuthState();
+		$tpl = '{contact:last_name}|{company:name}|';
+		try {
+			// nobody is logged in, so nothing may be read
+			go()->setAuthState(new \go\core\auth\TemporaryState());
+			$parser = (new LegacyTemplateParser())->setUserTags(false)->addModel('contact', self::$contact);
+			$this->assertSame('Doe|Acme &amp; Sons|', $parser->parse($tpl));
+			$this->assertSame('Doe||', $parser->setCheckPermissions(true)->parse($tpl));
+		} finally {
+			go()->setAuthState($authState);
+		}
+	}
+
 	public function testHasTags(): void
 	{
 		$this->assertTrue(LegacyTemplateParser::hasTags('Hi {contact:first_name}'));

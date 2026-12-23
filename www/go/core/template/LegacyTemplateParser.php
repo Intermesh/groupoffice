@@ -67,6 +67,11 @@ class LegacyTemplateParser
 	private bool $userTags = true;
 
 	/**
+	 * See {@see setCheckPermissions()}
+	 */
+	private bool $checkPermissions = false;
+
+	/**
 	 * @var callable(string): string
 	 */
 	private $encoder;
@@ -119,6 +124,20 @@ class LegacyTemplateParser
 	{
 		$this->userTags = $enabled;
 		unset($this->attributes['user'], $this->attributes['usercompany']);
+		return $this;
+	}
+
+	/**
+	 * Leave out the organization of a contact, as {company:...}, when the current user may not read it. Models that are
+	 * added aren't checked.
+	 *
+	 * @param bool $check
+	 * @return $this
+	 */
+	public function setCheckPermissions(bool $check): static
+	{
+		$this->checkPermissions = $check;
+		$this->attributes = [];
 		return $this;
 	}
 
@@ -284,6 +303,9 @@ class LegacyTemplateParser
 				if ($model instanceof \GO\Base\Db\ActiveRecord) {
 					$attributes = array_merge($attributes, self::relationAttributes($content, $model, $prefix . ':'));
 				}
+				if ($prefix !== 'company' && !$this->mayUseOrganization($model, $models)) {
+					$attributes = array_filter($attributes, fn($tag) => !str_starts_with($tag, 'company:'), ARRAY_FILTER_USE_KEY);
+				}
 			} else if ($prefix === 'company') {
 				// the organization of the contact, which comes with the fields of the contact
 				$attributes = array_filter(
@@ -297,6 +319,28 @@ class LegacyTemplateParser
 		}
 
 		return $this->attributes[$prefix] = $attributes;
+	}
+
+	/**
+	 * Whether the {company:...} tags are the organization of this contact: not when the template has a company of its
+	 * own, or when the user may not read the organization
+	 *
+	 * @param object|array $model
+	 * @param array<string, mixed> $models
+	 */
+	private function mayUseOrganization(object|array $model, array $models): bool
+	{
+		if (!$model instanceof Contact || $model->isOrganization) {
+			return true;
+		}
+		if (isset($this->models['company']) || $this->isModel(array_change_key_case($models)['company'] ?? null)) {
+			return false;
+		}
+		if (!$this->checkPermissions) {
+			return true;
+		}
+		$ids = $model->getOrganizationIds();
+		return !isset($ids[0]) || (bool) Contact::findById($ids[0])?->hasPermissionLevel(\go\core\model\Acl::LEVEL_READ);
 	}
 
 	/**
