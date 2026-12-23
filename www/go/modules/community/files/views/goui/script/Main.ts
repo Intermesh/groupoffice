@@ -60,6 +60,8 @@ export class FilesPanel extends MainThreeColumnPanel<Component, Component, FileD
 	private folderId?: EntityID;
 	private folder?: FileNode;
 	private reloadTimeout?: any;
+	/** The ID in the address, as far as this panel knows: another one is still to be opened */
+	private routeId?: EntityID;
 
 	/**
 	 * @param config For use in a window. The route isn't changed then.
@@ -342,9 +344,20 @@ export class FilesPanel extends MainThreeColumnPanel<Component, Component, FileD
 	 * address. Not in a window, or while another panel is open.
 	 */
 	private setRoute(id?: EntityID) {
-		if (id && !this.config && /^(files|filenode\/\d+)$/.test(router.getPath())) {
+		// The table tells about a selection a moment after the click. After a double click the address is that of the
+		// folder that opens by then.
+		if (id && !this.config && ["files", "filenode/" + this.routeId].includes(router.getPath())) {
+			this.routeId = id;
 			router.setPath("filenode/" + id);
 		}
+	}
+
+	/**
+	 * Open the file or folder of the address
+	 */
+	public async openRoute(id: EntityID) {
+		this.routeId = id;
+		await this.openNode(id);
 	}
 
 	private goTo(folderId: EntityID) {

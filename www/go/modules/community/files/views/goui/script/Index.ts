@@ -21,7 +21,7 @@ modules.register({
 				// a folder opens, a file opens in its folder
 				"^filenode/(\\d+)$"(id) {
 					this.show();
-					void this.openNode(id);
+					void this.openRoute(id);
 				}
 			}
 		}
