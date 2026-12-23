@@ -9,6 +9,7 @@ import {
 	menu,
 	mstbar,
 	router,
+	SearchButton,
 	searchbtn,
 	selectmodebtn,
 	tbar,
@@ -49,6 +50,7 @@ export class FilesPanel extends MainThreeColumnPanel<Component, Component, FileD
 	private folderTree!: FolderTree;
 	private fileTable!: FileTable;
 	private pathBar!: PathBar;
+	private searchButton!: SearchButton;
 	private addFolderButton!: Button;
 	private uploadButton!: Button;
 	private uploadFolderButton!: Button;
@@ -109,7 +111,7 @@ export class FilesPanel extends MainThreeColumnPanel<Component, Component, FileD
 	}
 
 	protected createWest() {
-		this.folderTree = new FolderTree({onOpen: (folderId) => router.goto("filenode/" + folderId)});
+		this.folderTree = new FolderTree({onOpen: (folderId) => this.goTo(folderId)});
 		this.folderTree.sortableGroup = DRAG_GROUP;
 		this.folderTree.draggableRows = true;
 		this.folderTree.dropOn = true;
@@ -147,7 +149,7 @@ export class FilesPanel extends MainThreeColumnPanel<Component, Component, FileD
 			multiSelect: true,
 			listeners: {
 				selectionchange: ({target, selected}) => {
-					this.shareButton.disabled = !canShare({nodes: selected.map(row => row.record as FileNode), parent: this.folder});
+					this.shareButton.disabled = !canShare({nodes: selected.map(row => row.record as FileNode), parent: this.parentOf(selected.map(row => row.record as FileNode))});
 					if (target.selectMode || selected.length !== 1) {
 						return;
 					}
@@ -229,11 +231,13 @@ export class FilesPanel extends MainThreeColumnPanel<Component, Component, FileD
 				},
 				...(this.config ? [] : [this.showWestButton(), this.openWestButton()]),
 				this.pathBar = new PathBar(id => this.goTo(id)),
-				searchbtn({
+				this.searchButton = searchbtn({
 					listeners: {
 						input: ({text}) => {
-							this.fileTable.store.setFilter("search", text ? {text} : undefined);
-							void this.fileTable.store.load();
+							// also when openFolder() empties the field
+							if (text !== this.fileTable.searchText) {
+								void this.fileTable.search(text);
+							}
 						}
 					}
 				}),
@@ -260,14 +264,14 @@ export class FilesPanel extends MainThreeColumnPanel<Component, Component, FileD
 					this.shareButton = btn({
 						icon: "share",
 						title: t("Share"),
-						menu: shareMenu(() => ({nodes: this.selectedNodes(), parent: this.folder}))
+						menu: shareMenu(() => ({nodes: this.selectedNodes(), parent: this.parentOf(this.selectedNodes())}))
 					}),
 					this.cutButton = btn({
 						icon: "content_cut",
 						title: t("Cut"),
 						handler: (b) => {
 							const nodes = this.selectedNodes();
-							if (mayCut(nodes, this.folder)) {
+							if (mayCut(nodes, this.parentOf(nodes))) {
 								this.clipboard.cut(nodes);
 								b.parent!.hide();
 							} else {
@@ -360,8 +364,25 @@ export class FilesPanel extends MainThreeColumnPanel<Component, Component, FileD
 		await this.openNode(id);
 	}
 
+	/**
+	 * The folder that all nodes are in, as far as it's the open one. A search also finds nodes in its subfolders.
+	 */
+	private parentOf(nodes: FileNode[]): FileNode | undefined {
+		return nodes.every(node => node.parentId === this.folderId) ? this.folder : undefined;
+	}
+
+	/**
+	 * Show a file or folder that was found in a subfolder between the others in that folder
+	 */
+	private async showInFolder(node: FileNode) {
+		await this.openFolder(node.parentId!);
+		this.setRoute(isDirectory(node) ? this.folderId : node.id);
+		this.selectNode(node);
+	}
+
 	private goTo(folderId: EntityID) {
-		if (this.config) {
+		// the address doesn't change for the open folder, but it can end a search
+		if (this.config || folderId === this.folderId) {
 			void this.openNode(folderId);
 		} else {
 			router.goto("filenode/" + folderId);
@@ -434,7 +455,7 @@ export class FilesPanel extends MainThreeColumnPanel<Component, Component, FileD
 		const nodes = this.selectedNodes();
 		switch (ev.key.toLowerCase()) {
 			case "x":
-				if (this.folder?.role === "trash" || !mayCut(nodes, this.folder)) {
+				if (this.folder?.role === "trash" || !mayCut(nodes, this.parentOf(nodes))) {
 					return;
 				}
 				this.clipboard.cut(nodes);
@@ -459,7 +480,7 @@ export class FilesPanel extends MainThreeColumnPanel<Component, Component, FileD
 
 	private mayDrop(dragDataSet: Record<string, any>, target?: FileNode): boolean {
 		const nodes = this.draggedNodes(dragDataSet);
-		return mayMoveTo(nodes, target, nodes.every(node => node.parentId === this.folderId) ? this.folder : undefined);
+		return mayMoveTo(nodes, target, this.parentOf(nodes));
 	}
 
 	private drop(dragDataSet: Record<string, any>, target?: FileNode) {
@@ -473,10 +494,16 @@ export class FilesPanel extends MainThreeColumnPanel<Component, Component, FileD
 	 */
 	private showContextMenu(nodes: FileNode[], ev: MouseEvent) {
 		ev.preventDefault();
-		const parent = nodes[0].parentId === this.folderId ? this.folder : undefined;
+		const parent = this.parentOf(nodes);
 		const inTrash = parent?.role === "trash";
 		const pasteIn = nodes.length === 1 && isDirectory(nodes[0]) ? nodes[0] : parent;
 		const contextMenu = menu({isDropdown: true},
+			btn({
+				icon: "folder_open",
+				text: t("Show in folder"),
+				hidden: nodes.length !== 1 || !nodes[0].parentId || nodes[0].parentId === this.folderId,
+				handler: () => void this.showInFolder(nodes[0])
+			}),
 			inTrash
 				? btn({
 					icon: "restore_from_trash",
@@ -547,6 +574,13 @@ export class FilesPanel extends MainThreeColumnPanel<Component, Component, FileD
 		if (node.parentId && node.parentId !== this.folderId) {
 			await this.openFolder(node.parentId);
 		}
+		this.selectNode(node);
+	}
+
+	/**
+	 * Select a file or folder of the open folder and show its details
+	 */
+	private selectNode(node: FileNode) {
 		const row = this.fileTable.store.findIndex(record => record.id === node.id);
 		if (row !== -1 && !this.fileTable.rowSelection!.selectMode) {
 			this.fileTable.rowSelection!.selectIndex(row);
@@ -567,6 +601,7 @@ export class FilesPanel extends MainThreeColumnPanel<Component, Component, FileD
 
 	private async openFolder(folderId: EntityID, folder?: FileNode) {
 		this.folderId = folderId;
+		const wasSearching = !!this.fileTable.searchText;
 		this.folder = folder ?? await fileNodeDS.single(folderId);
 		this.updateAddButtons(this.folder);
 		this.restoreButton.hidden = this.folder.role !== "trash";
@@ -576,7 +611,8 @@ export class FilesPanel extends MainThreeColumnPanel<Component, Component, FileD
 		this.config?.onFolder(this.folder);
 		await Promise.all([
 			this.fileTable.openFolder(folderId),
-			this.updatePath(this.folder)
+			this.updatePath(this.folder),
+			...(wasSearching ? [this.searchButton.reset()] : [])
 		]);
 	}
 

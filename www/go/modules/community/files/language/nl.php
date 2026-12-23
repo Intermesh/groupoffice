@@ -45,4 +45,5 @@ return [
 	'Content expires at' => 'Inhoud verloopt op',
 	"The file is marked from this day. It isn't deleted." => 'Het bestand wordt vanaf deze dag gemarkeerd. Het wordt niet verwijderd.',
 	'Expired files' => 'Verlopen bestanden',
+	'Show in folder' => 'Toon in map',
 ];

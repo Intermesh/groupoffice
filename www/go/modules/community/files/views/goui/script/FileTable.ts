@@ -37,6 +37,7 @@ export class FileTable extends Table<DataSourceStore<typeof fileNodeDS, FileNode
 				filters: {system: {isSystemFile: false}},
 				sort: [{property: "type", isAscending: true}, {property: "name", isAscending: true}],
 				relations: {
+					parent: {dataSource: fileNodeDS, path: "parentId"},
 					modifier: {dataSource: principalDS, path: "modifiedBy"}
 				}
 			}),
@@ -66,7 +67,15 @@ export class FileTable extends Table<DataSourceStore<typeof fileNodeDS, FileNode
 						const expired = isExpired(record);
 						td.classList.toggle("files-expired", expired);
 						td.title = expired ? t("Content expires at") + " " + Format.date(record.expiresAt!) : "";
-						return v;
+						const parent = (record as FileNode & {parent?: FileNode}).parent;
+						if (!this.searchText || !parent || record.parentId === this.folderId) {
+							return v;
+						}
+						// found in a subfolder
+						return comp({},
+							comp({text: v}),
+							comp({cls: "files-row-info", text: parent.name})
+						);
 					}
 				}),
 				column({
@@ -100,11 +109,33 @@ export class FileTable extends Table<DataSourceStore<typeof fileNodeDS, FileNode
 		};
 	}
 
+	private folderId?: string;
+	private _searchText = "";
+
 	/**
-	 * Show the contents of a folder
+	 * What the user searches for in the open folder, empty when it shows the contents of the folder
+	 */
+	public get searchText() {
+		return this._searchText;
+	}
+
+	/**
+	 * Show the contents of a folder. This ends a search.
 	 */
 	public async openFolder(folderId: string) {
-		this.store.setFilter("folder", {parentId: folderId});
+		this.folderId = folderId;
+		await this.search("");
+	}
+
+	/**
+	 * Search in the open folder and everything in it
+	 *
+	 * @param text Empty to show the contents of the folder again
+	 */
+	public async search(text: string) {
+		this._searchText = text;
+		this.store.setFilter("folder", text ? {ancestorId: this.folderId} : {parentId: this.folderId});
+		this.store.setFilter("search", text ? {text} : undefined);
 		await this.store.load();
 	}
 }

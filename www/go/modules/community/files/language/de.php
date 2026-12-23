@@ -45,4 +45,5 @@ return [
 	'Content expires at' => 'Inhalt läuft ab am',
 	"The file is marked from this day. It isn't deleted." => 'Die Datei wird ab diesem Tag markiert. Sie wird nicht gelöscht.',
 	'Expired files' => 'Abgelaufene Dateien',
+	'Show in folder' => 'Im Ordner anzeigen',
 ];
