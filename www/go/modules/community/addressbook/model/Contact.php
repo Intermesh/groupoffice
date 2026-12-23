@@ -5,6 +5,7 @@ use Exception;
 use go\core\acl\model\AclItemEntity;
 use go\core\db\Column;
 use go\core\db\Criteria;
+use go\core\jmap\exception\InvalidArguments;
 use go\core\mail\Address as MailAddress;
 use go\core\model\Link;
 use go\core\model\Principal;
@@ -688,6 +689,10 @@ class Contact extends AclItemEntity {
 													break;
 
 													default:
+														// The name is used in SQL, so it must be a column
+														if(!is_string($property) || !static::getMapping()->getTable('addressbook_contact')->hasColumn($property)) {
+															throw new InvalidArguments("Invalid property for the 'duplicate' filter");
+														}
 														$props[] = 'c.' . $property;
 													break;
 												}

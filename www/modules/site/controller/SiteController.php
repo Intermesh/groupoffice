@@ -20,14 +20,14 @@ class SiteController extends \GO\Base\Controller\AbstractJsonController {
 	}
 	
 	protected function actionLoad($params) {
-		$model = \GO\Site\Model\Site::model()->createOrFindByParams($params);
+		$model = \GO\Site\Model\Site::model()->createOrFindByParams(['id' => $params['id'] ?? null]);
 		
 		echo $this->renderForm($model);
 	}
 	
 	protected function actionSubmit($params) {
-		$model = \GO\Site\Model\Site::model()->createOrFindByParams($params);
-		$model->setAttributes($params);
+		$model = \GO\Site\Model\Site::model()->createOrFindByParams(['id' => $params['id'] ?? null]);
+		$model->setAttributes(\GO\Site\SiteModule::editableAttributes($model, $params));
 		$model->save();
 		echo $this->renderSubmit($model);
 	}
@@ -62,19 +62,25 @@ class SiteController extends \GO\Base\Controller\AbstractJsonController {
 					$response = \GO\Site\Model\Site::getTreeNodes();
 				} else {
 					$content = \GO\Site\Model\Content::model()->findByPk($extractedNode['modelId']);
-					if($content)
+					if($content) {
+						$content->requireSitePermission(\GO\Base\Model\Acl::READ_PERMISSION);
 						$response = $content->getChildrenTree();
+					}
 				}
 				break;
 			case 'menu':
 				$menu = \GO\Site\Model\Menu::model()->findByPk($extractedNode['modelId']);
-					if($menu)
+					if($menu) {
+						$menu->requireSitePermission(\GO\Base\Model\Acl::READ_PERMISSION);
 						$response = $menu->getChildrenTree();
+					}
 				break;
 			case 'menuitem':
 				$menuitem = \GO\Site\Model\MenuItem::model()->findByPk($extractedNode['modelId']);
-					if($menuitem)
+					if($menuitem) {
+						$menuitem->requireSitePermission(\GO\Base\Model\Acl::READ_PERMISSION);
 						$response = $menuitem->getChildrenTree();
+					}
 				break;
 		}
 		

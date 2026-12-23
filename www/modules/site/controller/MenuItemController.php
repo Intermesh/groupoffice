@@ -36,11 +36,14 @@ class MenuItemController extends \GO\Base\Controller\AbstractJsonController {
 	 */
 	public function actionParentStore($id, $menu_id){
 		
+		// Checks the permission on the website of the menu
+		$this->_loadModel($menu_id);
+
 		$findCriteria = \GO\Base\Db\FindCriteria::newInstance()->addCondition('menu_id', $menu_id);
 		$findCriteria->addCondition('id', $id,'<>');
 		$findParams = \GO\Base\Db\FindParams::newInstance()->criteria($findCriteria);
 		
-		$store = new \GO\Base\Data\DbStore('GO\Site\Model\MenuItem', new \GO\Base\Data\ColumnModel('GO\Site\Model\MenuItem'), $_REQUEST,$findParams);
+		$store = new \GO\Base\Data\DbStore('GO\Site\Model\MenuItem', new \GO\Base\Data\ColumnModel('GO\Site\Model\MenuItem'), array_diff_key($_REQUEST, ['delete_keys' => true]),$findParams);
 
 		// nosemgrep
 		echo $this->renderStore($store);
@@ -74,7 +77,8 @@ class MenuItemController extends \GO\Base\Controller\AbstractJsonController {
 		$model = $this->_loadModel($menu_id);
 		
 		if(\GO\Base\Util\Http::isPostRequest()){
-			$model->setAttributes($_POST);
+			$model->setAttributes(\GO\Site\SiteModule::editableAttributes($model, $_POST));
+			$this->_requireContent($model);
 			$model->save();
 		}
 		
@@ -107,6 +111,7 @@ class MenuItemController extends \GO\Base\Controller\AbstractJsonController {
 			$model = $this->_loadModel($menuId);
 			$model->parent_id = $targetModel->id;
 			$model->content_id = $contentModel->id;
+			$this->_requireContent($model);
 			$model->label = $contentModel->title;
 			
 	
@@ -142,7 +147,8 @@ class MenuItemController extends \GO\Base\Controller\AbstractJsonController {
 			$remoteComboFields['content_id']=var_export($model->content->title, true);
 		
 		if(\GO\Base\Util\Http::isPostRequest()){
-			$model->setAttributes($_POST);
+			$model->setAttributes(\GO\Site\SiteModule::editableAttributes($model, $_POST));
+			$this->_requireContent($model);
 			$model->save();
 		}
 
@@ -182,8 +188,24 @@ class MenuItemController extends \GO\Base\Controller\AbstractJsonController {
 		
 		if(!$model)
 			Throw new \Exception('Model with id: '.$id.' not found.');
+
+		$model->requireSitePermission(\GO\Base\Model\Acl::READ_PERMISSION);
+		$this->_requireContent($model);
 		
 		return $model;
+	}
+
+	/**
+	 * The title of the linked content is returned, so the user must be allowed to read it
+	 *
+	 * @throws \GO\Base\Exception\AccessDenied
+	 */
+	private function _requireContent(\GO\Site\Model\MenuItem $model): void
+	{
+		$content = empty($model->content_id) ? null : \GO\Site\Model\Content::model()->findByPk($model->content_id);
+		if($content) {
+			$content->requireSitePermission(\GO\Base\Model\Acl::READ_PERMISSION);
+		}
 	}
 	
 }

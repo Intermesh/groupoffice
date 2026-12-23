@@ -5,6 +5,7 @@ use Exception;
 use go\core\model\User;
 use go\core\auth\PrimaryAuthenticator;
 use go\core\imap\Connection;
+use go\core\mail\Util;
 use GO\Email\Model\Account;
 use function GO;
 
@@ -66,6 +67,11 @@ class Authenticator extends PrimaryAuthenticator {
 		}
 		
 		$user = User::find()->where(['username' => $username])->single();
+		if($user && !Util::isSameAddress($user->username, $username)) {
+			// The database also finds a look-alike username, which can be the mailbox of somebody else
+			go()->debug("Refusing IMAP login of '" . $username . "' because it only looks like user '" . $user->username . "'");
+			return false;
+		}
 		if(!$user) {
 			$user = $this->createUser($username);
 		} else if($user->hasPassword()){

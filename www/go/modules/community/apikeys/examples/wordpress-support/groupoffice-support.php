@@ -399,6 +399,7 @@ final class GroupOfficeSupportForm
 	 */
 	private static function clientIp(): string
 	{
+		// nosemgrep: go-client-ip-from-remote-addr -- runs in WordPress, where go() doesn't exist
 		$ip = isset($_SERVER['REMOTE_ADDR']) ? (string)$_SERVER['REMOTE_ADDR'] : '';
 		return (string)apply_filters('gosupport_client_ip', $ip);
 	}

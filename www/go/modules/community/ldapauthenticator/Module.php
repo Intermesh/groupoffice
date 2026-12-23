@@ -18,6 +18,7 @@ use go\core\model\Module as CoreModule;
 use go\core\ldap\Record;
 use go\core\model\User;
 use go\core\fs\Blob;
+use go\core\mail\Util;
 use go\core\util\DateTime;
 
 class Module extends core\Module implements DomainProvider
@@ -272,7 +273,7 @@ class Module extends core\Module implements DomainProvider
 	 * @param string $dn DN of the LDAP account
 	 * @param callable(string): ?string $findDn Returns the DN of the LDAP account of a GroupOffice username, or null when it doesn't exist
 	 * @return User|null null when the user doesn't exist yet
-	 * @throws Exception When the user with the e-mail address belongs to another LDAP account
+	 * @throws Exception When the user with the e-mail address belongs to another LDAP account or has a look-alike address
 	 */
 	public static function findUserForRecord(string $username, ?string $email, string $dn, callable $findDn): ?User
 	{
@@ -286,12 +287,36 @@ class Module extends core\Module implements DomainProvider
 			return null;
 		}
 
+		if (!Util::isSameAddress($user->email, $email)) {
+			throw new Exception("The e-mail address '" . $email . "' of LDAP account '" . $dn . "' only differs in accents from '" . $user->email . "' of user '" . $user->username . "'. Change one of the addresses.");
+		}
+
 		$otherDn = $findDn($user->username);
 		if ($otherDn !== null && strcasecmp($otherDn, $dn) !== 0) {
 			throw new Exception("The e-mail address '" . $email . "' of LDAP account '" . $dn . "' is already used by user '" . $user->username . "' of LDAP account '" . $otherDn . "'. Give each LDAP account its own e-mail address.");
 		}
 
 		return $user;
+	}
+
+	/**
+	 * Find the GroupOffice user of a member of an LDAP group by username, or else by e-mail address
+	 *
+	 * The database also finds look-alikes, see {@see Util::isSameAddress()}. They don't become a member of the group.
+	 */
+	public static function findGroupMember(?string $username, ?string $email): ?User
+	{
+		foreach (['username' => $username, 'email' => $email] as $property => $value) {
+			if (empty($value)) {
+				continue;
+			}
+			$user = User::find(['id', 'username', 'email'])->where([$property => $value])->single();
+			if ($user && Util::isSameAddress($user->$property, $value)) {
+				return $user;
+			}
+		}
+
+		return null;
 	}
 
 	/**

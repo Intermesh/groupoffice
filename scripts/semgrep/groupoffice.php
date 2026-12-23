@@ -341,6 +341,43 @@ class EntityFromParamsTest extends \go\core\jmap\EntityController
 		$user = User::findById($params['userId']);
 	}
 
+	public function lookAlikeAddress($email)
+	{
+		// ruleid: go-user-by-email-without-exact-match
+		$user = User::find()->where(['email' => $email])->single();
+		// ruleid: go-user-by-email-without-exact-match
+		$user = User::find(['id'])->where('email', '=', $email)->single();
+		// ok: go-user-by-email-without-exact-match
+		$contact = Contact::find()->where(['email' => $email])->single();
+		// ok: go-user-by-email-without-exact-match
+		$user = User::find()->where(['id' => $email])->single();
+	}
+
+	public function lookAlikeRecoveryAddress($email)
+	{
+		// ruleid: go-user-by-email-without-exact-match
+		User::find()->where(['username' => $email])->orWhere(['recoveryEmail' => $email])->single()->sendRecoveryMail($email);
+	}
+
+	public function lookAlikeAddressInSteps($username, $email)
+	{
+		$query = User::find(['id'])->where(['username' => $username]);
+		if (!empty($email)) {
+			// ruleid: go-user-by-email-without-exact-match
+			$query->orWhere(['email' => $email]);
+		}
+		return $query->single();
+	}
+
+	public function exactAddress($email)
+	{
+		// ok: go-user-by-email-without-exact-match
+		$user = User::find()->where(['email' => $email])->single();
+		if (!$user || !Util::isSameAddress($user->email, $email)) {
+			throw new Forbidden();
+		}
+	}
+
 	public static function onTaskDelete(\go\core\orm\Query $query)
 	{
 		// ruleid: go-delete-query-single

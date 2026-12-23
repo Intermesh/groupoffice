@@ -823,6 +823,8 @@ public function historyLog(): bool|array
 				$this->setValidationError('email', ErrorCode::MALFORMED);
 			} else {
 
+				// Also refuses an address that only differs in accents from the one of another user
+				// nosemgrep: go-user-by-email-without-exact-match
 				$id = User::find()->selectSingleValue('id')->where(['email' => $this->email])->single();
 
 				if ($id && $id != $this->id) {
@@ -1770,6 +1772,8 @@ public function historyLog(): bool|array
 
 	public static function findOrCreateByUsername(string $username, string $email, string $displayName, array $values = [], array $properties = []) : User {
 
+		// Only used to find the customer of an imported ticket, it doesn't give access.
+		// nosemgrep: go-user-by-email-without-exact-match
 		$user = User::find($properties)
 			->where(['username' => $username])
 			->orWhere(['email' => $email])

@@ -19,7 +19,7 @@ class ContentController extends \GO\Base\Controller\AbstractJsonController {
 	 */
 	protected function actionRedirect($content_id){
 		
-		$content = Content::model()->findByPk($content_id);
+		$content = $this->_loadModel($content_id);
 		
 		header("Location: ".GO::config()->host.'modules/site/index.php?site_id='.$content->site_id.'&slug='.$content->slug);
 		exit();
@@ -95,9 +95,8 @@ class ContentController extends \GO\Base\Controller\AbstractJsonController {
 		
 		$model = $this->_loadModel($params['id']);
 			
-		unset($params['id']); // unset because it doesn't need to be updated
-				
-		$model->setAttributes($params);
+		$model->setAttributes(\GO\Site\SiteModule::editableAttributes($model, $params));
+		$model->requireSitePermission(\GO\Base\Model\Acl::READ_PERMISSION);
 		
 		
 		if(\GO\Base\Util\Http::isPostRequest()){	
@@ -116,7 +115,8 @@ class ContentController extends \GO\Base\Controller\AbstractJsonController {
 	
 	protected function actionCreate($params) {
 		$model = new \GO\Site\Model\Content();
-		$model->setAttributes($params);
+		$model->setAttributes(\GO\Site\SiteModule::editableAttributes($model, $params));
+		$model->requireSitePermission(\GO\Base\Model\Acl::READ_PERMISSION);
 				
 		$model->setDefaultTemplate();
 
@@ -148,6 +148,8 @@ class ContentController extends \GO\Base\Controller\AbstractJsonController {
 		
 		if(!$model)
 			Throw new \Exception('No content item found with the following id: '.$id);
+
+		$model->requireSitePermission(\GO\Base\Model\Acl::READ_PERMISSION);
 
 		return $model;
 	}
@@ -183,8 +185,10 @@ class ContentController extends \GO\Base\Controller\AbstractJsonController {
 					$response = $site->loadContentNodes();
 				} else {
 					$parentNode = \GO\Site\Model\Content::model()->findByPk($parentId);
-					if($parentNode)
+					if($parentNode) {
+						$parentNode->requireSitePermission(\GO\Base\Model\Acl::READ_PERMISSION);
 						$response = $parentNode->getChildrenTree();
+					}
 				}
 				break;
 //			case 'news':
