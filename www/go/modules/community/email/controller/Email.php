@@ -982,10 +982,17 @@ class Email extends EntityController
 	}
 
 	/**
-	 * The addresses that the user wrote to, for the autocomplete of recipients: the recipients of the messages in the
-	 * sent mailboxes of the e-mail accounts that the user may read. Not the senders of received mail, which include
-	 * newsletters and spam. It finds the addresses that start with the text, or with a word of their name that does.
-	 * The most used come first, with the name they had most recently.
+	 * Senders that no one writes to, as LIKE patterns, left out of {@see addresses()}
+	 */
+	private const AUTOMATED_SENDERS = ['noreply@%', 'no-reply@%', 'no_reply@%', 'donotreply@%', 'do-not-reply@%', 'mailer-daemon@%', 'postmaster@%', 'bounce%@%'];
+
+	/**
+	 * The addresses that the user wrote to or received mail from, for the autocomplete of recipients, in the e-mail
+	 * accounts that the user may read: the recipients of the messages in the sent mailboxes, and the senders of the
+	 * messages in the other mailboxes, except drafts, spam, trash and "All Mail", which has the sent messages too. The
+	 * user's own identities and senders like noreply@ and mailer-daemon@ are left out. It finds the addresses that start
+	 * with the text, or with a word of their name that does. The addresses the user wrote to come first, then the most
+	 * used, with the name they had most recently.
 	 *
 	 * @apiParam string text Required, at least 2 characters
 	 * @apiParam int limit At most 50, 10 by default
@@ -1015,24 +1022,37 @@ class Email extends EntityController
 		}
 
 		$like = addcslashes($text, '%_\\') . '%';
-		$rows = go()->getDbConnection()
-			// the name it had most recently: GROUP_CONCAT skips NULL
+		$query = go()->getDbConnection()
+			// the name it had most recently: GROUP_CONCAT skips NULL. A message in several mailboxes counts once.
 			->select("a.email, SUBSTRING_INDEX(GROUP_CONCAT(NULLIF(a.name, '') ORDER BY e.receivedAt DESC SEPARATOR '\\n'), '\\n', 1) AS name, "
-				. "COUNT(*) AS uses, MAX(e.receivedAt) AS lastUsed")
+				. "MAX(m.role = 'sent') AS wrote, COUNT(DISTINCT e.id) AS uses, MAX(e.receivedAt) AS lastUsed")
 			->from('email_mailbox', 'm')
 			->join('email_map', 'p', 'p.mailboxId = m.id')
 			->join('email_address', 'a', 'a.emailId = p.emailId')
 			->join('email_email', 'e', 'e.id = a.emailId')
 			->where('m.emailAccountId', 'IN', $accountIds)
-			->andWhere('m.role', '=', 'sent')
-			->andWhere('a.type', 'IN', [EmailIndex::ADDRESS_TO, EmailIndex::ADDRESS_CC, EmailIndex::ADDRESS_BCC])
-			->andWhere('a.email', '!=', '')
+			->andWhere((new \go\core\db\Criteria())
+				->where((new \go\core\db\Criteria())
+					->where('m.role', '=', 'sent')
+					->andWhere('a.type', 'IN', [EmailIndex::ADDRESS_TO, EmailIndex::ADDRESS_CC, EmailIndex::ADDRESS_BCC]))
+				->orWhere((new \go\core\db\Criteria())
+					->where('(m.role IS NULL OR m.role NOT IN (\'sent\', \'drafts\', \'junk\', \'trash\', \'all\'))')
+					->andWhere('a.type', '=', EmailIndex::ADDRESS_FROM)))
+			->andWhere('a.email', '!=', '');
+		foreach (self::AUTOMATED_SENDERS as $sender) {
+			$query->andWhere('a.email', 'NOT LIKE', $sender);
+		}
+		$own = go()->getDbConnection()->selectSingleValue('email')->from('em_aliases')->where('account_id', 'IN', $accountIds)->all();
+		if (!empty($own)) {
+			$query->andWhere('a.email', 'NOT IN', $own);
+		}
+		$rows = $query
 			->andWhere((new \go\core\db\Criteria())
 				->where('a.email', 'LIKE', $like)
 				->orWhere('a.name', 'LIKE', $like)
 				->orWhere('a.name', 'LIKE', '% ' . $like))
 			->groupBy(['a.email'])
-			->orderBy(['uses' => 'DESC', 'lastUsed' => 'DESC'])
+			->orderBy(['wrote' => 'DESC', 'uses' => 'DESC', 'lastUsed' => 'DESC'])
 			->limit($limit)
 			->all();
 

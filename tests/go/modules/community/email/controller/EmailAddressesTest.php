@@ -15,8 +15,8 @@ use PHPUnit\Framework\TestCase;
 require_once __DIR__ . '/../fixtures/AccountFixtureTrait.php';
 
 /**
- * Email/addresses suggests the recipients of the sent messages of the accounts that the user may read, for the
- * autocomplete of recipients
+ * Email/addresses suggests the recipients of the sent messages and the senders of received messages of the accounts
+ * that the user may read, for the autocomplete of recipients
  */
 class EmailAddressesTest extends TestCase
 {
@@ -36,7 +36,7 @@ class EmailAddressesTest extends TestCase
 	{
 		$this->setUpAccount();
 		$ids = [];
-		foreach (['INBOX' => 'inbox', 'Sent' => 'sent'] as $name => $role) {
+		foreach (['INBOX' => 'inbox', 'Sent' => 'sent', 'Spam' => 'junk', 'All Mail' => 'all'] as $name => $role) {
 			go()->getDbConnection()->insert('email_mailbox', [
 				'emailAccountId' => $this->account->id,
 				'name' => $name,
@@ -50,9 +50,16 @@ class EmailAddressesTest extends TestCase
 		$index->addMessage($ids['sent'], self::message(1, [new Address('piet@example.com', 'Piet Old'), new Address('anna@example.com', 'Anna de Vries')]));
 		$index->addMessage($ids['sent'], self::message(2, [new Address('piet@example.com', 'Piet Jansen')], [new Address('pa_ul@example.com')]));
 		$index->addMessage($ids['sent'], self::message(3, [new Address('paula@example.com', 'Paula'), new Address('piet@example.com', '')]));
-		// received: its sender and recipients aren't suggested
+		// received: its sender is suggested after the addresses the user wrote to, its other recipients aren't
 		$index->addMessage($ids['inbox'], self::message(4, [new Address('pieter@example.com', 'Pieter')], [], new Address('piek@example.com', 'Piek')));
+		$index->addMessage($ids['inbox'], self::message(5, [new Address('owner@example.com')], [], new Address('noreply@example.com', 'Pietje Notifications')));
+		// the user's own address, as the sender of a copy to themselves
+		$index->addMessage($ids['inbox'], self::message(6, [new Address('owner@example.com')], [], new Address('owner@example.com', 'Pierre Owner')));
+		$index->addMessage($ids['junk'], self::message(7, [new Address('owner@example.com')], [], new Address('piepschuim@example.com', 'Spam')));
+		// "All Mail" has the sent messages too, with the user as the sender
+		$index->addMessage($ids['all'], self::message(8, [new Address('someone@example.com')], [], new Address('pietra@example.com', 'Pietra')));
 		$index->flush();
+
 	}
 
 	protected function tearDown(): void
@@ -68,7 +75,7 @@ class EmailAddressesTest extends TestCase
 	{
 		$message = new Message(ImapMailbox::forName(new Connection(), 'INBOX'), $uid);
 		$message->flags = [];
-		$message->internaldate = new DateTime('2026-12-0' . $uid . ' 10:00:00');
+		$message->internaldate = new DateTime(sprintf('2026-12-%02d 10:00:00', $uid));
 		$message->size = 100;
 		$message->subject = 'Message ' . $uid;
 		$message->messageId = $uid . '@addresses';
@@ -87,14 +94,61 @@ class EmailAddressesTest extends TestCase
 	public function testMostUsedFirstWithTheLatestName(): void
 	{
 		$this->actAs('reader');
-		// piet is in all three sent messages, last with an empty name; pieter and piek only in a received one
-		$this->assertSame([['name' => 'Piet Jansen', 'email' => 'piet@example.com']], $this->addresses(['text' => 'pie']));
+		// piet is in all three sent messages, last with an empty name; then piek, the sender of a received message. Not
+		// pieter, a recipient of it, nor the noreply sender, the user's own address, spam or "All Mail" only.
+		$this->assertSame([
+			['name' => 'Piet Jansen', 'email' => 'piet@example.com'],
+			['name' => 'Piek', 'email' => 'piek@example.com'],
+		], $this->addresses(['text' => 'pie']));
 		// as often: the most recent first
 		$this->assertSame([
 			['name' => 'Paula', 'email' => 'paula@example.com'],
 			['name' => null, 'email' => 'pa_ul@example.com'],
 		], $this->addresses(['text' => 'Pa']));
 		$this->assertSame(['paula@example.com'], array_column($this->addresses(['text' => 'pa', 'limit' => 1]), 'email'));
+	}
+
+	/**
+	 * Those the user wrote to come first, also when a sender of received mail was used more often
+	 */
+	public function testWrittenToBeforeReceived(): void
+	{
+		$index = new EmailIndex((int) $this->account->id, (int) $this->account->getAclId());
+		$inbox = (int) go()->getDbConnection()->selectSingleValue('id')->from('email_mailbox')
+			->where(['emailAccountId' => $this->account->id, 'role' => 'inbox'])->single();
+		foreach ([10, 11, 12, 13] as $uid) {
+			$index->addMessage($inbox, self::message($uid, [new Address('owner@example.com')], [], new Address('annemarie@example.com', 'Annemarie')));
+		}
+		$index->flush();
+
+		$this->actAs('reader');
+		$this->assertSame(['anna@example.com', 'annemarie@example.com'], array_column($this->addresses(['text' => 'ann']), 'email'));
+	}
+
+	/**
+	 * A message in two mailboxes counts once: annet's newer message, also in the archive, comes after the two of
+	 * annelies
+	 */
+	public function testMessageInTwoMailboxesCountsOnce(): void
+	{
+		$index = new EmailIndex((int) $this->account->id, (int) $this->account->getAclId());
+		$inbox = (int) go()->getDbConnection()->selectSingleValue('id')->from('email_mailbox')
+			->where(['emailAccountId' => $this->account->id, 'role' => 'inbox'])->single();
+		go()->getDbConnection()->insert('email_mailbox', [
+			'emailAccountId' => $this->account->id, 'name' => 'Archive', 'imapName' => 'Archive', 'role' => 'archive',
+		])->execute();
+		$archive = (int) go()->getDbConnection()->getPDO()->lastInsertId();
+		foreach ([20, 21] as $uid) {
+			$index->addMessage($inbox, self::message($uid, [new Address('owner@example.com')], [], new Address('annelies@example.com', 'Annelies')));
+		}
+		$annet = $index->addMessage($inbox, self::message(22, [new Address('owner@example.com')], [], new Address('annet@example.com', 'Annet')));
+		$index->flush();
+		go()->getDbConnection()->insert('email_map', [
+			'mailboxId' => $archive, 'uid' => 22, 'emailId' => $annet, 'receivedAt' => '2026-12-22 10:00:00',
+		])->execute();
+
+		$this->actAs('reader');
+		$this->assertSame(['annelies@example.com', 'annet@example.com'], array_column($this->addresses(['text' => 'anne']), 'email'));
 	}
 
 	public function testMatchesAWordOfTheName(): void
