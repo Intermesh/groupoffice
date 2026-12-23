@@ -358,11 +358,7 @@ class Sync extends Controller
 			$members = $this->getGroupMembers($record, $connection, $server);
 
 			foreach ($members as $u) {
-				$userQuery = User::find(['id'])->where(['username' => $u['username']]);
-				if(!empty($u['email'])) {
-					$userQuery->orWhere(['email' => $u['email']]);
-				}
-				$user = $userQuery->single();
+				$user = Module::findGroupMember($u['username'] ?: null, $u['email'] ?? null);
 				if (!$user) {
 					$this->output("Error: user '" . $u['username'] . "' does not exist in Group-Office");
 				} else {

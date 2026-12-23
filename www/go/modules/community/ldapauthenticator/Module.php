@@ -181,6 +181,26 @@ class Module extends core\Module implements DomainProvider
 	}
 
 	/**
+	 * Find the GroupOffice user of a member of an LDAP group by username, or else by e-mail address
+	 *
+	 * The database also finds look-alikes, see {@see Util::isSameAddress()}. They don't become a member of the group.
+	 */
+	public static function findGroupMember(?string $username, ?string $email): ?User
+	{
+		foreach (['username' => $username, 'email' => $email] as $property => $value) {
+			if (empty($value)) {
+				continue;
+			}
+			$user = User::find(['id', 'username', 'email'])->where([$property => $value])->single();
+			if ($user && Util::isSameAddress($user->$property, $value)) {
+				return $user;
+			}
+		}
+
+		return null;
+	}
+
+	/**
 	 * @throws Exception
 	 */
 	public static function ldapRecordToUser(string $username, Record $record, User $user): User
