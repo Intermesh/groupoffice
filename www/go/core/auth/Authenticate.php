@@ -7,6 +7,7 @@ use go\core\db\Column;
 use go\core\ErrorHandler;
 use go\core\exception\Forbidden;
 use go\core\exception\Unavailable;
+use go\core\mail\Util;
 use go\core\model\AuthAllowGroup;
 use go\core\model\RememberMe;
 use go\core\model\Token;
@@ -240,19 +241,40 @@ class Authenticate {
 		return $this->usedPasswordAuthenticator;
 	}
 
+	/**
+	 * Send a password recovery link to the user with this e-mail or recovery e-mail address
+	 *
+	 * @param string $email The address from the request. The link is sent to the matching address of the user.
+	 * @return bool False when there's no such user or the password is managed elsewhere, like LDAP
+	 * @throws Exception
+	 */
 	public function sendRecoveryMail($email): bool
 	{
 		$email = trim($email);
 
-		$user = User::find([
+		$users = User::find([
 			'id',
 			'username',
-			'email'
+			'email',
+			'recoveryEmail'
 		])
 			->where(['email' => $email])
 			->orWhere(['recoveryEmail' => $email])
-			->single();
-		if (empty($user)) {
+			->all();
+
+		// The database also finds look-alike addresses, see Util::isSameAddress()
+		$user = $to = null;
+		foreach ($users as $candidate) {
+			foreach ([$candidate->email, $candidate->recoveryEmail] as $address) {
+				if (Util::isSameAddress($address, $email)) {
+					$user = $candidate;
+					$to = $address;
+					break 2;
+				}
+			}
+		}
+
+		if (!$user) {
 			go()->debug("User not found");
 			return false;
 		}
@@ -263,7 +285,7 @@ class Authenticate {
 			go()->debug("Authenticator doesn't support recovery");
 			return false;
 		}
-		$user->sendRecoveryMail($email);
+		$user->sendRecoveryMail($to);
 		return true;
 	}
 
