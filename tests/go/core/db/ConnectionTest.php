@@ -236,4 +236,34 @@ class ConnectionTest extends TestCase {
 		$this->assertTrue($ran);
 	}
 
+	/**
+	 * Saving an item changes rows that other requests change too, like the state of its entity type. MariaDB 11.6.2 and
+	 * later refuse that by default when the transaction already read the row.
+	 */
+	public function testTransactionCanChangeARowThatAnotherRequestChanged() {
+		$conn = go()->getDbConnection();
+		$config = go()->getConfig();
+		$other = new Connection($conn->getDsn(), $config['db_user'], $config['db_pass']);
+
+		$conn->exec("CREATE TABLE test_concurrent (id INT PRIMARY KEY, value INT NOT NULL) ENGINE=InnoDB");
+		try {
+			$conn->exec("INSERT INTO test_concurrent VALUES (1, 0)");
+			$conn->beginTransaction();
+			try {
+				$this->assertEquals(0, $conn->query("SELECT value FROM test_concurrent WHERE id = 1")->fetchColumn());
+				$other->exec("UPDATE test_concurrent SET value = value + 1 WHERE id = 1");
+				$conn->exec("UPDATE test_concurrent SET value = value + 1 WHERE id = 1");
+				$conn->commit();
+			} finally {
+				if ($conn->inTransaction()) {
+					$conn->rollBack();
+				}
+			}
+			$this->assertEquals(2, $conn->query("SELECT value FROM test_concurrent WHERE id = 1")->fetchColumn());
+		} finally {
+			$other->disconnect();
+			$conn->exec("DROP TABLE test_concurrent");
+		}
+	}
+
 }
