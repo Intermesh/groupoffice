@@ -262,7 +262,7 @@ class EventHandlers {
 			$failed = array();
 			$publicCerts = array($certs['cert']);
 			foreach ($to as $address) {
-				$pubCert = Model\PublicCertificate::model()->findSingleByAttributes(array('user_id' => GO::user()->id, 'email' => $address->getEmail()));
+				$pubCert = Model\PublicCertificate::findByEmail($address->getEmail());
 				if (!$pubCert) {
 					$failed[] = $address->getEmail();
 				}else
