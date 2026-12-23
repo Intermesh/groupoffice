@@ -31,8 +31,6 @@ class DocumentControllerTest extends TestCase
 	{
 		go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
 		if (isset($this->template)) {
-			$folder = new \GO\Base\Fs\Folder(\GO::config()->tmpdir . 'templates/' . $this->template->id . '/');
-			$folder->delete();
 			$this->template->delete(true);
 		}
 		unlink($this->secret);
@@ -66,18 +64,19 @@ class DocumentControllerTest extends TestCase
 		$this->template = $this->createTemplate();
 
 		$method = new \ReflectionMethod(DocumentController::class, 'actionGetLinks');
+		$folders = glob(\GO::config()->tmpdir . 'templates/*');
+
 		try {
 			$method->invoke(new DocumentController(), [
 				'template_id' => $this->template->id,
 				'model_name' => 'Contact',
 				'model_id' => 0
 			]);
+			$this->fail('A template with a link was accepted');
 		} catch (\Exception $e) {
-			// refused, or it fails later on the contact that doesn't exist
+			$this->assertStringContainsString(go()->t("The archive contains links or files outside its folder and can't be extracted"), $e->getMessage());
 		}
 
-		$contentFile = \GO::config()->tmpdir . 'templates/' . $this->template->id . '/content.xml';
-		$this->assertFalse(is_link($contentFile), 'A link of the template was extracted');
-		$this->assertFileDoesNotExist($contentFile);
+		$this->assertSame($folders, glob(\GO::config()->tmpdir . 'templates/*'), 'The temporary files are not removed');
 	}
 }

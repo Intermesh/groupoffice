@@ -74,8 +74,6 @@ class DocumentPermissionTest extends TestCase
 		}
 		$this->actAs(User::ID_SUPER_ADMIN);
 		if (isset($this->template)) {
-			$folder = new \GO\Base\Fs\Folder(\GO::config()->tmpdir . 'templates/' . $this->template->id . '/');
-			$folder->delete();
 			$this->template->delete(true);
 		}
 		foreach (['privateBook', 'sharedBook', 'readOnlyBook'] as $book) {
@@ -130,13 +128,6 @@ class DocumentPermissionTest extends TestCase
 	{
 		$this->actAs($this->user->id);
 
-		// The client first gets the links, which extracts the template
-		(new \ReflectionMethod(DocumentController::class, 'actionGetLinks'))->invoke(new DocumentController(), [
-			'template_id' => $this->template->id,
-			'model_name' => 'Contact',
-			'model_id' => $this->sharedContact->id
-		]);
-
 		$method = new \ReflectionMethod(DocumentController::class, 'actionCreate');
 		return $method->invoke(new DocumentController(), [
 			'template_id' => $this->template->id,
@@ -176,6 +167,81 @@ class DocumentPermissionTest extends TestCase
 	{
 		$response = $this->create($this->sharedContact->id, [Contact::class . ':' . $this->sharedContact->id]);
 		$this->assertTrue($response['success']);
+		$this->assertStringContainsString('<office:text>Shared</office:text>', $this->documentContent($response['file_id']));
+	}
+
+	/**
+	 * The content.xml of a created document
+	 */
+	private function documentContent(int $fileId): string
+	{
+		$file = \GO\Files\Model\File::model()->findByPk($fileId, false, true);
+		$zip = new \ZipArchive();
+		$this->assertTrue($zip->open($file->fsFile->path()));
+		$content = $zip->getFromName('content.xml');
+		$zip->close();
+		return $content;
+	}
+
+	/**
+	 * @return string[] The extracted templates
+	 */
+	private function temporaryFiles(): array
+	{
+		return glob(\GO::config()->tmpdir . 'templates/*');
+	}
+
+	/**
+	 * Requests for the same template at the same time must not use or remove each other's files
+	 */
+	public function testEveryRequestExtractsTheTemplateInItsOwnFolder(): void
+	{
+		$extract = new \ReflectionMethod(DocumentController::class, '_extractTemplate');
+		$other = $extract->invoke(new DocumentController(), $this->template);
+		try {
+			$contentFile = $other->path() . '/content.xml';
+			$original = file_get_contents($contentFile);
+
+			// Another request gets the links and creates a document, while this one is still busy
+			$this->getLinks($this->sharedContact->id);
+			$response = $this->create($this->sharedContact->id, [Contact::class . ':' . $this->sharedContact->id]);
+
+			$this->assertStringContainsString('<office:text>Shared</office:text>', $this->documentContent($response['file_id']));
+			$this->assertStringEqualsFile($contentFile, $original);
+		} finally {
+			$other->delete();
+		}
+	}
+
+	public function testTemporaryFilesAreRemoved(): void
+	{
+		$before = $this->temporaryFiles();
+
+		$this->getLinks($this->sharedContact->id);
+		$this->create($this->sharedContact->id, [Contact::class . ':' . $this->sharedContact->id]);
+		$this->assertSame($before, $this->temporaryFiles());
+
+		try {
+			$this->create($this->sharedContact->id, [Contact::class . ':' . $this->privateContact->id]);
+			$this->fail('The linked item is not readable');
+		} catch (AccessDenied) {
+			$this->assertSame($before, $this->temporaryFiles(), 'The files must also be removed when it fails');
+		}
+	}
+
+	/**
+	 * A template that is not an archive with tags is copied as it is
+	 */
+	public function testTemplateWithoutTags(): void
+	{
+		$this->template->extension = 'txt';
+		$this->template->content = 'Just text';
+		$this->assertTrue($this->template->save(true));
+
+		$response = $this->create($this->sharedContact->id);
+		$file = \GO\Files\Model\File::model()->findByPk($response['file_id'], false, true);
+		$this->assertStringEndsWith('.txt', $file->name);
+		$this->assertStringEqualsFile($file->fsFile->path(), 'Just text');
 	}
 
 	private function getLinks(int $modelId): array
