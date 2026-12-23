@@ -56,6 +56,8 @@ class FileTemplate extends AclOwnerEntity
 	 */
 	protected string $extension = '';
 
+	private bool $extensionGiven = false;
+
 	protected bool $hasTags = false;
 
 	public ?string $createdBy = null;
@@ -89,6 +91,18 @@ class FileTemplate extends AclOwnerEntity
 	}
 
 	/**
+	 * Set the extension of a new file
+	 *
+	 * Without it, it's taken from the name of the blob. That can be another name than the user uploaded it with, because
+	 * the same content is stored once, with the name of the first upload.
+	 */
+	public function setExtension(string $extension): void
+	{
+		$this->extension = strtolower($extension);
+		$this->extensionGiven = true;
+	}
+
+	/**
 	 * Whether the template has tags like {{contact.name}} or {contact:name}, which stay as they are when no module fills
 	 * them in
 	 */
@@ -104,12 +118,14 @@ class FileTemplate extends AclOwnerEntity
 			if (!$blob) {
 				$this->setValidationError('blobId', ErrorCode::REQUIRED, go()->t("Select a file", "community", "files"));
 			} else {
-				$extension = strtolower(pathinfo((string) $blob->name, PATHINFO_EXTENSION));
-				if ($extension === '' || strlen($extension) > 20) {
-					$this->setValidationError('blobId', ErrorCode::INVALID_INPUT, go()->t("The file has no extension", "community", "files"));
+				if (!$this->extensionGiven) {
+					$this->extension = strtolower(pathinfo((string) $blob->name, PATHINFO_EXTENSION));
 				}
-				$this->extension = $extension;
 			}
+		}
+		if ($this->isModified(['blobId', 'extension']) && !$this->hasValidationErrors()
+			&& !preg_match('/^[\p{L}\p{N}_-]{1,20}$/u', $this->extension)) {
+			$this->setValidationError('blobId', ErrorCode::INVALID_INPUT, go()->t("The file has no extension", "community", "files"));
 		}
 		$this->groupName = trim((string) $this->groupName) ?: null;
 		$this->fileName = trim((string) $this->fileName) ?: null;

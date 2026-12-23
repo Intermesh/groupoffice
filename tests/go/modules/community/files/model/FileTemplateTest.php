@@ -105,6 +105,25 @@ class FileTemplateTest extends FileNodeTestCase
 		}
 	}
 
+	/**
+	 * The same content is stored once, with the name of the first upload
+	 */
+	public function testTheExtensionOfAnEarlierUpload(): void
+	{
+		$blobId = $this->blob('first.txt', uniqid('same content'));
+		$template = $this->template(['blobId' => $blobId, 'extension' => 'DOCX']);
+		$this->assertSame('docx', FileTemplate::findById($template->id)->getExtension());
+
+		$template->setValues(['blobId' => $this->blob('second.txt', uniqid('other')), 'extension' => 'docx']);
+		$this->assertTrue($template->save());
+		$this->assertSame('docx', FileTemplate::findById($template->id)->getExtension());
+
+		foreach (['', '../x', 'a/b', str_repeat('a', 21)] as $extension) {
+			$template->setValues(['extension' => $extension]);
+			$this->assertFalse($template->save(), $extension);
+		}
+	}
+
 	public function testCreateDocument(): void
 	{
 		$template = $this->template(['fileName' => 'Letter to: you']);
@@ -206,6 +225,8 @@ class FileTemplateTest extends FileNodeTestCase
 		$acl->usedIn = 'go_templates.acl_id';
 		$acl->addGroup(self::$reader->getPersonalGroup()->id, Acl::LEVEL_WRITE);
 		$this->assertTrue($acl->save());
+		// the content is stored already, with another name
+		$this->blob('old.txt', 'old content');
 		$marker = uniqid('migrated');
 		$base = ['user_id' => self::$writer->id, 'acl_id' => $acl->id, 'content' => 'old content', 'extension' => 'DOCX', 'filename' => 'Letter {date}'];
 		$document = $base + ['type' => 1, 'name' => $marker];

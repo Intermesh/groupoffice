@@ -102,6 +102,7 @@ class TemplateMigrator
 		$template->name = $name;
 		$template->fileName = $fileName;
 		$template->blobId = $blob->id;
+		$template->setExtension($extension);
 		if ($ownerId !== null) {
 			$template->createdBy = $ownerId;
 		}

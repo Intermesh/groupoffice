@@ -22,7 +22,7 @@ import {
 	Window
 } from "@intermesh/goui";
 import {t} from "./Translate.js";
-import {AclLevel, client, DocumentTemplate, FormWindow, JmapDataSource, modules, UploadResponse} from "@intermesh/groupoffice-core";
+import {AclLevel, client, DocumentTemplate, fileExtension, FormWindow, JmapDataSource, modules, UploadResponse} from "@intermesh/groupoffice-core";
 
 /**
  * A file that users copy to start a new document, see FileTemplate on the server
@@ -121,6 +121,8 @@ class TemplateDialog extends FormWindow<FileTemplate> {
 	private readonly nameField: TextField;
 	private readonly blobField: HiddenField;
 	private readonly fileButton: Button;
+	/** Of a new file. The server may know the file by the name of an earlier upload with the same content. */
+	private newExtension?: string;
 
 	constructor() {
 		super("FileTemplate");
@@ -160,6 +162,11 @@ class TemplateDialog extends FormWindow<FileTemplate> {
 		));
 		this.addSharePanel();
 
+		this.form.on("beforesave", ({data}) => {
+			if (this.newExtension !== undefined) {
+				data.extension = this.newExtension;
+			}
+		});
 		this.form.on("load", ({data}) => {
 			this.fileButton.text = data.name + "." + data.extension;
 		});
@@ -170,6 +177,7 @@ class TemplateDialog extends FormWindow<FileTemplate> {
 	 */
 	public setFile(blob: UploadResponse) {
 		this.blobField.value = blob.id;
+		this.newExtension = fileExtension(blob.name);
 		this.fileButton.text = blob.name;
 		if (!this.nameField.value) {
 			this.nameField.value = blob.name.replace(/\.[^.]+$/, "");
