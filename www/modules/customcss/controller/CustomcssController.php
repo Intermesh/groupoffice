@@ -3,6 +3,7 @@ namespace GO\Customcss\Controller;
 
 use GO;
 use GO\Base\Controller\AbstractJsonController;
+use GO\Base\Exception\AccessDenied;
 use GO\Base\Fs\Folder;
 use GO\Base\Fs\File;
 
@@ -11,7 +12,16 @@ use GO\Base\Util\Http;
 
 class CustomcssController extends AbstractJsonController {
 	
+	/**
+	 * Get the CSS and JavaScript, or save them with a POST request
+	 *
+	 * Both are added to the page of every user, so saving them needs manage permission on the module.
+	 */
 	public function actionData($params){
+
+		if(Http::isPostRequest() && !go()->getModule(null, 'customcss')->getUserRights()->mayManage) {
+			throw new AccessDenied();
+		}
 		
 		$response = array('success'=>true,'data'=>array());
 
