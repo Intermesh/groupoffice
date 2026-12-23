@@ -99,4 +99,17 @@ class FindUserForRecordTest extends TestCase
 		$this->assertSame('kiosk1@' . self::$domain, $lookedUp);
 		$this->assertSame('kiosk1@' . self::$domain, User::findById(self::$user->id)->username);
 	}
+
+	public function testFindsGroupMember(): void
+	{
+		$this->assertSame(self::$user->id, Module::findGroupMember('Kiosk1@' . self::$domain, null)->id);
+		$this->assertSame(self::$user->id, Module::findGroupMember('kiosk2@' . self::$domain, 'Kiosk@' . self::$domain)->id);
+		$this->assertNull(Module::findGroupMember(null, null));
+	}
+
+	public function testLookAlikeIsNoGroupMember(): void
+	{
+		$this->assertNull(Module::findGroupMember('kiösk1@' . self::$domain, null));
+		$this->assertNull(Module::findGroupMember('kiosk2@' . self::$domain, 'kiösk@' . self::$domain));
+	}
 }
