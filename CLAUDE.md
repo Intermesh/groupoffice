@@ -59,6 +59,7 @@ Never hardcode UI text. Use `go()->t("Text")` in PHP. The English text in the co
 - Admin-only or privileged behaviour needs a test that proves the guard actually fires. Recent fixes (#1593) were guards that never triggered.
 - Don't trust client-supplied properties on save, and never expose secrets to the browser.
 - Take the client IP from the existing `IpAddress` util, never from `X-Forwarded-For` directly.
+- The database collation ignores accents and case, so a match in a query is not proof that two values are the same: `john@exämple.com` also finds `john@example.com`. After finding an account by e-mail address or username, compare it with `go\core\mail\Util::isSameAddress()` before you give access or send something secret, and send to the stored address, never to the one from the request. The Semgrep rule `go-user-by-email-without-exact-match` checks this for lookups with `User::find()`.
 - In controller methods, load entities with `$this->getEntity()` or `findEntity()`, which check read permission, not `Model::findById($params[...])`, which checks nothing. Methods that change data or send mail need a write or manage check on the entity or its container.
 - Don't override `checkModulePermissions()` to return true without another guard, don't pass `$params` straight to `setValues()`, and don't return SQL in responses unless the debugger is enabled.
 - When you change a public controller method, check its permission guard first. Every public method of a JMAP controller can be called by any user with access to the module.

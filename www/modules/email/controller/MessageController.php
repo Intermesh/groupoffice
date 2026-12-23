@@ -618,6 +618,8 @@ Settings -> Accounts -> Double click account -> Folders.", "email");
 					continue;
                 }
 
+				// Only decides if a recipient is suggested as new contact
+				// nosemgrep: go-user-by-email-without-exact-match
 				$user = User::find(['id'])->where(['email' => $email])->filter(["permissionLevel" => \go\core\model\Acl::LEVEL_READ])->single();
 		        if($user) {
 					continue;

@@ -699,6 +699,57 @@ rules:
           ...
 
   # ---------------------------------------------------------------------------------------------------------------
+  # Look-alike addresses
+  # ---------------------------------------------------------------------------------------------------------------
+
+  - id: go-user-by-email-without-exact-match
+    languages: [php]
+    severity: ERROR
+    message: >-
+      A user is looked up by e-mail address, but the collation of the database ignores accents: john@exämple.com also
+      finds the user with john@example.com, and that domain can belong to somebody else. Compare the address of the
+      user with go\core\mail\Util::isSameAddress() before giving access or sending something, and send to the address
+      of the user instead of the one from the request.
+    metadata:
+      category: security
+      cwe: "CWE-178: Improper Handling of Case Sensitivity"
+    paths:
+      exclude:
+        - "**/vendor/**"
+        - "**/node_modules/**"
+        - "**/install/**"
+    patterns:
+      - pattern-either:
+          - pattern: $Q->$WHERE([..., $COLUMN => $EMAIL, ...])
+          - pattern: $Q->$WHERE($COLUMN, $OPERATOR, $EMAIL)
+      - metavariable-regex:
+          metavariable: $WHERE
+          regex: ^(where|andWhere|orWhere)$
+      - metavariable-regex:
+          metavariable: $COLUMN
+          regex: ^['"]?([a-z]+\.)?(email|recoveryEmail)['"]?$
+      # The query is for users: User::find()->where()->orWhere()
+      - metavariable-pattern:
+          metavariable: $Q
+          patterns:
+            - pattern: <... $USER::find(...) ...>
+            - metavariable-regex:
+                metavariable: $USER
+                regex: ^(.*\\)?User$
+      # The address is compared after the query
+      - pattern-not-inside: |
+          function $F(...) {
+            ...
+            if (<... Util::isSameAddress(...) ...>) { ... }
+            ...
+          }
+      - pattern-not-inside: |
+          function $F(...) {
+            ...
+            return <... Util::isSameAddress(...) ...>;
+          }
+
+  # ---------------------------------------------------------------------------------------------------------------
   # Deleting
   # ---------------------------------------------------------------------------------------------------------------
 
