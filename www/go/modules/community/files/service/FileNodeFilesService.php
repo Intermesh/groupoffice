@@ -9,6 +9,7 @@ use go\core\fs\File;
 use go\core\jmap\Entity;
 use go\core\model\Acl;
 use go\core\model\User;
+use go\core\orm\EntityType;
 use go\core\orm\exception\SaveException;
 use GO\Base\Db\ActiveRecord;
 use go\core\util\DateTime;
@@ -275,6 +276,42 @@ class FileNodeFilesService extends FilesService
 		self::storeEntityFolderId($entity, (int) $folder->id, true);
 
 		return self::folderInfo($folder);
+	}
+
+	/**
+	 * The item that a folder belongs to: a subfolder belongs to the item of the folder above it, like a contact
+	 *
+	 * @param int $folderId
+	 * @return Entity|ActiveRecord|null Null when it's not in the folder of an item, or when the current user may not
+	 *   read that item
+	 * @throws NotFound
+	 * @throws Forbidden When the current user may not read the folder
+	 */
+	public function folderEntity(int $folderId): Entity|ActiveRecord|null
+	{
+		$folder = $this->findFolder($folderId, Acl::LEVEL_READ);
+		$owner = go()->getDbConnection()->select('n.entityTypeId, n.entityId')->from('files_node_tree', 't')
+			->join('files_node', 'n', 'n.id = t.ancestorId')
+			->where('t.nodeId', '=', $folder->id)->andWhere('n.entityTypeId', 'IS NOT', null)
+			->orderBy(['t.depth' => 'ASC'])->single();
+		$type = $owner ? EntityType::findById((int) $owner['entityTypeId']) : null;
+		// the classes of a module that isn't available may not load
+		if (!$type || !$type->getModule()->isAvailable()) {
+			return null;
+		}
+		$cls = $type->getClassName();
+		$entity = is_a($cls, ActiveRecord::class, true)
+			? $cls::model()->findByPk($owner['entityId'], false, true)
+			: $cls::findById($owner['entityId']);
+		if (!$entity) {
+			return null;
+		}
+		try {
+			$this->checkEntityLevel($entity, Acl::LEVEL_READ);
+		} catch (Forbidden) {
+			return null;
+		}
+		return $entity;
 	}
 
 	/**

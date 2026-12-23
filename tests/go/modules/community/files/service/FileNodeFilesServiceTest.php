@@ -349,4 +349,38 @@ class FileNodeFilesServiceTest extends FilesServiceTest
 	{
 		return (int) go()->getDbConnection()->query("SHOW SESSION STATUS LIKE 'Questions'")->fetch(\PDO::FETCH_NUM)[1];
 	}
+
+	/**
+	 * A folder in the folder of an item belongs to that item, for who may read the item
+	 */
+	public function testFolderEntity(): void
+	{
+		self::actAs(User::ID_SUPER_ADMIN);
+		$service = FileNodeFilesService::get();
+		$book = new NoteBook();
+		$book->name = 'Folder entity ' . uniqid();
+		$book->setAcl([self::$owner->getPersonalGroup()->id => Acl::LEVEL_WRITE]);
+		$this->assertTrue($book->save());
+		try {
+			$folder = $service->entityFolder($book);
+			$subfolder = new FileNode();
+			$subfolder->setValues(['type' => FileNode::TYPE_DIRECTORY, 'parentId' => (string) $folder->id, 'name' => 'Sub']);
+			$this->assertTrue($subfolder->save(), $subfolder->getValidationErrorsAsString());
+
+			self::actAs(self::$owner->id);
+			foreach ([$folder->id, (int) $subfolder->id] as $id) {
+				$entity = $service->folderEntity($id);
+				$this->assertInstanceOf(NoteBook::class, $entity);
+				$this->assertSame($book->id, $entity->id);
+			}
+			$this->assertNull($service->folderEntity((int) self::homeNode(self::$owner->id)->id));
+
+			self::actAs(self::$reader->id);
+			$this->expectException(Forbidden::class);
+			$service->folderEntity((int) $subfolder->id);
+		} finally {
+			self::actAs(User::ID_SUPER_ADMIN);
+			NoteBook::delete(['id' => $book->id]);
+		}
+	}
 }
