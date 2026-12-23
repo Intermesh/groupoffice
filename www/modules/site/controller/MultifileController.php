@@ -13,6 +13,12 @@ class MultifileController extends \GO\Base\Controller\AbstractJsonController {
 		
 		if(!isset($params['field_id']))
 			Throw new \GO\Base\Exception\NotFound('NO FIELD ID GIVEN');
+
+		// Adding and deleting files is checked by the model
+		$field = new \GO\Site\Model\MultifileFile();
+		$field->model_id = $params['model_id'];
+		$field->field_id = $params['field_id'];
+		$field->requireSitePermission(\GO\Base\Model\Acl::READ_PERMISSION);
 		
 		// When a file is added to the multifileview
 		if(isset($params['addFileStorageFilesById'])){
@@ -74,7 +80,7 @@ class MultifileController extends \GO\Base\Controller\AbstractJsonController {
 	public function actionAdd($params){
 		
 		$model = new \GO\Site\Model\MultifileFile();
-		$model->setAttributes($params);
+		$model->setAttributes(\GO\Site\SiteModule::editableAttributes($model, $params));
 		$model->save();
 		
 		echo $this->renderSubmit($model);
