@@ -48,12 +48,16 @@ class Connection {
 	
 	public function __construct($dsn, $username, $password) {
 
+		// MariaDB 11.6.2 and later refuse to change a row that another request changed after the transaction started
+		// (innodb_snapshot_isolation). Requests that save at the same time would fail, as they all change the state of the
+		// entity type. Older versions and MySQL see the setting as a comment.
 		$initCmd = "SET character_set_client = utf8mb4,
 				  character_set_connection = utf8mb4,
 				  character_set_results = utf8mb4,
 				  sql_mode = 'STRICT_ALL_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION',
 				  time_zone = '+00:00',
-				  lc_messages = 'en_US'";
+				  lc_messages = 'en_US'
+				  /*M!110602 , innodb_snapshot_isolation = OFF */";
 
 		$this->dsn = $dsn;
 		$this->username = $username;
