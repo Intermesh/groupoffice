@@ -237,6 +237,43 @@ class FinanceDocumentTest extends TestCase
 		$this->assertEquals(['ids' => []], $this->controller()->createPurchaseOrders(['id' => $this->document->id]));
 	}
 
+	/**
+	 * The user gets the e-mail in the composer
+	 */
+	public function testEmailLeavesOutLinkedItemsThatTheUserMayNotRead(): void
+	{
+		$this->createDocument();
+		$this->grant($this->orderBook, Acl::LEVEL_READ);
+		$private = new \go\modules\community\addressbook\model\AddressBook();
+		$private->name = uniqid('private');
+		$private->setAcl([]);
+		$this->assertTrue($private->save());
+		$linked = new Contact();
+		$linked->addressBookId = $private->id;
+		$linked->isOrganization = true;
+		$linked->name = uniqid('Secretlink');
+		$this->assertTrue($linked->save());
+		$template = $this->orderBook->getEmailTemplate(go()->getSettings()->language);
+		$template->body = '[each c in document | links:Contact]{{c.name}}[/each]';
+		$this->assertTrue($template->save());
+		try {
+			\go\core\model\Link::create($this->document, $linked);
+			$this->assertStringContainsString('Secretlink', $this->document->toEmail()['body']);
+
+			self::actAs(self::$user->id);
+			$this->assertFalse($linked->hasPermissionLevel(Acl::LEVEL_READ));
+			$this->assertStringNotContainsString('Secretlink', $this->document->toEmail()['body']);
+
+			// a template by its ID can be one of a module that the user has no access to, as here
+			$this->expectException(Forbidden::class);
+			$this->document->toEmail($template->id);
+		} finally {
+			self::actAs(User::ID_SUPER_ADMIN);
+			EmailTemplate::delete(['id' => $template->id]);
+			\go\modules\community\addressbook\model\AddressBook::delete(['id' => $private->id]);
+		}
+	}
+
 	public static function documentMethods(): array
 	{
 		return [['pdf'], ['ubl'], ['email'], ['savePdf'], ['createPurchaseOrders']];

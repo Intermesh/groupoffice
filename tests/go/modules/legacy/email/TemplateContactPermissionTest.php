@@ -122,4 +122,78 @@ class TemplateContactPermissionTest extends TestCase
 		$this->actAs($this->user->id);
 		$this->assertStringContainsString('Secretfirst Secretlast', $this->loadTemplate());
 	}
+
+	/**
+	 * The "E-mail from template" of an item, which gets the selected items from the client
+	 */
+	private function fromTemplate(Contact $contact): string
+	{
+		$_POST = [
+			'template_id' => $this->template->id,
+			'content_type' => 'html',
+			'selected_links' => json_encode([Contact::class . ':' . $contact->id])
+		];
+		$controller = new class extends \GO\Documenttemplates\Controller\EmailTemplateController {
+			public array $data;
+			public function render($viewName, $data = array()) {
+				$this->data = $data;
+			}
+		};
+		try {
+			(new \ReflectionMethod($controller, 'actionEmailcomposer'))->invoke($controller);
+		} finally {
+			$_POST = [];
+		}
+		return $controller->data['data']['htmlbody'];
+	}
+
+	public function testUnreadableContactOfAnItemPage(): void
+	{
+		$this->actAs($this->user->id);
+		$this->expectException(\GO\Base\Exception\AccessDenied::class);
+		$this->fromTemplate($this->contact);
+	}
+
+	/**
+	 * The {company:...} tags are the organization of the contact, which can be in an address book the user may not read
+	 */
+	public function testUnreadableOrganizationOfAReadableContact(): void
+	{
+		$this->actAs(User::ID_SUPER_ADMIN);
+		$private = $this->addressBook;
+		$shared = new AddressBook();
+		$shared->name = uniqid('shared');
+		$shared->setAcl([$this->user->getPersonalGroup()->id => Acl::LEVEL_READ]);
+		$this->assertTrue($shared->save());
+		try {
+			$organization = new Contact();
+			$organization->addressBookId = $private->id;
+			$organization->isOrganization = true;
+			$organization->name = 'Secretcompany';
+			$this->assertTrue($organization->save());
+			$contact = new Contact();
+			$contact->addressBookId = $shared->id;
+			$contact->firstName = 'Visible';
+			$contact->lastName = 'Person';
+			$this->assertTrue($contact->save());
+			\go\core\model\Link::create($contact, $organization);
+			$this->template->content = str_replace('Dear', '{company:name} Dear', self::MIME);
+			$this->assertTrue($this->template->save(true));
+
+			$load = fn() => (new MessageController())->loadTemplate([
+				'template_id' => $this->template->id, 'contact_id' => $contact->id, 'content_type' => 'html'
+			])['data']['htmlbody'];
+			foreach ([$load, fn() => $this->fromTemplate($contact)] as $fill) {
+				$this->actAs(User::ID_SUPER_ADMIN);
+				$this->assertStringContainsString('Secretcompany', $fill());
+				$this->actAs($this->user->id);
+				$body = $fill();
+				$this->assertStringContainsString('Visible Person', $body);
+				$this->assertStringNotContainsString('Secretcompany', $body);
+			}
+		} finally {
+			$this->actAs(User::ID_SUPER_ADMIN);
+			AddressBook::delete(['id' => $shared->id]);
+		}
+	}
 }

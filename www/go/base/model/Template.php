@@ -97,6 +97,38 @@ class Template extends \GO\Base\Db\ActiveRecord{
 		return parent::init();
 	}
 
+	private static bool $checkPermissions = false;
+
+	/**
+	 * Fill in tags for a user who gets the result, like in the e-mail composer: related items that the current user may
+	 * not read, such as the organization of a contact, are left out. The models that are passed to the replace functions
+	 * aren't checked.
+	 *
+	 * @template T
+	 * @param callable(): T $fn
+	 * @return T
+	 */
+	public static function withPermissionCheck(callable $fn): mixed
+	{
+		$previous = self::$checkPermissions;
+		self::$checkPermissions = true;
+		try {
+			return $fn();
+		} finally {
+			self::$checkPermissions = $previous;
+		}
+	}
+
+	private static function mayUseRelated(\go\core\orm\Entity|\GO\Base\Db\ActiveRecord $model): bool
+	{
+		if (!self::$checkPermissions) {
+			return true;
+		}
+		return $model instanceof \GO\Base\Db\ActiveRecord
+			? (bool) $model->checkPermissionLevel(\GO\Base\Model\Acl::READ_PERMISSION)
+			: $model->hasPermissionLevel(\go\core\model\Acl::LEVEL_READ);
+	}
+
 	private static $dateFormat;
 
   /**
@@ -293,7 +325,7 @@ class Template extends \GO\Base\Db\ActiveRecord{
 		$attributes[$tagPrefix . 'homepage'] = $contact->findUrlByType(\go\modules\community\addressbook\model\Url::TYPE_HOMEPAGE, false)->url ?? "";
 
 		$orgs = $contact->getOrganizationIds();
-		if(count($orgs) && ($company = \go\modules\community\addressbook\model\Contact::findById($orgs[0]))) {
+		if(count($orgs) && ($company = \go\modules\community\addressbook\model\Contact::findById($orgs[0])) && self::mayUseRelated($company)) {
 			$attributes = array_merge($attributes, static::_getModelAttributes($company, $companyTagPrefix));
 		}
 
@@ -437,7 +469,7 @@ class Template extends \GO\Base\Db\ActiveRecord{
 				if(isset($relations[$relation])){
 					$relatedModel = $model->$relation;	
 
-					if($relatedModel){
+					if($relatedModel && self::mayUseRelated($relatedModel)){
 
 						$content = $this->replaceModelTags($content, $relatedModel, $tagPrefix.$relation.':', $leaveEmptyTags);
 					}

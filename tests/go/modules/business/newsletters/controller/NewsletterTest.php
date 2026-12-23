@@ -183,6 +183,48 @@ class NewsletterTest extends TestCase
 		}
 	}
 
+	/**
+	 * The cron job sends a newsletter as an administrator, but its creator gets to see what's in it
+	 */
+	public function testTemplateOnlyUsesWhatTheCreatorMayRead(): void
+	{
+		$private = new \go\modules\community\addressbook\model\AddressBook();
+		$private->name = uniqid('private');
+		$private->setAcl([]);
+		$this->assertTrue($private->save());
+		try {
+			$contacts = [];
+			foreach (['Recipient', 'Secretlink'] as $lastName) {
+				$contacts[] = $contact = new \go\modules\community\addressbook\model\Contact();
+				$contact->addressBookId = $private->id;
+				$contact->firstName = 'Test';
+				$contact->lastName = $lastName;
+				$contact->emailAddresses[0] = (new \go\modules\community\addressbook\model\EmailAddress($contact))->setValues(['email' => $lastName . '@example.com']);
+				$this->assertTrue($contact->save());
+			}
+			\go\core\model\Link::create(...$contacts);
+
+			$newsletter = new \go\modules\business\newsletters\model\Newsletter();
+			$newsletter->setValues([
+				'addressListId' => $this->addressList->id,
+				'smtpAccountId' => $this->smtpAccount->id,
+				'subject' => '{{contact.lastName}}',
+				'body' => '{{contact.lastName}}[each c in contact | links:Contact]{{c.lastName}}[/each]{{' . $contacts[1]->id . ' | entity:Contact}}'
+			]);
+			foreach ([User::ID_SUPER_ADMIN => true, $this->user->id => false] as $creatorId => $mayRead) {
+				$newsletter = clone $newsletter;
+				(new \ReflectionProperty($newsletter, 'creator'))->setValue($newsletter, null);
+				$newsletter->createdBy = $creatorId;
+				$body = $newsletter->createMessage($contacts[0])->getBody();
+				$this->assertStringContainsString('Recipient', $body);
+				$this->assertSame($mayRead, str_contains($body, 'Secretlink'), $body);
+				$this->assertSame(User::ID_SUPER_ADMIN, (int) go()->getUserId(), 'The user is restored');
+			}
+		} finally {
+			\go\modules\community\addressbook\model\AddressBook::delete(['id' => $private->id]);
+		}
+	}
+
 	private function saveNewsletter(): \go\modules\business\newsletters\model\Newsletter
 	{
 		$this->actAs($this->user->id);

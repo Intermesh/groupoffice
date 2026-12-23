@@ -878,7 +878,7 @@ Settings -> Accounts -> Double click account -> Folders.", "email");
 					}
 
 					if ($contact) {
-						$response['data']['htmlbody'] = \GO\Base\Model\Template::model()->replaceContactTags($response['data']['htmlbody'], $contact, true);
+						$response['data']['htmlbody'] = \GO\Base\Model\Template::withPermissionCheck(fn() => \GO\Base\Model\Template::model()->replaceContactTags($response['data']['htmlbody'], $contact, true));
 					} else {
 						$response['data']['htmlbody'] = \GO\Base\Model\Template::model()->replaceCustomTags($response['data']['htmlbody'],$defaultTags, true);
 						$response['data']['htmlbody'] = \GO\Base\Model\Template::model()->replaceUserTags($response['data']['htmlbody'], true);

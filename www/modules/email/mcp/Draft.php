@@ -335,7 +335,7 @@ class Draft extends EmailTool
 			->single();
 		$parser = Template::model();
 		if ($contact) {
-			$html = $parser->replaceContactTags($html, $contact, true);
+			$html = Template::withPermissionCheck(fn() => $parser->replaceContactTags($html, $contact, true));
 		} else {
 			$html = $parser->replaceCustomTags($html, ['contact:salutation' => go()->t("Dear sir/madam")], true);
 			$html = $parser->replaceUserTags($html, true);
