@@ -10,6 +10,7 @@ use GO\Email\Controller\MessageController;
 use GO\Email\Model\Account;
 use GO\Email\Model\Alias;
 use GO\Smime\EventHandlers;
+use GO\Smime\Model\PublicCertificate;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -110,6 +111,31 @@ class EncryptWithoutPublicCertificateTest extends TestCase
 		} catch (UserMessage $e) {
 			$this->assertStringContainsString('nocert@example.com', $e->getMessage());
 			$this->assertNotSame(EventHandlers::PASSWORD_REQUIRED, $e->getCode());
+		}
+	}
+
+	/**
+	 * The database ignores accents, so it finds the certificate of john@example.com for john@exämple.com. Encrypting with
+	 * it would let somebody else read the message.
+	 */
+	public function testCertificateOfLookAlikeAddressIsNotUsed(): void
+	{
+		$cert = new PublicCertificate();
+		$cert->user_id = User::ID_SUPER_ADMIN;
+		$cert->email = 'john@example.com';
+		$cert->cert = 'certificate of john@example.com';
+		$this->assertTrue($cert->save());
+
+		try {
+			$message = new SmimeMessage();
+			$message->setTo('john@exämple.com');
+			$response = [];
+
+			$this->expectException(UserMessage::class);
+			$this->expectExceptionMessage('john@exämple.com');
+			EventHandlers::beforeSend(new MessageController(), $response, $message, Mailer::newGoInstance(), $this->account, new Alias(), ['sign_smime' => '0', 'encrypt_smime' => '1']);
+		} finally {
+			$cert->delete(true);
 		}
 	}
 }
