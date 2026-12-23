@@ -50,6 +50,8 @@ class FileNode extends AclOwnerEntity
 
 	const TYPE_DIRECTORY = 'Directory';
 	const TYPE_FILE = 'File';
+	/** {@see isSystemFile()} */
+	private const SYSTEM_FILE_SQL = "(node.type = 'File' AND (node.name = '.DS_Store' OR LEFT(node.name, 2) = '._'))";
 
 	/**
 	 * The role of the folder that deleted nodes go to, at the top level
@@ -282,6 +284,15 @@ class FileNode extends AclOwnerEntity
 		return array_values(array_diff(parent::atypicalApiProperties(), ['modified']));
 	}
 
+	/**
+	 * Whether macOS made the file for itself: how Finder shows a folder, or what doesn't fit in the file next to it. The
+	 * web interface and the search don't show them, but WebDAV does as macOS needs them.
+	 */
+	public static function isSystemFile(string $name): bool
+	{
+		return strcasecmp($name, '.DS_Store') === 0 || str_starts_with($name, '._');
+	}
+
 	protected static function defineFilters(): Filters
 	{
 		return parent::defineFilters()
@@ -368,6 +379,10 @@ class FileNode extends AclOwnerEntity
 					$expired->andWhere("NOT EXISTS (SELECT 1 FROM files_node_tree et WHERE et.nodeId = node.id AND et.ancestorId = " . (int) $trash . ")");
 				}
 				$value ? $criteria->where($expired) : $criteria->where((new Criteria())->where('node.expiresAt', 'IS', null)->orWhereNot($expired));
+			})
+			// the files that macOS makes for itself, which lists leave out
+			->add('isSystemFile', function (Criteria $criteria, $value) {
+				$criteria->where(($value ? '' : 'NOT ') . self::SYSTEM_FILE_SQL);
 			})
 			->addDateTime('expiresAt', function (Criteria $criteria, $comparator, $value) {
 				$criteria->where('node.expiresAt', $comparator, $value);
@@ -2441,6 +2456,9 @@ class FileNode extends AclOwnerEntity
 	 */
 	protected function includeInSearch(): bool
 	{
+		if (!$this->isDirectory() && self::isSystemFile($this->name)) {
+			return false;
+		}
 		// the search entry is saved before the tree, so the node itself is checked here and its parent in the tree
 		return $this->parentId !== null && !in_array($this->entityTypeId, self::searchExcludedEntityTypeIds())
 			&& $this->isSearchableIn($this->parentId);

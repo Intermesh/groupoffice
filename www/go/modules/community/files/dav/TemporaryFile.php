@@ -28,9 +28,9 @@ final class TemporaryFile
 	 */
 	public static function isTemporary(string $name): bool
 	{
-		return $name === '.DS_Store'
-			// the lock file of Office, and the metadata of macOS
-			|| str_starts_with($name, '~$') || str_starts_with($name, '._')
+		return FileNode::isSystemFile($name)
+			// the lock file of Office
+			|| str_starts_with($name, '~$')
 			// Word, and Excel and PowerPoint
 			|| preg_match('/^~WR[A-Z]\d{4}\.tmp$/i', $name) || preg_match('/^([0-9A-F]{8}|ppt[0-9A-F]{1,4})\.tmp$/i', $name)
 			// LibreOffice

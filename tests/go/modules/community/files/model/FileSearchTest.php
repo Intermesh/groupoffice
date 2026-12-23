@@ -76,6 +76,32 @@ class FileSearchTest extends FileNodeTestCase
 		$this->assertSame([$id], $this->find(self::$reader->id, $comment));
 	}
 
+	/**
+	 * What macOS stores through WebDAV is in no list, but it exists
+	 */
+	public function testFilesOfMacOsAreHidden(): void
+	{
+		$word = $this->word();
+		$folder = $this->folder('docs');
+		$metadata = $this->file("._$word.txt", $folder);
+		$store = $this->file('.DS_Store', $folder);
+		$visible = [$this->file("$word.txt", $folder), $this->folder("._$word", $folder), $this->file("a._$word", $folder)];
+		$hidden = [$metadata, $store];
+
+		$list = fn(array $filter) => $this->call(self::$reader->id, 'FileNode/query', ['filter' => ['parentId' => $folder] + $filter])['ids'];
+		$this->assertEqualsCanonicalizing($hidden, $list(['isSystemFile' => true]));
+		$this->assertEqualsCanonicalizing($visible, $list(['isSystemFile' => false]));
+		$this->assertEqualsCanonicalizing([...$visible, ...$hidden], $list([]));
+
+		$this->assertSame(0, $this->entry($metadata)['words']);
+		$this->assertGreaterThan(0, $this->entry($visible[0])['words']);
+
+		$page = \go\modules\community\files\http\SharedPage::listing(FileNode::findById($folder), 'abc');
+		$this->assertStringContainsString("$word.txt", $page);
+		$this->assertStringNotContainsString("._$word.txt", $page);
+		$this->assertStringNotContainsString('.DS_Store', $page);
+	}
+
 	public function testTopLevelFoldersAreNotSearchable(): void
 	{
 		$this->assertSame(0, $this->entry($this->root->id)['words'] ?? 0);

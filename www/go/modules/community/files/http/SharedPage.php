@@ -80,7 +80,8 @@ class SharedPage
 	public static function listing(FileNode $folder, string $token): string
 	{
 		$base = rtrim(go()->getSettings()->URL, '/') . '/api/page.php/community/files/shared/' . rawurlencode($token) . '/';
-		$children = FileNode::find(['id', 'name', 'type'])->where('parentId', '=', $folder->id)
+		$children = FileNode::find(['id', 'name', 'type'])->filter(['isSystemFile' => false])
+			->andWhere('parentId', '=', $folder->id)
 			->orderBy(['type' => 'ASC', 'name' => 'ASC'])->all();
 
 		$e = fn(string $s) => htmlspecialchars($s, ENT_QUOTES | ENT_HTML5, 'UTF-8');

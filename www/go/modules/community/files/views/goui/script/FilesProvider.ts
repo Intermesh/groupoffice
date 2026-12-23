@@ -137,7 +137,7 @@ export const filesProvider: FilesProvider = {
 			throw new Error(t("The file or folder wasn't found."));
 		});
 		const {ids, total} = await fileNodeDS.query({
-			filter: {parentId: folder.id},
+			filter: {parentId: folder.id, isSystemFile: false},
 			sort: [{property: "modified", isAscending: false}],
 			limit,
 			calculateTotal: true

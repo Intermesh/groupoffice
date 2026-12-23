@@ -33,6 +33,7 @@ export class FileTable extends Table<DataSourceStore<typeof fileNodeDS, FileNode
 			datasourcestore({
 				dataSource: fileNodeDS,
 				queryParams: {limit: 100},
+				filters: {system: {isSystemFile: false}},
 				sort: [{property: "type", isAscending: true}, {property: "name", isAscending: true}],
 				relations: {
 					modifier: {dataSource: principalDS, path: "modifiedBy"}
