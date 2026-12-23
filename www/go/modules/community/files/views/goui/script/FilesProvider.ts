@@ -8,6 +8,7 @@ import {deleteNodes} from "./DeleteNodes.js";
 import {handlerItem, handlerTarget, openNode} from "./FileHandlers.js";
 import {treeOfDrop, treeOfFiles, uploadTree} from "./Upload.js";
 import {SaveDialog} from "./SaveDialog.js";
+import {NewDocumentDialog} from "./NewDocumentDialog.js";
 
 /** The other modules use 0 for no folder */
 const id = (folderId?: number | string): EntityID | undefined => folderId ? folderId + "" : undefined;
@@ -238,5 +239,18 @@ export const filesProvider: FilesProvider = {
 	async entityFolder(entity, entityId) {
 		const {folderId} = await client.jmap("FileNode/entityFolder", {entity, entityId: entityId + ""});
 		return pickedFolder(await fileNodeDS.single(folderId));
+	},
+
+	async newDocument(source) {
+		try {
+			const {folderId} = await client.jmap("FileNode/entityFolder", source);
+			const dialog = new NewDocumentDialog({folder: await fileNodeDS.single(folderId), source});
+			await new Promise<void>(resolve => {
+				dialog.on("close", () => resolve());
+				dialog.show();
+			});
+		} catch (e) {
+			void Window.error(e);
+		}
 	}
 };

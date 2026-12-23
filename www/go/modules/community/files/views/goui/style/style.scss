@@ -176,3 +176,11 @@
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
+
+// the name of a group in the menu of "New document"
+.files-templates-group {
+	margin: 0;
+	padding: dp(12) dp(16) dp(4);
+	font-size: dp(12);
+	opacity: 0.7;
+}

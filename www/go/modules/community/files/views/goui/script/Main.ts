@@ -31,6 +31,8 @@ import {Clipboard, mayCopy, mayCut} from "./Clipboard.js";
 import {treeOfDrop, treeOfFiles, UploadTree, uploadTree} from "./Upload.js";
 import {canShare, shareMenu} from "./ShareMenu.js";
 import {actionButtons} from "./FileActionButtons.js";
+import {templatesMenu} from "./Templates.js";
+import {NewDocumentDialog} from "./NewDocumentDialog.js";
 
 /** Files and folders can be dragged between the table and the tree */
 const DRAG_GROUP = "files-nodes";
@@ -52,6 +54,7 @@ export class FilesPanel extends MainThreeColumnPanel<Component, Component, FileD
 	private pathBar!: PathBar;
 	private searchButton!: SearchButton;
 	private addFolderButton!: Button;
+	private newDocumentButton!: Button;
 	private uploadButton!: Button;
 	private uploadFolderButton!: Button;
 	private restoreButton!: Button;
@@ -205,6 +208,21 @@ export class FilesPanel extends MainThreeColumnPanel<Component, Component, FileD
 			handler: () => void this.addFolder()
 		});
 
+		this.newDocumentButton = btn({
+			icon: "note_add",
+			title: t("New document"),
+			disabled: true,
+			menu: templatesMenu(template => {
+				if (this.folder) {
+					new NewDocumentDialog({
+						folder: this.folder,
+						template,
+						onCreated: node => void this.openNode(node.id)
+					}).show();
+				}
+			})
+		});
+
 		this.uploadButton = btn({
 			cls: "filled primary",
 			icon: "upload",
@@ -248,6 +266,7 @@ export class FilesPanel extends MainThreeColumnPanel<Component, Component, FileD
 					handler: () => void this.clipboard.paste(this.folder!, this.east)
 				}),
 				this.addFolderButton,
+				this.newDocumentButton,
 				this.uploadButton,
 				btn({
 					icon: "more_vert",
@@ -433,7 +452,7 @@ export class FilesPanel extends MainThreeColumnPanel<Component, Component, FileD
 	}
 
 	private updateAddButtons(folder: FileNode) {
-		this.addFolderButton.disabled = this.uploadButton.disabled = this.uploadFolderButton.disabled = !folder.myRights?.mayAddChildren;
+		this.addFolderButton.disabled = this.newDocumentButton.disabled = this.uploadButton.disabled = this.uploadFolderButton.disabled = !folder.myRights?.mayAddChildren;
 	}
 
 	/**

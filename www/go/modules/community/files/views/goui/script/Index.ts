@@ -42,6 +42,9 @@ modules.register({
 			iconCls: "entity ic-folder pink",
 			linkDetail: () => new FileDetail()
 		}]
+	}, {
+		name: "FileTemplate",
+		title: t("Template")
 	}],
 	async init() {
 		client.on("authenticated", ({session}) => {
