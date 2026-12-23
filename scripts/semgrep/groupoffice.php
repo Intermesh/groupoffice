@@ -359,6 +359,16 @@ class EntityFromParamsTest extends \go\core\jmap\EntityController
 		User::find()->where(['username' => $email])->orWhere(['recoveryEmail' => $email])->single()->sendRecoveryMail($email);
 	}
 
+	public function lookAlikeAddressInSteps($username, $email)
+	{
+		$query = User::find(['id'])->where(['username' => $username]);
+		if (!empty($email)) {
+			// ruleid: go-user-by-email-without-exact-match
+			$query->orWhere(['email' => $email]);
+		}
+		return $query->single();
+	}
+
 	public function exactAddress($email)
 	{
 		// ok: go-user-by-email-without-exact-match

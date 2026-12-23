@@ -719,23 +719,35 @@ rules:
         - "**/node_modules/**"
         - "**/install/**"
     patterns:
+      # The query is for users: User::find()->where()->orWhere(), or $query = User::find(); $query->where()
       - pattern-either:
-          - pattern: $Q->$WHERE([..., $COLUMN => $EMAIL, ...])
-          - pattern: $Q->$WHERE($COLUMN, $OPERATOR, $EMAIL)
+          - patterns:
+              - pattern-either:
+                  - pattern: $Q->$WHERE([..., $COLUMN => $EMAIL, ...])
+                  - pattern: $Q->$WHERE($COLUMN, $OPERATOR, $EMAIL)
+              - metavariable-pattern:
+                  metavariable: $Q
+                  patterns:
+                    - pattern: <... $USER::find(...) ...>
+                    - metavariable-regex:
+                        metavariable: $USER
+                        regex: ^(.*\\)?User$
+          - patterns:
+              - pattern-either:
+                  - pattern: $Q->$WHERE([..., $COLUMN => $EMAIL, ...])
+                  - pattern: $Q->$WHERE($COLUMN, $OPERATOR, $EMAIL)
+              - pattern-inside: |
+                  $Q = <... $USER::find(...) ...>;
+                  ...
+              - metavariable-regex:
+                  metavariable: $USER
+                  regex: ^(.*\\)?User$
       - metavariable-regex:
           metavariable: $WHERE
           regex: ^(where|andWhere|orWhere)$
       - metavariable-regex:
           metavariable: $COLUMN
           regex: ^['"]?([a-z]+\.)?(email|recoveryEmail)['"]?$
-      # The query is for users: User::find()->where()->orWhere()
-      - metavariable-pattern:
-          metavariable: $Q
-          patterns:
-            - pattern: <... $USER::find(...) ...>
-            - metavariable-regex:
-                metavariable: $USER
-                regex: ^(.*\\)?User$
       # The address is compared after the query
       - pattern-not-inside: |
           function $F(...) {
