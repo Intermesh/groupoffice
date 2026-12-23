@@ -2,7 +2,9 @@
 
 namespace go\modules\community\files\dav;
 
+use go\core\util\DateTime;
 use go\modules\community\files\model\FileNode;
+use go\modules\community\files\model\FileVersion;
 
 /**
  * The files that Microsoft Office, LibreOffice and macOS make next to a document, and how Office saves with them
@@ -18,6 +20,9 @@ final class TemporaryFile
 	/** How long a document may be away, in seconds. Saving takes a few seconds, more for a big file. */
 	private const SWAP_TTL = 600;
 
+	/** How long ago a program can have made a file to save another one, in seconds */
+	private const NEW_FILE_AGE = 3600;
+
 	/**
 	 * Whether a file with this name can be deleted without the trash: only names that no user gives a file
 	 */
@@ -29,7 +34,26 @@ final class TemporaryFile
 			// Word, and Excel and PowerPoint
 			|| preg_match('/^~WR[A-Z]\d{4}\.tmp$/i', $name) || preg_match('/^([0-9A-F]{8}|ppt[0-9A-F]{1,4})\.tmp$/i', $name)
 			// LibreOffice
-			|| (str_starts_with($name, '.~lock.') && str_ends_with($name, '#'));
+			|| (str_starts_with($name, '.~lock.') && str_ends_with($name, '#')) || preg_match('/^lu\d+[0-9a-z]+\.tmp$/', $name);
+	}
+
+	/**
+	 * Whether the file was made a moment ago and has no versions, so nobody used it yet
+	 */
+	public static function isJustMade(FileNode $file): bool
+	{
+		return $file->created !== null && $file->created > new DateTime('-' . self::NEW_FILE_AGE . ' seconds')
+			&& !FileVersion::find()->where('nodeId', '=', $file->id)->single();
+	}
+
+	/**
+	 * Whether a file can be deleted without the trash. Besides the names of {@see isTemporary()} that's an empty file that
+	 * was just made: Finder makes one to see if it can write, and deletes it before the real copy.
+	 */
+	public static function skipsTrash(FileNode $file): bool
+	{
+		return !$file->isDirectory()
+			&& (self::isTemporary($file->name) || ($file->getSize() === 0 && self::isJustMade($file)));
 	}
 
 	/**

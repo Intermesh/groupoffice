@@ -66,7 +66,7 @@ abstract class Node implements INode
 			throw new Locked();
 		}
 		Writes::run(function () use ($node) {
-			if (!$node->isDirectory() && TemporaryFile::isTemporary($node->name)) {
+			if (TemporaryFile::skipsTrash($node)) {
 				FileNode::delete(['id' => $node->id]);
 			} else {
 				$node->moveToTrash();

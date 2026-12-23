@@ -183,7 +183,7 @@ class DavWriteTest extends DavTestCase
 
 	public static function temporaryNames(): array
 	{
-		return array_map(fn($name) => [$name], ['~$report.docx', '._report.docx', '.DS_Store', '~WRL0001.tmp', '1A2B3C4D.tmp', '.~lock.report.odt#']);
+		return array_map(fn($name) => [$name], ['~$report.docx', '._report.docx', '.DS_Store', '~WRL0001.tmp', '1A2B3C4D.tmp', '.~lock.report.odt#', 'lu70363tubt73.tmp']);
 	}
 
 	#[DataProvider('temporaryNames')]
@@ -195,9 +195,32 @@ class DavWriteTest extends DavTestCase
 		$this->assertNull(FileNode::findById($id));
 	}
 
+	/**
+	 * Finder makes an empty file and deletes it before it copies a file on the server
+	 */
+	public function testAnEmptyFileThatWasJustMadeSkipsTheTrash(): void
+	{
+		$this->assertSame(201, $this->send(self::$manager, 'PUT', 'copy.txt', [], ''));
+		$id = $this->find('copy.txt')->id;
+		$this->assertSame(204, $this->send(self::$manager, 'DELETE', 'copy.txt'));
+		$this->assertNull(FileNode::findById($id));
+
+		$this->assertSame(201, $this->send(self::$manager, 'PUT', 'old.txt', [], ''));
+		$id = $this->find('old.txt')->id;
+		go()->getDbConnection()->update('files_node', ['created' => new \DateTime('-1 day')], ['id' => $id])->execute();
+		$this->assertSame(204, $this->send(self::$manager, 'DELETE', 'old.txt'));
+		$this->assertTrue(FileNode::findById($id)->isInTrash(), 'made longer ago');
+
+		$this->assertSame(201, $this->send(self::$manager, 'PUT', 'emptied.txt', [], 'text'));
+		$id = $this->find('emptied.txt')->id;
+		$this->assertSame(204, $this->send(self::$manager, 'PUT', 'emptied.txt', [], ''));
+		$this->assertSame(204, $this->send(self::$manager, 'DELETE', 'emptied.txt'));
+		$this->assertTrue(FileNode::findById($id)->isInTrash(), 'has a version');
+	}
+
 	public function testNamesOfUsersAreNotTemporary(): void
 	{
-		foreach (['20261222', 'notes.tmp', 'report~.docx', '.htaccess', 'DS_Store', '~plan.docx'] as $name) {
+		foreach (['20261222', 'notes.tmp', 'lunch.tmp', 'report~.docx', '.htaccess', 'DS_Store', '~plan.docx'] as $name) {
 			$this->assertFalse(TemporaryFile::isTemporary($name), $name);
 		}
 	}

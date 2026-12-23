@@ -2,9 +2,7 @@
 
 namespace go\modules\community\files\dav;
 
-use go\core\util\DateTime;
 use go\modules\community\files\model\FileNode;
-use go\modules\community\files\model\FileVersion;
 use Sabre\DAV\Exception\Conflict;
 use Sabre\DAV\Exception\Forbidden;
 use Sabre\DAV\ICopyTarget;
@@ -25,11 +23,6 @@ use Sabre\Uri;
  */
 class WritePlugin extends ServerPlugin
 {
-	/**
-	 * How long a file counts as the temporary file of a program that saves with it, in seconds
-	 */
-	private const NEW_FILE_AGE = 3600;
-
 	private Server $server;
 
 	public function initialize(Server $server): void
@@ -151,9 +144,7 @@ class WritePlugin extends ServerPlugin
 			}
 			// the content is in the other file now. A program that saves this way made the file for it a moment ago, but
 			// one that a user had for longer can have versions and links of its own.
-			$isNew = !FileVersion::find()->where('nodeId', '=', $source->id)->single() && $source->created !== null
-				&& $source->created > new DateTime('-' . self::NEW_FILE_AGE . ' seconds');
-			if ($isNew) {
+			if (TemporaryFile::isJustMade($source)) {
 				FileNode::delete(['id' => $source->id]);
 			} else {
 				$source->moveToTrash();
