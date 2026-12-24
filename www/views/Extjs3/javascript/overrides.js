@@ -1058,6 +1058,8 @@ Ext.menu.Item.prototype.itemTpl = new Ext.XTemplate(
 	'</tpl>',
 	'>',
 	'<span style="{iconStyle}" class="x-menu-item-icon {iconCls}"></span>',
+	// Menu items have HTML in their text, like icons. Who sets the text must encode names of users.
+	// nosemgrep: go-xss-template-raw
 	'<span class="x-menu-item-text">{text:raw}</span>',
 	'</a>'
 );

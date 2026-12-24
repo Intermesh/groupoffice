@@ -421,3 +421,51 @@ class EntityFromParamsTest extends \go\core\jmap\EntityController
 		}
 	}
 }
+
+
+// Stored XSS: the tree shows the text of a node as HTML
+class XssTreeTest extends \GO\Base\Controller\AbstractController
+{
+	protected function actionTree($params)
+	{
+		$folder = \GO\Files\Model\Folder::model()->findByPk(1);
+
+		// ruleid: go-xss-tree-node-text
+		$node = array(
+			'text' => $folder->name,
+			'id' => $folder->id
+		);
+
+		// ruleid: go-xss-tree-node-text
+		$node = ['id' => $folder->id, 'text' => $folder->name, 'leaf' => true];
+
+		// ruleid: go-xss-tree-node-text
+		$node['text'] = $folder->name;
+
+		// ok: go-xss-tree-node-text
+		$node = ['id' => $folder->id, 'text' => htmlspecialchars($folder->name, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8')];
+
+		// ok: go-xss-tree-node-text
+		$node['text'] = \GO::t("Shared", "files");
+
+		// ok: go-xss-tree-node-text
+		$column = new \GO\Base\Util\PdfTableColumn(array('text' => $folder->name));
+
+		return $node;
+	}
+
+	protected function formatColumns(\GO\Base\Data\ColumnModel $columnModel)
+	{
+		// ruleid: go-xss-format-column-closure
+		$columnModel->formatColumn('comments', function($model) { return $model->comments; });
+
+		// ruleid: go-xss-format-column-closure
+		$columnModel->formatColumn('user', function($model) { return $model->user->name; });
+
+		// ok: go-xss-format-column-closure
+		$columnModel->formatColumn('comments', function($model) { return \GO\Base\Util\StringHelper::encodeHtml($model->comments); });
+
+		// ok: go-xss-format-column-closure
+		$columnModel->formatColumn('comments', '$model->comments');
+	}
+}

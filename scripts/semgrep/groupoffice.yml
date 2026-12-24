@@ -800,3 +800,130 @@ rules:
                   - pattern: $E->$M(...)->single()
       # A count, sum or other aggregate returns one value for all entities
       - pattern-not-regex: (?i)selectSingleValue\(\s*["'](count|sum|min|max|avg)\s*\(
+
+  # ---------------------------------------------------------------------------------------------------------------
+  # Stored XSS: text of users that is shown as HTML
+  # ---------------------------------------------------------------------------------------------------------------
+
+  - id: go-xss-tree-node-text
+    languages: [php]
+    severity: ERROR
+    message: >-
+      The ExtJS tree shows the "text" of a node as HTML, so a name with a script in it runs for everybody who sees the
+      tree. Encode it with htmlspecialchars($name, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8').
+    metadata:
+      category: security
+      cwe: "CWE-79: Improper Neutralization of Input During Web Page Generation ('Cross-site Scripting')"
+    paths:
+      exclude:
+        - "**/vendor/**"
+        - "**/node_modules/**"
+        - "**/modules/site/**"
+    patterns:
+      - pattern-either:
+          - pattern: "['text' => $M->$P, ...]"
+          - pattern: "[..., 'text' => $M->$P, ...]"
+          - pattern: $N['text'] = $M->$P;
+      # a model or record in a variable, like $folder->name
+      - metavariable-regex:
+          metavariable: $M
+          regex: ^\$\w+$
+      # PDF table columns also have a "text", but TCPDF doesn't run scripts
+      - pattern-not-inside: new $CLASS(...)
+
+  - id: go-xss-format-column-closure
+    languages: [php]
+    severity: ERROR
+    message: >-
+      The column model encodes attributes and string formats like '$model->name' as HTML, but not the result of a
+      function. Legacy grids show the value as HTML, so use a string format or encode the value with
+      \GO\Base\Util\StringHelper::encodeHtml().
+    metadata:
+      category: security
+      cwe: "CWE-79: Improper Neutralization of Input During Web Page Generation ('Cross-site Scripting')"
+    paths:
+      exclude:
+        - "**/vendor/**"
+        - "**/node_modules/**"
+    pattern-either:
+      - pattern: $CM->formatColumn($N, function($MODEL) { return $MODEL->$P; }, ...)
+      - pattern: $CM->formatColumn($N, function($MODEL) { return $MODEL->$R->$P; }, ...)
+
+  - id: go-xss-template-raw
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: >-
+      "{field:raw}" puts the value in the page as HTML. For text, use "{field}", which Ext.XTemplate encodes. For HTML
+      of users, like a text from the HTML editor, use {[DOMPurify.sanitize(values.field || "")]} and sanitize it on
+      save with StringUtil::sanitizeHtml().
+    metadata:
+      category: security
+      cwe: "CWE-79: Improper Neutralization of Input During Web Page Generation ('Cross-site Scripting')"
+    paths:
+      exclude:
+        - "**/vendor/**"
+        - "**/node_modules/**"
+        - "**/dist/**"
+        - "**/ext-all*.js"
+    pattern-regex: \{[\w.]+:raw\}
+
+  - id: go-xss-template-code-block
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: >-
+      Ext.XTemplate encodes "{field}", but not a code block like "{[values.field]}". Use "{field}" or
+      {[Ext.util.Format.htmlEncode(values.field)]}.
+    metadata:
+      category: security
+      cwe: "CWE-79: Improper Neutralization of Input During Web Page Generation ('Cross-site Scripting')"
+    paths:
+      exclude:
+        - "**/vendor/**"
+        - "**/node_modules/**"
+        - "**/dist/**"
+        - "**/ext-all*.js"
+    patterns:
+      - pattern-regex: \{\[\s*values(\.\w+|\[[^\]]+\])+\s*\]\}
+      # numbers: ids, lengths and the records of a grid group
+      - pattern-not-regex: \{\[\s*values\.rs\b
+      - pattern-not-regex: (\.id|Id|_id|\.length)\s*\]\}
+
+  - id: go-xss-qtip-not-encoded
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: >-
+      The browser decodes the ext:qtip attribute and the tooltip shows the result as HTML. A value that isn't HTML
+      encoded yet must be encoded twice: Ext.util.Format.htmlEncode(Ext.util.Format.htmlEncode(value)). A value that
+      a legacy store already encoded needs one more htmlEncode().
+    metadata:
+      category: security
+      cwe: "CWE-79: Improper Neutralization of Input During Web Page Generation ('Cross-site Scripting')"
+    paths:
+      exclude:
+        - "**/vendor/**"
+        - "**/node_modules/**"
+        - "**/dist/**"
+        - "**/ext-all*.js"
+    pattern-regex: ext:q(tip|title)=\\?"(['"]\s*\+|\$\{)(?!\s*(?:Ext\.util\.Format\.htmlEncode\(|Ext\.util\.Format\.nl2br\(Ext\.util\.Format\.htmlEncode\(|go\.util\.Format\.htmlEncode\(|t\(|GO\.summary\.formatCalendarQtip\())
+
+  - id: go-xss-tree-node-settext
+    languages: [javascript]
+    severity: ERROR
+    message: >-
+      setText() of a tree node shows the text as HTML. Encode names of users with Ext.util.Format.htmlEncode().
+    metadata:
+      category: security
+      cwe: "CWE-79: Improper Neutralization of Input During Web Page Generation ('Cross-site Scripting')"
+    paths:
+      exclude:
+        - "**/vendor/**"
+        - "**/node_modules/**"
+        - "**/dist/**"
+        - "**/ext-all*.js"
+    patterns:
+      - pattern-either:
+          - pattern: $N.setText($X.$P)
+          - pattern: $N.setText($X.data.$P)
+      - metavariable-regex:
+          metavariable: $N
+          regex: (?i).*node.*
