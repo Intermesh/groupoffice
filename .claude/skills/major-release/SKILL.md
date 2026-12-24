@@ -102,7 +102,7 @@ Do this before `develop` is merged into `master`; afterwards `master` isn't the 
 5. In debian-groupoffice-mailserver and debian-groupoffice-mailserver-antispam, merge `develop` into `master`, and check:
    - `debian/changelog`: the codename instead of `testing`, a new date, and a version higher than the last testing version. The two packages have their own numbers.
    - `debian/control`: the minimum version of `groupoffice`, and of packages like dovecot. A higher minimum can mean that customers must upgrade Debian first, which belongs in the release notes.
-   - Files that moved from one package to the other. The new package needs `Breaks` and `Replaces` with the last version of the other package that had the file, otherwise `dpkg` can stop the upgrade with "trying to overwrite". In December 2026 this applied to `etc/dovecot/rspamd-controller.password`, which moves from the mailserver to the antispam package. Test the upgrade of a server with both packages.
+   - Files that moved from one package to the other. The new package needs `Breaks` and `Replaces` with the last version of the other package that had the file, otherwise `dpkg` can stop the upgrade with "trying to overwrite". See `etc/dovecot/rspamd-controller.password` in `debian/control` of the antispam package, which moved there in 26.1. Test the upgrade of a server with both packages.
    - `push.sh` of the mailserver: it must push the tag `latest`. On `develop` it pushes `testing`.
 6. Check the result: `git diff origin/develop master --stat` only shows the files of the table and fixes you know of. Run the updates check again from the maintenance branch to `master`, and run the test suite in both modes in `src/master`.
 
