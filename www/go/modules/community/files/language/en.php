@@ -14,7 +14,6 @@ return [
 	"The rights for %s are not the rights of one permission level" => "The rights for %s are not the rights of one permission level",
 	"Set acl or shareWith, not both" => "Set acl or shareWith, not both",
 	"The permissions of this folder are changed at its item" => "The permissions of this folder are changed at its item",
-	"Files" => "Files",
 	"%s was added to %s by %s" => "%s was added to %s by %s",
 	"%s was renamed to %s in %s by %s" => "%s was renamed to %s in %s by %s",
 	"%s was changed in %s by %s" => "%s was changed in %s by %s",
