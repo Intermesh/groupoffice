@@ -558,13 +558,21 @@ public function historyLog(): bool|array
    */
 	public function checkPassword(string $password): bool
 	{
-		$auth = new Authenticate();
-		$success = $auth->passwordLogin($this->username, $password);
+		// The username can be changed in the same request as the password is given in. Always check with the stored
+		// username, and only accept the password when it's of this user. Otherwise the password of another account
+		// would be accepted after setting its username.
+		$username = $this->isNew() ? $this->username : ($this->getOldValue('username') ?? $this->username);
 
-		if($success) {
-			$this->passwordVerified = true;
+		$auth = new Authenticate();
+		$user = $auth->passwordLogin($username, $password);
+
+		if(!$user || $this->id === null || $user->id != $this->id) {
+			return false;
 		}
-		return $success !== false;
+
+		$this->passwordVerified = true;
+
+		return true;
 	}
 	
 	/**
