@@ -19,6 +19,7 @@ class CommentTest extends TestCase
 	private $authState;
 	private static User $reader;
 	private static User $writer;
+	private static User $outsider;
 	private static TaskList $taskList;
 	private static Task $task;
 	private static Comment $public;
@@ -31,6 +32,7 @@ class CommentTest extends TestCase
 		try {
 			self::$reader = self::createUser('commentreader');
 			self::$writer = self::createUser('commentwriter');
+			self::$outsider = self::createUser('commentoutsider');
 
 			self::$taskList = new TaskList();
 			self::$taskList->name = uniqid('comments');
@@ -69,7 +71,7 @@ class CommentTest extends TestCase
 			TaskList::delete(['id' => self::$taskList->id]);
 		}
 		$ids = [];
-		foreach (['reader', 'writer'] as $prop) {
+		foreach (['reader', 'writer', 'outsider'] as $prop) {
 			if (isset(self::$$prop)) {
 				$ids[] = self::$$prop->id;
 			}
@@ -118,6 +120,88 @@ class CommentTest extends TestCase
 	{
 		go()->setAuthState(new TemporaryState($userId));
 		return (new CommentController())->get(['ids' => $ids]);
+	}
+
+	private function query(int $userId, array $filter): array
+	{
+		go()->setAuthState(new TemporaryState($userId));
+		$result = (new CommentController())->query(['filter' => $filter, 'calculateTotal' => true]);
+		$this->assertEquals(count($result['ids']), $result['total']);
+		return $result['ids'];
+	}
+
+	/**
+	 * Comment/query must not reveal that an item has comments, or how many, to users who can't read them
+	 */
+	public function testQueryOnlyReturnsReadableComments(): void
+	{
+		$filter = ['entity' => 'Task', 'entityId' => self::$task->id];
+
+		$this->assertEquals([], $this->query(self::$outsider->id, $filter));
+		$this->assertEquals([], $this->query(self::$outsider->id, $filter + ['section' => 'private']));
+		$this->assertNotContains(self::$public->id, $this->query(self::$outsider->id, []));
+
+		$this->assertEquals([self::$public->id], $this->query(self::$reader->id, $filter));
+		$this->assertEquals([], $this->query(self::$reader->id, $filter + ['section' => 'private']));
+
+		$this->assertEquals([self::$public->id], $this->query(self::$writer->id, $filter));
+		$this->assertEquals([self::$private->id], $this->query(self::$writer->id, $filter + ['section' => 'private']));
+
+		$this->assertEquals([self::$private->id], $this->query(User::ID_SUPER_ADMIN, $filter + ['section' => 'private']));
+	}
+
+	/**
+	 * A client can pass the "permissionLevel" filter itself and combine filters with OR
+	 */
+	public function testQueryPermissionCannotBeBypassedWithFilter(): void
+	{
+		$filter = ['entity' => 'Task', 'entityId' => self::$task->id];
+
+		foreach ([0, 1, 5] as $level) {
+			$this->assertEquals([], $this->query(self::$outsider->id, $filter + ['permissionLevel' => $level]));
+			$this->assertEquals([], $this->query(self::$reader->id, $filter + ['permissionLevel' => $level, 'section' => 'private']));
+		}
+
+		$this->assertEquals([], $this->query(self::$outsider->id, [
+			'operator' => 'OR',
+			'conditions' => [$filter, $filter + ['permissionLevel' => Acl::LEVEL_READ]]
+		]));
+	}
+
+	/**
+	 * Only the permissions of the entity type in the filter are checked, but not when other types can match too
+	 */
+	public function testQueryWithEntityFilterInOperators(): void
+	{
+		$task = ['entity' => 'Task'];
+		$id = ['entityId' => self::$task->id];
+		$and = fn(array ...$conditions) => ['operator' => 'AND', 'conditions' => $conditions];
+
+		// How GOUI combines the filters of a store
+		$this->assertEquals([self::$public->id], $this->query(self::$reader->id, $and($task, $id)));
+		$this->assertEquals([self::$public->id], $this->query(self::$reader->id, $and($id, $and($task))));
+		$this->assertEquals([], $this->query(self::$outsider->id, $and($task, $id)));
+
+		foreach ([['OR', [['entity' => 'Note'], $task]], ['NOT', [['entity' => 'Note']]]] as [$operator, $conditions]) {
+			$filter = $and(['operator' => $operator, 'conditions' => $conditions], $id);
+			$this->assertEquals([self::$public->id], $this->query(self::$reader->id, $filter), $operator);
+			$this->assertEquals([], $this->query(self::$outsider->id, $filter), $operator);
+		}
+	}
+
+	/**
+	 * Comment/get without ids uses the same permissions
+	 */
+	public function testGetAllOnlyReturnsReadableComments(): void
+	{
+		go()->setAuthState(new TemporaryState(self::$outsider->id));
+		$ids = array_column((new CommentController())->get(['ids' => null])['list'], 'id');
+		$this->assertNotContains(self::$public->id, $ids);
+
+		go()->setAuthState(new TemporaryState(self::$reader->id));
+		$ids = array_column((new CommentController())->get(['ids' => null])['list'], 'id');
+		$this->assertContains(self::$public->id, $ids);
+		$this->assertNotContains(self::$private->id, $ids);
 	}
 
 	public function testReaderOnlyGetsCommentsWithoutSection(): void
