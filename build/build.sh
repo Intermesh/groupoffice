@@ -258,10 +258,22 @@ encode() {
 		excludes+=(-c "$pattern")
 	done
 
+	local output status=0
+	output="$(mktemp)"
 	(
-		cd "$SOURCE_DIR/$parent"
+		cd "$SOURCE_DIR/$parent" || exit
 		"${ENCODER[@]}" -r "${excludes[@]}" -f "*.php" -o "$PACKAGE_DIR$target" "$name"/*
-	)
+	) 2>&1 | tee "$output" || status=$?
+
+	# The encoder continues after an error, so repeat the failed files at the end, where the notification mail shows them
+	if [[ $status -ne 0 ]]; then
+		echo
+		echo "Files that failed to encode:"
+		grep -avE ' - (ok|copied) \[[0-9]+\][[:space:]]*$' "$output" | tail -n 30 || true
+		rm -f "$output"
+		die "Encoding $parent/$name failed with status $status"
+	fi
+	rm -f "$output"
 }
 
 encode_pro_and_business() {
