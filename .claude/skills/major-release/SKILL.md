@@ -7,7 +7,7 @@ description: Releasing a new major GroupOffice version (like 26.0 to 26.1, or 26
 
 `develop` is the testing version and becomes the new stable version on `master`. The old stable version gets a maintenance branch. The examples are for 26.1.
 
-The first number is the year of the release and the second counts the major releases in that year, starting at 0: 26.0 is the first of 2026, 26.1 the second, 27.0 the first of 2027. Planned in December 2026: 26.1, then 27.0. Check that the number still fits the year of the release date. When a release moves to the next year, ask the user whether the number changes, before anything is built: it's also in the codename, the branches, the licenses and the docs. That is how 25.1.x testing became 26.0 in January 2026.
+The first number is the year of the release and the second counts the major releases in that year, starting at 0: 26.0 is the first of 2026, 26.1 the second, 27.0 the first of 2027. Planned in December 2026: 26.1, then 27.0. 26.1 is an exception: it keeps its number when it's released in 2027. For later releases, check that the number still fits the year of the release date. When a release moves to the next year, ask the user whether the number changes, before anything is built: it's also in the codename, the branches, the licenses and the docs. That is how 25.1.x testing became 26.0 in January 2026.
 
 The steps are based on the 26.0 release of January 2026; look at that history when something is unclear (`git log --since=2026-01-12 --until=2026-01-30 origin/master`).
 
