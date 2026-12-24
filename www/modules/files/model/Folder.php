@@ -613,7 +613,48 @@ class Folder extends \GO\Base\Db\ActiveRecord {
 		if(!$this->isModified() && !$this->isCustomFieldsModified() ){ // this will make it possible to set the "notify" in a folder see afterSubmit
 			return true;
 		}
+
+		if(!$ignoreAcl && ($this->isNew || $this->isModified('parent_id'))) {
+			$this->checkParentPermission();
+		}
+
 		return parent::save($ignoreAcl);
+	}
+
+	/**
+	 * Check if the user may put this folder in its parent folder, and take it out of the old one when it's moved.
+	 *
+	 * The permission check of save() isn't enough for this: the level is kept from before the parent was changed, and
+	 * a folder with its own ACL never looks at its parent.
+	 *
+	 * @throws \GO\Base\Exception\AccessDenied
+	 */
+	private function checkParentPermission(): void
+	{
+		if(\GO::$ignoreAclPermissions || (\GO::user() && \GO::user()->isAdmin())) {
+			return;
+		}
+
+		// Only administrators can make folders at the top
+		$parent = empty($this->parent_id) ? null : Folder::model()->findByPk($this->parent_id, false, true);
+		if(!$parent || !$parent->checkPermissionLevel(\GO\Base\Model\Acl::CREATE_PERMISSION)) {
+			throw new \GO\Base\Exception\AccessDenied();
+		}
+
+		if($this->isNew) {
+			return;
+		}
+
+		// Moving a folder away is like deleting it from the old folder
+		$aclId = $this->isModified('acl_id') ? $this->getOldAttributeValue('acl_id') : $this->acl_id;
+		if(!($aclId > 0)) {
+			$oldParent = Folder::model()->findByPk($this->getOldAttributeValue('parent_id'), false, true);
+			$aclId = $oldParent ? $oldParent->findAclId() : false;
+		}
+
+		if(!$aclId || \GO\Base\Model\Acl::getUserPermissionLevel($aclId) < \GO\Base\Model\Acl::DELETE_PERMISSION) {
+			throw new \GO\Base\Exception\AccessDenied();
+		}
 	}
 	
 	public function clearFolderCache(){
