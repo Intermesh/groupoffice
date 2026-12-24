@@ -1,11 +1,11 @@
 ---
 name: major-release
-description: Releasing a new major GroupOffice version (like 26.0 to 27.0) - checking that develop is ready, creating the maintenance branch, merging develop into master in all repositories, building, licenses, docs, and reopening develop as the next testing version. Not for minor releases like 26.0.72.
+description: Releasing a new major GroupOffice version (like 26.0 to 26.1, or 26.1 to 27.0) - checking that develop is ready, creating the maintenance branch, merging develop into master in all repositories, building, licenses, docs, and reopening develop as the next testing version. Not for minor releases like 26.0.72.
 ---
 
 # Releasing a new major version
 
-`develop` is the testing version (26.1.x) and becomes the new stable version (27.0) on `master`. The old stable version gets a maintenance branch. The steps are based on the 26.0 release of January 2026; look at that history when something is unclear (`git log --since=2026-01-12 --until=2026-01-30 origin/master`).
+`develop` is the testing version and becomes the new stable version on `master`. The old stable version gets a maintenance branch. The next release is 26.1 and the one after that 27.0 (decided December 2026). The examples are for 26.1. The steps are based on the 26.0 release of January 2026; look at that history when something is unclear (`git log --since=2026-01-12 --until=2026-01-30 origin/master`).
 
 ## Before you start
 
@@ -13,11 +13,17 @@ Ask the user for the new version, and confirm the names you derive from it:
 
 | Name | Example | Used for |
 | --- | --- | --- |
-| `OLD`, `NEW` | 26.0, 27.0 | current and new stable version |
+| `OLD`, `NEW` | 26.0, 26.1 | current and new stable version |
+| `FIRST` | 26.1.6 | first stable release of `NEW`, see below |
 | `OLD.x` | `26.0.x` | maintenance branch of groupoffice, business and promodules |
 | `OLD` | `26.0` | maintenance branch of goui, groupoffice-core, docker-groupoffice and groupoffice-docs |
-| codename | `twentysevenzero` | Debian distribution of `NEW` |
-| next testing | 27.1 | version of `develop` after the release |
+| codename | `twentysixone` | Debian distribution of `NEW` |
+| next testing | ask | version of `develop` after the release |
+
+`FIRST` depends on how `develop` was numbered:
+
+- **Same number as `NEW`** (26.1.x testing becomes 26.1): continue counting. `FIRST` is higher than the last testing version, in `www/version.php` on `develop` and in the tags (`git tag -l 'v26.1*'`). Never go back to 26.1.0 or 26.1.1: those tags and packages exist, `build.sh` would replace the file of an existing GitHub release, and testing installations wouldn't get the update.
+- **Another number** (25.1.x testing became 26.0): `FIRST` is `NEW.1`.
 
 Rules:
 
@@ -58,7 +64,7 @@ Change nothing until the user has seen the results.
 6. **Requirements.** Compare the PHP version between `master` and `develop` in `www/composer.json`, `build/debian/debian/control` and `www/install/gotest.php`. They must agree with each other, with `--phpversion` of `ENCODER` in `build.sh`, and with the docs. The first build tests in `intermesh/groupoffice:latest`, which is still the `OLD` image, so its PHP version must be enough for `NEW`. A higher minimum belongs in the release notes, because customers must upgrade PHP or Debian first.
 7. **Removed and renamed modules.** List modules that `master` has and `develop` doesn't, in all repositories. Upgrading disables a module that isn't available anymore. Each one needs a rename, a migration or a line in the upgrade notes.
 8. **"Versions" tab for the licenses.** The versions of licensed articles are entered by hand in the article dialog of the catalog (phase 5, step 1). The tab comes from the module `intermesh/license` (`views/goui`), which extends the GOUI `ArticleDialog` of `business/catalog`. Check in the browser that it's there. `scripts/install-npm.sh` builds it, like all GOUI modules outside the npm workspaces. Those need their own `package-lock.json`.
-9. **Release settings.** Search `develop` for the old version and codename: `git grep -nE '26\.0|twentysix'`.
+9. **Release settings.** Search `develop` for the old version and codename: `git grep -nE '26\.0|twentysixzero'`.
 
 ## Phase 2: maintenance branch for OLD
 
@@ -82,7 +88,7 @@ Do this before `develop` is merged into `master`; afterwards `master` isn't the 
 
    | File | Must be on `master` |
    | --- | --- |
-   | `www/version.php` | `NEW.0`, a separate commit is fine. `NEW.1` is the first release. |
+   | `www/version.php` | not a version that is already released; `FIRST` is set in phase 4 |
    | `build/build.sh` | `DISTRO="<codename>"`, `BRANCH="master"`, `update_repo "$DOCKER_REPO" "$docker_dir" master`, and the usage text |
    | `.gitmodules` | `branch = main` for goui and groupoffice-core |
    | submodule pointers | the merged `main` commits, not the `develop` ones |
@@ -101,13 +107,13 @@ The user does this on the build server. Prepare the commands and explain them.
 1. **Debian repository.** `build.sh` only copies the reprepro configuration when the repository doesn't exist yet. Add the codename to `build/deploy/reprepro/conf/distributions` by hand, as a copy of the entry of `OLD`. Without it `reprepro include` fails, when the GitHub release is already published.
 2. **Test build.** Use `./build.sh --test`. Install the package on a clean server and upgrade a copy of a real `OLD` database with professional modules. A development checkout isn't encoded, so only this finds problems with SourceGuardian.
 3. **Licenses, before publishing.** See phase 5, step 1.
-4. **Release.** Set `www/version.php` to `NEW.1`, commit, push and run `./build.sh`. Then check the GitHub release, `apt-get install groupoffice` from the new distribution, and the Docker tags `latest`, `NEW` and `NEW.1`.
+4. **Release.** Set `www/version.php` to `FIRST`, commit, push and run `./build.sh`. Then check the GitHub release, `apt-get install groupoffice` from the new distribution, and the Docker tags `latest`, `NEW` and `FIRST`. When testing releases had the same number, check that the GitHub release isn't marked as a prerelease.
 5. Build and publish the mailserver packages for the new codename.
 
 ## Phase 5: around the release
 
 1. **Licenses.** A license contains the highest version it is valid for. When it's lower than the installed version, all professional modules stop working (`business/license/model/License.php`). The user adds `NEW` with the release date by hand in the "Versions" tab of every licensed catalog article on the GroupOffice of Intermesh (see phase 1, step 8 when the tab is missing). A contract gets `NEW` when it ends after that date. Verify with one contract that the new key says `NEW`. Customers must install the new key before they upgrade, so it belongs at the top of the release notes.
-2. **CHANGELOG.md.** Start with the date, `NEW.1` and the link to the blog post, then the highlights and the upgrade notes. Fixes that were already released in `OLD` keep their own entries. Leave it uncommitted.
+2. **CHANGELOG.md.** Start with the date, `FIRST` and the link to the blog post, then the highlights and the upgrade notes. Entries of testing releases with the same number stay below it. Fixes that were already released in `OLD` keep their own entries. Leave it uncommitted.
 3. **groupoffice.** Update `RELEASE.TXT` (date, version and blog link), `publiccode.yml` (`softwareVersion`, `releaseDate`), `SECURITY.md` (supported versions and the testing version) and `scripts/deploy.php` (the hardcoded `/usr/local/share/groupoffice-26.0` path). Add the last `OLD` version to `scripts/upgrade-old-version.sh`.
 4. **groupoffice-docs.** On `latest`: the codename in `install/debian.rst` and `upgrade/debian.rst` (3 places), the list of old manuals in `upgrade/debian.rst`, the upgrade path and license text in `upgrade/upgrade.rst`, the extra step in `upgrade/incremental-upgrades.rst` and the requirements in `install/requirements.rst`. Add `OLD` to `versions.json`, which is not in git, also where the docs are published.
 5. **docker-groupoffice-development.** Add `<codename>.Dockerfile` (`FROM intermesh/groupoffice:NEW`) and use it in `compose.yaml` and the examples. Add a service and `src/` checkout for `OLD.x`. kbot works on `master`: tell the user that it makes its fixes for `NEW` from now on, and that its image must match.
