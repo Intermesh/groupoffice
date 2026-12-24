@@ -36,7 +36,8 @@ class FunctionField extends Number
 		$d = $this->field->getDefault();
 		$d = isset($d) && $d != "" ? number_format($d, 4) : "NULL";
 		
-		$decimals = $this->field->getOption('numberDecimals') + 2;
+		// The option comes from the client and is put in the SQL of the column, so it must be a number
+		$decimals = min(28, max(0, (int) $this->field->getOption('numberDecimals'))) + 2;
 		
 		return "decimal(19,$decimals) DEFAULT " . $d;
 	}
