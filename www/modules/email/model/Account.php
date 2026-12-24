@@ -19,6 +19,7 @@ use GO\Base\Mail\CoreImap;
 use GO\Base\Mail\Exception\ImapAuthenticationFailedException;
 use GO\Base\Mail\Exception\MailboxNotFound;
 use GO\Base\Mail\Imap;
+use go\core\model\Module;
 use go\modules\community\oauth2client\model\DefaultClient;
 use go\modules\community\oauth2client\model\Oauth2Client;
 use go\modules\community\oauth2client\model\Oauth2Account;
@@ -172,10 +173,102 @@ class Account extends \GO\Base\Db\ActiveRecord
 		}
 	}
 
+	protected function beforeValidate() {
+		$this->requirePasswordForNewServer();
+
+		return parent::beforeValidate();
+	}
+
+	/**
+	 * A stored password is only sent to the server it was entered for.
+	 *
+	 * Otherwise everyone who may change the account could read the password, by changing the host to a server of their
+	 * own.
+	 */
+	private function requirePasswordForNewServer(): void
+	{
+		if($this->getIsNew()) {
+			return;
+		}
+
+		// Not isModified(), because that's false when the old value is null
+		$modified = $this->getModifiedAttributes();
+		$old = array_merge([
+			'host' => $this->host,
+			'smtp_host' => $this->smtp_host,
+			'force_smtp_login' => $this->force_smtp_login
+		], $modified);
+
+		$newServers = array_diff(
+			self::getPasswordServers($this->host, $this->smtp_host, $this->force_smtp_login),
+			self::getPasswordServers($old['host'], $old['smtp_host'], $old['force_smtp_login'])
+		);
+		if($newServers && !array_key_exists('password', $modified)) {
+			$this->setValidationError('password', go()->t("The mail server has changed. Please enter the password again.", "legacy", "email"));
+		}
+
+		if(
+			strcasecmp((string) $this->smtp_host, (string) $old['smtp_host']) !== 0
+			&& !array_key_exists('smtp_password', $modified)
+			&& !empty($this->smtp_password)
+			&& $this->decryptSmtpPassword() !== '' // an empty password can be stored encrypted
+		) {
+			if(empty($this->force_smtp_login) && !empty($this->smtp_username)) {
+				$this->setValidationError('smtp_password', go()->t("The mail server has changed. Please enter the password again.", "legacy", "email"));
+			} else {
+				// Not used now, but it would be sent to the new server when SMTP authentication is enabled later
+				$this->smtp_password = '';
+			}
+		}
+	}
+
+	/**
+	 * The OAuth 2.0 tokens of the account are only sent to the servers it was authorized for. After a change of the host
+	 * the user must authorize the account again.
+	 */
+	private function clearOAuthTokensForNewServer(): void
+	{
+		if($this->getIsNew()) {
+			return;
+		}
+
+		$old = array_merge(['host' => $this->host, 'smtp_host' => $this->smtp_host], $this->getModifiedAttributes());
+		if(
+			strcasecmp((string) $this->host, (string) $old['host']) === 0
+			&& strcasecmp((string) $this->smtp_host, (string) $old['smtp_host']) === 0
+		) {
+			return;
+		}
+
+		// Also when the module is disabled, because it can be enabled again
+		if(Module::isInstalled('community', 'oauth2client') && Oauth2Account::clearTokens($this->id)) {
+			// It can't log in until it's authorized
+			$this->checkImapConnectionOnSave = false;
+		}
+	}
+
+	/**
+	 * The servers that get the IMAP password
+	 *
+	 * @param mixed $useForSmtp The "force_smtp_login" attribute: use the IMAP credentials for SMTP
+	 * @return string[]
+	 */
+	private static function getPasswordServers(?string $host, ?string $smtpHost, mixed $useForSmtp): array
+	{
+		$servers = [strtolower((string) $host)];
+		if(!empty($useForSmtp)) {
+			$servers[] = strtolower((string) $smtpHost);
+		}
+		return $servers;
+	}
+
 	/**
 	 * @throws GO\Base\Mail\Exception\MailboxNotFound
 	 */
 	protected function beforeSave() {
+		// before the connection below
+		$this->clearOAuthTokensForNewServer();
+
 		// Setting the same plain text password again (e.g. on every IMAP / ActiveSync login) should not
 		// re-encrypt it. That would register a modification and log ciphertext in the history.
 		$this->resetUnchangedPassword('password');

@@ -8,6 +8,7 @@ use go\core\model\Acl;
 use go\core\orm\Filters;
 use go\core\orm\Mapping;
 use go\core\orm\Query;
+use go\core\validate\ErrorCode;
 
 /**
  * @property \go\modules\community\oauth2client\model\Oauth2Account|null $oauth2_account
@@ -30,6 +31,13 @@ class Account extends AclOwnerEntity
 	protected $smtp_password;
 	public $acl_id;
 	public $force_smtp_login;
+
+	/**
+	 * Not available in the API. Used to check where the password is sent to.
+	 */
+	protected ?string $host = null;
+	protected ?string $smtp_host = null;
+
 	public $password_encrypted;
 	public static string $aclColumnName = 'acl_id';
 
@@ -87,6 +95,26 @@ class Account extends AclOwnerEntity
 	public function setSmtp_password(?string $password): void
 	{
 		$this->smtp_password = $password;
+	}
+
+	/**
+	 * Using the IMAP credentials for SMTP sends the stored password to the SMTP server. When that's another server, the
+	 * password must be entered again. See also \GO\Email\Model\Account::requirePasswordForNewServer().
+	 */
+	protected function internalValidate()
+	{
+		if (
+			!$this->isNew()
+			&& !empty($this->force_smtp_login)
+			&& $this->isModified('force_smtp_login')
+			&& empty($this->getOldValue('force_smtp_login'))
+			&& !$this->isModified('password')
+			&& strcasecmp((string) $this->host, (string) $this->smtp_host) !== 0
+		) {
+			$this->setValidationError('password', ErrorCode::REQUIRED, go()->t("The mail server has changed. Please enter the password again.", "legacy", "email"));
+		}
+
+		parent::internalValidate();
 	}
 
 	protected function internalSave(): bool
