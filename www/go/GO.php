@@ -876,6 +876,31 @@ class GO{
 	}
 
 	/**
+	 * The functions of the web client that a URL made with {@see createExternalUrl()} may launch, as "module.function"
+	 * for GO.module.function().
+	 *
+	 * Anybody can make such a URL and send it to a user, who is logged in when it opens. So only add functions that
+	 * show something and don't change anything, whatever parameters they get.
+	 */
+	const EXTERNAL_FUNCTIONS = [
+		'email.showComposer',
+		'links.openModelLink',
+		'tickets.showTicket'
+	];
+
+	/**
+	 * Check if a URL may launch this function of the web client. See {@see EXTERNAL_FUNCTIONS}
+	 *
+	 * @param mixed $module
+	 * @param mixed $function
+	 * @return bool
+	 */
+	public static function isExternalFunction($module, $function): bool
+	{
+		return is_string($module) && is_string($function) && in_array($module . '.' . $function, self::EXTERNAL_FUNCTIONS, true);
+	}
+
+	/**
 	 * Create a URL for an outside application. The URL will open Group-Office and
 	 * launch a function.
 	 * 
@@ -888,12 +913,8 @@ class GO{
 	 */
 	public static function createExternalUrl($module, $function, $params,$toLoginDialog=false)
 	{
-		if(\GO::config()->debug){
-			if(!preg_match('/[a-z]+/', $module))
-				throw new \Exception('$module param may only contain a-z characters.');
-
-			if(!preg_match('/[a-z]+/i', $function))
-				throw new \Exception('$function param may only contain a-z characters.');
+		if(!self::isExternalFunction($module, $function)) {
+			throw new \Exception("GO." . $module . "." . $function . " is not in the list of GO::EXTERNAL_FUNCTIONS");
 		}
 
 		$p = array('m'=>$module,'f'=>$function, 'p'=>$params);
