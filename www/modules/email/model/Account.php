@@ -18,6 +18,7 @@ use GO;
 use GO\Base\Mail\Exception\ImapAuthenticationFailedException;
 use GO\Base\Mail\Exception\MailboxNotFound;
 use GO\Base\Mail\Imap;
+use go\core\model\Module;
 use go\modules\community\oauth2client\model\DefaultClient;
 use go\modules\community\oauth2client\model\Oauth2Client;
 use go\modules\community\oauth2client\model\Oauth2Account;
@@ -221,6 +222,31 @@ class Account extends \GO\Base\Db\ActiveRecord
 	}
 
 	/**
+	 * The OAuth 2.0 tokens of the account are only sent to the servers it was authorized for. After a change of the host
+	 * the user must authorize the account again.
+	 */
+	private function clearOAuthTokensForNewServer(): void
+	{
+		if($this->getIsNew()) {
+			return;
+		}
+
+		$old = array_merge(['host' => $this->host, 'smtp_host' => $this->smtp_host], $this->getModifiedAttributes());
+		if(
+			strcasecmp((string) $this->host, (string) $old['host']) === 0
+			&& strcasecmp((string) $this->smtp_host, (string) $old['smtp_host']) === 0
+		) {
+			return;
+		}
+
+		// Also when the module is disabled, because it can be enabled again
+		if(Module::isInstalled('community', 'oauth2client') && Oauth2Account::clearTokens($this->id)) {
+			// It can't log in until it's authorized
+			$this->checkImapConnectionOnSave = false;
+		}
+	}
+
+	/**
 	 * The servers that get the IMAP password
 	 *
 	 * @param mixed $useForSmtp The "force_smtp_login" attribute: use the IMAP credentials for SMTP
@@ -239,6 +265,9 @@ class Account extends \GO\Base\Db\ActiveRecord
 	 * @throws GO\Base\Mail\Exception\MailboxNotFound
 	 */
 	protected function beforeSave() {
+		// before the connection below
+		$this->clearOAuthTokensForNewServer();
+
 		// Setting the same plain text password again (e.g. on every IMAP / ActiveSync login) should not
 		// re-encrypt it. That would register a modification and log ciphertext in the history.
 		$this->resetUnchangedPassword('password');
