@@ -165,12 +165,14 @@ class MigratorTest extends TestCase
 	 */
 	private static function pointForeignKeysToTheOldModule(): void
 	{
-		self::$nodeKeys = go()->getDbConnection()->query("SELECT k.TABLE_NAME, k.COLUMN_NAME, k.CONSTRAINT_NAME, r.DELETE_RULE
-			FROM information_schema.KEY_COLUMN_USAGE k
-			JOIN information_schema.REFERENTIAL_CONSTRAINTS r ON r.CONSTRAINT_SCHEMA = k.CONSTRAINT_SCHEMA
-				AND r.TABLE_NAME = k.TABLE_NAME AND r.CONSTRAINT_NAME = k.CONSTRAINT_NAME
-			WHERE k.TABLE_SCHEMA = DATABASE() AND k.REFERENCED_TABLE_NAME = 'files_node'
-			AND k.TABLE_NAME NOT LIKE 'files\\_%'")->fetchAll(\PDO::FETCH_NUM);
+		$nodes = \go\core\db\Table::getInstance('files_node');
+		$nodes->clearReferencesCache();
+		foreach ($nodes->getReferences() as ['table' => $table, 'column' => $column]) {
+			if (!str_starts_with($table, 'files_')) {
+				$key = Migrator::foreignKey($table, $column);
+				self::$nodeKeys[] = [$table, $column, $key['name'], $key['onDelete']];
+			}
+		}
 		foreach (self::$nodeKeys as $key) {
 			self::pointForeignKey($key, 'fs_files');
 		}

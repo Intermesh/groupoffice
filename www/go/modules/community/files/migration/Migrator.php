@@ -678,7 +678,8 @@ final class Migrator
 		$tables = $db->query("SELECT c.TABLE_NAME FROM information_schema.COLUMNS c
 			JOIN information_schema.COLUMNS i ON i.TABLE_SCHEMA = c.TABLE_SCHEMA AND i.TABLE_NAME = c.TABLE_NAME AND i.COLUMN_NAME = 'entityId'
 			JOIN information_schema.TABLES t ON t.TABLE_SCHEMA = c.TABLE_SCHEMA AND t.TABLE_NAME = c.TABLE_NAME AND t.TABLE_TYPE = 'BASE TABLE'
-			WHERE c.TABLE_SCHEMA = DATABASE() AND c.COLUMN_NAME = 'entityTypeId' AND c.TABLE_NAME NOT IN ($excluded)
+			WHERE c.TABLE_SCHEMA = DATABASE() AND i.TABLE_SCHEMA = DATABASE() AND t.TABLE_SCHEMA = DATABASE()
+			AND c.COLUMN_NAME = 'entityTypeId' AND c.TABLE_NAME NOT IN ($excluded)
 			AND c.TABLE_NAME NOT LIKE 'fs\\_%' AND c.TABLE_NAME NOT LIKE 'files\\_%'
 			ORDER BY c.TABLE_NAME")->fetchAll(\PDO::FETCH_COLUMN);
 
@@ -758,19 +759,24 @@ final class Migrator
 	}
 
 	/**
-	 * The foreign key of a column to a table: its name and what happens on delete
+	 * The foreign key of a column, optionally only when it's to a certain table
 	 *
-	 * @return array{name: string, onDelete: string}|null
+	 * It reads the definition of the table. The same in information_schema opens the tables of every database of the
+	 * server, which takes minutes and a lot of memory when there are many.
+	 *
+	 * @internal For the classes of the migration
+	 * @return array{name: string, table: string, column: string, onDelete: string}|null
 	 */
-	private static function foreignKey(string $table, string $column, string $referencedTable): ?array
+	public static function foreignKey(string $table, string $column, ?string $referencedTable = null): ?array
 	{
-		$row = go()->getDbConnection()->query("SELECT k.CONSTRAINT_NAME AS name, r.DELETE_RULE AS onDelete
-			FROM information_schema.KEY_COLUMN_USAGE k
-			JOIN information_schema.REFERENTIAL_CONSTRAINTS r ON r.CONSTRAINT_SCHEMA = k.CONSTRAINT_SCHEMA AND r.CONSTRAINT_NAME = k.CONSTRAINT_NAME
-			WHERE k.TABLE_SCHEMA = DATABASE() AND k.TABLE_NAME = " . go()->getDbConnection()->getPDO()->quote($table) . "
-			AND k.COLUMN_NAME = " . go()->getDbConnection()->getPDO()->quote($column) . "
-			AND k.REFERENCED_TABLE_NAME = " . go()->getDbConnection()->getPDO()->quote($referencedTable))->fetch(\PDO::FETCH_ASSOC);
-		return $row ?: null;
+		$sql = go()->getDbConnection()->query("SHOW CREATE TABLE `$table`")->fetch(\PDO::FETCH_NUM)[1];
+		preg_match_all('/CONSTRAINT `([^`]+)` FOREIGN KEY \(`([^`]+)`\) REFERENCES `([^`]+)` \(`([^`]+)`\)(?: ON DELETE (CASCADE|SET NULL|NO ACTION|RESTRICT))?/', $sql, $keys, PREG_SET_ORDER);
+		foreach ($keys as $key) {
+			if (strcasecmp($key[2], $column) === 0 && ($referencedTable === null || strcasecmp($key[3], $referencedTable) === 0)) {
+				return ['name' => $key[1], 'table' => $key[3], 'column' => $key[4], 'onDelete' => $key[5] ?? 'RESTRICT'];
+			}
+		}
+		return null;
 	}
 
 	private static function isNullable(string $table, string $column): bool
