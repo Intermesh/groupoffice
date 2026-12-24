@@ -16,7 +16,11 @@ class Text extends Base {
 	 */
 	protected function getFieldSQL()
 	{
-		$maxLength = $this->field->getOption('maxLength') ?? 190;
+		// The option comes from the client and is put in the SQL of the column, so it must be a number
+		$maxLength = (int) ($this->field->getOption('maxLength') ?? 190);
+		if($maxLength < 1) {
+			$maxLength = 190;
+		}
 
 		if($maxLength > 255) {
 			return "TEXT NULL";
