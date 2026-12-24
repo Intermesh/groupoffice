@@ -111,9 +111,27 @@ class FindCriteria {
 	 * @param Mixed $value The value of the field for this condition.
 	 * @param String $comparator How needs this field be compared with the value. Can be ('<','>','<>','=<','>=','=').
 	 */
+	/**
+	 * Check a column name or table alias that is put between backticks in the SQL
+	 *
+	 * The name can come from the request, for example the columns to find existing items with in an import. With a
+	 * backtick in it the rest of the name would be SQL.
+	 *
+	 * @param mixed $name
+	 * @throws \InvalidArgumentException
+	 */
+	private function _validateName($name): void
+	{
+		if(!is_string($name) || $name === '' || strpbrk($name, "`\0") !== false) {
+			throw new \InvalidArgumentException("Invalid column name or table alias");
+		}
+	}
+
 	private function _appendConditionString($tableAlias, $field, $value, $comparator, $valueIsColumn){
 		
 		$this->_validateComparator($comparator);
+		$this->_validateName($tableAlias);
+		$this->_validateName($field);
 		
 		if (is_null($value)) {
 			if ($comparator == "=")
@@ -228,6 +246,9 @@ class FindCriteria {
 		if(!count($values))
 				return $this;
 		
+		$this->_validateName($tableAlias);
+		$this->_validateName($field);
+
 		$this->_appendOperator($useAnd);
 		$comparator = $useNot ? 'NOT IN' : 'IN';
 		
@@ -270,7 +291,10 @@ class FindCriteria {
 		
 			$this->_createTemporaryTable($tableName, $values);
 
-			$this->addRawCondition($tableAlias.'.'.$field, '(SELECT id FROM `'.$tableName.'`)' , $useNot ? 'NOT IN' : 'IN', $useAnd);
+			$this->_validateName($tableAlias);
+			$this->_validateName($field);
+
+			$this->addRawCondition('`'.$tableAlias.'`.`'.$field.'`', '(SELECT id FROM `'.$tableName.'`)' , $useNot ? 'NOT IN' : 'IN', $useAnd);
 			
 			return $this;
 	}
@@ -328,8 +352,11 @@ class FindCriteria {
 		if(!is_array($field))
 			$field = array($field);
 		
-		foreach($field as $f)
-		 $fields[]='`'.$tableAlias.'`.`'.$f.'`';
+		$this->_validateName($tableAlias);
+		foreach($field as $f) {
+			$this->_validateName($f);
+			$fields[]='`'.$tableAlias.'`.`'.$f.'`';
+		}
 		
 		$this->_condition .= ' MATCH('.implode(",", $fields).') AGAINST ('.$paramTag;
 		
