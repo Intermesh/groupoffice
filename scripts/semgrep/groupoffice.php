@@ -56,6 +56,13 @@ class Test extends Controller
 		$db->select('*')->from('core_user')->where(['username' => $params['username']]);
 		// ok: go-sql-from-request
 		$db->query("SELECT * FROM core_user WHERE id = " . (int) $params['id']);
+		// ruleid: go-sql-from-request
+		$criteria->addRawCondition($params['field'], '1');
+		// Both values of addRawCondition() are put in the SQL
+		// ruleid: go-sql-from-request
+		$criteria->addRawCondition('FROM_UNIXTIME(t.btime, "%Y%m")', $params['year'] . $params['month']);
+		// ok: go-sql-from-request
+		$criteria->addRawCondition('FROM_UNIXTIME(t.btime, "%Y")', (int) $params['year']);
 		// ok: go-sql-from-request
 		$db->select('*')->from('core_user')->where((new Criteria)->where('email', 'LIKE', '%' . $params['q'] . '%')->orWhere('displayName', 'LIKE', '%' . $params['q'] . '%'));
 	}

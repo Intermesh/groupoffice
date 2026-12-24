@@ -225,6 +225,7 @@ rules:
               - pattern: $Q->select($SQL, ...)
               - pattern: $Q->join($T, $A, $SQL, ...)
               - pattern: $Q->addRawCondition($SQL, ...)
+              - pattern: $Q->addRawCondition($V1, $SQL, ...)
               - pattern: $DB->query($SQL)
               - pattern: $DB->exec($SQL)
               - pattern: $DB->prepare($SQL, ...)
