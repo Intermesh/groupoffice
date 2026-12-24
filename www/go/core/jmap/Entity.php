@@ -254,16 +254,11 @@ abstract class Entity  extends OrmEntity {
 
 	/**
 	 * Clients can't set the files folder. It gets the permissions of the entity and is deleted with it, so with the ID of
-	 * another folder a user would get access to that folder, or delete it. This isn't in {@see readOnlyProps()}, because
-	 * entities replace that list.
+	 * another folder a user would get access to that folder, or delete it.
 	 */
-	public static function buildApiProperties(bool $forDocs = false): array
+	public static function readOnlyProps(): array
 	{
-		$props = parent::buildApiProperties($forDocs);
-		if (isset($props['filesFolderId'])) {
-			$props['filesFolderId'] = ['setter' => false, 'getter' => false, 'access' => self::PROP_PUBLIC_READONLY] + $props['filesFolderId'];
-		}
-		return $props;
+		return array_merge(parent::readOnlyProps(), ['filesFolderId']);
 	}
 
 	/**
