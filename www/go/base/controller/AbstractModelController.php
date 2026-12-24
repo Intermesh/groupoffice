@@ -931,9 +931,15 @@ class AbstractModelController extends AbstractController {
 
 					$findBy = explode(',', $params['updateFindAttributes']);
 
+					// The names come from the request and are used as column names in the query
+					$findColumns = \GO::getModel($this->model)->getColumns();
+
 					$attr = array();
 					foreach($findBy as $attrib){
-						$attr[$attrib] = $attributes[$attrib];
+						if(!isset($findColumns[$attrib])) {
+							throw new \InvalidArgumentException("Invalid attribute in updateFindAttributes");
+						}
+						$attr[$attrib] = $attributes[$attrib] ?? null;
 					}
 
 					$model = \GO::getModel($this->model)->findSingleByAttributes($attr);				
