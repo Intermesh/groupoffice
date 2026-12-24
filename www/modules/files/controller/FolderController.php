@@ -500,7 +500,8 @@ class FolderController extends \GO\Base\Controller\AbstractModelController {
 	private function _folderToNode(Folder $folder, $expandFolderIds=array(), $withChildren=true, $withFiles = false) {
 		$expanded = $withChildren || in_array($folder->id, $expandFolderIds);
 		$node = array(
-				'text' => $folder->name,
+				// the tree shows the text as HTML
+				'text' => htmlspecialchars($folder->name, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'),
 				'id' => $folder->id,
 				'draggable' => $folder->parent_id && $folder->getPermissionLevel() >= Acl::LEVEL_WRITE,
 				'iconCls' => !$folder->acl_id || $folder->readonly ? 'ic-folder' : 'ic-folder-shared',
@@ -543,7 +544,7 @@ class FolderController extends \GO\Base\Controller\AbstractModelController {
 		$files = array();
 		while($file = $stmt->fetch()) {
 			$fileNode = array(
-				'text' => $file->name,
+				'text' => htmlspecialchars($file->name, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'),
 				'name' => $file->name,
 				'id' => $file->id,
 				'size' => $file->size,
@@ -559,6 +560,29 @@ class FolderController extends \GO\Base\Controller\AbstractModelController {
 			\GO::debug($file);
 		}
 		return $files;
+	}
+
+	/**
+	 * Properties of a folder that the system sets. Only administrators may send them.
+	 *
+	 * With "acl_id" a user would give a folder the permissions of something else, and sharing is done with "share".
+	 */
+	const SYSTEM_ATTRIBUTES = ['acl_id', 'user_id', 'muser_id', 'quota_user_id', 'readonly', 'visible', 'ctime', 'mtime'];
+
+	protected function removeProtectedAttributes(\GO\Base\Db\ActiveRecord $model, array $attributes): array
+	{
+		$attributes = parent::removeProtectedAttributes($model, $attributes);
+
+		if(!\GO::user() || !\GO::user()->isAdmin()) {
+			$attributes = array_diff_key($attributes, array_flip(self::SYSTEM_ATTRIBUTES));
+		}
+
+		return $attributes;
+	}
+
+	protected function getModelFromParams($params) {
+		// A new folder gets its attributes from the request here, before actionSubmit() removes the protected ones
+		return parent::getModelFromParams($this->removeProtectedAttributes(Folder::model(), $params));
 	}
 
 	protected function beforeSubmit(&$response, &$model, &$params) {
@@ -800,6 +824,11 @@ class FolderController extends \GO\Base\Controller\AbstractModelController {
 			if ($params['paste_mode'] == 'cut') {
 
 				if($existingFolder) {
+					// The contents are moved without permission checks, so they are done here
+					if(!$existingFolder->checkPermissionLevel(\GO\Base\Model\Acl::WRITE_PERMISSION)) {
+						throw new AccessDenied();
+					}
+					$this->checkMoveContentsPermission($folder);
 					$existingFolder->moveContentsFrom($folder, true);
 				}else if (!$folder->move($destinationFolder))
 					throw new \Exception("Could not move " . $folder->name);
@@ -812,6 +841,27 @@ class FolderController extends \GO\Base\Controller\AbstractModelController {
 		}
 
 		return $response;
+	}
+
+	/**
+	 * Check if the user may move everything out of this folder: it requires delete permission on the folder and on
+	 * every folder in it. System folders can't be moved.
+	 *
+	 * @throws AccessDenied
+	 */
+	private function checkMoveContentsPermission(Folder $folder): void
+	{
+		if(!$folder->checkPermissionLevel(\GO\Base\Model\Acl::DELETE_PERMISSION)) {
+			throw new AccessDenied();
+		}
+
+		// folders() also returns the folders that the user may not read
+		foreach($folder->folders()->fetchAll() as $subFolder) {
+			if($subFolder->readonly && !\GO::user()->isAdmin()) {
+				throw new AccessDenied();
+			}
+			$this->checkMoveContentsPermission($subFolder);
+		}
 	}
 
 	private function _splitFolderAndFileIds($ids) {
@@ -1216,6 +1266,8 @@ class FolderController extends \GO\Base\Controller\AbstractModelController {
 				$arPath = explode("/", $searchFileModel->path);
 				$record['name'] = array_pop($arPath);
 			}
+			// the grid shows the name as HTML, like the list of a folder where the store encodes it
+			$record['name'] = htmlspecialchars($record['name'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 			$response['results'][] = $record;
 		}
 
@@ -1241,7 +1293,7 @@ class FolderController extends \GO\Base\Controller\AbstractModelController {
 			$record['unlock_allowed']=$model->unlockAllowed();
 
 			if(empty($_REQUEST['noHandler'])){ // Added this line because the json_decode function cannot handle javascript. When noHandler is set to true, this line will be skipped
-				$record['handler']='startjs:function(){'.$model->getDefaultHandler()->getHandler($model).'}:endjs';
+				$record['handler']=\GO\Base\Data\JsonResponse::javascript('function(){'.$model->getDefaultHandler()->getHandler($model).'}');
 			}
 		}
 		$record['thumb_url'] = $model->thumbURL;
@@ -1253,7 +1305,7 @@ class FolderController extends \GO\Base\Controller\AbstractModelController {
 	{
 		$record['fullPath'] = htmlspecialchars($model->fullPath);
 		$record['entity'] = $model->entityType->name === "Folder" ? "d": "f";
-		$record['deletedByUser'] = $model->deletedByUser->displayName;
+		$record['deletedByUser'] = htmlspecialchars($model->deletedByUser->displayName, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 		return $record;
 	}
 
@@ -1652,6 +1704,109 @@ class FolderController extends \GO\Base\Controller\AbstractModelController {
 
 	}
 
+	/**
+	 * Find the files and folders to put in an archive and check that the user may read them.
+	 *
+	 * @param mixed $sources Paths relative to the file storage, from the client
+	 * @return array<\GO\Files\Model\File|Folder>
+	 * @throws NotFound
+	 * @throws AccessDenied
+	 */
+	private function findArchiveSources($sources): array
+	{
+		if(!is_array($sources)) {
+			throw new NotFound();
+		}
+
+		$models = [];
+		foreach($sources as $source) {
+			if(!is_string($source) || $source === '') {
+				throw new NotFound();
+			}
+
+			$model = \GO\Files\Model\File::model()->findByPath($source);
+			if(!$model) {
+				$model = $this->findArchiveFolder($source);
+			}
+
+			if(!$model->getPermissionLevel()) {
+				throw new AccessDenied();
+			}
+
+			$fsObject = $model instanceof Folder ? $model->fsFolder : $model->fsFile;
+			$fsObject->checkFileStoragePath();
+
+			$models[] = $model;
+		}
+
+		return $models;
+	}
+
+	/**
+	 * Find a folder to put in an archive. It may be on disk only, when it was put there by something else than the
+	 * file browser.
+	 *
+	 * @throws NotFound
+	 * @throws AccessDenied
+	 */
+	private function findArchiveFolder(string $source): Folder
+	{
+		$folder = Folder::model()->findByPath($source);
+		if($folder) {
+			return $folder;
+		}
+
+		// The permissions of a folder that is not in the database are those of the last folder that is.
+		$lastFound = Folder::model()->findByPath($source, false, [], true);
+		if(!$lastFound) {
+			throw new NotFound("Couldn't find '" . $source . "'");
+		}
+		if(!$lastFound->getPermissionLevel()) {
+			throw new AccessDenied();
+		}
+
+		// nosemgrep: go-path-from-request
+		$fsFolder = new \GO\Base\Fs\Folder(\GO::config()->file_storage_path . $source);
+		$fsFolder->checkFileStoragePath();
+		if(!$fsFolder->exists() || !$fsFolder->isFolder()) {
+			throw new NotFound("Couldn't find '" . $source . "'");
+		}
+
+		$folder = Folder::model()->findByPath($source, true);
+		if(!$folder) {
+			throw new NotFound("Couldn't find '" . $source . "'");
+		}
+		$folder->syncFilesystem(true);
+
+		return $folder;
+	}
+
+	/**
+	 * Get what goes into an archive: the given files, and from the given folders only what the user may read.
+	 *
+	 * @param array<\GO\Files\Model\File|Folder> $models
+	 * @param \GO\Base\Fs\Folder $workingFolder Names in the archive are relative to this folder
+	 * @return array<string, string|null> see {@see \GO\Base\Fs\Zip::createFromEntries()}
+	 */
+	private function getArchiveEntries(array $models, \GO\Base\Fs\Folder $workingFolder): array
+	{
+		$prefix = $workingFolder->path() . '/';
+
+		$entries = [];
+		foreach($models as $model) {
+			$path = $model instanceof Folder ? $model->fsFolder->path() : $model->fsFile->path();
+			$name = str_starts_with($path, $prefix) ? substr($path, strlen($prefix)) : $model->name;
+
+			if($model instanceof Folder) {
+				$entries += $model->getArchiveEntries($name);
+			} else {
+				$entries[$name] = $path;
+			}
+		}
+
+		return $entries;
+	}
+
 	protected function actionCompress($params) {
 
 		ini_set('max_execution_time', 600);
@@ -1675,28 +1830,9 @@ class FolderController extends \GO\Base\Controller\AbstractModelController {
 		if($archiveFile->exists())
 			throw new \Exception(sprintf(\GO::t("Filename %s already exists", "files"), $archiveFile->stripFileStoragePath()));
 		
-		$sourceObjects = array();
-		for($i=0;$i<count($sources);$i++){
+		$entries = $this->getArchiveEntries($this->findArchiveSources($sources), $workingFolder->fsFolder);
 
-			$file = \GO\Files\Model\File::model()->findByPath($sources[$i]);
-			if(!$file) {
-				$file = Folder::model()->findByPath($sources[$i], false, [], true);
-				if(!$file) {
-					throw new NotFound("Couldn't find '" . $sources[$i] . "'");
-				}
-			}
-
-			if(!$file->getPermissionLevel()) {
-				throw new AccessDenied();
-			}
-
-			$path = \GO::config()->file_storage_path.$sources[$i];			
-			$sourceObject = \GO\Base\Fs\Base::createFromPath($path);
-			$sourceObject->checkFileStoragePath();
-			$sourceObjects[] = $sourceObject;
-		}
-
-		if(\GO\Base\Fs\Zip::create($archiveFile, $workingFolder->fsFolder, $sourceObjects)){
+		if(\GO\Base\Fs\Zip::createFromEntries($archiveFile, $entries)){
 			\GO\Files\Model\File::importFromFilesystem($archiveFile);
 			$response['success']=true;
 		}  else {
@@ -1736,23 +1872,10 @@ class FolderController extends \GO\Base\Controller\AbstractModelController {
 		// The maximum filesize that is allowed to zip (Default is 256MB)
 		$maxFilesize = GO::config()->zip_max_file_size;
 		
-		for($i=0;$i<count($sources);$i++){
+		$sourceModels = $this->findArchiveSources($sources);
 
-			$file = \GO\Files\Model\File::model()->findByPath($sources[$i]);
-			if(!$file) {
-				$file = Folder::model()->findByPath($sources[$i], false, [], true);
-				if(!$file) {
-					throw new NotFound("Couldn't find '" . $sources[$i] . "'");
-				}
-			}
-
-			if(!$file->getPermissionLevel()) {
-				throw new AccessDenied();
-			}
-
-			$path = \GO::config()->file_storage_path.$sources[$i];
-			
-			$sourceFile = \GO\Base\Fs\Base::createFromPath($path);
+		foreach($sourceModels as $model){
+			$sourceFile = $model instanceof Folder ? $model->fsFolder : $model->fsFile;
 			
 			// Increase the total filesize
 			$totalFileSize += $sourceFile->size();
@@ -1768,9 +1891,13 @@ class FolderController extends \GO\Base\Controller\AbstractModelController {
 			if(!$workingFolder){
 				$workingFolder = $sourceFile->parent();
 			}
-			
-			$sourceObjects[]= $sourceFile;
 		}
+
+		if(!$workingFolder) {
+			throw new NotFound();
+		}
+
+		$entries = $this->getArchiveEntries($sourceModels, $workingFolder);
 		
 		// Create the zipped temp file object
 		$archiveFile = \GO\Base\Fs\File::tempFile($params['archive_name'],'zip');
@@ -1778,7 +1905,7 @@ class FolderController extends \GO\Base\Controller\AbstractModelController {
 			throw new \Exception(sprintf(\GO::t("Filename %s already exists", "files"), $archiveFile->stripFileStoragePath()));
 		
 		// Create the zipfile
-		if(\GO\Base\Fs\Zip::create($archiveFile, $workingFolder, $sourceObjects)){
+		if(\GO\Base\Fs\Zip::createFromEntries($archiveFile, $entries)){
 			
 			// Output download headers
 //			\GO\Base\Util\Http::outputDownloadHeaders($archiveFile,false,true);

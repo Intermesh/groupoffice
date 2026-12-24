@@ -103,18 +103,30 @@ class MultiSelectGrid {
 		\GO::config()->save_setting('ms_' . $this->_requestParamName, implode(',', $this->selectedIds), \GO::session()->values['user_id']);
 	}
 
+	/**
+	 * The ids come from the request and are used in queries, so only numbers are kept.
+	 *
+	 * @param mixed $ids
+	 * @return array
+	 */
+	private function _onlyIds($ids): array
+	{
+		if(!is_array($ids)) {
+			return [];
+		}
+
+		return array_values(array_filter($ids, function($id) {
+			return is_int($id) || (is_string($id) && preg_match('/^-?[0-9]+$/', $id));
+		}));
+	}
+
 	private function _setSelectedIds(array $requestParams) {
 		if (isset($requestParams[$this->_requestParamName])) {
-			$this->selectedIds = json_decode($requestParams[$this->_requestParamName], true);
+			$this->selectedIds = $this->_onlyIds(json_decode($requestParams[$this->_requestParamName], true));
 			$this->_save();
 		} else {
 			$selectedPks = \GO::config()->get_setting('ms_' . $this->_requestParamName, \GO::session()->values['user_id']);
-			$this->selectedIds = empty($selectedPks) && $selectedPks!=='0' ? array() : explode(',', $selectedPks);
-			
-		}
-
-		if(!is_array($this->selectedIds)) {
-			$this->selectedIds = [];
+			$this->selectedIds = $this->_onlyIds(empty($selectedPks) && $selectedPks!=='0' ? array() : explode(',', $selectedPks));
 		}
 
 		// addSelectedToFindCriteria() ignores the ACL of the items because of these ids, so only keep the ones the

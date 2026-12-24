@@ -364,7 +364,7 @@ go.modules.community.addressbook.SelectDialogPanel = Ext.extend(Ext.Panel, {
 					email: a.email,
 					id: record.get("id")
 				},
-				text: "<div>" + a.email + "</div><small>" +  this.labels[a.type] + "</div>",
+				text: "<div>" + Ext.util.Format.htmlEncode(a.email) + "</div><small>" +  Ext.util.Format.htmlEncode(this.labels[a.type] || a.type) + "</small>",
 				handler: function() {
 					me.fireEvent('selectsingle', me, this.data.name, this.data.email, this.data.id);
 				}

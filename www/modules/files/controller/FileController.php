@@ -228,7 +228,7 @@ class FileController extends \GO\Base\Controller\AbstractModelController {
 		}else
 			$response['data']['thumbnail_url'] = "";
 		
-		$response['data']['handler']='startjs:function(){'.$model->getDefaultHandler()->getHandler($model).'}:endjs';
+		$response['data']['handler']=\GO\Base\Data\JsonResponse::javascript('function(){'.$model->getDefaultHandler()->getHandler($model).'}');
 		
 		try{
 			if(\GO::modules()->filesearch){
@@ -462,7 +462,7 @@ class FileController extends \GO\Base\Controller\AbstractModelController {
 		$response = [
 				'success' => true,
 				'file' => $file->getAttributes(),
-				'handler' => 'startjs:function(){'.$file->getDefaultHandler()->getHandler($file).'}:endjs'
+				'handler' => \GO\Base\Data\JsonResponse::javascript('function(){'.$file->getDefaultHandler()->getHandler($file).'}')
 		];
 		
 		return $response;
@@ -544,20 +544,26 @@ class FileController extends \GO\Base\Controller\AbstractModelController {
 			$coreFsFile->output(true, !array_key_exists('cache', $params) || !empty($params['cache']), [], $inline);
 
 		}catch(NotFound $e) {
-			Response::get()->setStatus(404);
-
-			echo $e->getMessage();
-
+			$this->outputDownloadError(404, $e);
 		}catch (AccessDenied $e) {
-			Response::get()->setStatus(403);
-
-			echo $e->getMessage();
-
+			$this->outputDownloadError(403, $e);
 		}catch(\Throwable $e) {
-			Response::get()->setStatus(500);
-
-			echo $e->getMessage();
+			$this->outputDownloadError(500, $e);
 		}
+	}
+
+	/**
+	 * Output the error of a download as plain text.
+	 *
+	 * The message can hold the path from the request and this is a guest action, so it must never be shown as HTML.
+	 */
+	private function outputDownloadError(int $status, \Throwable $e): void
+	{
+		Response::get()->setContentType('text/plain; charset=UTF-8');
+		Response::get()->setHeader('X-Content-Type-Options', 'nosniff');
+		Response::get()->setStatus($status);
+
+		echo $e->getMessage();
 	}
 
 	/**
@@ -671,8 +677,18 @@ class FileController extends \GO\Base\Controller\AbstractModelController {
 		return $response;
 	}
 	
+	/**
+	 * Move files that are a copy of a file in the same folder, like "file (1).txt", to the folder "cleanup"
+	 *
+	 * @apiPermission Administrators only, or the command line
+	 */
 	public function actionCleanup() {
-		
+
+		// It works on the files of all users
+		if(!$this->isCli() && (!\GO::user() || !\GO::user()->isAdmin())) {
+			throw new AccessDenied();
+		}
+
 		$cleanupRoot = \GO::config()->file_storage_path.'cleanup/';
 		
 		\GO\Files\Model\File::$deleteInDatabaseOnly = true;

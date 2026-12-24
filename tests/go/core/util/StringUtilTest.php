@@ -72,6 +72,30 @@ class StringUtilTest extends \PHPUnit\Framework\TestCase {
 		}
 	}
 
+	public static function hexEntityProvider(): array
+	{
+		return [
+			'too large for an integer' => ['<p>&#xFFFFFFFFFFFFFFFFFFFF;</p>', false],
+			'too large escape sequence #1669' => ['<p>\x1234567890abcdef123456</p>', false],
+			'above the last code point' => ['<p>&#x110000;</p>', false],
+			'surrogate' => ['<p>&#xD800;</p>', false],
+			'euro sign' => ['<p>&#x20AC;</p>', false],
+			'script after too large entity' => ['&#xFFFFFFFFFFFFFFFFFFFF;<script>alert(1)</script>', true],
+			'encoded javascript url' => ['&#x6a;avascript:alert(1)', true],
+			'encoded javascript url after too large entity' => ['&#xFFFFFFFFFFFFFFFFFFFF; &#x6a;avascript:alert(1)', true],
+			'encoded javascript url after euro sign' => ['&#x20AC; &#x6a;avascript:alert(1)', true],
+		];
+	}
+
+	/**
+	 * Hexadecimal entities that are invalid or not ASCII must not cause an error or hide what follows them.
+	 */
+	#[\PHPUnit\Framework\Attributes\DataProvider('hexEntityProvider')]
+	public function testDetectXSSDecodesHexEntities(string $html, bool $expected)
+	{
+		$this->assertSame($expected, StringUtil::detectXSS($html), $html);
+	}
+
 	/**
 	 * detectXSS() with style skips the style block that Group-Office adds to the start of a mail. A copy of its opening
 	 * tag in the content must not hide what follows it.
@@ -113,6 +137,14 @@ class StringUtilTest extends \PHPUnit\Framework\TestCase {
 			'nested in table' => ['<table><tr><td><img src=x onerror=alert(1)></td></tr></table>'],
 			'greater than in value after other attributes' => ['<p>x</p><img src="x" title="a>b" onerror="alert(1)">'],
 			'comment ended with --!>' => ['<!-- --!><img alt=">" onerror=alert(1) src=x> -->'],
+			'after stray end tag' => ['</div><img alt=">" onerror=alert(1) src=x>'],
+			'ExtJS tooltip' => ['<div ext:qtip="&lt;img src=x onerror=alert(1)&gt;">hover</div>'],
+			'ExtJS tooltip title' => ['<span EXT:QTITLE="&lt;img src=x onerror=alert(1)&gt;" ext:qtip="x">hover</span>'],
+			'ExtJS tooltip after stray end tag' => ['</div><p ext:qtip="&lt;img src=x onerror=alert(1)&gt;">hover</p>'],
+			'svg after stray end tag' => ['</div><svg><a xlink:href="&#106;avascript:alert(1)"><text>x</text></a></svg>'],
+			'after text and stray end tags' => ['<p>a</p></div></div><p>b</p><img alt=">" onerror=alert(1) src=x>'],
+			'after stray end tag and end of document' => ['</div></body></html><img alt=">" onerror=alert(1) src=x>'],
+			'after copy of the wrapper element' => ['</div><div id="go-active-content-root">x</div><img alt=">" onerror=alert(1) src=x>'],
 			'tag split by conditional markers' => ['<scr<![endif]>ipt>alert(1)</scr<![if !x]>ipt><img src=x <![endif]>onerror=alert(1)>'],
 		];
 	}
@@ -135,6 +167,7 @@ class StringUtilTest extends \PHPUnit\Framework\TestCase {
 				$value = strtolower(preg_replace('/[\x00-\x20]+/', '', $attribute->value));
 				$this->assertStringStartsNotWith('on', $name, "Event handler left in: " . $html);
 				$this->assertNotSame('formaction', $name, $html);
+				$this->assertStringStartsNotWith('ext:', $name, "ExtJS attribute left in: " . $html);
 				$this->assertStringNotContainsString('javascript:', $value, $html);
 				$this->assertStringNotContainsString('expression(', $value, $html);
 				$this->assertStringStartsNotWith('data:text', $value, $html);
@@ -176,6 +209,7 @@ class StringUtilTest extends \PHPUnit\Framework\TestCase {
 			'table' => ['<table style="width:100%"><tr><td>1</td><td>2</td></tr></table>'],
 			'list' => ['<ul><li>one</li><li>two</li></ul>'],
 			'comment' => ['<!-- from Word --><p>text</p>'],
+			'stray end tag' => ['<p>one</p></div><p>two</p>'],
 		];
 	}
 
@@ -328,6 +362,18 @@ class StringUtilTest extends \PHPUnit\Framework\TestCase {
 			$this->assertStringContainsString('17.15 – 18.00 Uhr', html_entity_decode($result, ENT_QUOTES | ENT_HTML5, 'UTF-8'));
 			$this->assertStringContainsString('<img src="cid:image001.png" alt="logo">', $result);
 			$this->assertStringContainsString('<p>After</p>', $result);
+		}
+	}
+
+	/**
+	 * A mail with one </div> too many lost everything after it
+	 */
+	public function testSanitizeHtmlKeepsContentAfterStrayEndTag()
+	{
+		$html = '<div>one</div></div><p>two</p></div><p>three</p>';
+
+		foreach ([StringUtil::sanitizeHtml($html), StringUtil::removeActiveContent($html)] as $result) {
+			$this->assertSame('<div>one</div><p>two</p><p>three</p>', $result);
 		}
 	}
 

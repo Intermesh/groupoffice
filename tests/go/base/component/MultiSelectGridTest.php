@@ -65,6 +65,30 @@ class MultiSelectGridTest extends TestCase
 		$this->assertNotContains((int) $this->account->id, array_map('intval', $grid->selectedIds));
 	}
 
+	public function testOnlyNumbersAreSelectedWithoutPermissionCheck(): void
+	{
+		$this->actAs($this->other->id);
+		$store = $this->createStub(AbstractStore::class);
+
+		// these ids are put in a query when more than one is selected
+		$grid = new MultiSelectGrid(self::PARAM, Account::class, $store, [
+			self::PARAM => json_encode([1, '2', '3),(4', '1); DROP TABLE core_user; --', ['5'], null, 'x'])
+		], false);
+
+		$this->assertSame([1, '2'], $grid->selectedIds);
+		$this->assertSame('1,2', \GO::config()->get_setting('ms_' . self::PARAM, $this->other->id));
+	}
+
+	public function testInvalidSelectionIsEmpty(): void
+	{
+		$this->actAs($this->other->id);
+		$store = $this->createStub(AbstractStore::class);
+
+		$grid = new MultiSelectGrid(self::PARAM, Account::class, $store, [self::PARAM => '"1 OR 1=1"'], false);
+
+		$this->assertSame([], $grid->selectedIds);
+	}
+
 	private function removeAccess(): void
 	{
 		$this->actAs(\go\core\model\User::ID_SUPER_ADMIN);

@@ -46,6 +46,27 @@ class Bookmark extends AclItemEntity {
 		});
 	}
 
+	/**
+	 * Check if the address is a web address. Others, like "javascript:" links, would run in GroupOffice when the
+	 * bookmark is opened.
+	 *
+	 * @param string $url
+	 * @return bool
+	 */
+	public static function isWebUrl(string $url): bool
+	{
+		return preg_match('/^https?:\/\/[^\s]+$/i', $url) === 1;
+	}
+
+	protected function internalValidate()
+	{
+		if($this->isModified(['content']) && !self::isWebUrl($this->content)) {
+			$this->setValidationError('content', \go\core\validate\ErrorCode::MALFORMED, go()->t("The address must start with http:// or https://", "community", "bookmarks"));
+		}
+
+		parent::internalValidate();
+	}
+
 	protected static function textFilterColumns(): array
 	{
 		return ['name', 'description'];

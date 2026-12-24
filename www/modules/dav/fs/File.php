@@ -148,6 +148,11 @@ class File extends \Sabre\DAV\FS\File {
 		$destFsFolder = new \GO\Base\Fs\Folder(dirname($newPath));		
 		$destFolder = \GO\Files\Model\Folder::model()->findByPath($destFsFolder->stripFileStoragePath());
 		
+		// The file is saved without permission check below, so creating in the destination is checked here
+		if(!$destFolder || !$destFolder->checkPermissionLevel(Acl::CREATE_PERMISSION)) {
+			throw new Forbidden("No create permission for the destination folder");
+		}
+
 		$file = $this->getFile();
 		$file->folder_id=$destFolder->id;
 		$file->name = \GO\Base\Fs\File::utf8Basename($newPath);

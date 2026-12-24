@@ -21,6 +21,7 @@
 namespace GO\Base\Data;
 
 use go\core\util\JSON;
+use go\core\util\StringUtil;
 
 class JsonResponse implements \ArrayAccess {
 	
@@ -37,17 +38,54 @@ class JsonResponse implements \ArrayAccess {
 	public function __toString() {
 		
 		$this->setHeaders();
-		$string = JSON::encode($this->data);
-		
-		if(strpos($string,'startjs:')!==false){
-			preg_match_all('/"startjs:(.*?):endjs"/usi', $string, $matches, PREG_SET_ORDER);
 
-			for($i=0;$i<count($matches);$i++){
-				$string = str_replace($matches[$i][0], stripslashes(str_replace(array('\t','\n'),'',$matches[$i][1])), $string);
-			}
+		return self::encode($this->data);
+	}
+
+	/**
+	 * The marker of this request for values that hold JavaScript code
+	 */
+	private static ?string $javascriptMarker = null;
+
+	/**
+	 * Mark JavaScript code, so {@see encode()} puts it in the output as code instead of as a string.
+	 *
+	 * Only use it for code that the server makes, and encode data that goes into that code. The marker is random for
+	 * every request, so text that comes from users or from outside, like the subject of an e-mail, can't contain it.
+	 *
+	 * @param string $code For example "function(){GO.files.downloadFile(1);}"
+	 * @return string
+	 */
+	public static function javascript(string $code): string
+	{
+		if (self::$javascriptMarker === null) {
+			self::$javascriptMarker = 'startjs:' . StringUtil::random(16) . ':';
 		}
 
-		return $string;
+		return self::$javascriptMarker . $code . ':endjs';
+	}
+
+	/**
+	 * Encode data as JSON for the ExtJS client.
+	 *
+	 * Values made with {@see javascript()} are put in the output as code. All other values stay strings.
+	 *
+	 * @param mixed $data
+	 * @return string
+	 */
+	public static function encode(mixed $data): string
+	{
+		$string = JSON::encode($data);
+
+		if (self::$javascriptMarker === null) {
+			return $string;
+		}
+
+		$pattern = '/"' . preg_quote(self::$javascriptMarker, '/') . '(.*?):endjs"/us';
+
+		return preg_replace_callback($pattern, function (array $matches) {
+			return stripslashes(str_replace(array('\t', '\n'), '', $matches[1]));
+		}, $string) ?? $string;
 	}
 	
 	/**

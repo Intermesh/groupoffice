@@ -650,7 +650,11 @@ END;
 
 // Convert Hexadecimals
 		$string = preg_replace_callback('!(&#|\\\)[xX]([0-9a-fA-F]+);?!', function ($matches) {
-			return chr(hexdec($matches[2]));
+			// hexdec() returns a float when the number is too large for an integer. Browsers show U+FFFD for invalid code
+			// points. Don't use chr(): it makes invalid UTF-8 of non ASCII characters, and then the patterns with /u never match.
+			$codePoint = hexdec($matches[2]);
+			$char = is_int($codePoint) ? mb_chr($codePoint, 'UTF-8') : false;
+			return $char === false ? "\u{FFFD}" : $char;
 		}, $string);
 
 // Clean up entities
@@ -1236,7 +1240,15 @@ END;
 		libxml_clear_errors();
 		libxml_use_internal_errors($useErrors);
 
-		return $loaded ? $doc->getElementById('go-active-content-root') : null;
+		$root = $loaded ? $doc->getElementById('go-active-content-root') : null;
+
+		// A stray </div> in the HTML closes the wrapper element, and what follows ends up next to it. Move that back, so it's
+		// checked as well and doesn't get lost.
+		while ($root?->nextSibling) {
+			$root->appendChild($root->nextSibling);
+		}
+
+		return $root;
 	}
 
 	/**
@@ -1325,6 +1337,12 @@ END;
 	{
 		// Event handlers and namespaces
 		if (str_starts_with($name, 'on') || str_starts_with($name, 'xmlns') || $name === 'formaction') {
+			return true;
+		}
+
+		// The ExtJS client reads attributes like ext:qtip and ext:qtitle from every element in the page and shows their
+		// value as HTML in a tooltip, so they would bring back what was removed from the HTML itself.
+		if (str_starts_with($name, 'ext:')) {
 			return true;
 		}
 

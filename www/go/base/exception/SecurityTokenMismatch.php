@@ -30,7 +30,7 @@ class SecurityTokenMismatch extends \Exception implements UserSafeException
 
 	public function __construct() {
 		
-		$message = 'Security token mismatch in route: '.$_REQUEST['r'];
+		$message = 'Security token mismatch in route: ' . \GO::router()->getControllerRoute();
 		
 		parent::__construct($message);
 	}

@@ -635,7 +635,7 @@ export class CalendarItem {
 				const p = this.participants[key],
 					icon = getParticipantStatusIcon(p);
 
-				const i = '<i class="icon '+icon[2]+'" title="'+icon[1]+'">'+icon[0]+'</i>' ;
+				const i = '<i class="icon '+icon[2]+'" title="'+Format.htmlEncode(icon[1])+'">'+icon[0]+'</i>' ;
 				lines.push(i+' '+(p.name || p.email).htmlEncode() + "<br />");
 			}
 

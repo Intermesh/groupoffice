@@ -43,9 +43,6 @@ class CronController extends \GO\Base\Controller\AbstractJsonController{
 		return array('run', 'runbyid');
 	}
 	
-	//don't check token in this controller
-	protected function checkSecurityToken(){}
-	
 	/**
 	 * Update a Cronjob model
 	 * 

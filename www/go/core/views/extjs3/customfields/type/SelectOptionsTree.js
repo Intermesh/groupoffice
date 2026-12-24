@@ -150,6 +150,8 @@ Ext.extend(go.customfields.type.SelectOptionsTree, Ext.tree.TreePanel, {
 		node.attributes.foregroundColor = attributes.foregroundColor;
 		node.attributes.renderMode = attributes.renderMode;
 		node.attributes.checked = true;
+		// Only for who may manage custom fields. setText() also sets node.text, which is saved, so it can't be encoded here.
+		// nosemgrep: go-xss-tree-node-settext
 		node.setText(attributes.text);
 	},
 

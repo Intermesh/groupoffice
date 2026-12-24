@@ -51,6 +51,7 @@ class HtmlTest extends TestCase
 		return [
 			'greater than in double quoted value' => ['<p>x</p><img alt=">" onerror="alert(1)" src="x">'],
 			'greater than in single quoted value' => ["<img src=x alt='>'onerror=alert(1)>"],
+			'after stray end tag' => ['</div><img alt=">" onerror="alert(1)" src="x">'],
 			'script' => ['<p>x</p><script>alert(1)</script>'],
 			'javascript url' => ['<a href="javascript:alert(1)">x</a>'],
 		];

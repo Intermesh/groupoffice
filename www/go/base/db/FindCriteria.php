@@ -111,9 +111,27 @@ class FindCriteria {
 	 * @param Mixed $value The value of the field for this condition.
 	 * @param String $comparator How needs this field be compared with the value. Can be ('<','>','<>','=<','>=','=').
 	 */
+	/**
+	 * Check a column name or table alias that is put between backticks in the SQL
+	 *
+	 * The name can come from the request, for example the columns to find existing items with in an import. With a
+	 * backtick in it the rest of the name would be SQL.
+	 *
+	 * @param mixed $name
+	 * @throws \InvalidArgumentException
+	 */
+	private function _validateName($name): void
+	{
+		if(!is_string($name) || $name === '' || strpbrk($name, "`\0") !== false) {
+			throw new \InvalidArgumentException("Invalid column name or table alias");
+		}
+	}
+
 	private function _appendConditionString($tableAlias, $field, $value, $comparator, $valueIsColumn){
 		
 		$this->_validateComparator($comparator);
+		$this->_validateName($tableAlias);
+		$this->_validateName($field);
 		
 		if (is_null($value)) {
 			if ($comparator == "=")
@@ -228,6 +246,9 @@ class FindCriteria {
 		if(!count($values))
 				return $this;
 		
+		$this->_validateName($tableAlias);
+		$this->_validateName($field);
+
 		$this->_appendOperator($useAnd);
 		$comparator = $useNot ? 'NOT IN' : 'IN';
 		
@@ -270,12 +291,54 @@ class FindCriteria {
 		
 			$this->_createTemporaryTable($tableName, $values);
 
-			$this->addRawCondition($tableAlias.'.'.$field, '(SELECT id FROM `'.$tableName.'`)' , $useNot ? 'NOT IN' : 'IN', $useAnd);
+			$this->_validateName($tableAlias);
+			$this->_validateName($field);
+
+			$this->addRawCondition('`'.$tableAlias.'`.`'.$field.'`', '(SELECT id FROM `'.$tableName.'`)' , $useNot ? 'NOT IN' : 'IN', $useAnd);
 			
 			return $this;
 	}
 	
+	/**
+	 * Add an IN condition for the ids that a query of the new framework finds.
+	 *
+	 * The query is run and its ids are put in a temporary table. Never put a {@see \go\core\db\Query} in a raw
+	 * condition as a string: that string is made for debugging and its values are not safe to use in SQL.
+	 *
+	 * @param string $field
+	 * @param \go\core\db\Query $query A query that selects a single column with ids
+	 * @param string $tableAlias
+	 * @param bool $useAnd
+	 * @return FindCriteria
+	 */
+	public function addInQueryCondition(string $field, \go\core\db\Query $query, string $tableAlias='t', bool $useAnd=true): FindCriteria
+	{
+		$tableName = 'inquery_' . $tableAlias . '_' . $field;
+
+		$this->_createTemporaryTable($tableName, $query->all());
+
+		$this->_validateName($tableAlias);
+		$this->_validateName($field);
+
+		$this->addRawCondition('`'.$tableAlias.'`.`'.$field.'`', '(SELECT id FROM `'.$tableName.'`)', 'IN', $useAnd);
+
+		return $this;
+	}
+	
 	private function _createTemporaryTable($tableName, $values){
+		// The name and the ids can come from the request, see \GO\Base\Component\MultiSelectGrid.
+		if(!is_string($tableName) || !preg_match('/^[\w\-]+$/', $tableName)) {
+			throw new \InvalidArgumentException("Invalid temporary table name");
+		}
+
+		$ids = [];
+		foreach($values as $value) {
+			if(is_int($value) || (is_string($value) && preg_match('/^-?[0-9]+$/', $value))) {
+				$ids[(int) $value] = (int) $value;
+			}
+		}
+		$values = array_values($ids);
+
 		if(!isset(self::$_temporaryTables[$tableName])){
 			$sql = "CREATE TEMPORARY TABLE `$tableName` (
 				`id` int(11) NOT NULL,
@@ -291,6 +354,10 @@ class FindCriteria {
 		
 		$this->sleepingTempTables[$tableName]=$values;
 
+
+		if(empty($values)) {
+			return;
+		}
 
 		$sql = "INSERT INTO `$tableName` (id) VALUES (".implode('),(', $values).")";
 		\GO::getDbConnection()->query($sql);
@@ -328,8 +395,11 @@ class FindCriteria {
 		if(!is_array($field))
 			$field = array($field);
 		
-		foreach($field as $f)
-		 $fields[]='`'.$tableAlias.'`.`'.$f.'`';
+		$this->_validateName($tableAlias);
+		foreach($field as $f) {
+			$this->_validateName($f);
+			$fields[]='`'.$tableAlias.'`.`'.$f.'`';
+		}
 		
 		$this->_condition .= ' MATCH('.implode(",", $fields).') AGAINST ('.$paramTag;
 		

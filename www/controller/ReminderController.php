@@ -61,6 +61,11 @@ class ReminderController extends \GO\Base\Controller\AbstractController {
 	
 	public function formatReminderRecord($record, $model, $store){
 		
+		// The text is shown as HTML in the reminder window. Modules also put text of users in it, like a name.
+		if(!empty($record['text'])) {
+			$record['text'] = \go\core\util\StringUtil::sanitizeHtml((string) $record['text'], false);
+		}
+
 		$record['iconCls']='go-icon-reminders';
 		$record['type']=\GO::t("Other");
 		$record['model_name']='';

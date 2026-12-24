@@ -29,7 +29,8 @@ class LinkFolderController extends \GO\Base\Controller\AbstractModelController {
 		while ($model = $stmt->fetch()) {
 			$node = array(
 					'id' => 'lt-folder-' . $model->id,
-					'text' => $model->name,
+					// the tree shows the text as HTML
+					'text' => htmlspecialchars((string) $model->name, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'),
 					'iconCls' => 'folder-default'
 			);
 
