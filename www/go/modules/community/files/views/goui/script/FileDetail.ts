@@ -11,9 +11,9 @@ import {
 	principalDS
 } from "@intermesh/groupoffice-core";
 import {CommentsPanel} from "@intermesh/community-comments";
-import {downloadUrl, FileNode, fileNodeDS, isDirectory, rightsOf} from "./Index.js";
+import {FileNode, fileNodeDS, isDirectory, rightsOf} from "./Index.js";
 import {nodeIcon} from "./FileTable.js";
-import {handlerItem, handlerTarget} from "./FileHandlers.js";
+import {handlerItem, handlerTarget, openNode} from "./FileHandlers.js";
 import {deleteNodes} from "./DeleteNodes.js";
 import {restoreNodes} from "./RestoreNodes.js";
 import {renameNode} from "./MoveNodes.js";
@@ -30,8 +30,8 @@ export class FileDetail extends DetailPanel<FileNode> {
 	private preview: FilePreviewPanel;
 	private list: DescriptionList;
 	private versions: FileVersions;
-	private downloadButton: Button;
 	private openButton: Button;
+	private openWithButton: Button;
 	private favoriteButton: Button;
 	private restoreButton: Button;
 	private shareButton: Button;
@@ -74,19 +74,18 @@ export class FileDetail extends DetailPanel<FileNode> {
 				hidden: true,
 				menu: shareMenu(() => ({nodes: this.entity ? [this.entity] : [], parent: this.parentFolder}))
 			}),
-			this.downloadButton = btn({
-				icon: "download",
-				title: t("Download"),
-				handler: () => {
-					window.open(downloadUrl(this.entity!));
-				}
+			this.openButton = btn({
+				icon: "open_in_new",
+				title: t("Open"),
+				// the default program of the user. "Open with" has the others, and the download.
+				handler: () => openNode(this.entity!)
 			}),
 			addbutton(),
 			linkbrowsebutton(),
 			btn({
 				icon: "more_vert",
 				menu: this.moreMenu = menu({},
-					this.openButton = btn({
+					this.openWithButton = btn({
 						icon: "open_in_new",
 						text: t("Open with"),
 						// the programs that open the file, see the file handlers of GroupOffice core
@@ -176,8 +175,8 @@ export class FileDetail extends DetailPanel<FileNode> {
 		}
 		this.list.records = records;
 
-		this.downloadButton.hidden = directory;
 		this.openButton.hidden = directory;
+		this.openWithButton.hidden = directory;
 		// favourites are folders, outside the trash
 		this.favoriteButton.hidden = !directory || node.role === "trash";
 		this.favoriteButton.text = node.isFavorite ? t("Remove from favorites") : t("Add to favorites");

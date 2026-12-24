@@ -60,4 +60,5 @@ return [
 	'OpenDocument text' => 'OpenDocument-Text',
 	'This template has tags like {{contact.name}}. They\'re only filled in with the business module "Document templates".' => 'Diese Vorlage enthält Tags wie {{contact.name}}. Sie werden nur mit dem Business-Modul „Dokumentvorlagen“ ausgefüllt.',
 	'Someone is editing this template' => 'Jemand bearbeitet diese Vorlage',
+	'Open' => 'Öffnen',
 ];
