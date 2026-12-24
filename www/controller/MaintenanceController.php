@@ -35,6 +35,54 @@ class MaintenanceController extends AbstractController {
 	}
 	
 	/**
+	 * The guest actions are for the command line. They skip the login check and with it the security token, so a link
+	 * on another website could start a database check or rebuild for an administrator who is logged in. In the browser
+	 * they need the token like every other action. A request without it gets a page that asks to confirm.
+	 *
+	 * @param string $action
+	 * @return bool
+	 */
+	protected function _checkPermission($action) {
+		if(!$this->isCli() && GO::user() && in_array($action, $this->allowGuests())) {
+			try {
+				$this->checkSecurityToken();
+			} catch(\GO\Base\Exception\SecurityTokenMismatch $e) {
+				$this->confirm();
+			}
+		}
+		return parent::_checkPermission($action);
+	}
+
+	/**
+	 * Ask to confirm an action that was opened without the security token, for example from a typed address
+	 *
+	 * @return never
+	 */
+	private function confirm(): void {
+		$enc = function($v): string {
+			return htmlspecialchars((string) $v, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+		};
+
+		$fields = '';
+		foreach($_GET as $name => $value) {
+			if(is_scalar($value) && $name !== 'security_token') {
+				$fields .= '<input type="hidden" name="' . $enc($name) . '" value="' . $enc($value) . '">';
+			}
+		}
+		$fields .= '<input type="hidden" name="security_token" value="' . $enc(GO::session()->securityToken()) . '">';
+
+		header('Content-Type: text/html; charset=UTF-8');
+		header('Cache-Control: no-store');
+		header("Content-Security-Policy: default-src 'none'; frame-ancestors 'none'");
+		echo '<!DOCTYPE html><html><head><meta charset="UTF-8"><title>' . $enc(go()->getSettings()->title) . '</title></head><body>' .
+			'<h1>' . $enc(go()->t("Confirm")) . '</h1>' .
+			'<p>' . $enc(str_replace('{action}', GO::router()->getControllerRoute(), go()->t("Do you want to run '{action}'?"))) . '</p>' .
+			'<form method="get" action="">' . $fields . '<button type="submit">' . $enc(go()->t("Yes")) . '</button></form>' .
+			'</body></html>';
+		exit();
+	}
+
+	/**
 	 * Maintenance is for administrators and the CLI only
 	 *
 	 * @throws \GO\Base\Exception\AccessDenied
