@@ -56,7 +56,7 @@ GO.summary.AnnouncementsViewGrid = function(config){
 			var cls = rowIndex%2 == 0 ? 'odd' : 'even';
 
 			if (this.showPreview) {
-				p.body = '<div class="description go-html-formatted">' +record.data.content + '</div>';
+				p.body = '<div class="description go-html-formatted">' + DOMPurify.sanitize(record.data.content || "") + '</div>';
 				return 'x-grid3-row-expanded '+cls;
 			}
 			return 'x-grid3-row-collapsed';
