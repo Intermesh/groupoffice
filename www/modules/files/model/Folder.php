@@ -1260,7 +1260,9 @@ class Folder extends \GO\Base\Db\ActiveRecord {
 			$destinationFsFolder = $copy->fsFolder->parent();
 //			$copy->fsFolder->delete();
 			try{ // $copy directory already made but copy() might throw an exception when coping in the source folder
-				if(!$this->fsFolder->copy($destinationFsFolder, $newName)) {
+				// Only the folder itself is made here. What is in it is copied below, so subfolders that the user may not
+				// read are not copied.
+				if(!$this->fsFolder->copy($destinationFsFolder, $newName, false)) {
 					return false;
 				}
 			} catch(Exception $e) {
@@ -1273,8 +1275,7 @@ class Folder extends \GO\Base\Db\ActiveRecord {
 			//if folder exist then merge the folder.
 		}
 
-		$stmt = $this->folders();
-		while($folder = $stmt->fetch()){
+		foreach($this->getReadableSubFolders() as $folder){
 			if(!$folder->copy($copy))
 				return false;
 		}
@@ -1286,6 +1287,55 @@ class Folder extends \GO\Base\Db\ActiveRecord {
 		}
 
 		return true;
+	}
+
+	/**
+	 * Get the subfolders that the current user may read, after adding what is new on disk to the database.
+	 *
+	 * A subfolder can have permissions of its own, so being allowed to read this folder doesn't mean the user may read
+	 * everything in it. Use this instead of the "folders" relation or the folder on disk when copying or archiving for a
+	 * user.
+	 *
+	 * @return Folder[]
+	 */
+	public function getReadableSubFolders(): array
+	{
+		if($this->fsFolder->exists()) {
+			$this->checkFsSync();
+		}
+
+		// System code that ignores permissions, like copying a template, gets all folders.
+		$stmt = \GO::$ignoreAclPermissions ? $this->folders() : $this->getSubFolders();
+
+		return $stmt->fetchAll();
+	}
+
+	/**
+	 * Get the files in this folder and its subfolders that the current user may read, to put in an archive.
+	 *
+	 * The folder on disk is not used, because it also holds subfolders that the user may not read.
+	 *
+	 * @param string $name The name of this folder in the archive
+	 * @return array<string, string|null> The name in the archive with the path on disk, or null for an empty folder
+	 */
+	public function getArchiveEntries(string $name): array
+	{
+		$entries = [];
+
+		foreach($this->getReadableSubFolders() as $folder) {
+			$entries += $folder->getArchiveEntries($name . '/' . $folder->name);
+		}
+
+		$stmt = $this->files();
+		while($file = $stmt->fetch()){
+			$entries[$name . '/' . $file->name] = $file->fsFile->path();
+		}
+
+		if(empty($entries)) {
+			$entries[$name] = null;
+		}
+
+		return $entries;
 	}
 
 	protected function getThumbURL() {
@@ -1444,8 +1494,8 @@ class Folder extends \GO\Base\Db\ActiveRecord {
 	}
 
 	public function copyContentsFrom(Folder $sourceFolder, $mergeFolders=false){
-		$stmt = $sourceFolder->folders();
-		while($subfolder = $stmt->fetch()){
+		// only the subfolders that the user may read
+		foreach($sourceFolder->getReadableSubFolders() as $subfolder){
 
 			$subfolder->systemSave=true;
 			if(!$mergeFolders){

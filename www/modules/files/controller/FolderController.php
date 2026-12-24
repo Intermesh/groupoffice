@@ -1676,6 +1676,109 @@ class FolderController extends \GO\Base\Controller\AbstractModelController {
 
 	}
 
+	/**
+	 * Find the files and folders to put in an archive and check that the user may read them.
+	 *
+	 * @param mixed $sources Paths relative to the file storage, from the client
+	 * @return array<\GO\Files\Model\File|Folder>
+	 * @throws NotFound
+	 * @throws AccessDenied
+	 */
+	private function findArchiveSources($sources): array
+	{
+		if(!is_array($sources)) {
+			throw new NotFound();
+		}
+
+		$models = [];
+		foreach($sources as $source) {
+			if(!is_string($source) || $source === '') {
+				throw new NotFound();
+			}
+
+			$model = \GO\Files\Model\File::model()->findByPath($source);
+			if(!$model) {
+				$model = $this->findArchiveFolder($source);
+			}
+
+			if(!$model->getPermissionLevel()) {
+				throw new AccessDenied();
+			}
+
+			$fsObject = $model instanceof Folder ? $model->fsFolder : $model->fsFile;
+			$fsObject->checkFileStoragePath();
+
+			$models[] = $model;
+		}
+
+		return $models;
+	}
+
+	/**
+	 * Find a folder to put in an archive. It may be on disk only, when it was put there by something else than the
+	 * file browser.
+	 *
+	 * @throws NotFound
+	 * @throws AccessDenied
+	 */
+	private function findArchiveFolder(string $source): Folder
+	{
+		$folder = Folder::model()->findByPath($source);
+		if($folder) {
+			return $folder;
+		}
+
+		// The permissions of a folder that is not in the database are those of the last folder that is.
+		$lastFound = Folder::model()->findByPath($source, false, [], true);
+		if(!$lastFound) {
+			throw new NotFound("Couldn't find '" . $source . "'");
+		}
+		if(!$lastFound->getPermissionLevel()) {
+			throw new AccessDenied();
+		}
+
+		// nosemgrep: go-path-from-request
+		$fsFolder = new \GO\Base\Fs\Folder(\GO::config()->file_storage_path . $source);
+		$fsFolder->checkFileStoragePath();
+		if(!$fsFolder->exists() || !$fsFolder->isFolder()) {
+			throw new NotFound("Couldn't find '" . $source . "'");
+		}
+
+		$folder = Folder::model()->findByPath($source, true);
+		if(!$folder) {
+			throw new NotFound("Couldn't find '" . $source . "'");
+		}
+		$folder->syncFilesystem(true);
+
+		return $folder;
+	}
+
+	/**
+	 * Get what goes into an archive: the given files, and from the given folders only what the user may read.
+	 *
+	 * @param array<\GO\Files\Model\File|Folder> $models
+	 * @param \GO\Base\Fs\Folder $workingFolder Names in the archive are relative to this folder
+	 * @return array<string, string|null> see {@see \GO\Base\Fs\Zip::createFromEntries()}
+	 */
+	private function getArchiveEntries(array $models, \GO\Base\Fs\Folder $workingFolder): array
+	{
+		$prefix = $workingFolder->path() . '/';
+
+		$entries = [];
+		foreach($models as $model) {
+			$path = $model instanceof Folder ? $model->fsFolder->path() : $model->fsFile->path();
+			$name = str_starts_with($path, $prefix) ? substr($path, strlen($prefix)) : $model->name;
+
+			if($model instanceof Folder) {
+				$entries += $model->getArchiveEntries($name);
+			} else {
+				$entries[$name] = $path;
+			}
+		}
+
+		return $entries;
+	}
+
 	protected function actionCompress($params) {
 
 		ini_set('max_execution_time', 600);
@@ -1699,28 +1802,9 @@ class FolderController extends \GO\Base\Controller\AbstractModelController {
 		if($archiveFile->exists())
 			throw new \Exception(sprintf(\GO::t("Filename %s already exists", "files"), $archiveFile->stripFileStoragePath()));
 		
-		$sourceObjects = array();
-		for($i=0;$i<count($sources);$i++){
+		$entries = $this->getArchiveEntries($this->findArchiveSources($sources), $workingFolder->fsFolder);
 
-			$file = \GO\Files\Model\File::model()->findByPath($sources[$i]);
-			if(!$file) {
-				$file = Folder::model()->findByPath($sources[$i], false, [], true);
-				if(!$file) {
-					throw new NotFound("Couldn't find '" . $sources[$i] . "'");
-				}
-			}
-
-			if(!$file->getPermissionLevel()) {
-				throw new AccessDenied();
-			}
-
-			$path = \GO::config()->file_storage_path.$sources[$i];			
-			$sourceObject = \GO\Base\Fs\Base::createFromPath($path);
-			$sourceObject->checkFileStoragePath();
-			$sourceObjects[] = $sourceObject;
-		}
-
-		if(\GO\Base\Fs\Zip::create($archiveFile, $workingFolder->fsFolder, $sourceObjects)){
+		if(\GO\Base\Fs\Zip::createFromEntries($archiveFile, $entries)){
 			\GO\Files\Model\File::importFromFilesystem($archiveFile);
 			$response['success']=true;
 		}  else {
@@ -1760,23 +1844,10 @@ class FolderController extends \GO\Base\Controller\AbstractModelController {
 		// The maximum filesize that is allowed to zip (Default is 256MB)
 		$maxFilesize = GO::config()->zip_max_file_size;
 		
-		for($i=0;$i<count($sources);$i++){
+		$sourceModels = $this->findArchiveSources($sources);
 
-			$file = \GO\Files\Model\File::model()->findByPath($sources[$i]);
-			if(!$file) {
-				$file = Folder::model()->findByPath($sources[$i], false, [], true);
-				if(!$file) {
-					throw new NotFound("Couldn't find '" . $sources[$i] . "'");
-				}
-			}
-
-			if(!$file->getPermissionLevel()) {
-				throw new AccessDenied();
-			}
-
-			$path = \GO::config()->file_storage_path.$sources[$i];
-			
-			$sourceFile = \GO\Base\Fs\Base::createFromPath($path);
+		foreach($sourceModels as $model){
+			$sourceFile = $model instanceof Folder ? $model->fsFolder : $model->fsFile;
 			
 			// Increase the total filesize
 			$totalFileSize += $sourceFile->size();
@@ -1792,9 +1863,13 @@ class FolderController extends \GO\Base\Controller\AbstractModelController {
 			if(!$workingFolder){
 				$workingFolder = $sourceFile->parent();
 			}
-			
-			$sourceObjects[]= $sourceFile;
 		}
+
+		if(!$workingFolder) {
+			throw new NotFound();
+		}
+
+		$entries = $this->getArchiveEntries($sourceModels, $workingFolder);
 		
 		// Create the zipped temp file object
 		$archiveFile = \GO\Base\Fs\File::tempFile($params['archive_name'],'zip');
@@ -1802,7 +1877,7 @@ class FolderController extends \GO\Base\Controller\AbstractModelController {
 			throw new \Exception(sprintf(\GO::t("Filename %s already exists", "files"), $archiveFile->stripFileStoragePath()));
 		
 		// Create the zipfile
-		if(\GO\Base\Fs\Zip::create($archiveFile, $workingFolder, $sourceObjects)){
+		if(\GO\Base\Fs\Zip::createFromEntries($archiveFile, $entries)){
 			
 			// Output download headers
 //			\GO\Base\Util\Http::outputDownloadHeaders($archiveFile,false,true);
