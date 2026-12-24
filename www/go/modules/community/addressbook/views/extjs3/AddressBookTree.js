@@ -108,7 +108,7 @@ go.modules.community.addressbook.AddressBookTree = Ext.extend(Ext.tree.TreePanel
 					node.attributes.data = addressBook;
 
 					if (addressBook.name) {
-						node.setText(addressBook.name);
+						node.setText(Ext.util.Format.htmlEncode(addressBook.name));
 					}
 
 					if (addressBook.groups) {
@@ -145,7 +145,7 @@ go.modules.community.addressbook.AddressBookTree = Ext.extend(Ext.tree.TreePanel
 					const nodeId = "AddressBookGroup-" + group.id;
 					const node = this.getNodeById(nodeId);
 					if (node) {
-						node.setText(group.name);
+						node.setText(Ext.util.Format.htmlEncode(group.name));
 					} else {
 						reloadAddressBookIds.push(group.addressBookId);
 					}
