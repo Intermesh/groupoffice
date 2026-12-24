@@ -45,7 +45,8 @@ go.Relations = {
 
 		var key = this.resolveKey(relation.path + relation.fk, entity), me = this;
 
-		if(!key) {
+		// without access to the module of the relation it's like an item that the user can't read
+		if(!key || !window.groupofficeCore.entities.exists(relation.store)) {
       me.applyRelationEntity(relation.path + relName, entity, null);
 			return Promise.resolve(null);
 		}		

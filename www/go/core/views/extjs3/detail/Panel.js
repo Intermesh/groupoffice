@@ -117,7 +117,8 @@ go.detail.Panel = Ext.extend(Ext.Panel, {
 		//for(let i = 0,relName; relName = this.relations[i]; i++) {
 		this.relations.forEach(function(relName) {
 			var relation = window.groupofficeCore.entities.findRelation(this.entityStore.entity,relName),
-				entityStore = go.Db.store(relation.store);
+				// the user may not have access to the module of the relation, like the project of a task
+				entityStore = relation && window.groupofficeCore.entities.exists(relation.store) ? go.Db.store(relation.store) : null;
 
 			if(entityStore) {
 				this.on("afterrender", function() {
