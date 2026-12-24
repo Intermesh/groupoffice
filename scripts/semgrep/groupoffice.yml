@@ -353,6 +353,12 @@ rules:
           - pattern-inside: |
               function $F(..., $params, ...) { ... }
           - pattern: $params
+      # Request headers. SERVER_NAME can be the Host header too, depending on the web server configuration.
+      - patterns:
+          - pattern: $_SERVER[$H]
+          - metavariable-regex:
+              metavariable: $H
+              regex: ^["']?(HTTP_\w+|SERVER_NAME)["']?$
     pattern-sanitizers:
       - pattern: escapeshellarg(...)
       - pattern: escapeshellcmd(...)

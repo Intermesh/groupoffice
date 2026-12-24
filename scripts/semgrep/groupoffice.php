@@ -92,6 +92,22 @@ class Test extends Controller
 		exec('zip -r out.zip -- ' . escapeshellarg($params['file']));
 	}
 
+	public function shellFromHeader()
+	{
+		$cmd = 'php oninstall.php ' . explode(':', $_SERVER['HTTP_HOST'])[0];
+		// ruleid: go-shell-from-request
+		exec($cmd, $output, $ret);
+		// ruleid: go-shell-from-request
+		exec('php oninstall.php ' . $_SERVER['SERVER_NAME']);
+
+		$safe = 'php oninstall.php ' . escapeshellarg(explode(':', $_SERVER['HTTP_HOST'])[0]);
+		// ok: go-shell-from-request
+		exec($safe, $output, $ret);
+		// Set by the server, not by the client
+		// ok: go-shell-from-request
+		exec('ls ' . $_SERVER['DOCUMENT_ROOT']);
+	}
+
 	public function paths($params)
 	{
 		// ruleid: go-path-from-request
