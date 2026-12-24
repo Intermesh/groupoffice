@@ -21,7 +21,6 @@ class LegacyFilesUsersTest extends TestCase
 	const ALLOWED = [
 		// Not ported
 		'go/core/orm/EntityType.php' => [1, 'The ACL of legacy Folder models, removed with the old module'],
-		'go/core/customfield/Base.php' => [1, 'The File custom field of the old module, replaced in phase 2'],
 		'go/core/install/updates.php' => [3, 'Updates that already ran: never changed. Two are the names of the old file handlers in the database, to take over the choices of users'],
 		'promodules/email2folder/model/Attachmentfolder.php' => [1, 'Dropped with the old e-mail module'],
 		'promodules/emailencrypt/controller/EncryptController.php' => [1, 'Dropped with the old e-mail module'],
