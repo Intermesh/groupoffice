@@ -27,7 +27,7 @@ class FileCustomFieldsTest extends FileNodeTestCase
 		try {
 			self::addField('cfClient', 'Text');
 			self::addField('cfNumber', 'Text', true);
-			go()->rebuildCache();
+			self::reloadFields();
 		} catch (\Throwable $e) {
 			self::tearDownAfterClass();
 			throw $e;
@@ -38,8 +38,20 @@ class FileCustomFieldsTest extends FileNodeTestCase
 	{
 		self::actAs(User::ID_SUPER_ADMIN);
 		FieldSet::delete(['id' => self::$fieldSetId]);
-		go()->rebuildCache();
+		self::reloadFields();
 		parent::tearDownAfterClass();
+	}
+
+	/**
+	 * A request has the filters of the fields that exist when it starts. This process may have them from other tests.
+	 */
+	private static function reloadFields(): void
+	{
+		go()->rebuildCache();
+		$property = new \ReflectionProperty(\go\core\orm\Entity::class, 'filters');
+		$filters = $property->getValue();
+		unset($filters[FileNode::class]);
+		$property->setValue(null, $filters);
 	}
 
 	private static function addField(string $name, string $type, bool $unique = false): void
