@@ -17,7 +17,8 @@ use go\core\orm\exception\SaveException;
  *
  * 1. A user that is linked to the subject of this client logs in.
  * 2. A link to this client that has no subject yet, made by an older version or by an administrator, gets the subject
- *    when the e-mail address of the user matches.
+ *    when the e-mail address of the user matches. For an administrator the provider must also say that the address
+ *    is verified.
  * 3. An existing user with the e-mail address is only linked when the provider says that the address is verified,
  *    and the user is not an administrator, has no password in Group-Office and isn't linked to another subject.
  *    Otherwise anyone who can choose the e-mail address at the provider could log in as that user.
@@ -71,7 +72,7 @@ class ExternalUserLink
 			throw new Forbidden(go()->t("The e-mail address is not verified by the identity provider"));
 		}
 
-		$user = $this->findUserLinkedWithoutSub($email);
+		$user = $this->findUserLinkedWithoutSub($email, $claims);
 		if (!$user) {
 			$user = $this->findUserToLink($email, $claims);
 		}
@@ -86,8 +87,14 @@ class ExternalUserLink
 
 	/**
 	 * A link without subject was made by an older version that linked by e-mail address, or by an administrator.
+	 *
+	 * Some providers don't say if the address is verified. That is accepted for these links, because otherwise nobody
+	 * could log in after the upgrade. But not for administrators: whoever can choose the address at such a provider
+	 * would become administrator. Their address must be verified.
+	 *
+	 * @throws Forbidden
 	 */
-	private function findUserLinkedWithoutSub(string $email): ?User
+	private function findUserLinkedWithoutSub(string $email, array $claims): ?User
 	{
 		$userId = go()->getDbConnection()
 			->selectSingleValue('l.userId')
@@ -100,7 +107,16 @@ class ExternalUserLink
 
 		$user = $userId ? User::findById($userId) : null;
 
-		return $user && $this->hasAddress($user, $email) ? $user : null;
+		if (!$user || !$this->hasAddress($user, $email)) {
+			return null;
+		}
+
+		if ($user->isAdmin() && !$this->isVerified($claims)) {
+			go()->debug("Not linking administrator with e-mail address " . $email . " to client " . $this->clientId . " of " . $this->table . " because the address is not verified");
+			throw new Forbidden(go()->t("The e-mail address is not verified by the identity provider"));
+		}
+
+		return $user;
 	}
 
 	/**
@@ -109,6 +125,11 @@ class ExternalUserLink
 	private function hasAddress(User $user, string $email): bool
 	{
 		return Util::isSameAddress($user->email, $email) || Util::isSameAddress($user->username, $email);
+	}
+
+	private function isVerified(array $claims): bool
+	{
+		return isset($claims['email_verified']) && filter_var($claims['email_verified'], FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE) === true;
 	}
 
 	private function isExplicitlyUnverified(array $claims): bool
@@ -134,7 +155,7 @@ class ExternalUserLink
 			return null;
 		}
 
-		$verified = isset($claims['email_verified']) && filter_var($claims['email_verified'], FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE) === true;
+		$verified = $this->isVerified($claims);
 
 		// A user that is already linked to another subject is never linked to this one by e-mail address
 		$linked = count($users) == 1 && go()->getDbConnection()
