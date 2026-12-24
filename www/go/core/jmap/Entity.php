@@ -253,6 +253,15 @@ abstract class Entity  extends OrmEntity {
 	}
 
 	/**
+	 * Clients can't set the files folder. It gets the permissions of the entity and is deleted with it, so with the ID of
+	 * another folder a user would get access to that folder, or delete it.
+	 */
+	public static function readOnlyProps(): array
+	{
+		return array_merge(parent::readOnlyProps(), ['filesFolderId']);
+	}
+
+	/**
 	 * Create a folder for the files of this entity.
 	 *
 	 * @return FolderInfo

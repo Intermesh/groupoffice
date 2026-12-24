@@ -2442,6 +2442,9 @@ abstract class ActiveRecord extends \GO\Base\Model{
 		}
 
 		if ($format) {
+			// Input of a client. The folder gets the permissions of the model and is deleted with it, so it may not be another
+			// folder. The files module sets it.
+			unset($attributes['files_folder_id']);
 			$attributes = $this->formatInputValues($attributes);
 		}
 		foreach ($attributes as $key => $value) {
