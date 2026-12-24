@@ -137,6 +137,11 @@ class StringUtilTest extends \PHPUnit\Framework\TestCase {
 			'nested in table' => ['<table><tr><td><img src=x onerror=alert(1)></td></tr></table>'],
 			'greater than in value after other attributes' => ['<p>x</p><img src="x" title="a>b" onerror="alert(1)">'],
 			'comment ended with --!>' => ['<!-- --!><img alt=">" onerror=alert(1) src=x> -->'],
+			'after stray end tag' => ['</div><img alt=">" onerror=alert(1) src=x>'],
+			'svg after stray end tag' => ['</div><svg><a xlink:href="&#106;avascript:alert(1)"><text>x</text></a></svg>'],
+			'after text and stray end tags' => ['<p>a</p></div></div><p>b</p><img alt=">" onerror=alert(1) src=x>'],
+			'after stray end tag and end of document' => ['</div></body></html><img alt=">" onerror=alert(1) src=x>'],
+			'after copy of the wrapper element' => ['</div><div id="go-active-content-root">x</div><img alt=">" onerror=alert(1) src=x>'],
 			'tag split by conditional markers' => ['<scr<![endif]>ipt>alert(1)</scr<![if !x]>ipt><img src=x <![endif]>onerror=alert(1)>'],
 		];
 	}
@@ -200,6 +205,7 @@ class StringUtilTest extends \PHPUnit\Framework\TestCase {
 			'table' => ['<table style="width:100%"><tr><td>1</td><td>2</td></tr></table>'],
 			'list' => ['<ul><li>one</li><li>two</li></ul>'],
 			'comment' => ['<!-- from Word --><p>text</p>'],
+			'stray end tag' => ['<p>one</p></div><p>two</p>'],
 		];
 	}
 
@@ -352,6 +358,18 @@ class StringUtilTest extends \PHPUnit\Framework\TestCase {
 			$this->assertStringContainsString('17.15 – 18.00 Uhr', html_entity_decode($result, ENT_QUOTES | ENT_HTML5, 'UTF-8'));
 			$this->assertStringContainsString('<img src="cid:image001.png" alt="logo">', $result);
 			$this->assertStringContainsString('<p>After</p>', $result);
+		}
+	}
+
+	/**
+	 * A mail with one </div> too many lost everything after it
+	 */
+	public function testSanitizeHtmlKeepsContentAfterStrayEndTag()
+	{
+		$html = '<div>one</div></div><p>two</p></div><p>three</p>';
+
+		foreach ([StringUtil::sanitizeHtml($html), StringUtil::removeActiveContent($html)] as $result) {
+			$this->assertSame('<div>one</div><p>two</p><p>three</p>', $result);
 		}
 	}
 

@@ -1210,7 +1210,15 @@ END;
 		libxml_clear_errors();
 		libxml_use_internal_errors($useErrors);
 
-		return $loaded ? $doc->getElementById('go-active-content-root') : null;
+		$root = $loaded ? $doc->getElementById('go-active-content-root') : null;
+
+		// A stray </div> in the HTML closes the wrapper element, and what follows ends up next to it. Move that back, so it's
+		// checked as well and doesn't get lost.
+		while ($root?->nextSibling) {
+			$root->appendChild($root->nextSibling);
+		}
+
+		return $root;
 	}
 
 	/**
