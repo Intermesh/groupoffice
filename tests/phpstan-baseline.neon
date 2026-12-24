@@ -63,7 +63,7 @@ parameters:
 		-
 			message: '#^PHPDoc tag @param references unknown parameter\: \$path$#'
 			identifier: parameter.notFound
-			count: 2
+			count: 1
 			path: ../www/go/GO.php
 
 		-
@@ -3015,7 +3015,7 @@ parameters:
 		-
 			message: '#^Access to an undefined property GO\\Base\\Mail\\ImapBase\:\:\$handle\.$#'
 			identifier: property.notFound
-			count: 4
+			count: 13
 			path: ../www/go/base/mail/ImapBase.php
 
 		-
@@ -3034,12 +3034,6 @@ parameters:
 			message: '#^Argument of an invalid type string supplied for foreach, only iterables are supported\.$#'
 			identifier: foreach.nonIterable
 			count: 1
-			path: ../www/go/base/mail/ImapBase.php
-
-		-
-			message: '#^Variable \$b might not be defined\.$#'
-			identifier: variable.undefined
-			count: 2
 			path: ../www/go/base/mail/ImapBase.php
 
 		-
@@ -3213,12 +3207,6 @@ parameters:
 			identifier: throws.notThrowable
 			count: 1
 			path: ../www/go/base/mail/SystemMessage.php
-
-		-
-			message: '#^Variable \$b might not be defined\.$#'
-			identifier: variable.undefined
-			count: 2
-			path: ../www/go/base/mail/Utils.php
 
 		-
 			message: '#^Variable \$k might not be defined\.$#'
@@ -5237,12 +5225,6 @@ parameters:
 			path: ../www/go/base/vobject/VTimezone.php
 
 		-
-			message: '#^Access to an undefined property Faker\\Generator\:\:\$username\.$#'
-			identifier: property.notFound
-			count: 1
-			path: ../www/go/core/App.php
-
-		-
 			message: '#^PHPDoc tag @return has invalid value \(\$this;\)\: Unexpected token ";", expected TOKEN_HORIZONTAL_WS at offset 437 on line 24$#'
 			identifier: phpDoc.parseError
 			count: 1
@@ -5545,12 +5527,6 @@ parameters:
 		-
 			message: '#^PHPDoc tag @param references unknown parameter\: \$file$#'
 			identifier: parameter.notFound
-			count: 1
-			path: ../www/go/core/cli/controller/System.php
-
-		-
-			message: '#^Variable \$params in empty\(\) is never defined\.$#'
-			identifier: empty.variable
 			count: 1
 			path: ../www/go/core/cli/controller/System.php
 
@@ -5987,6 +5963,12 @@ parameters:
 			path: ../www/go/core/db/Table.php
 
 		-
+			message: '#^Method go\\core\\demo\\Scenario\:\:userId\(\) should return int but returns string\|null\.$#'
+			identifier: return.type
+			count: 1
+			path: ../www/go/core/demo/Scenario.php
+
+		-
 			message: '#^PHPDoc tag @param references unknown parameter\: \$removeFile$#'
 			identifier: parameter.notFound
 			count: 1
@@ -6233,7 +6215,7 @@ parameters:
 			path: ../www/go/core/imap/Mailbox.php
 
 		-
-			message: '#^Method go\\core\\imap\\Mailbox\:\:parseThreadResponse\(\) should return go\\core\\imap\\type but returns array\<int\|string, go\\core\\imap\\type\|list\<string\>\>\.$#'
+			message: '#^Method go\\core\\imap\\Mailbox\:\:parseThreadResponse\(\) should return go\\core\\imap\\type but returns array\<string, go\\core\\imap\\type\|list\<string\>\>\.$#'
 			identifier: return.type
 			count: 1
 			path: ../www/go/core/imap/Mailbox.php
@@ -7469,12 +7451,6 @@ parameters:
 			path: ../www/go/core/util/QRcode.php
 
 		-
-			message: '#^Default value of the parameter \#3 \$level \(int\) of method go\\core\\util\\QRcode\:\:png\(\) is incompatible with type string\.$#'
-			identifier: parameter.defaultValue
-			count: 1
-			path: ../www/go/core/util/QRcode.php
-
-		-
 			message: '#^Instantiated class go\\core\\util\\Exception not found\.$#'
 			identifier: class.notFound
 			count: 14
@@ -7647,30 +7623,6 @@ parameters:
 			identifier: new.static
 			count: 1
 			path: ../www/go/core/webclient/Extjs3.php
-
-		-
-			message: '#^Access to an undefined property Faker\\Generator\:\:\$bs\.$#'
-			identifier: property.notFound
-			count: 1
-			path: ../www/go/modules/community/addressbook/Module.php
-
-		-
-			message: '#^Access to an undefined property Faker\\Generator\:\:\$realtext\.$#'
-			identifier: property.notFound
-			count: 1
-			path: ../www/go/modules/community/addressbook/Module.php
-
-		-
-			message: '#^Access to an undefined property Faker\\Generator\:\:\$state\.$#'
-			identifier: property.notFound
-			count: 1
-			path: ../www/go/modules/community/addressbook/Module.php
-
-		-
-			message: '#^Call to static method get\(\) on an unknown class GO\\Savemailas\\SavemailasModule\.$#'
-			identifier: class.notFound
-			count: 1
-			path: ../www/go/modules/community/addressbook/Module.php
 
 		-
 			message: '#^Variable \$addressBookId might not be defined\.$#'
@@ -8159,8 +8111,20 @@ parameters:
 			path: ../www/go/modules/community/calendar/Module.php
 
 		-
+			message: '#^Method go\\modules\\community\\calendar\\Module\:\:demoCalendarId\(\) should return int but returns string\|null\.$#'
+			identifier: return.type
+			count: 1
+			path: ../www/go/modules/community/calendar/Module.php
+
+		-
 			message: '#^Method go\\modules\\community\\calendar\\Module\:\:visibleCalendarIds\(\) should return array\<string\> but returns array\<go\\modules\\community\\calendar\\model\\Calendar\>\.$#'
 			identifier: return.type
+			count: 1
+			path: ../www/go/modules/community/calendar/Module.php
+
+		-
+			message: '#^Property go\\modules\\community\\calendar\\model\\CalendarEvent\:\:\$calendarId \(string\) does not accept int\.$#'
+			identifier: assign.propertyType
 			count: 1
 			path: ../www/go/modules/community/calendar/Module.php
 
@@ -8251,13 +8215,13 @@ parameters:
 		-
 			message: '#^Call to an undefined method go\\core\\orm\\Property\:\:end\(\)\.$#'
 			identifier: method.notFound
-			count: 2
+			count: 3
 			path: ../www/go/modules/community/calendar/model/Alert.php
 
 		-
 			message: '#^Call to an undefined method go\\core\\orm\\Property\:\:isRecurring\(\)\.$#'
 			identifier: method.notFound
-			count: 1
+			count: 2
 			path: ../www/go/modules/community/calendar/model/Alert.php
 
 		-
@@ -9099,6 +9063,18 @@ parameters:
 			identifier: variable.undefined
 			count: 1
 			path: ../www/go/modules/community/multi_instance/model/Instance.php
+
+		-
+			message: '#^Property go\\modules\\community\\notes\\model\\Note\:\:\$createdBy \(string\|null\) does not accept int\.$#'
+			identifier: assign.propertyType
+			count: 1
+			path: ../www/go/modules/community/notes/Module.php
+
+		-
+			message: '#^Property go\\modules\\community\\notes\\model\\NoteBook\:\:\$createdBy \(string\|null\) does not accept int\.$#'
+			identifier: assign.propertyType
+			count: 1
+			path: ../www/go/modules/community/notes/Module.php
 
 		-
 			message: '#^Unsafe access to private property go\\modules\\community\\notes\\Module\:\:\$demoTexts through static\:\:\.$#'
