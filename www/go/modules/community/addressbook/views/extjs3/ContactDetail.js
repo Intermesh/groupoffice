@@ -49,7 +49,7 @@ go.modules.community.addressbook.ContactDetail = Ext.extend(go.detail.Panel, {
 						this.namePanel = new Ext.BoxComponent({
 							style: "height:100%;",
 							flex: 1,
-							tpl: '<div class="go-addressbook-url-panel"><tpl for="urls">&nbsp;&nbsp;<a target="_blank" href="{[go.modules.community.addressbook.Utils.transformUrl(values.url, values.type)]}" class="go-addressbook-url {type}"></a></tpl></div>'+
+							tpl: '<div class="go-addressbook-url-panel"><tpl for="urls">&nbsp;&nbsp;<a target="_blank" href="{[Ext.util.Format.htmlEncode(go.modules.community.addressbook.Utils.transformUrl(values.url, values.type))]}" class="go-addressbook-url {type}"></a></tpl></div>'+
 								'<div style="vertical-align: middle;display:table-cell;">' +
 								'<h3 <tpl if="color">style=\"color: #{color};\"</tpl>>' +
 								'<tpl if="prefixes">{prefixes} </tpl>{name}<tpl if="suffixes"> {suffixes}</tpl>' +
@@ -98,7 +98,7 @@ go.modules.community.addressbook.ContactDetail = Ext.extend(go.detail.Panel, {
 						<tpl for="emailAddresses">\
 							<a href="mailto:{email}"><tpl if="xindex == 1"><i class="icon label">email</i></tpl>\
 							<span>{email}</span>\
-							<label>{[t("emailTypes")[values.type] || values.type]}</label>\
+							<label>{[Ext.util.Format.htmlEncode(t("emailTypes")[values.type] || values.type)]}</label>\
 							</a>\
 						</tpl>\
 					</div>'
@@ -141,7 +141,7 @@ go.modules.community.addressbook.ContactDetail = Ext.extend(go.detail.Panel, {
 						<tpl for="phoneNumbers">\
 							<a href="tel:{[values.number.replace(/[^0-9+]/g, \'\')]}"><tpl if="xindex == 1"><i class="icon label">phone</i></tpl>\
 							<span>{number}</span>\
-							<label>{[t("phoneTypes")[values.type] || values.type]}</label>\
+							<label>{[Ext.util.Format.htmlEncode(t("phoneTypes")[values.type] || values.type)]}</label>\
 							</a>\
 						</tpl>\
 					</div>'
@@ -172,7 +172,7 @@ go.modules.community.addressbook.ContactDetail = Ext.extend(go.detail.Panel, {
 						<hr class="indent">\
 						<a class="s6"><i class="icon label">location_on</i>\
 							<span style="white-space:pre">{formatted}</span>\
-							<label>{[t("addressTypes")[values.type] || values.type]}</label>\
+							<label>{[Ext.util.Format.htmlEncode(t("addressTypes")[values.type] || values.type)]}</label>\
 						</a>\
 					</tpl>\
 					</div>'
@@ -206,7 +206,7 @@ go.modules.community.addressbook.ContactDetail = Ext.extend(go.detail.Panel, {
 					<hr class="indent">\
 						<tpl for="dates"><a class="s6"><tpl if="xindex == 1"><i class="icon label">cake</i></tpl>\
 							<span>{[go.util.Format.date(values.date)]}</span>\
-							<label>{[t("dateTypes")[values.type] || values.type]}</label>\
+							<label>{[Ext.util.Format.htmlEncode(t("dateTypes")[values.type] || values.type)]}</label>\
 						</a></tpl>\
 					</div>	</tpl>'
 				},	{

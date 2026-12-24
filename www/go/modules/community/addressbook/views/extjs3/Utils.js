@@ -22,9 +22,9 @@ go.modules.community.addressbook.Utils = {
 
 	transformUrl: function(url, type) {
 
-		var isUri = url.toLowerCase().indexOf('http') !== -1;
-		if(isUri) {
-			return url;
+		// Only http and https. Other schemes like javascript: would run when the link is clicked.
+		if(/^https?:\/\//i.test(url.trim())) {
+			return url.trim();
 		}
 
 		switch(type) {
