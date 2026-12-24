@@ -1148,6 +1148,13 @@ END;
 		libxml_use_internal_errors($useErrors);
 
 		$root = $loaded ? $doc->getElementById('go-active-content-root') : null;
+
+		// A stray </div> in the HTML closes the wrapper element, and what follows ends up next to it. Move that back, so it's
+		// checked as well and doesn't get lost.
+		while ($root?->nextSibling) {
+			$root->appendChild($root->nextSibling);
+		}
+
 		if (!$root) {
 			// Can't be parsed. Don't return something that wasn't checked.
 			return htmlspecialchars($html, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');

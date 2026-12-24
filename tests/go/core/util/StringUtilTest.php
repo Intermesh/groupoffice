@@ -92,6 +92,11 @@ class StringUtilTest extends \PHPUnit\Framework\TestCase {
 			'css expression' => ['<div style="width: expression(alert(1))">x</div>'],
 			'formaction' => ['<button formaction="javascript:alert(1)">x</button>'],
 			'nested in table' => ['<table><tr><td><img src=x onerror=alert(1)></td></tr></table>'],
+			'after stray end tag' => ['</div><img alt=">" onerror=alert(1) src=x>'],
+			'svg after stray end tag' => ['</div><svg><a xlink:href="&#106;avascript:alert(1)"><text>x</text></a></svg>'],
+			'after text and stray end tags' => ['<p>a</p></div></div><p>b</p><img alt=">" onerror=alert(1) src=x>'],
+			'after stray end tag and end of document' => ['</div></body></html><img alt=">" onerror=alert(1) src=x>'],
+			'after copy of the wrapper element' => ['</div><div id="go-active-content-root">x</div><img alt=">" onerror=alert(1) src=x>'],
 		];
 	}
 
@@ -255,6 +260,18 @@ class StringUtilTest extends \PHPUnit\Framework\TestCase {
 		$this->assertStringContainsString('content: "\\3c 3";', $result);
 		$this->assertStringContainsString('<p class="MsoNormal">Hello</p>', $result);
 		$this->assertStyleCannotBreakOut($result);
+	}
+
+	/**
+	 * A mail with one </div> too many lost everything after it
+	 */
+	public function testSanitizeHtmlKeepsContentAfterStrayEndTag()
+	{
+		$html = '<div>one</div></div><p>two</p></div><p>three</p>';
+
+		foreach ([StringUtil::sanitizeHtml($html), StringUtil::removeActiveContent($html)] as $result) {
+			$this->assertSame('<div>one</div><p>two</p><p>three</p>', $result);
+		}
 	}
 
 	public function testSanitizeHtmlKeepsNormalMail()
