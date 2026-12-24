@@ -426,8 +426,12 @@ class CoreController extends \GO\Base\Controller\AbstractController {
 				header('Cache-Control: cache');
 				header('Pragma: cache');
 				header('Content-Type: ' . $file->mimeType());
-				header('Content-Disposition: inline; filename="' . $cacheFilename . '"');
+				header('Content-Disposition: ' . \go\core\http\Response::contentDisposition('inline', $cacheFilename));
 				header('Content-Transfer-Encoding: binary');
+				// An SVG of a user may hold a script and is sent as it is. The sandbox stops it when the URL is opened as a page.
+				foreach (\go\core\http\Response::fileSecurityHeaders($file->mimeType(), true) as $header => $value) {
+					header($header . ': ' . $value);
+				}
 
 		readfile($readfile);
 
