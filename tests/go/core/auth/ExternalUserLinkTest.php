@@ -216,6 +216,22 @@ class ExternalUserLinkTest extends TestCase
 		$this->assertRefused(['sub' => 'old-2', 'email' => $user->email, 'email_verified' => true]);
 	}
 
+	public function testExistingLinkOfAdminNeedsVerifiedEmail(): void
+	{
+		// Some providers don't send "email_verified". That may not be enough to become administrator.
+		$admin = $this->newUser('oldadmin', true, true);
+		go()->getDbConnection()->insert('oidc_user', ['userId' => $admin->id, 'clientId' => $this->clientId])->execute();
+
+		$this->assertRefused(['sub' => 'oldadmin-1', 'email' => $admin->email]);
+		$this->assertRefused(['sub' => 'oldadmin-1', 'email' => $admin->email, 'email_verified' => 'unknown']);
+		$this->assertNull($this->subOf($admin->id));
+
+		$found = $this->link()->findOrCreateUser(['sub' => 'oldadmin-1', 'email' => $admin->email, 'email_verified' => true]);
+
+		$this->assertEquals($admin->id, $found->id);
+		$this->assertSame('oldadmin-1', $this->subOf($admin->id));
+	}
+
 	/**
 	 * The database ignores accents, so it finds a user with an address at exämple.com for example.com
 	 */
