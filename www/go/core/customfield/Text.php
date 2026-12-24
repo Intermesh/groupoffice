@@ -29,6 +29,11 @@ class Text extends Base {
 			$def = "''";
 		}
 
+		if($this->field->getUnique()) {
+			// more than one record can be without a value, as NULL is never a duplicate
+			return "VARCHAR(" . $maxLength . ") NULL DEFAULT " . ($def == "''" ? "NULL" : $def);
+		}
+
 		return "VARCHAR(" . $maxLength . ") NOT NULL DEFAULT " . $def;
 	}
 	
