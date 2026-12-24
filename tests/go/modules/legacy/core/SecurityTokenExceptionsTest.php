@@ -15,7 +15,7 @@ use ReflectionProperty;
  * Requests of the old framework that don't authenticate with an "Authorization" header need the security token of the
  * session, so another website can't make them for a user who is logged in.
  */
-class SecurityTokenTest extends TestCase
+class SecurityTokenExceptionsTest extends TestCase
 {
 	private $authState;
 	private $session;
