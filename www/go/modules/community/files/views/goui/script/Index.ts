@@ -8,6 +8,7 @@ import {registerActions} from "./FileActionButtons.js";
 import {registerExpiredFiles} from "./ExpiredFiles.js";
 import {filesProvider} from "./FilesProvider.js";
 import {FileFieldSetDialog} from "./FileFieldSetDialog.js";
+import {FileCustomField} from "./FileCustomField.js";
 
 export const TYPE_DIRECTORY = "Directory";
 export const TYPE_FILE = "File";
@@ -47,6 +48,8 @@ modules.register({
 		name: "FileTemplate",
 		title: t("Template")
 	}],
+	/** For the modules that still use ExtJS forms, see views/extjs3 */
+	customFieldTypes: ["go.modules.community.files.customfield.File"],
 	async init() {
 		client.on("authenticated", ({session}) => {
 			if (session.capabilities["go:community:files"]) {
@@ -60,6 +63,7 @@ modules.register({
 });
 
 customFields.registerFieldSetDialog("FileNode", FileFieldSetDialog);
+customFields.registerType(new FileCustomField());
 
 /**
  * What the user may do with a node, see FileNode::rightsForLevel()

@@ -11,7 +11,6 @@ modules/files/VersionsGrid.js
 modules/files/NewFolderDialog.js
 modules/files/SelectFile.js
 modules/files/SelectFolder.js
-modules/files/CustomField.js
 modules/files/FilePanel.js
 modules/files/FolderPanel.js
 modules/files/TreePanel.js

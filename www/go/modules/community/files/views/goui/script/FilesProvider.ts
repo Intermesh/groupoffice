@@ -26,6 +26,7 @@ function pickFiles(config: PickFilesConfig): Promise<FileNode[]> {
 	return pick({
 		rootFolderId: id(config.rootFolderId),
 		folderId: id(config.folderId),
+		multiSelect: config.multiSelect,
 		extensions: (config.extensions ?? "").split(",").map(ext => ext.trim().replace(/^\./, "").toLowerCase()).filter(ext => ext)
 	});
 }

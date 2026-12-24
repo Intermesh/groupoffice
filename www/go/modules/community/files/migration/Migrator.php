@@ -61,7 +61,7 @@ final class Migrator
 	const SKIPPED_TOP_LEVEL = ['tmp'];
 
 	/** The steps, in the order they run */
-	const STEPS = ['blobs', 'folders', 'entityFolders', 'files', 'versions', 'tree', 'acls', 'trash', 'quota', 'subscriptions', 'customFields', 'references'];
+	const STEPS = ['blobs', 'folders', 'entityFolders', 'files', 'versions', 'tree', 'acls', 'trash', 'quota', 'subscriptions', 'customFields', 'fileFields', 'references'];
 
 	private ?float $until = null;
 
@@ -137,7 +137,7 @@ final class Migrator
 		if (go()->getDatabase()->hasTable('fs_folders') && $db->selectSingleValue('id')->from('fs_folders')->single()) {
 			return false;
 		}
-		if (CustomFieldsMigrator::hasFieldSets()) {
+		if (CustomFieldsMigrator::hasFieldSets() || FileFieldsMigrator::hasFields()) {
 			return false;
 		}
 		self::setState('offset', '0');
@@ -745,6 +745,17 @@ final class Migrator
 	}
 
 	/**
+	 * After the custom fields of files and folders, as those can be of the type "File" too
+	 *
+	 * @throws Exception
+	 */
+	private function fileFields(): bool
+	{
+		array_push($this->log, ...FileFieldsMigrator::run());
+		return true;
+	}
+
+	/**
 	 * Rewrite the references to files and folders. Links to and search words of files that weren't migrated are
 	 * deleted; other references to them, like history, stay as they were.
 	 *
@@ -938,6 +949,7 @@ final class Migrator
 			// before the nodes go, as the foreign keys to them would delete the rows; and outside the transaction, as
 			// changing a foreign key ends one
 			static::fireEvent(self::EVENT_RESET);
+			FileFieldsMigrator::reset();
 			CustomFieldsMigrator::reset();
 		}
 

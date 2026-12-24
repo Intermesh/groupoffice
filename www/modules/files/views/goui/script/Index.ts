@@ -1,4 +1,2 @@
-import {CustomFieldFile} from "./CustomFieldFile.js";
-import {customFields} from "@intermesh/groupoffice-core";
-
-customFields.registerType(new CustomFieldFile);
+// The custom field type "File" is in the new files module, see community/files
+export {};

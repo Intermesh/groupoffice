@@ -11,6 +11,8 @@ export interface PickDialogConfig {
 	pickFolder?: boolean,
 	/** Only a folder that the user may add files to */
 	writable?: boolean,
+	/** Pick more than one file. True when not given. */
+	multiSelect?: boolean,
 	/** Lower case file extensions. All files when empty. */
 	extensions?: string[]
 }
@@ -29,10 +31,10 @@ export class PickDialog extends FolderDialog {
 	 */
 	constructor(private readonly pickConfig: PickDialogConfig, private readonly onPick: (nodes: FileNode[]) => void) {
 		super({
-			title: pickConfig.pickFolder ? t("Select folder") : t("Select files"),
+			title: pickConfig.pickFolder ? t("Select folder") : pickConfig.multiSelect === false ? t("Select file") : t("Select files"),
 			folderId: pickConfig.folderId,
 			rootFolderId: pickConfig.rootFolderId,
-			multiSelect: !pickConfig.pickFolder,
+			multiSelect: !pickConfig.pickFolder && pickConfig.multiSelect !== false,
 			foldersOnly: pickConfig.pickFolder
 		});
 	}

@@ -441,10 +441,6 @@ abstract class Base extends Model {
 				$types[$class::getName()] = $class;
 			}
 			
-			if(go()->getModule(null, "files")) {
-				$types['File'] = \GO\Files\Customfield\File::class;
-			}
-			
 			go()->getCache()->set("customfield-types", $types);
 		}
 		

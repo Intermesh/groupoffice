@@ -66,6 +66,10 @@ class MigratorTest extends TestCase
 	private static array $fieldIds = [];
 	/** @var int[] Of files and of folders */
 	private static array $fieldSetIds = [];
+	/** A field of notes with the path of a file */
+	private static \go\core\model\Field $fileField;
+	/** @var int[] The notes with a path to a file, a folder and nothing */
+	private static array $fileFieldNoteIds = [];
 	private static int $optionId;
 	private static int $folderOptionId;
 	private static int $wopiServiceId;
@@ -353,6 +357,7 @@ class MigratorTest extends TestCase
 		go()->getDbConnection()->insert('fs_files', ['id' => self::$orphanFileId, 'folder_id' => self::$orphanId,
 			'name' => 'orphan.txt', 'size' => 1, 'user_id' => 1, 'extension' => 'txt'])->execute();
 		self::createCustomFields();
+		self::createFileField();
 	}
 
 	/**
@@ -398,6 +403,55 @@ class MigratorTest extends TestCase
 		// installations have unique fields that aren't nullable
 		$db->exec("UPDATE fs_files_custom_fields SET number = IF(id = " . self::$docId . ", 'A1', '')");
 		$db->exec("ALTER TABLE fs_files_custom_fields MODIFY number varchar(190) NOT NULL DEFAULT ''");
+	}
+
+	/**
+	 * A custom field of the type "File" of notes, as the old module had it: with the path of the file
+	 */
+	private static function createFileField(): void
+	{
+		$fieldSet = new \go\core\model\FieldSet();
+		$fieldSet->name = 'file field of the old module';
+		$fieldSet->setEntity('Note');
+		self::assertTrue($fieldSet->save(), $fieldSet->getValidationErrorsAsString());
+		self::$fieldSetIds['Note'] = (int) $fieldSet->id;
+		$field = new \go\core\model\Field();
+		$field->fieldSetId = $fieldSet->id;
+		$field->name = $field->databaseName = 'attachedfile';
+		$field->type = 'File';
+		self::assertTrue($field->save(), $field->getValidationErrorsAsString());
+		self::$fileField = $field;
+
+		$db = go()->getDbConnection();
+		$field->getDataType()->dropConstraint();
+		$db->exec("ALTER TABLE notes_note_custom_fields MODIFY attachedfile varchar(512) DEFAULT NULL");
+		$root = \GO\Files\Model\Folder::model()->findByPk(self::$rootId, false, true)->path;
+		$doc = \GO\Files\Model\File::model()->findByPk(self::$docId, false, true);
+		foreach (['file' => $doc->path, 'folder' => $root, 'missing' => $root . '/typed by hand.txt'] as $name => $path) {
+			$note = new \go\modules\community\notes\model\Note();
+			$note->setValues(['noteBookId' => self::$noteBook->id, 'name' => $name, 'content' => $name]);
+			self::assertTrue($note->save(), $note->getValidationErrorsAsString());
+			self::$fileFieldNoteIds[$name] = (int) $note->id;
+			$db->replace('notes_note_custom_fields', ['id' => $note->id, 'attachedfile' => $path])->execute();
+		}
+		go()->getDatabase()->clearCache();
+	}
+
+	private static function fileFieldValues(): array
+	{
+		$rows = go()->getDbConnection()->query("SELECT id, attachedfile FROM notes_note_custom_fields")->fetchAll(\PDO::FETCH_KEY_PAIR);
+		return array_map(fn($id) => $rows[$id] ?? null, self::$fileFieldNoteIds);
+	}
+
+	private function assertFileFieldHasNodes(): void
+	{
+		$this->assertEquals(['file' => self::$docId + Migrator::offset(), 'folder' => self::$rootId, 'missing' => null], self::fileFieldValues());
+		$this->assertSame('files_node', self::referencedTable('notes_note_custom_fields', 'attachedfile'));
+	}
+
+	public function testAFileFieldHasTheNodeOfItsPath(): void
+	{
+		$this->assertFileFieldHasNodes();
 	}
 
 	private static function node(int $id): ?array
@@ -836,12 +890,17 @@ class MigratorTest extends TestCase
 			->from('core_customfields_multiselect_' . self::$fieldIds['File.tags'])->single(), 'the options are of the old file again');
 		$this->assertSame(['id'], go()->getDbConnection()->query('SHOW COLUMNS FROM files_node_custom_fields')->fetchAll(\PDO::FETCH_COLUMN));
 
+		$paths = self::fileFieldValues();
+		$this->assertSame(\GO\Files\Model\File::model()->findByPk(self::$docId, false, true)->path, $paths['file'], 'the path again');
+		$this->assertStringEndsWith('typed by hand.txt', $paths['missing']);
+
 		// a run that stops goes on where it was
 		$migrator = new Migrator();
 		$this->assertFalse($migrator->run(0));
 		$this->assertTrue($migrator->run());
 		$this->assertTrue(Migrator::isDone());
 		$this->assertCustomFieldsAreMigrated();
+		$this->assertFileFieldHasNodes();
 		$this->assertNotNull(self::fileNode(self::$docId));
 		$this->assertSame($nodeTypeId, (int) Acl::findById(self::$ownAclId)->entityTypeId);
 		$this->assertSame(1, (int) (new Query())->selectSingleValue('COUNT(*)')->from('files_trash')

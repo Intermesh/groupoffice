@@ -172,3 +172,12 @@ CREATE TABLE `files_node_custom_fields` (
   PRIMARY KEY (`id`),
   CONSTRAINT `files_node_custom_fields_ibfk_1` FOREIGN KEY (`id`) REFERENCES `files_node` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- The paths that custom fields of the type "File" had in the old module, for a reset of the migration
+CREATE TABLE `files_migration_path` (
+  `fieldId` int(11) NOT NULL,
+  `entityId` int(11) NOT NULL,
+  `path` varchar(512) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
+  `nodeId` int(11) DEFAULT NULL,
+  PRIMARY KEY (`fieldId`, `entityId`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

@@ -2432,9 +2432,6 @@ go.Modules.register("legacy", 'files', {
 
 	title: t("Files", "files"),
 	iconCls: 'go-tab-icon-files',
-	customFieldTypes: [
-		"go.modules.community.files.customfield.File"
-	],
 	// without links: those are of the files and folders of the new files module now
 	entities: [{
 			name: "File"
