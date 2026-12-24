@@ -2,6 +2,7 @@ import {
 	client,
 	FormWindow,
 	jmapds,
+	Markdown,
 	PrincipalCombo,
 	principalcombo,
 	RecurrenceField,
@@ -115,7 +116,16 @@ export class TaskDialog extends FormWindow {
 					})
 				),
 				htmlfield({
-					name: "description"
+					name: "description",
+					listeners: {
+						// The description is plain text that anyone with write permission or CalDAV can set. The editor shows it
+						// as HTML in the page, so event handlers in it would run.
+						beforesetvalue: (ev: {value: any}) => {
+							if (typeof ev.value === "string") {
+								ev.value = Markdown.sanitize(ev.value);
+							}
+						}
+					}
 				})
 			),
 			fieldset({
