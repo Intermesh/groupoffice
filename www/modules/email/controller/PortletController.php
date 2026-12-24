@@ -158,7 +158,7 @@ protected function formatColumns(\GO\Base\Data\ColumnModel $columnModel)
 					$nodeId='account_' . $account->id;
 					
 					$node = array(
-							'text' => $alias->email,
+							'text' => htmlspecialchars($alias->email, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'),
 							'name' => $alias->email,
 							'id' => $nodeId,
 							'isAccount'=>true,
@@ -225,7 +225,8 @@ protected function formatColumns(\GO\Base\Data\ColumnModel $columnModel)
 
 			$nodeId = 'f_' . $mailbox->getAccount()->id . '_' . $mailbox->name;
 			
-			$text = $mailbox->getDisplayName();
+			// the tree shows the text as HTML
+			$text = htmlspecialchars($mailbox->getDisplayName(), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 						
 			$node = array(
 					'text' => $text,
