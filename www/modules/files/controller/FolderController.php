@@ -1241,7 +1241,7 @@ class FolderController extends \GO\Base\Controller\AbstractModelController {
 			$record['unlock_allowed']=$model->unlockAllowed();
 
 			if(empty($_REQUEST['noHandler'])){ // Added this line because the json_decode function cannot handle javascript. When noHandler is set to true, this line will be skipped
-				$record['handler']='startjs:function(){'.$model->getDefaultHandler()->getHandler($model).'}:endjs';
+				$record['handler']=\GO\Base\Data\JsonResponse::javascript('function(){'.$model->getDefaultHandler()->getHandler($model).'}');
 			}
 		}
 		$record['thumb_url'] = $model->thumbURL;

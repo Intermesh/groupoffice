@@ -228,7 +228,7 @@ class FileController extends \GO\Base\Controller\AbstractModelController {
 		}else
 			$response['data']['thumbnail_url'] = "";
 		
-		$response['data']['handler']='startjs:function(){'.$model->getDefaultHandler()->getHandler($model).'}:endjs';
+		$response['data']['handler']=\GO\Base\Data\JsonResponse::javascript('function(){'.$model->getDefaultHandler()->getHandler($model).'}');
 		
 		try{
 			if(\GO::modules()->filesearch){
@@ -462,7 +462,7 @@ class FileController extends \GO\Base\Controller\AbstractModelController {
 		$response = [
 				'success' => true,
 				'file' => $file->getAttributes(),
-				'handler' => 'startjs:function(){'.$file->getDefaultHandler()->getHandler($file).'}:endjs'
+				'handler' => \GO\Base\Data\JsonResponse::javascript('function(){'.$file->getDefaultHandler()->getHandler($file).'}')
 		];
 		
 		return $response;
