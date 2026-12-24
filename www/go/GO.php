@@ -431,6 +431,13 @@ class GO{
 		} else {
 			$filePath = false;
 
+			// Class names can come from the request, like the type of an export. Every part must be a PHP identifier
+			// that starts with a letter. Otherwise class_exists() could include scripts that are no classes, like
+			// modules/calendar/install/updatescripts/1_convert_categories.php.
+			if(!preg_match('/^[a-z][a-z0-9_]*(\\\\[a-z][a-z0-9_]*)*$/i', $className)) {
+				return false;
+			}
+
 			if(substr($className,0,7)=='GO\\Base'){
 				$arr = explode('\\', $className);
 				$file = array_pop($arr).'.php';
