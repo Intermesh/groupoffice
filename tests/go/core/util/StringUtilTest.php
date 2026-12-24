@@ -93,6 +93,9 @@ class StringUtilTest extends \PHPUnit\Framework\TestCase {
 			'formaction' => ['<button formaction="javascript:alert(1)">x</button>'],
 			'nested in table' => ['<table><tr><td><img src=x onerror=alert(1)></td></tr></table>'],
 			'after stray end tag' => ['</div><img alt=">" onerror=alert(1) src=x>'],
+			'ExtJS tooltip' => ['<div ext:qtip="&lt;img src=x onerror=alert(1)&gt;">hover</div>'],
+			'ExtJS tooltip title' => ['<span EXT:QTITLE="&lt;img src=x onerror=alert(1)&gt;" ext:qtip="x">hover</span>'],
+			'ExtJS tooltip after stray end tag' => ['</div><p ext:qtip="&lt;img src=x onerror=alert(1)&gt;">hover</p>'],
 			'svg after stray end tag' => ['</div><svg><a xlink:href="&#106;avascript:alert(1)"><text>x</text></a></svg>'],
 			'after text and stray end tags' => ['<p>a</p></div></div><p>b</p><img alt=">" onerror=alert(1) src=x>'],
 			'after stray end tag and end of document' => ['</div></body></html><img alt=">" onerror=alert(1) src=x>'],
@@ -118,6 +121,7 @@ class StringUtilTest extends \PHPUnit\Framework\TestCase {
 				$value = strtolower(preg_replace('/[\x00-\x20]+/', '', $attribute->value));
 				$this->assertStringStartsNotWith('on', $name, "Event handler left in: " . $html);
 				$this->assertNotSame('formaction', $name, $html);
+				$this->assertStringStartsNotWith('ext:', $name, "ExtJS attribute left in: " . $html);
 				$this->assertStringNotContainsString('javascript:', $value, $html);
 				$this->assertStringNotContainsString('expression(', $value, $html);
 				$this->assertStringStartsNotWith('data:text', $value, $html);
