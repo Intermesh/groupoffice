@@ -1305,4 +1305,5 @@ Ukoliko niste zatražili novu lozinku izbrišite ovu poruku.',
   'Primary actions, Save buttons' => 'Glavne radnje, gumbi za spremanje',
   'Active tab indication' => 'Oznaka aktivne kartice',
   'Badges, warnings' => 'Značke, upozorenja',
+  'Enable for' => 'Omogući za',
 );

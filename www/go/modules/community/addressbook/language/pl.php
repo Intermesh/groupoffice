@@ -42,7 +42,6 @@ return array (
   'state' => 'Województwo',
   'Country code' => 'Kod kraju',
   'Add online url' => 'Dodaj adres strony',
-  'Enable for' => 'Włącz dla',
   'Customer number' => 'Numer klienta',
   'Name bank' => 'Nazwa banku',
   'Show' => 'Pokaż',

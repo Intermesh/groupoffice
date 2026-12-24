@@ -72,7 +72,6 @@ return array (
   'Add street address' => 'Dodajte ulični naslov',
   'ZIP code' => 'Poštna številka',
   'Add e-mail address' => 'Dodajte e-poštni naslov',
-  'Enable for' => 'Omogoči za',
   'Only show this field set for selected address books' => 'Pokaži ta nabor polj samo za izbrane imenike',
   'Address books' => 'Imenik naslovov',
   'Filter duplicates' => 'Filtrirajte podvojene',

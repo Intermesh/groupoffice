@@ -72,7 +72,6 @@ return array (
   'Advanced' => 'Avanzado',
   'Salutation template' => 'Plantilla de saludo',
   'salutationTemplate' => 'plantilla de saludo',
-  'Enable for' => 'Habilitar para',
   'Only show this field set for selected address books' => 'Mostrar este campo sólo para las libretas de direcciones seleccionadas',
   'Create personal address book for each user' => 'Crear libreta de direcciones personal para cada usuario',
   'Automatically link e-mail to contacts' => 'Vincular automáticamente el correo electrónico a los contactos',

@@ -1143,4 +1143,5 @@ Se você não solicitou uma nova senha por favor ignore esta mensagem.',
   'Primary actions, Save buttons' => 'Ações principais, botões de salvar',
   'Active tab indication' => 'Indicação da aba ativa',
   'Badges, warnings' => 'Emblemas, avisos',
+  'Enable for' => 'Habilitar para',
 );

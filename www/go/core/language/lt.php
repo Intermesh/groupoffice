@@ -1239,4 +1239,5 @@ return array (
   'Primary actions, Save buttons' => 'Pagrindiniai veiksmai, išsaugojimo mygtukai',
   'Active tab indication' => 'Aktyvios kortelės žymėjimas',
   'Badges, warnings' => 'Ženkleliai, įspėjimai',
+  'Enable for' => 'Įgalinti',
 );

@@ -2323,4 +2323,5 @@ Pokud jste o nové heslo nežádali, tento e-mail prosím smažte.',
   'Secondary color' => 'Sekundární barva',
   'Tertiary color' => 'Terciární barva',
   'Accent color' => 'Barva zvýraznění',
+  'Enable for' => 'Povolit pro',
 );

@@ -2372,4 +2372,5 @@ Sollten Sie kein neues Kennwort angefordert haben, können Sie diese Nachricht e
   'Audio player' => 'Audioplayer',
   'Open in browser' => 'Im Browser öffnen',
   'The file could not be read' => 'Die Datei konnte nicht gelesen werden',
+  'Enable for' => 'Aktivieren für',
 );

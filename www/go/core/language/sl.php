@@ -1238,4 +1238,5 @@ return array (
   'Primary actions, Save buttons' => 'Glavna dejanja, gumbi za shranjevanje',
   'Active tab indication' => 'Oznaka aktivnega zavihka',
   'Badges, warnings' => 'Značke, opozorila',
+  'Enable for' => 'Omogoči za',
 );

@@ -1,6 +1,5 @@
 <?php
 return array (
-  'Enable for' => 'Omogući za',
   'Organizations' => 'Organizacije',
   'Only show this field set for selected address books' => 'Prikaži ovo polje samo za odabrane adresare',
   'Address books' => 'Adresari',

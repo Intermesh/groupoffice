@@ -50,7 +50,6 @@ return array (
   'E-mail addresses' => '电子邮箱地址',
   'Action date' => '生效日期',
   'Remove from group' => '移出群组',
-  'Enable for' => '启用',
   'Only show this field set for selected address books' => '仅为选定的通讯簿显示此字段集',
   'Add date' => '添加日期',
   'Filter duplicates' => '查找重复项',

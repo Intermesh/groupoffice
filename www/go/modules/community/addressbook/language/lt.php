@@ -120,6 +120,5 @@ return array (
     'home' => 'Namų',
     'delivery' => 'Siuntoms',
   ),
-  'Enable for' => 'Įgalinti',
   'Only show this field set for selected address books' => 'Rodykite šį laukų rinkinį pasirinktoms adresų knygoms',
 );

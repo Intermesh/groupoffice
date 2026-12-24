@@ -1,6 +1,5 @@
 <?php
 return array (
-  'Enable for' => 'Povolit pro',
   'Organizations' => 'Organizace',
   'Only show this field set for selected address books' => 'Zobrazit toto pole pouze pro vybrané kontakty',
   'Address books' => 'Seznam knih',

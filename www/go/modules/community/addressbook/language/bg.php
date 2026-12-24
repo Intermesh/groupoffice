@@ -39,7 +39,6 @@ return array (
   'Labels' => 'Етикети',
   'Look for duplicates' => 'Преглед за дубликати',
   'Failed to add contacts to the group' => 'Добавянето на контакти към групата не бе успешно',
-  'Enable for' => 'Разрешен за',
   'Only show this field set for selected address books' => 'Показвайте само това поле за избрани адресни книги',
   'Add phone number' => 'Добави телефонен номер',
   'E-mail addresses' => 'Имейл адреси',

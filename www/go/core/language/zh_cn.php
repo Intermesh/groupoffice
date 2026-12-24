@@ -1049,4 +1049,5 @@ return array (
   'Primary actions, Save buttons' => '主要操作、保存按钮',
   'Active tab indication' => '活动标签指示',
   'Badges, warnings' => '徽章、警告',
+  'Enable for' => '启用',
 );

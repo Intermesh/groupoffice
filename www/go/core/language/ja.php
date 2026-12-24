@@ -1297,4 +1297,5 @@ return array (
   'Primary actions, Save buttons' => '主なアクション、保存ボタン',
   'Active tab indication' => 'アクティブなタブの表示',
   'Badges, warnings' => 'バッジ、警告',
+  'Enable for' => '有効にする',
 );

@@ -23,7 +23,6 @@ return array (
   'Communication' => 'Comunicazione',
   'Notes' => 'Note',
   'Add e-mail address' => 'Aggiungi indirizzo e-mail',
-  'Enable for' => 'Abilitare per',
   'All' => 'Tutti ',
   'Only show this field set for selected address books' => 'Mostra solo questo campo impostato per le rubriche selezionate',
   'Address books' => 'Rubriche',

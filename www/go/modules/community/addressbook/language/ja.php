@@ -1,6 +1,5 @@
 <?php
 return array (
-  'Enable for' => '有効にする',
   'Organizations' => '組織',
   'Only show this field set for selected address books' => '選択したアドレス帳に設定されたこのフィールドのみを表示する',
   'Address books' => 'アドレス帳',

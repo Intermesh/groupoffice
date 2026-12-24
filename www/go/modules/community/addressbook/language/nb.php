@@ -9,7 +9,6 @@ return array (
   'VAT number' => 'Org.nr.',
   'E-mail addresses' => 'E-postadresser',
   'Remove from group' => 'Fjern fra gruppe',
-  'Enable for' => 'Aktiver for',
   'Only show this field set for selected address books' => 'Vis dette feltet kun i valgte adressebøker',
   'Address books' => 'Adressebøker',
   'Add group' => 'Ny gruppe',

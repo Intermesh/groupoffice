@@ -64,7 +64,6 @@ return array (
   ),
   'Star' => 'Favoriet',
   'Add group' => 'Groep toevoegen',
-  'Enable for' => 'Inschakelen voor',
   'All' => 'Alle',
   'Only show this field set for selected address books' => 'Toon  alleen voor de geselecteerde adresboeken',
   'Address books' => 'Adresboeken',

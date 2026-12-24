@@ -1,6 +1,5 @@
 <?php
 return array (
-  'Enable for' => 'Ativar para',
   'Organizations' => 'Organizações',
   'Only show this field set for selected address books' => 'Mostrar este conjunto de campos apenas para os catálogos de endereços selecionados',
   'Address books' => 'Catálogos de endereços',

@@ -907,4 +907,5 @@ return array (
   'Primary actions, Save buttons' => 'Ações principais, botões de guardar',
   'Active tab indication' => 'Indicação do separador ativo',
   'Badges, warnings' => 'Emblemas, avisos',
+  'Enable for' => 'Ativar para',
 );

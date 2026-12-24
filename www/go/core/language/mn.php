@@ -1083,4 +1083,5 @@ return array (
   'Primary actions, Save buttons' => 'Үндсэн үйлдлүүд, хадгалах товчнууд',
   'Active tab indication' => 'Идэвхтэй табын тэмдэглэгээ',
   'Badges, warnings' => 'Тэмдэг, анхааруулга',
+  'Enable for' => 'нь идэвхжүүлэх',
 );

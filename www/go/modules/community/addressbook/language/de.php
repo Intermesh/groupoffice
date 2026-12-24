@@ -51,7 +51,6 @@ return array (
   'Star' => 'Hervorheben',
   'Not found or no access' => 'Nicht gefunden oder kein Zugriff',
   'Show' => 'Zeigen',
-  'Enable for' => 'Aktivieren für',
   'Only show this field set for selected address books' => 'Dieses Feld wird nur für ausgewählte Adressbücher angezeigt.',
   'Address books' => 'Adressbücher',
   'Add street address' => 'Straße hinzufügen',

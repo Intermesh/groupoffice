@@ -1,6 +1,5 @@
 <?php
 return array (
-  'Enable for' => 'нь идэвхжүүлэх',
   'Organizations' => 'байгууллага',
   'Only show this field set for selected address books' => 'Энэ талбарыг зөвхөн сонгосон имэйл хаягийн жагсаалтанд харуулах',
   'Address books' => 'Имэйл хаягуудын жагсаалт',

@@ -1583,4 +1583,5 @@ If you did not request a new password please delete this mail.' => '%s,
   'Primary actions, Save buttons' => 'Основни действия, бутони за запазване',
   'Active tab indication' => 'Индикация на активния раздел',
   'Badges, warnings' => 'Значки, предупреждения',
+  'Enable for' => 'Разрешен за',
 );

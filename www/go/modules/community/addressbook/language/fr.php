@@ -4,7 +4,6 @@ return array (
   'All' => 'Tout',
   'Organizations' => 'Organisations',
   'Not found or no access' => 'Non trouvé ou pas d\'accès',
-  'Enable for' => 'Activer pour',
   'Only show this field set for selected address books' => 'Ne montrer ce jeu de champs que pour le carnet d\'adresse sélectionné',
   'Address books' => 'Carnets d\'adresses',
   'All contacts' => 'Tous les contacts',

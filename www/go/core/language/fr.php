@@ -2193,4 +2193,5 @@ Si vous n\'avez pas demandé de nouveau mot de passe, veuillez supprimer cet e-m
   'Secondary color' => 'Couleur secondaire',
   'Tertiary color' => 'Couleur tertiaire',
   'Accent color' => 'Couleur d\'accentuation',
+  'Enable for' => 'Activer pour',
 );

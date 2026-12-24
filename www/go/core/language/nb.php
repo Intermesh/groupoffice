@@ -1173,4 +1173,5 @@ Hvis du ikke har bedt om et nytt passord kan du bare slette denne e-posten.',
   'Primary actions, Save buttons' => 'Hovedhandlinger, lagre-knapper',
   'Active tab indication' => 'Markering av aktiv fane',
   'Badges, warnings' => 'Merker, advarsler',
+  'Enable for' => 'Aktiver for',
 );

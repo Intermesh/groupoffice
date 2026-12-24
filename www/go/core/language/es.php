@@ -2299,4 +2299,5 @@ Si no ha solicitado una nueva contraseña, elimine este correo.',
   'Read the documentation' => 'Leer la documentación',
   'What\'s new' => 'Novedades',
   'Full changelog' => 'Registro de cambios completo',
+  'Enable for' => 'Habilitar para',
 );
