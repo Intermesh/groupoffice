@@ -134,6 +134,25 @@ class FinanceDocumentTest extends TestCase
 		return (new DateTime($date))->modify('+' . self::$profile->expireDays . ' days')->format('Y-m-d');
 	}
 
+	/**
+	 * The greeting and closing are HTML that other users see when they open the document
+	 */
+	public function testScriptsAreRemovedFromGreetingAndClosing(): void
+	{
+		$doc = $this->create(FinanceBook::TYPE_SALES_INVOICE, [
+			'greeting' => '<p>Dear <b>customer</b>,</p><img src="x" onerror="alert(1)"><script>alert(2)</script>',
+			'closing' => '<p onclick="alert(3)">Kind regards</p>'
+		]);
+
+		$this->assertStringContainsString('<b>customer</b>', $doc->greeting);
+		$this->assertStringContainsString('Kind regards', $doc->closing);
+		foreach ([$doc->greeting, $doc->closing] as $html) {
+			$this->assertStringNotContainsStringIgnoringCase('onerror', $html);
+			$this->assertStringNotContainsStringIgnoringCase('onclick', $html);
+			$this->assertStringNotContainsStringIgnoringCase('<script', $html);
+		}
+	}
+
 	public function testPurchaseInvoiceKeepsTheGivenDueDate(): void
 	{
 		$doc = $this->create(FinanceBook::TYPE_PURCHASE_INVOICE, ['date' => '2026-11-08', 'expiresAt' => '2026-11-15']);

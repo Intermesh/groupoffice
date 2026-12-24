@@ -265,6 +265,27 @@ class WorkflowPermissionTest extends TestCase
 		$this->assertDenied(fn() => StepHistory::model()->findByPk($history->id)->delete(), 'Deleting the history');
 	}
 
+	/**
+	 * The names of the item, process and step come from joined tables and are shown as HTML in the grids
+	 */
+	public function testNamesInStoreAreEncoded(): void
+	{
+		$columnModel = new \GO\Base\Data\ColumnModel(Model::class);
+		$method = new \ReflectionMethod(\GO\Workflow\Controller\WorkflowController::class, 'formatColumns');
+		$method->invoke(new \GO\Workflow\Controller\WorkflowController(), $columnModel);
+
+		$columns = array_flip(array_map(fn($column) => $column->getDataIndex(), $columnModel->getColumns()));
+		foreach (['name', 'processname', 'stepname'] as $dataIndex) {
+			$this->assertArrayHasKey($dataIndex, $columns);
+			$column = $columnModel->getColumns()[$columns[$dataIndex]];
+			$column->setModelFormatType('html');
+
+			// a row of the store, with the columns of the joined tables
+			$row = (object) [$dataIndex => '<img src=x onerror=alert(1)>'];
+			$this->assertSame('&lt;img src=x onerror=alert(1)&gt;', $column->render($row));
+		}
+	}
+
 	public function testOwnerCanChangeProcessAndStartWorkflow(): void
 	{
 		self::actAs(self::$owner->id);

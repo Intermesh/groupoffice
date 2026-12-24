@@ -295,6 +295,37 @@ class ListPermissionTest extends TestCase
 		$this->assertSame('value', Meta::model()->findByPk(['record_id' => $record->id, 'field_id' => self::$field->id])->value);
 	}
 
+	/**
+	 * The names of lists, fields and options are put in a script for the page
+	 */
+	public function testNamesCantBreakOutOfTheScript(): void
+	{
+		self::actAsAdmin();
+		$payload = '"+alert(1)+"</script><img src=x onerror=alert(2)>';
+
+		$list = self::createList($payload, self::$owner);
+		$this->created[] = $list;
+		$field = new Field();
+		$field->list_id = $list->id;
+		$field->name = $payload;
+		$field->type = Field::FIELDTYPE_SELECT;
+		$field->order = 0;
+		$this->assertTrue($field->save());
+		$option = new FieldOption();
+		$option->field_id = $field->id;
+		$option->value = $payload;
+		$option->order = 0;
+		$this->assertTrue($option->save());
+
+		$GO_SCRIPTS_JS = '';
+		require dirname(__DIR__, 5) . '/www/promodules/lists/scripts.inc.php';
+
+		$this->assertStringContainsString('list_id: ' . $list->id, $GO_SCRIPTS_JS);
+		$this->assertStringNotContainsString('+alert(1)+"', $GO_SCRIPTS_JS);
+		$this->assertStringNotContainsString('</script>', $GO_SCRIPTS_JS);
+		$this->assertStringNotContainsString('<img', $GO_SCRIPTS_JS);
+	}
+
 	public function testOwnerCanChangeFields(): void
 	{
 		self::actAs(self::$owner->id);
