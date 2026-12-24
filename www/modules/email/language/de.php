@@ -380,4 +380,5 @@ Settings -> Accounts -> Double click account -> Folders.' => 'Ihre Mailbox ist v
   'Processing...' => 'Processing...',
   'Server' => 'Server',
   'Display linked Tasks in messages list' => 'Verlinkte Aufgaben in der Nachrichtenliste anzeigen',
+  'The mail server has changed. Please enter the password again.' => 'Der Mailserver wurde geändert. Bitte geben Sie das Passwort erneut ein.',
 );
