@@ -1,3 +1,18 @@
+- Forms: the reminder was also sent to participants who had already submitted the form #38530
+- Core: Security: A user who may change an item, like a contact or a task, could give it the files folder of another item through the API, and then read or delete the files in that folder. The files folder of an item can't be set through the API anymore. No configuration is needed.
+- Core: Security: Somebody without an account could take over the account of a user, also of an administrator, with the "lost password" form. The link was sent to a look-alike of the user's address, like john@exämple.com for john@example.com, which can be a domain of somebody else. The link is now only sent to the address of the user itself. You don't have to change any settings #38532
+- Core: Security: A login with OpenID Connect or OAuth2 could be linked to an existing user whose e-mail address only differs in accents. This is now refused #38532
+- LDAP Authenticator: Security: An LDAP account could take over a user whose e-mail address only differs in accents. The account is now skipped with a message that names both addresses #38532
+- IMAP Authenticator: Security: Somebody with a mailbox on the IMAP server could log in as a user whose username only differs in accents, like jöhn@example.com as john@example.com. This is now refused #38532
+- S/MIME: Security: The public certificate of a contact could be replaced by, or a message encrypted with, the certificate of an address that only differs in accents. Each address now has its own certificate #38532
+- LDAP Authenticator: Security: The group sync could add a user to a group whose username or e-mail address only differs in accents from the LDAP member. Only an exact match becomes a member now #38532
+- Address book: Security: Any user with access to the address book could read data from the whole database, such as password hashes, through the search for duplicates. It only accepts existing fields now. Reported by Michal Charvat (GHSA-46hm-q6g5-9jv7)
+- Custom CSS: Security: Any user with access to the module could save JavaScript that runs in the browser of every user. Saving now needs the manage permission of the module. Check these permissions if other users than administrators maintain the CSS. Reported by Michal Charvat (GHSA-p5pg-xpr3-c2p3)
+- E-mail favorites: Security: Users could get the ID's of the favorite folders of other users. Reported by Michal Charvat (GHSA-w3f9-29vj-f2x3)
+- Sieve: Security: Users could read the e-mail aliases of accounts of other users, and an error returned internal details of the server. Listing aliases now needs manage permission on the account. Reported by Michal Charvat (GHSA-pp6m-8mv7-pqm3)
+- Site: Security: Users with access to the module could read, change and delete the content and menus of every website, and visitors of a website with a search page could delete content. The permissions of the website are now checked: read to view, write to change and delete to remove content. Check the permissions of your websites if users can't edit them anymore. Reported by Michal Charvat (GHSA-q89m-ff7r-6qcf)
+- Core: Security: A user who may only read an item, like a shared e-mail account or folder, could change it by adding an internal property to the request, and a user with write permission could make themselves the owner. This applied to all modules that use the old framework. These properties are now ignored
+
 22-12-2026: 26.0.70
 - Contracts: Creating or opening a contract failed with "Cannot read properties of null (reading 'decimals')" in the browser console, because the module settings were missing
 
