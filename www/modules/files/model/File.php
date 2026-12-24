@@ -620,6 +620,27 @@ class File extends \GO\Base\Db\ActiveRecord implements \GO\Base\Mail\AttachableI
 	 * @return boolean
 	 * @throws AccessDenied
 	 */
+	/**
+	 * Save the file
+	 *
+	 * Moving it to another folder requires create permission on that folder. The permission check of save() doesn't
+	 * see this, because the level is kept from before the folder was changed.
+	 *
+	 * @param bool $ignoreAcl
+	 * @return bool
+	 * @throws AccessDenied
+	 */
+	public function save($ignoreAcl = false) {
+		if(!$ignoreAcl && !$this->isNew && $this->isModified('folder_id')) {
+			$destination = empty($this->folder_id) ? null : Folder::model()->findByPk($this->folder_id, false, true);
+			if(!$destination || !$destination->checkPermissionLevel(\GO\Base\Model\Acl::CREATE_PERMISSION)) {
+				throw new AccessDenied();
+			}
+		}
+
+		return parent::save($ignoreAcl);
+	}
+
 	public function move(Folder $destinationFolder,bool $appendNumberToNameIfExists=false, bool $ignoreAcl = false)
 	{
 
@@ -977,7 +998,8 @@ class File extends \GO\Base\Db\ActiveRecord implements \GO\Base\Mail\AttachableI
 		// Only create the trash record when the file was moved
 		go()->getDbConnection()->beginTransaction();
 		try {
-			if (!$this->move($trashFolder, true)) {
+			// The delete permission is checked above. Users have no permission on the trash folder itself.
+			if (!$this->move($trashFolder, true, true)) {
 				throw new Exception("Unable to move file to trash");
 			}
 
