@@ -7,8 +7,12 @@ use GO\Files\Model\Folder;
 use GO\Scanbox\Controller\ScanboxController;
 use go\core\auth\TemporaryState;
 use go\core\exception\Forbidden;
+use go\core\model\Acl;
 use go\core\model\User;
 use go\modules\community\files\service\FilesService;
+use go\modules\community\notes\model\Note;
+use go\modules\community\notes\model\NoteBook;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -148,5 +152,96 @@ class ScanboxControllerTest extends TestCase
 
 		$this->expectException(AccessDenied::class);
 		$this->move($target, '../scanbox/scan', 'pdf');
+	}
+
+	private function action(string $action, array $params): array
+	{
+		return (new \ReflectionMethod(ScanboxController::class, 'action' . $action))->invoke($this->controller(), $params);
+	}
+
+	public static function names(): array
+	{
+		return [
+			'a scan' => ['scan 1', 'pdf', true],
+			'without an extension' => ['scan', null, true],
+			'dots in the name' => ['scan.2026.12', 'pdf', true],
+			'parent folder' => ['../../config', 'php', false],
+			'parent folder as the extension' => ['scan', '/../../config.php', false],
+			'absolute path' => ['/etc/passwd', null, false],
+			'backslash' => ['..\\config', 'php', false],
+			'only dots' => ['..', null, false],
+			'empty' => ['', null, false],
+			'null byte' => ["scan\0", 'pdf', false],
+		];
+	}
+
+	#[DataProvider('names')]
+	public function testOnlyFilesInTheScanFolder(string $name, ?string $extension, bool $allowed): void
+	{
+		$folder = '/var/lib/groupoffice/scanbox/user';
+		if (!$allowed) {
+			$this->expectException(AccessDenied::class);
+		}
+		$file = ScanboxController::scanFile($folder, $name, $extension);
+		$this->assertSame($folder, dirname($file->path()));
+	}
+
+	public function testDeleteRefusesAPath(): void
+	{
+		$this->expectException(AccessDenied::class);
+		$this->action('Delete', ['files' => json_encode([['name' => '../../config', 'extension' => 'php', 'checked' => true]])]);
+	}
+
+	public function testRenameRefusesAPath(): void
+	{
+		$this->expectException(AccessDenied::class);
+		$this->action('Rename', ['originalName' => '../../config.php', 'newName' => 'scan.pdf']);
+	}
+
+	public function testLinkOnlyToAnItemTheUserMayWrite(): void
+	{
+		self::actAs(User::ID_SUPER_ADMIN);
+		$noteBook = new NoteBook();
+		$noteBook->name = uniqid('scanbox');
+		$noteBook->setAcl([self::$user->getPersonalGroup()->id => Acl::LEVEL_READ]);
+		$this->assertTrue($noteBook->save(), $noteBook->getValidationErrorsAsString());
+		$note = new Note();
+		$note->noteBookId = $noteBook->id;
+		$note->name = $note->content = 'scanbox';
+		$this->assertTrue($note->save(), $note->getValidationErrorsAsString());
+		// with a folder, reading the note is enough for the files service
+		$note->createFilesFolder();
+		self::actAs(self::$user->id);
+
+		try {
+			$this->expectException(AccessDenied::class);
+			$this->action('Link', [
+				'files' => json_encode([['name' => 'scan', 'extension' => 'pdf', 'checked' => false]]),
+				'model_name' => 'Note',
+				'model_id' => $note->id
+			]);
+		} finally {
+			self::actAs(User::ID_SUPER_ADMIN);
+			NoteBook::delete(['id' => $noteBook->id]);
+		}
+	}
+
+	public static function linkModelNames(): array
+	{
+		return [
+			'a class that is no entity' => ['ArrayObject'],
+			'an unknown name' => ['NoSuchEntity'],
+		];
+	}
+
+	#[DataProvider('linkModelNames')]
+	public function testLinkOnlyToAnEntityType(string $modelName): void
+	{
+		$this->expectException(AccessDenied::class);
+		$this->action('Link', [
+			'files' => json_encode([['name' => 'scan', 'extension' => 'pdf', 'checked' => false]]),
+			'model_name' => $modelName,
+			'model_id' => 1
+		]);
 	}
 }
