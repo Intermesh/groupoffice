@@ -233,9 +233,11 @@ class Folder extends Base {
 	 * Copy a folder to another folder.
 	 * 
 	 * @param Folder $destinationFolder 
+	 * @param string|false $newFolderName
+	 * @param bool $recursive Set to false to only create the folder, without what is in it
 	 * @return Folder
 	 */
-	public function copy($destinationFolder, $newFolderName=false){
+	public function copy($destinationFolder, $newFolderName=false, bool $recursive=true){
 		$this->_validateSrcAndDestPath($destinationFolder->path(), $this->path());
 		
 		if(!$newFolderName)
@@ -250,6 +252,10 @@ class Folder extends Base {
 		$copiedFolder = new Folder($destinationFolder->path().'/'.$newFolderName);
 		if(!$copiedFolder->create())
 			throw new \Exception ("Could not create ".$destinationFolder->path());
+
+		if(!$recursive) {
+			return $copiedFolder;
+		}
 		
 		$ls = $this->ls(true);
 		foreach($ls as $fsObject){

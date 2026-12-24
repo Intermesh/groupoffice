@@ -95,6 +95,43 @@ class Zip {
 	}
 
 	/**
+	 * Create a ZIP archive of the given files only.
+	 *
+	 * Unlike {@see create()} this doesn't add everything that is in a folder on disk. Use it when the user may not read
+	 * all files and folders in a folder.
+	 *
+	 * @param File $archiveFile
+	 * @param array<string, string|null> $entries The name in the archive as key and the path of the file as value, or
+	 *   null for an empty folder
+	 * @return bool
+	 * @throws \Exception
+	 */
+	public static function createFromEntries(File $archiveFile, array $entries): bool
+	{
+		$zip = new \ZipArchive();
+		$zip->open($archiveFile->path(), \ZipArchive::CREATE);
+
+		foreach ($entries as $name => $path) {
+			$name = ltrim((string) $name, '/');
+			if ($path === null) {
+				$zip->addEmptyDir(rtrim($name, '/'));
+				continue;
+			}
+			// Don't add what a link points to. It can be anywhere on the server.
+			if (is_link($path) || !is_file($path)) {
+				continue;
+			}
+			$zip->addFile($path, $name);
+		}
+
+		if (!$zip->close() || !$archiveFile->exists()) {
+			throw new \Exception($zip->getStatusString());
+		}
+
+		return true;
+	}
+
+	/**
 	 * Extract a ZIP archive into a folder.
 	 *
 	 * Archives come from users, so archives with entries outside the folder, like "../file" or "/file", or with
