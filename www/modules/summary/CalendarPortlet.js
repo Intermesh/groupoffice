@@ -81,12 +81,15 @@ GO.summary.CalendarPortlet = function(config)
 			dataIndex: 'title',
 			renderer:function(value, p, record){
 				p.attr = 'ext:qtip="'+GO.summary.formatCalendarQtip(record.data)+'"'; // TODO!
-				return value;
+				return Ext.util.Format.htmlEncode(value);
 			},
 			groupable:false
 		},{
 			header:t("Calendar", "calendar"),
 			dataIndex: 'calendar',
+			renderer: function(value) {
+				return Ext.util.Format.htmlEncode(value);
+			},
 			width:140
 		}];
 
@@ -121,7 +124,7 @@ GO.summary.formatCalendarQtip = function(data)
 		t("Ends at", "calendar")+': '+data.end.format(new_df);
 
 	if(!GO.util.empty(data.duration))
-		str += '<br />'+t("Timespan", "calendar")+': '+data.duration;
+		str += '<br />'+t("Timespan", "calendar")+': '+Ext.util.Format.htmlEncode(data.duration);
 
 	if(!GO.util.empty(data.status))
 	{
@@ -139,13 +142,13 @@ GO.summary.formatCalendarQtip = function(data)
 	if(!GO.util.empty(data.calendar))
 	{
 		// str += '<br />'+t("Calendar", "calendar")+': '+Ext.util.Format.htmlEncode(data.calendar_name);
-		str += '<br />'+t("Calendar", "calendar")+': '+data.calendar;
+		str += '<br />'+t("Calendar", "calendar")+': '+Ext.util.Format.htmlEncode(data.calendar);
 	}
 
 	if(!GO.util.empty(data.username))
 	{
 		// str += '<br />'+t("Owner")+': '+Ext.util.Format.htmlEncode(data.username);
-		str += '<br />'+t("Owner")+': '+data.username;
+		str += '<br />'+t("Owner")+': '+Ext.util.Format.htmlEncode(data.username);
 	}
 
 	str += '<br />'+t("Created at")+': '+data.createdAt.format(GO.settings.date_format+' '+GO.settings.time_format);
@@ -154,12 +157,12 @@ GO.summary.formatCalendarQtip = function(data)
 	if(!GO.util.empty(data.location))
 	{
 		// str += '<br />'+t("Location", "calendar")+': '+Ext.util.Format.htmlEncode(data.location);
-		str += '<br />'+t("Location", "calendar")+': '+data.location;
+		str += '<br />'+t("Location", "calendar")+': '+Ext.util.Format.htmlEncode(data.location);
 	}
 
 	if(!GO.util.empty(data.description))
 	{
-		str += '<br /><br /><span style="white-space: pre-wrap">'+data.description + '</span>';
+		str += '<br /><br /><span style="white-space: pre-wrap">'+Ext.util.Format.htmlEncode(data.description) + '</span>';
 		// str += '<br /><br />'+Ext.util.Format.htmlEncode(data.description);
 	}
 
