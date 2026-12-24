@@ -544,20 +544,26 @@ class FileController extends \GO\Base\Controller\AbstractModelController {
 			$coreFsFile->output(true, !array_key_exists('cache', $params) || !empty($params['cache']), [], $inline);
 
 		}catch(NotFound $e) {
-			Response::get()->setStatus(404);
-
-			echo $e->getMessage();
-
+			$this->outputDownloadError(404, $e);
 		}catch (AccessDenied $e) {
-			Response::get()->setStatus(403);
-
-			echo $e->getMessage();
-
+			$this->outputDownloadError(403, $e);
 		}catch(\Throwable $e) {
-			Response::get()->setStatus(500);
-
-			echo $e->getMessage();
+			$this->outputDownloadError(500, $e);
 		}
+	}
+
+	/**
+	 * Output the error of a download as plain text.
+	 *
+	 * The message can hold the path from the request and this is a guest action, so it must never be shown as HTML.
+	 */
+	private function outputDownloadError(int $status, \Throwable $e): void
+	{
+		Response::get()->setContentType('text/plain; charset=UTF-8');
+		Response::get()->setHeader('X-Content-Type-Options', 'nosniff');
+		Response::get()->setStatus($status);
+
+		echo $e->getMessage();
 	}
 
 	/**
