@@ -102,7 +102,8 @@ export class NoteDetail extends DetailPanel<Note> {
 
 			if(Encrypt.isEncrypted(entity.content)) {
 				Encrypt.prompt(entity.content).then(decryptedText => {
-					this.content.items.add(Image.replace(Markdown.contentToHtml(decryptedText, entity.type)));
+					// An encrypted note can't be sanitized by the server on save
+					this.content.items.add(Image.replace(Markdown.sanitize(Markdown.contentToHtml(decryptedText, entity.type))));
 				})
 			} else{
 				this.content.items.add(Image.replace(Markdown.contentToHtml(entity.content, entity.type)));
