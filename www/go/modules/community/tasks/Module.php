@@ -144,7 +144,7 @@ class Module extends core\Module {
 			$task->title = $title;
 			if ($project) {
 				$task->tasklistId = \go\modules\business\projects3\model\ProjectBook::findById($project->bookId)->tasklistId;
-				$task->projectId = $project->id;
+				$task->projectId = (int) $project->id;
 				foreach ($project->milestones as $milestone) {
 					if ($milestone->dueAt >= Scenario::day($due)) {
 						$task->mileStoneId = $milestone->id;

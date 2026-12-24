@@ -7,14 +7,6 @@
  * Group-Office license along with Group-Office. See the file /LICENSE.TXT
  *
  * If you have questions write an e-mail to info@intermesh.nl
- *
- * @property int $user_id
- * @property int $due_time
- * @property int $ctime
- * @property int $mtime
- * @property string $title
- * @property string $content
- * @property int $acl_id
  */
 
 
@@ -23,6 +15,15 @@ namespace GO\Summary\Model;
 use GO;
 
 
+/**
+ * @property int $user_id
+ * @property int $due_time
+ * @property int $ctime
+ * @property int $mtime
+ * @property string $title
+ * @property string $content
+ * @property int $acl_id
+ */
 class Announcement extends \GO\Base\Db\ActiveRecord {
 	
 	public static function model($className=__CLASS__)
