@@ -381,4 +381,5 @@ Settings -> Accounts -> Double click account -> Folders.' => 'Ihre Mailbox ist v
   'Server' => 'Server',
   'Display linked Tasks in messages list' => 'Verlinkte Aufgaben in der Nachrichtenliste anzeigen',
   'Failed to process invitation' => 'Failed to process invitation',
+  'The mail server has changed. Please enter the password again.' => 'Der Mailserver wurde geändert. Bitte geben Sie das Passwort erneut ein.',
 );
