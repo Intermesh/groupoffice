@@ -22,7 +22,7 @@ Ask the user for the new version, and confirm the names you derive from it:
 | `OLD.x` | `26.0.x` | maintenance branch of groupoffice, business and promodules |
 | `OLD` | `26.0` | maintenance branch of goui, groupoffice-core, docker-groupoffice and groupoffice-docs |
 | codename | `twentysixone` | Debian distribution of `NEW` |
-| next testing | ask | version of `develop` after the release |
+| next testing | 27.0 | version of `develop` after the release. Preferably the number of the next release, so testing and stable count on in one sequence; confirm it. |
 
 `FIRST` depends on how `develop` was numbered:
 
@@ -31,7 +31,7 @@ Ask the user for the new version, and confirm the names you derive from it:
 
 Rules:
 
-- Work through the phases in order. At the end of each phase, report what you did and what you found, and wait for the user before starting the next one.
+- Work through the phases in order. Phase 0 is done well before the release. At the end of each phase, report what you did and what you found, and wait for the user before starting the next one.
 - Never push, tag, build a release or publish. Commit locally and give the user the exact push commands. `build.sh` without `--test` publishes to GitHub, the Debian repository, SourceForge and Docker Hub, and Docker users of `latest` get the new major version with their next pull: only the user runs it, on the build server.
 - Don't commit `CHANGELOG.md`. Prepare the text and leave it for review.
 - Fetch every repository first, and stop when a work tree isn't clean. Compare with `origin/...`, because local branches can be behind.
@@ -48,6 +48,18 @@ Rules:
 | groupoffice-docs | `latest` | ask | `26.0` |
 
 Fixes are merged upwards: oldest maintenance branch, newer maintenance branch, `master`, `develop`. Customer module repositories (`www/go/modules/<customer>`) mostly have one branch; ask which ones need a maintenance branch.
+
+## Phase 0: testing releases
+
+Before a major release, `develop` is released as testing a few times. Only this finds problems with encoded modules, with upgrades of real databases and with the Debian packages. Ask the user which testing releases were done and what came out of them. Recommend another one when `develop` changed a lot since the last.
+
+1. **Release everything together**, on the build server by the user:
+   - GroupOffice: `./build.sh` on `develop` (`DISTRO="testing"`), which makes a GitHub prerelease, the Debian package and the Docker tag `testing`.
+   - `groupoffice-mailserver` and `groupoffice-mailserver-antispam` in the Debian distribution `testing`, and the Docker image `intermesh/groupoffice-mailserver:testing` with `push.sh`. See phase 4, step 5. Raise `debian/changelog` first when something changed.
+2. **Only testing tags.** A testing release never pushes the Docker tags `latest` or `NEW`.
+3. **Published database updates are final**, also when they were only in a testing release. The installer counts them, so changing or removing one breaks the next upgrade of the testers. Fix a mistake with a new update.
+4. **Release candidate.** Do phase 1, stop adding features and publish a last testing release. Let it run for one or two weeks on the live system of Intermesh and with a few customers. After that, only fixes go in, and a larger fix means a new candidate. The stable release is the same code with other release settings.
+5. **Testers.** Tell them that a server on the `testing` repository or Docker tag gets the testing versions of the next major version after the release. To stay on stable they switch to the codename or tag of `NEW`.
 
 ## Phase 1: is develop ready?
 
@@ -103,7 +115,7 @@ Do this before `develop` is merged into `master`; afterwards `master` isn't the 
    - `debian/changelog`: the codename instead of `testing`, a new date, and a version higher than the last testing version. The two packages have their own numbers.
    - `debian/control`: the minimum version of `groupoffice`, and of packages like dovecot. A higher minimum can mean that customers must upgrade Debian first, which belongs in the release notes.
    - Files that moved from one package to the other. The new package needs `Breaks` and `Replaces` with the last version of the other package that had the file, otherwise `dpkg` can stop the upgrade with "trying to overwrite". See `etc/dovecot/rspamd-controller.password` in `debian/control` of the antispam package, which moved there in 26.1. Test the upgrade of a server with both packages.
-   - `push.sh` of the mailserver: it must push the tag `latest`. On `develop` it pushes `testing`.
+   - `push.sh` of the mailserver: it must push the tags `latest`, `$major.$minor` and the full version. On `develop` it only pushes `testing` and the full version.
 6. Check the result: `git diff origin/develop master --stat` only shows the files of the table and fixes you know of. Run the updates check again from the maintenance branch to `master`, and run the test suite in both modes in `src/master`.
 
 Merging a maintenance branch into `master` later brings its release settings along. That is how `master` got `branch = 25.0` for goui in `.gitmodules` during 26.0. Check the files of the table after the first merge of `OLD.x`, and keep the values of `master`.
@@ -134,7 +146,7 @@ The user does this on the build server. Prepare the commands and explain them.
 ## Phase 6: reopen develop
 
 1. Merge `master` into `develop` in all repositories (`main` into `develop` for the submodules).
-2. Restore the testing values, which the merge just replaced: `www/version.php` to `<next testing>.0`, in `build.sh` `DISTRO="testing"`, `BRANCH="develop"` and the `testing` branch for `update_repo "$DOCKER_REPO"`, `testing` in `push.sh` and `debian/changelog` of the mailserver repositories, and `branch = develop` for both submodules in `.gitmodules`.
+2. Restore the testing values, which the merge just replaced: `www/version.php` to `<next testing>.0`, in `build.sh` `DISTRO="testing"`, `BRANCH="develop"` and the `testing` branch for `update_repo "$DOCKER_REPO"`, `testing` and no `$major.$minor` in `push.sh`, and `testing` in `debian/changelog` of the mailserver repositories, and `branch = develop` for both submodules in `.gitmodules`.
 3. Set `MIN_UPGRADABLE_VERSION` to a released `NEW` version, and replace the upgrade dump and data folder in `tests/upgradetest/` with ones of `NEW` (update `tests/bootstrap.php`). Do this before the first testing release, not at the next major release.
 4. Tell the user how to keep the next upgrade working. As soon as `develop` has its own update in a module, every later update of that module on `master` causes a `SHIFT`, also when it's merged upwards with the same timestamp. So run `check-updates.py` after merging a schema change from `master` into `develop`, and add the repair update from phase 1 right away, while it's still clear what each update does.
 
