@@ -206,7 +206,7 @@ Ext.extend(GO.email.AddressContextMenu, Ext.menu.Menu,{
 		for (var i = 0; i < len; i++) {
 			this.insert(4 + i, {
 				iconCls: records[i].data.isOrganization ? "entity ic-business purple" : 'entity ic-person blue',
-				text: t("Open") + ": " + records[i].data.name,
+				text: t("Open") + ": " + Ext.util.Format.htmlEncode(records[i].data.name),
 				contactId: records[i].data.id,
 				handler: function() {
 					// var dlg = new go.modules.community.addressbook.ContactDialog();
