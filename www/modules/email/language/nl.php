@@ -381,4 +381,5 @@ Instellingen -> Accounts -> Dubbelklik account -> Mappen.',
   'Unsubscribe href' => 'Afmeld-href',
   'Unsubscribe link' => 'Afmeldlink',
   'Linked when the message is sent' => 'Wordt gekoppeld als het bericht wordt verzonden',
+  'The mail server has changed. Please enter the password again.' => 'De mailserver is gewijzigd. Voer het wachtwoord opnieuw in.',
 );
