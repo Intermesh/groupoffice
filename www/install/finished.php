@@ -18,7 +18,9 @@ require('header.php');
 if(go()->getConfig()['servermanager']) {
 	$cls = go()->getConfig()['cache'];
 	go()->setCache(new $cls);
-    $cmd = "php ".\go\core\Environment::get()->getInstallFolder() .'/go/modules/community/multi_instance/oninstall.php '.go()->getConfig()['servermanager']. ' '.explode(':',$_SERVER['HTTP_HOST'])[0];
+    $cmd = "php " . escapeshellarg(\go\core\Environment::get()->getInstallFolder() . '/go/modules/community/multi_instance/oninstall.php') .
+		' ' . escapeshellarg(go()->getConfig()['servermanager']) .
+		' ' . escapeshellarg(explode(':', $_SERVER['HTTP_HOST'])[0]);
 	exec($cmd, $output, $ret);
 
     if($ret != 0) {
