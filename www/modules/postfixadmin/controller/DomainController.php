@@ -6,6 +6,8 @@ namespace GO\Postfixadmin\Controller;
 
 class DomainController extends \GO\Base\Controller\AbstractModelController {
 
+	use ServerClientTokenTrait;
+
 	protected $model = 'GO\Postfixadmin\Model\Domain';
 	
 	
@@ -72,14 +74,7 @@ class DomainController extends \GO\Base\Controller\AbstractModelController {
 	
 	protected function actionGetUsage($params){
 		
-		if(!\GO::user()){
-			if(empty($params['serverclient_token']) || $params['serverclient_token']!=\GO::config()->serverclient_token){
-				throw new \GO\Base\Exception\AccessDenied();
-			}else
-			{
-				\GO::session()->runAsRoot();
-			}
-		}
+		$this->requireServerClientToken($params);
 		
 		$domains = json_decode($params['domains']);
 						
