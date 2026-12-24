@@ -2,6 +2,7 @@
 
 namespace go\core\fs;
 
+use go\core\util\Program;
 use ZipArchive;
 
 /**
@@ -609,41 +610,17 @@ class TextExtractor
 	 */
 	private function extractPdf(string $path): string
 	{
-		$pdftotext = self::findBinary('pdftotext');
-		if ($pdftotext === null) {
+		$result = Program::run(['pdftotext', '-q', '-enc', 'UTF-8', $path, '-'], self::PDF_TIMEOUT, $this->maxEntrySize);
+		if ($result === null) {
 			throw new TextExtractorException('PDF files can\'t be read, because pdftotext is not installed on the server. Install the package poppler-utils.');
 		}
+		$output = $result->output;
 
-		$command = [$pdftotext, '-q', '-enc', 'UTF-8', $path, '-'];
-		$timeout = self::findBinary('timeout');
-		if ($timeout !== null) {
-			array_unshift($command, $timeout, (string) self::PDF_TIMEOUT);
-		}
-
-		// An array runs the command without a shell
-		$process = proc_open($command, [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'w']], $pipes);
-		if (!is_resource($process)) {
-			throw new TextExtractorException('pdftotext could not be started');
-		}
-
-		$output = '';
-		while (!feof($pipes[1]) && strlen($output) <= $this->maxEntrySize) {
-			$chunk = fread($pipes[1], 65536);
-			if ($chunk === false || $chunk === '') {
-				break;
-			}
-			$output .= $chunk;
-		}
-		// Closing the pipe stops pdftotext when the output is too large
-		fclose($pipes[1]);
-		$exitCode = proc_close($process);
-
-		if (strlen($output) > $this->maxEntrySize) {
-			$output = substr($output, 0, $this->maxEntrySize);
+		if ($result->truncated) {
 			$this->truncated = true;
-		} else if ($exitCode === 124) {
+		} else if ($result->exitCode === Program::EXIT_TIMEOUT) {
 			throw new TextExtractorException('Reading the PDF took longer than ' . self::PDF_TIMEOUT . ' seconds');
-		} else if ($exitCode !== 0) {
+		} else if ($result->exitCode !== 0) {
 			throw new TextExtractorException('The PDF could not be read. It may be damaged or protected with a password.');
 		}
 
@@ -660,19 +637,5 @@ class TextExtractor
 			$text .= '--- Page ' . ($i + 1) . " ---\n" . $page . "\n\n";
 		}
 		return self::normalize($text);
-	}
-
-	/**
-	 * Find a program in the PATH
-	 */
-	private static function findBinary(string $name): ?string
-	{
-		$path = getenv('PATH') ?: '/usr/local/bin:/usr/bin:/bin';
-		foreach (explode(PATH_SEPARATOR, $path) as $dir) {
-			if ($dir !== '' && is_executable($dir . '/' . $name)) {
-				return $dir . '/' . $name;
-			}
-		}
-		return null;
 	}
 }
