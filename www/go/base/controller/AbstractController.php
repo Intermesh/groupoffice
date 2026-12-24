@@ -189,22 +189,20 @@ abstract class AbstractController extends Observable {
 	protected function checkSecurityToken()
 	{
 		// Requests that authenticate with an "Authorization: Bearer" header can't be made by other websites, so they
-		// don't need the token. When the JMAP state isn't authenticated, for example because its CSRF check failed, a
-		// session user that came from an access token still needs it.
+		// don't need the token. Every other logged in user comes from a cookie: the access token cookie or the PHP
+		// session, also when the session has no access token.
 		$state = go()->getAuthState();
-		if ($state instanceof State) {
-			$usingCookies = !$state->isAuthenticatedUsingHeader() &&
-				($state->isAuthenticatedUsingCookie() || !empty(GO::session()->values['accessToken']));
-		} else {
-			$usingCookies = true;
-		}
-		$requestToken = $_REQUEST['security_token'] ?? null;
+		$usingCookies = !($state instanceof State) || !$state->isAuthenticatedUsingHeader();
+
+		// The router also takes the route and the parameters from a JSON body, so don't look at $_REQUEST only
+		$route = GO::router()->getControllerRoute();
+		$requestToken = $_REQUEST['security_token'] ?? GO::request()->post['security_token'] ?? null;
 		$sessionToken = GO::session()->values['security_token'] ?? null;
 		if (
-      $usingCookies &&
+			$usingCookies &&
 			!GO::config()->debug &&
 			!GO::config()->disable_security_token_check &&
-			!empty($_REQUEST['r']) &&
+			(!empty($route) || !empty($_REQUEST['r'])) &&
 			(!is_string($requestToken) || !is_string($sessionToken) || !hash_equals($sessionToken, $requestToken))
 		) {
 			throw new SecurityTokenMismatch();
