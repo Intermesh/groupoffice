@@ -1,5 +1,8 @@
 - Mollie: Security: When a direct debit mandate couldn't be created, the page showed the customer the full technical error of the Mollie API. It now only shows Mollie's error message, and the full error is in the server log. You don't have to change any settings
 - E-mail: Security: A user who may change an e-mail account, for example a shared one, could get its stored password by changing the IMAP or SMTP host to a server of their own. The password must now be entered again when the host changes, or when the IMAP login is used for another SMTP server. The same goes for accounts that log in with OAuth2: after a change of the host they must be authorized again with "Refresh token". You don't have to change any settings
+- E-mail: Fixed an error when opening a message that contains an invalid character code #1669
+- Core: Security: A user who may change an item with an HTML custom field could save a script in it that got past the HTML sanitizer, by starting with a </div>. It could run in the browser of another user who edits the item. The script is now removed on save and when the item is edited. You don't have to change any settings. Reported by Ugur Celik #38533
+- E-mail: Fixed: The rest of a message was not shown after a </div> too many in the HTML #38533
 
 24-12-2026: 26.0.71
 - Comments: Security: Any user with access to the comments module could see that an item they have no access to has comments, how many and their ID's. The text, author and date were not visible. Only comments the user may read are found now. You don't have to change any settings. Reported by kta1kri (GHSA-7r39-pfj2-g9x7)
