@@ -6,11 +6,14 @@ namespace GO\Postfixadmin\Controller;
 
 class MailboxController extends \GO\Base\Controller\AbstractModelController {
 
+	use ServerClientTokenTrait;
+
 	protected $model = 'GO\Postfixadmin\Model\Mailbox';
 	
 	
 	protected function allowGuests() {
-		return array("cacheusage","setpassword","submit"); //handled by serverclient_token
+		// setpassword and submit are for the server client module and require its token, see requireServerClientToken()
+		return array("cacheusage","setpassword","submit");
 	}
 		
 	protected function getStoreParams($params) {
@@ -36,14 +39,7 @@ class MailboxController extends \GO\Base\Controller\AbstractModelController {
 	
 	protected function actionSetPassword($params){
 		
-		if(!\GO::user()){
-			if(empty($params['serverclient_token']) || $params['serverclient_token']!=\GO::config()->serverclient_token){
-				throw new \GO\Base\Exception\AccessDenied();
-			}else
-			{
-				\GO::session()->runAsRoot();
-			}
-		}
+		$this->requireServerClientToken($params);
 		
 		$mailbox = \GO\Postfixadmin\Model\Mailbox::model()->findSingleByAttributes(array(
 				"username"=>$params["username"]				
@@ -66,18 +62,20 @@ class MailboxController extends \GO\Base\Controller\AbstractModelController {
 	protected function beforeSubmit(&$response, &$model, &$params) {
 		
 
-		if(!\GO::user()){
-			if(empty($params['serverclient_token']) || $params['serverclient_token']!=\GO::config()->serverclient_token){
-				throw new \GO\Base\Exception\AccessDenied();
-			}else
-			{
-				\GO::session()->runAsRoot();
-			}
+		// An administrator of the mail domains saves a mailbox in the Postfixadmin screens, the server client module with its token
+		$this->requireServerClientTokenOrModuleUser($params);
+
+		// A mailbox has no permissions of its own, so check the domain it's in now
+		if(!$model->isNew && (!$model->domain || !$model->domain->checkPermissionLevel(\GO\Base\Model\Acl::WRITE_PERMISSION))) {
+			throw new \GO\Base\Exception\AccessDenied();
 		}
 
-		
-		if(isset($params['domain_id']))
+		if(isset($params['domain_id'])) {
 			$domainModel = \GO\Postfixadmin\Model\Domain::model()->findByPk($params['domain_id']);
+			if(!$domainModel || !$domainModel->checkPermissionLevel(\GO\Base\Model\Acl::WRITE_PERMISSION)) {
+				throw new \GO\Base\Exception\AccessDenied();
+			}
+		}
 		else {
 			$domainModel = \GO\Postfixadmin\Model\Domain::model()->findSingleByAttribute("domain", $params['domain']); //serverclient module doesn't know the domain_id. It sends the domain name as string.
 			if(!$domainModel){
