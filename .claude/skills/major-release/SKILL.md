@@ -35,7 +35,7 @@ Rules:
 - Never push, tag, build a release or publish. Commit locally and give the user the exact push commands. `build.sh` without `--test` publishes to GitHub, the Debian repository, SourceForge and Docker Hub, and Docker users of `latest` get the new major version with their next pull: only the user runs it, on the build server.
 - Don't commit `CHANGELOG.md`. Prepare the text and leave it for review.
 - Fetch every repository first, and stop when a work tree isn't clean. Compare with `origin/...`, because local branches can be behind.
-- The checkouts are `src/master`, `src/develop` and one per maintenance branch (`src/250`) in docker-groupoffice-development. The docker-groupoffice, groupoffice-docs and debian-groupoffice-mailserver checkouts are next to docker-groupoffice-development. Ask when one isn't there.
+- The checkouts are `src/master`, `src/develop` and one per maintenance branch (`src/250`) in docker-groupoffice-development. The docker-groupoffice, groupoffice-docs, debian-groupoffice-mailserver and debian-groupoffice-mailserver-antispam checkouts are next to docker-groupoffice-development. Ask when one isn't there.
 
 ## Repositories
 
@@ -44,7 +44,7 @@ Rules:
 | groupoffice, `www/go/modules/business`, `www/promodules` | `master` | `develop` | `26.0.x` |
 | `www/views/goui/goui`, `www/views/goui/groupoffice-core` (submodules) | `main` | `develop` | `26.0` |
 | docker-groupoffice | `master` | `testing` | `26.0` |
-| debian-groupoffice-mailserver | `master` | `develop` | ask |
+| debian-groupoffice-mailserver (Debian package and Docker image), debian-groupoffice-mailserver-antispam (Debian package) | `master` | `develop` | ask |
 | groupoffice-docs | `latest` | ask | `26.0` |
 
 Fixes are merged upwards: oldest maintenance branch, newer maintenance branch, `master`, `develop`. Customer module repositories (`www/go/modules/<customer>`) mostly have one branch; ask which ones need a maintenance branch.
@@ -99,7 +99,10 @@ Do this before `develop` is merged into `master`; afterwards `master` isn't the 
    | `CHANGELOG.md` | see phase 5 |
 
 4. In docker-groupoffice, merge `testing` into `master` (it can have a newer PHP version), and check that `push.sh` still pushes `latest` and that `VERSION` in the `Dockerfile` isn't a testing version.
-5. In debian-groupoffice-mailserver, merge `develop` into `master` and set the version and codename in `debian/changelog`. Do the same for the antispam package.
+5. In debian-groupoffice-mailserver and debian-groupoffice-mailserver-antispam, merge `develop` into `master`, and check:
+   - `debian/changelog`: the codename instead of `testing`, a new date, and a version higher than the last testing version. The two packages have their own numbers.
+   - `debian/control`: the minimum version of `groupoffice`, and of packages like dovecot. A higher minimum can mean that customers must upgrade Debian first, which belongs in the release notes.
+   - `push.sh` of the mailserver: it must push the tag `latest`. On `develop` it pushes `testing`.
 6. Check the result: `git diff origin/develop master --stat` only shows the files of the table and fixes you know of. Run the updates check again from the maintenance branch to `master`, and run the test suite in both modes in `src/master`.
 
 Merging a maintenance branch into `master` later brings its release settings along. That is how `master` got `branch = 25.0` for goui in `.gitmodules` during 26.0. Check the files of the table after the first merge of `OLD.x`, and keep the values of `master`.
@@ -112,7 +115,11 @@ The user does this on the build server. Prepare the commands and explain them.
 2. **Test build.** Use `./build.sh --test`. Install the package on a clean server and upgrade a copy of a real `OLD` database with professional modules. A development checkout isn't encoded, so only this finds problems with SourceGuardian.
 3. **Licenses, before publishing.** See phase 5, step 1.
 4. **Release.** Set `www/version.php` to `FIRST`, commit, push and run `./build.sh`. Then check the GitHub release, `apt-get install groupoffice` from the new distribution, and the Docker tags `latest`, `NEW` and `FIRST`. When testing releases had the same number, check that the GitHub release isn't marked as a prerelease.
-5. Build and publish the mailserver packages for the new codename.
+5. **Mailserver.** `build.sh` doesn't build these, so they're easily forgotten. All three are required for a release:
+   - The Debian packages `groupoffice-mailserver` and `groupoffice-mailserver-antispam`. In each checkout run `debuild --no-lintian -A`, then add the `.changes` file to the same repository as GroupOffice: `reprepro -b <build>/deploy/reprepro include <codename> ../<package>_<version>_all.changes`. Without them, customers who switch to the new codename get no mailserver updates and new installations can't install them.
+   - The Docker image `intermesh/groupoffice-mailserver`: run `./push.sh` in debian-groupoffice-mailserver. It takes the version from `debian/changelog` and pushes the tags `latest`, `NEW` and the full version.
+
+   Check with `apt-get install groupoffice-mailserver groupoffice-mailserver-antispam` from the new distribution, and by sending, receiving and reading a message with both the packages and the image.
 
 ## Phase 5: around the release
 
@@ -126,7 +133,7 @@ The user does this on the build server. Prepare the commands and explain them.
 ## Phase 6: reopen develop
 
 1. Merge `master` into `develop` in all repositories (`main` into `develop` for the submodules).
-2. Restore the testing values, which the merge just replaced: `www/version.php` to `<next testing>.0`, in `build.sh` `DISTRO="testing"`, `BRANCH="develop"` and the `testing` branch for `update_repo "$DOCKER_REPO"`, and `branch = develop` for both submodules in `.gitmodules`.
+2. Restore the testing values, which the merge just replaced: `www/version.php` to `<next testing>.0`, in `build.sh` `DISTRO="testing"`, `BRANCH="develop"` and the `testing` branch for `update_repo "$DOCKER_REPO"`, `testing` in `push.sh` and `debian/changelog` of the mailserver repositories, and `branch = develop` for both submodules in `.gitmodules`.
 3. Set `MIN_UPGRADABLE_VERSION` to a released `NEW` version, and replace the upgrade dump and data folder in `tests/upgradetest/` with ones of `NEW` (update `tests/bootstrap.php`). Do this before the first testing release, not at the next major release.
 4. Tell the user how to keep the next upgrade working. As soon as `develop` has its own update in a module, every later update of that module on `master` causes a `SHIFT`, also when it's merged upwards with the same timestamp. So run `check-updates.py` after merging a schema change from `master` into `develop`, and add the repair update from phase 1 right away, while it's still clear what each update does.
 
