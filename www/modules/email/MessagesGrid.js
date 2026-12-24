@@ -38,7 +38,7 @@ GO.email.MessagesGrid = function(config){
 			header: t("Labels", "email"),
 			width:dp(60),
 			xtype: 'templatecolumn',
-			tpl: new Ext.XTemplate('<div class="em-messages-grid-labels-container"><tpl for="labels"><div ext:qtip="{name}" style="background-color: #{color}">&nbsp;</div></tpl></div>'),
+			tpl: new Ext.XTemplate('<div class="em-messages-grid-labels-container"><tpl for="labels"><div ext:qtip="{[Ext.util.Format.htmlEncode(Ext.util.Format.htmlEncode(values.name))]}" style="background-color: #{color}">&nbsp;</div></tpl></div>'),
 			hidden:true,
 			sortable:false
 		},{
@@ -574,7 +574,7 @@ Ext.extend(GO.email.MessagesGrid, go.grid.GridPanel,{
 		var qtipTemplate = '';
 		
 		if(this.getStore().baseParams.query){
-			qtipTemplate = 'ext:qtitle="'+t('folder','email')+'" ext:qtip="' + record.data['mailbox'] + '"';
+			qtipTemplate = 'ext:qtitle="'+t('folder','email')+'" ext:qtip="' + Ext.util.Format.htmlEncode(Ext.util.Format.htmlEncode(record.data['mailbox'])) + '"';
 		}
 		
 		return qtipTemplate;

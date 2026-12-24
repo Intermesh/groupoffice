@@ -35,9 +35,9 @@ GO.moduleManager.onModuleReady('email',function(){
 				},
 				success: function(options, response, result) {
 					if(result.success){
-						Ext.MessageBox.alert(t('Certificate added'), t('SMIME certificate was added for')+' '+panel.data.sender);
+						Ext.MessageBox.alert(t('Certificate added'), t('SMIME certificate was added for')+' '+Ext.util.Format.htmlEncode(panel.data.sender));
 					} else {
-						Ext.MessageBox.alert(t('Error'), t('Could not add SMIME certificate for')+' '+panel.data.sender);
+						Ext.MessageBox.alert(t('Error'), t('Could not add SMIME certificate for')+' '+Ext.util.Format.htmlEncode(panel.data.sender));
 					}
 				},
 				scope:this

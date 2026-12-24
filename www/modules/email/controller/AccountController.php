@@ -313,7 +313,7 @@ class AccountController extends \GO\Base\Controller\AbstractModelController
 					$nodeId=base64_encode('account_' . $account->id);
 
 					$node = array(
-						'text' => $alias->email,
+						'text' => htmlspecialchars($alias->email, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'),
 						'name' => $alias->email,
 						'id' => $nodeId,
 						'isAccount'=>true,
