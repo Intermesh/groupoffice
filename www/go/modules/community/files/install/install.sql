@@ -165,3 +165,10 @@ CREATE TABLE `files_template` (
   CONSTRAINT `files_template_created_by` FOREIGN KEY (`createdBy`) REFERENCES `core_user` (`id`) ON DELETE SET NULL,
   CONSTRAINT `files_template_modified_by` FOREIGN KEY (`modifiedBy`) REFERENCES `core_user` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Custom fields of files and folders
+CREATE TABLE `files_node_custom_fields` (
+  `id` int(11) NOT NULL,
+  PRIMARY KEY (`id`),
+  CONSTRAINT `files_node_custom_fields_ibfk_1` FOREIGN KEY (`id`) REFERENCES `files_node` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

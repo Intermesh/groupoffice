@@ -8,6 +8,7 @@ use go\core\exception\Forbidden;
 use go\core\fs\FileSystemObject;
 use go\core\http\PostResponseProcessor;
 use go\core\model\Acl;
+use go\core\orm\CustomFieldsTrait;
 use go\core\orm\EntityType;
 use go\core\orm\exception\SaveException;
 use go\core\orm\Filters;
@@ -41,6 +42,7 @@ class FileNode extends AclOwnerEntity
 	use SearchableTrait {
 		deleteSearchAndLinks as private deleteOwnSearchAndLinks;
 	}
+	use CustomFieldsTrait;
 
 	/**
 	 * Fired before the content of a file is sent, with the node and the share link that was used, if any. A listener
@@ -476,7 +478,7 @@ class FileNode extends AclOwnerEntity
 	/**
 	 * Changes that a lock of another user blocks
 	 */
-	const LOCKED_PROPERTIES = ['name', 'parentId', 'blobId', 'mediaType', 'comment', 'expiresAt'];
+	const LOCKED_PROPERTIES = ['name', 'parentId', 'blobId', 'mediaType', 'comment', 'expiresAt', 'customFields'];
 
 	/**
 	 * "type" is "@type" in the API, and a node only has the properties of its type
@@ -1619,6 +1621,11 @@ class FileNode extends AclOwnerEntity
 			// the content is as old as it was
 			$copy->modified = $this->modified;
 		}
+		// a value that must be unique stays with the original
+		$fields = array_filter(static::getCustomFieldModels(), fn($field) => !$field->getUnique());
+		if ($fields) {
+			$copy->setCustomFields(array_intersect_key($this->getCustomFields(false)->toArray(), $fields));
+		}
 		return $copy;
 	}
 
@@ -1910,7 +1917,7 @@ class FileNode extends AclOwnerEntity
 		$this->created ??= $now;
 		$this->modified ??= $now;
 		$this->accessed ??= $now;
-		if ($this->isNew() || $this->isModified(['name', 'parentId', 'blobId', 'mediaType', 'aclId', 'hasOwnAcl', 'comment', 'expiresAt'])) {
+		if ($this->isNew() || $this->isModified(['name', 'parentId', 'blobId', 'mediaType', 'aclId', 'hasOwnAcl', 'comment', 'expiresAt', 'customFields'])) {
 			$this->changed = $now;
 		}
 
@@ -2431,11 +2438,11 @@ class FileNode extends AclOwnerEntity
 	}
 
 	/**
-	 * The name and comment: the path is in the description, but the words of a whole subtree would change with a rename
+	 * The name, comment and custom fields: the path is in the description, but the words of a whole subtree would change with a rename
 	 */
 	protected function getSearchKeywords(): ?array
 	{
-		return array_filter([$this->name, $this->comment]);
+		return array_merge(array_filter([$this->name, $this->comment]), $this->getCustomFieldsSearchKeywords());
 	}
 
 	/**

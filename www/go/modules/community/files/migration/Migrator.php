@@ -61,7 +61,7 @@ final class Migrator
 	const SKIPPED_TOP_LEVEL = ['tmp'];
 
 	/** The steps, in the order they run */
-	const STEPS = ['blobs', 'folders', 'entityFolders', 'files', 'versions', 'tree', 'acls', 'trash', 'quota', 'subscriptions', 'references'];
+	const STEPS = ['blobs', 'folders', 'entityFolders', 'files', 'versions', 'tree', 'acls', 'trash', 'quota', 'subscriptions', 'customFields', 'references'];
 
 	private ?float $until = null;
 
@@ -137,6 +137,9 @@ final class Migrator
 		if (go()->getDatabase()->hasTable('fs_folders') && $db->selectSingleValue('id')->from('fs_folders')->single()) {
 			return false;
 		}
+		if (CustomFieldsMigrator::hasFieldSets()) {
+			return false;
+		}
 		self::setState('offset', '0');
 		foreach (self::STEPS as $step) {
 			self::setState('step.' . $step, gmdate('Y-m-d H:i:s'));
@@ -169,14 +172,20 @@ final class Migrator
 		return $this->until !== null && microtime(true) >= $this->until;
 	}
 
-	private static function state(string $name): ?string
+	/**
+	 * @internal For the classes of the migration
+	 */
+	public static function state(string $name): ?string
 	{
 		$value = go()->getDbConnection()->selectSingleValue('value')->from('files_migration')
 			->where('name', '=', $name)->single();
 		return $value === false || $value === null ? null : (string) $value;
 	}
 
-	private static function setState(string $name, string $value): void
+	/**
+	 * @internal For the classes of the migration
+	 */
+	public static function setState(string $name, string $value): void
 	{
 		go()->getDbConnection()->replace('files_migration', ['name' => $name, 'value' => $value])->execute();
 	}
@@ -727,6 +736,15 @@ final class Migrator
 	}
 
 	/**
+	 * @throws Exception
+	 */
+	private function customFields(): bool
+	{
+		array_push($this->log, ...CustomFieldsMigrator::run());
+		return true;
+	}
+
+	/**
 	 * Rewrite the references to files and folders. Links to and search words of files that weren't migrated are
 	 * deleted; other references to them, like history, stay as they were.
 	 *
@@ -798,22 +816,33 @@ final class Migrator
 	 */
 	public static function moveFileReferences(string $table, string $column): void
 	{
+		self::moveReferences($table, $column, 'fs_files', 'files_node', self::offset());
+	}
+
+	/**
+	 * Point a column with IDs of a table of the old module to a table of this one
+	 *
+	 * @internal For the classes of the migration
+	 * @param int $offset What a new ID is more than the old one
+	 * @throws Exception
+	 */
+	public static function moveReferences(string $table, string $column, string $oldTable, string $newTable, int $offset): void
+	{
 		$db = go()->getDbConnection();
-		$offset = self::offset();
 		$key = 'fileReferences.' . $table . '.' . $column;
 		$state = json_decode(self::state($key) ?? 'null', true);
 		if ($state === null) {
-			$state = ['foreignKey' => self::foreignKey($table, $column, 'fs_files'), 'moved' => false];
+			$state = ['foreignKey' => self::foreignKey($table, $column, $oldTable), 'moved' => false];
 			self::setState($key, json_encode($state));
 		}
 		$foreignKey = $state['foreignKey'];
-		if ($foreignKey && self::foreignKey($table, $column, 'fs_files')) {
+		if ($foreignKey && self::foreignKey($table, $column, $oldTable)) {
 			$db->exec("ALTER TABLE `$table` DROP FOREIGN KEY `{$foreignKey['name']}`");
 		}
 		if (!$state['moved']) {
 			$db->beginTransaction();
 			try {
-				$missing = "`$table` t LEFT JOIN files_node n ON n.id = t.`$column` + $offset AND n.type = 'File'";
+				$missing = "`$table` t LEFT JOIN `$newTable` n ON n.id = t.`$column` + $offset";
 				if (self::isNullable($table, $column)) {
 					$db->exec("UPDATE $missing SET t.`$column` = NULL WHERE t.`$column` IS NOT NULL AND n.id IS NULL");
 				} else {
@@ -829,9 +858,9 @@ final class Migrator
 				throw $e;
 			}
 		}
-		if ($foreignKey && !self::foreignKey($table, $column, 'files_node')) {
+		if ($foreignKey && !self::foreignKey($table, $column, $newTable)) {
 			$db->exec("ALTER TABLE `$table` ADD CONSTRAINT `{$foreignKey['name']}` FOREIGN KEY (`$column`)
-				REFERENCES files_node (id) ON DELETE {$foreignKey['onDelete']}");
+				REFERENCES `$newTable` (id) ON DELETE {$foreignKey['onDelete']}");
 		}
 	}
 
@@ -843,15 +872,25 @@ final class Migrator
 	 */
 	public static function restoreFileReferences(string $table, string $column): void
 	{
+		self::restoreReferences($table, $column, 'fs_files', 'files_node', self::offset());
+	}
+
+	/**
+	 * Undo {@see moveReferences()}
+	 *
+	 * @internal For the classes of the migration
+	 * @throws Exception
+	 */
+	public static function restoreReferences(string $table, string $column, string $oldTable, string $newTable, int $offset): void
+	{
 		$db = go()->getDbConnection();
-		$offset = self::offset();
 		$key = 'fileReferences.' . $table . '.' . $column;
 		$state = json_decode(self::state($key) ?? 'null', true);
 		if ($state === null) {
 			return;
 		}
 		$foreignKey = $state['foreignKey'];
-		$nodeKey = self::foreignKey($table, $column, 'files_node');
+		$nodeKey = self::foreignKey($table, $column, $newTable);
 		if ($nodeKey) {
 			$db->exec("ALTER TABLE `$table` DROP FOREIGN KEY `{$nodeKey['name']}`");
 		}
@@ -861,7 +900,7 @@ final class Migrator
 				// the lowest first, so an old ID never meets a new one in a unique key
 				$db->exec("UPDATE `$table` SET `$column` = `$column` - $offset WHERE `$column` > $offset ORDER BY `$column` ASC");
 				// what was made for a node after the migration has no file in the old module
-				$missing = "`$table` t LEFT JOIN fs_files f ON f.id = t.`$column`";
+				$missing = "`$table` t LEFT JOIN `$oldTable` f ON f.id = t.`$column`";
 				if (self::isNullable($table, $column)) {
 					$db->exec("UPDATE $missing SET t.`$column` = NULL WHERE t.`$column` IS NOT NULL AND f.id IS NULL");
 				} else {
@@ -875,9 +914,9 @@ final class Migrator
 				throw $e;
 			}
 		}
-		if ($foreignKey && !self::foreignKey($table, $column, 'fs_files')) {
+		if ($foreignKey && !self::foreignKey($table, $column, $oldTable)) {
 			$db->exec("ALTER TABLE `$table` ADD CONSTRAINT `{$foreignKey['name']}` FOREIGN KEY (`$column`)
-				REFERENCES fs_files (id) ON DELETE {$foreignKey['onDelete']}");
+				REFERENCES `$oldTable` (id) ON DELETE {$foreignKey['onDelete']}");
 		}
 	}
 
@@ -899,6 +938,7 @@ final class Migrator
 			// before the nodes go, as the foreign keys to them would delete the rows; and outside the transaction, as
 			// changing a foreign key ends one
 			static::fireEvent(self::EVENT_RESET);
+			CustomFieldsMigrator::reset();
 		}
 
 		$db->beginTransaction();

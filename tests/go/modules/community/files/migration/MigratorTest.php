@@ -62,6 +62,12 @@ class MigratorTest extends TestCase
 	private static int $noteBookFolderId;
 	private static int $notHomeId;
 	private static bool $documentServerInstalled = false;
+	/** @var int[] The custom fields of the old module: a text and a multi select for files, a text and a select for folders */
+	private static array $fieldIds = [];
+	/** @var int[] Of files and of folders */
+	private static array $fieldSetIds = [];
+	private static int $optionId;
+	private static int $folderOptionId;
 	private static int $wopiServiceId;
 	private static int $inviteId;
 	private static int $docAuditId;
@@ -114,6 +120,10 @@ class MigratorTest extends TestCase
 			$db = go()->getDbConnection();
 			$db->delete('history_log_entry', ['description' => 'migratortest'])->execute();
 			$db->delete('comments_comment', ['text' => 'migratortest'])->execute();
+			foreach (self::$fieldSetIds as $fieldSetId) {
+				\go\core\model\FieldSet::delete(['id' => $fieldSetId]);
+			}
+			go()->rebuildCache();
 			if (isset(self::$wopiServiceId)) {
 				// its tokens and locks go with it
 				$db->delete('wopi_service', ['id' => self::$wopiServiceId])->execute();
@@ -342,6 +352,52 @@ class MigratorTest extends TestCase
 		self::$orphanFileId = (int) go()->getDbConnection()->selectSingleValue('MAX(id) + 1000')->from('fs_files')->single();
 		go()->getDbConnection()->insert('fs_files', ['id' => self::$orphanFileId, 'folder_id' => self::$orphanId,
 			'name' => 'orphan.txt', 'size' => 1, 'user_id' => 1, 'extension' => 'txt'])->execute();
+		self::createCustomFields();
+	}
+
+	/**
+	 * Custom fields of files and of folders, which both have a field "client"
+	 */
+	private static function createCustomFields(): void
+	{
+		foreach (['File', 'Folder'] as $entity) {
+			$fieldSet = new \go\core\model\FieldSet();
+			$fieldSet->name = 'fields of the old module';
+			$fieldSet->setEntity($entity);
+			self::assertTrue($fieldSet->save(), $fieldSet->getValidationErrorsAsString());
+			self::$fieldSetIds[$entity] = (int) $fieldSet->id;
+		}
+		foreach ([['File', 'client', 'Text'], ['File', 'number', 'Text'], ['File', 'tags', 'MultiSelect'], ['Folder', 'client', 'Text'], ['Folder', 'status', 'Select']] as [$entity, $name, $type]) {
+			$field = new \go\core\model\Field();
+			$field->fieldSetId = (string) self::$fieldSetIds[$entity];
+			$field->name = $field->databaseName = $name;
+			$field->type = $type;
+			if ($type !== 'Text') {
+				$field->setDataType(['options' => [['text' => 'one'], ['text' => 'two']]]);
+			}
+			$field->setUnique($name === 'number');
+			if ($name === 'status') {
+				$field->relatedFieldCondition = 'client = Acme';
+			}
+			self::assertTrue($field->save(), $field->getValidationErrorsAsString());
+			self::$fieldIds[$entity . '.' . $name] = (int) $field->id;
+		}
+		$option = fn(string $field) => (int) (new Query())->selectSingleValue('id')->from('core_customfields_select_option')
+			->where(['fieldId' => self::$fieldIds[$field], 'text' => 'two'])->single();
+		self::$optionId = $option('File.tags');
+		self::$folderOptionId = $option('Folder.status');
+
+		$db = go()->getDbConnection();
+		go()->getDatabase()->clearCache();
+		foreach ([self::$docId, self::$missingId] as $id) {
+			$db->replace('fs_files_custom_fields', ['id' => $id, 'client' => 'file client'])->execute();
+			$db->replace('core_customfields_multiselect_' . self::$fieldIds['File.tags'], ['id' => $id, 'optionId' => self::$optionId])->execute();
+		}
+		$db->replace('fs_folders_custom_fields', ['id' => self::$ownId, 'client' => 'folder client', 'status' => self::$folderOptionId])->execute();
+		$db->replace('fs_folders_custom_fields', ['id' => self::$noteFolderId, 'client' => 'other client'])->execute();
+		// installations have unique fields that aren't nullable
+		$db->exec("UPDATE fs_files_custom_fields SET number = IF(id = " . self::$docId . ", 'A1', '')");
+		$db->exec("ALTER TABLE fs_files_custom_fields MODIFY number varchar(190) NOT NULL DEFAULT ''");
 	}
 
 	private static function node(int $id): ?array
@@ -666,6 +722,51 @@ class MigratorTest extends TestCase
 			->where(['nodeId' => self::$ownId, 'userId' => User::ID_SUPER_ADMIN])->single());
 	}
 
+	private static function fieldSet(string $entity): array
+	{
+		return (new Query())->select('entityId, filter')->from('core_customfields_field_set')
+			->where('id', '=', self::$fieldSetIds[$entity])->fetchMode(\PDO::FETCH_ASSOC)->single();
+	}
+
+	private function assertCustomFieldsAreMigrated(): void
+	{
+		$file = FileNode::findById((string) (self::$docId + Migrator::offset()));
+		$this->assertSame('file client', $file->getCustomFields()->client);
+		$this->assertSame('A1', $file->getCustomFields()->number);
+		$this->assertSame('other client', FileNode::findById((string) self::$noteFolderId)->getCustomFields()->client_1);
+		$this->assertEquals([self::$optionId], $file->getCustomFields()->tags);
+		$folder = FileNode::findById((string) self::$ownId);
+		$this->assertSame('folder client', $folder->getCustomFields()->client_1, 'files have a field with the name "client" too');
+		$this->assertEquals(self::$folderOptionId, $folder->getCustomFields()->status);
+		$this->assertEmpty($folder->getCustomFields()->client);
+	}
+
+	public function testCustomFieldsOfFilesAndFoldersAreOfTheNodes(): void
+	{
+		$this->assertCustomFieldsAreMigrated();
+		foreach (['File' => FileNode::TYPE_FILE, 'Folder' => FileNode::TYPE_DIRECTORY] as $entity => $type) {
+			$fieldSet = self::fieldSet($entity);
+			$this->assertSame(FileNode::entityType()->getId(), (int) $fieldSet['entityId']);
+			$this->assertSame(['@type' => $type], json_decode($fieldSet['filter'], true));
+		}
+		$this->assertSame('client_1 = Acme', \go\core\model\Field::findById(self::$fieldIds['Folder.status'])->relatedFieldCondition);
+	}
+
+	public function testAMigratedCustomFieldCanBeSavedAndDeleted(): void
+	{
+		$file = FileNode::findById((string) (self::$docId + Migrator::offset()));
+		$options = (new Query())->selectSingleValue('id')->from('core_customfields_select_option')
+			->where(['fieldId' => self::$fieldIds['File.tags']])->all();
+		$file->setCustomFields(['tags' => $options]);
+		$this->assertTrue($file->save(), $file->getValidationErrorsAsString());
+		$this->assertCount(2, FileNode::findById($file->id)->getCustomFields()->tags);
+		$file->setCustomFields(['tags' => [self::$optionId]]);
+		$this->assertTrue($file->save(), $file->getValidationErrorsAsString());
+
+		// the option of a select field that is deleted is emptied by the foreign key
+		$this->assertSame('core_customfields_select_option', self::referencedTable('files_node_custom_fields', 'status'));
+	}
+
 	public function testBookmarksBecomeFavorites(): void
 	{
 		$this->assertSame(1, (int) (new Query())->selectSingleValue('isFavorite')->from('files_node_user')
@@ -727,11 +828,20 @@ class MigratorTest extends TestCase
 		$this->assertSame(self::$docId, (int) go()->getDbConnection()->selectSingleValue('fileId')->from('documentserver_invite')
 			->where('id', '=', self::$inviteId)->single());
 
+		foreach (['File' => \GO\Files\Model\File::class, 'Folder' => Folder::class] as $entity => $class) {
+			$this->assertSame(['entityId' => EntityType::findByClassName($class)->getId(), 'filter' => null], self::fieldSet($entity));
+		}
+		$this->assertSame('client', \go\core\model\Field::findById(self::$fieldIds['Folder.client'])->databaseName);
+		$this->assertSame(self::$docId, (int) go()->getDbConnection()->selectSingleValue('id')
+			->from('core_customfields_multiselect_' . self::$fieldIds['File.tags'])->single(), 'the options are of the old file again');
+		$this->assertSame(['id'], go()->getDbConnection()->query('SHOW COLUMNS FROM files_node_custom_fields')->fetchAll(\PDO::FETCH_COLUMN));
+
 		// a run that stops goes on where it was
 		$migrator = new Migrator();
 		$this->assertFalse($migrator->run(0));
 		$this->assertTrue($migrator->run());
 		$this->assertTrue(Migrator::isDone());
+		$this->assertCustomFieldsAreMigrated();
 		$this->assertNotNull(self::fileNode(self::$docId));
 		$this->assertSame($nodeTypeId, (int) Acl::findById(self::$ownAclId)->entityTypeId);
 		$this->assertSame(1, (int) (new Query())->selectSingleValue('COUNT(*)')->from('files_trash')
