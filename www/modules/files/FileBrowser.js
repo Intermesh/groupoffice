@@ -171,7 +171,7 @@ GO.files.FileBrowser = function(config){
 			dataIndex: 'name',
 			width: 300,
 			renderer: function (v, meta, r) {
-				var cls = r.get('acl_id') > 0 && r.get('readonly') == 0 ? 'filetype filetype-folder-shared' : 'filetype filetype-' + r.get('extension');
+				var cls = r.get('acl_id') > 0 && r.get('readonly') == 0 ? 'filetype filetype-folder-shared' : 'filetype filetype-' + Ext.util.Format.htmlEncode(r.get('extension'));
 				if (r.get('locked_user_id') > 0)
 					v = '<div class="fs-grid-locked"><i class="icon ic-lock"></i> ' + v + '</div>';
 

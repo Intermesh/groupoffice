@@ -112,4 +112,36 @@ class FolderListTest extends TestCase
 			go()->setAuthState($authState);
 		}
 	}
+
+	/**
+	 * The tree shows the text of a node as HTML, so names of folders and files are encoded
+	 */
+	public function testNamesInTreeAreEncoded(): void
+	{
+		$authState = go()->getAuthState();
+		go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
+		\GO::session()->setCurrentUser(User::ID_SUPER_ADMIN);
+
+		$homeFolder = Folder::model()->findHomeFolder(\GO\Base\Model\User::model()->findByPk(User::ID_SUPER_ADMIN));
+		$folder = $homeFolder->addFolder(uniqid('treetest'));
+
+		try {
+			$name = '<img src=x onerror=alert(1)>';
+			$folder->addFolder($name);
+			file_put_contents($folder->fsFolder->path() . '/' . $name . '.txt', 'content');
+			$folder->addFile($name . '.txt');
+
+			$method = new \ReflectionMethod(FolderController::class, '_folderToNode');
+			$node = $method->invoke(new FolderController(), Folder::model()->findByPk($folder->id), [], true, true);
+
+			$this->assertCount(2, $node['children']);
+			foreach ($node['children'] as $child) {
+				$this->assertStringNotContainsString('<img', $child['text']);
+				$this->assertStringStartsWith('&lt;img src=x onerror=alert(1)&gt;', $child['text']);
+			}
+		} finally {
+			$folder->delete(true);
+			go()->setAuthState($authState);
+		}
+	}
 }
