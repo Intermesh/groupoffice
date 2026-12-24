@@ -33,7 +33,7 @@ go.Modules.register("community", "bookmarks", {
 					var cls = Ext.extend(GO.panel.IFrameComponent, {
 						id: 'bookmarks-' + bookmark.id,
 						title: bookmark.name,
-						url: bookmark.content					
+						url: /^https?:\/\//i.test((bookmark.content || "").trim()) ? bookmark.content.trim() : "about:blank"					
 					});
 					me.addPanel(cls);
 				});

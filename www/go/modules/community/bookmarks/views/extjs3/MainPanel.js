@@ -166,12 +166,21 @@ go.modules.community.bookmarks.MainPanel = Ext.extend(go.modules.ModulePanel, {
 });
 
 // Bookmark hyperlink openen, in GO tab of in browser tab
+/**
+ * The address of a bookmark to open. Only web addresses are opened: a "javascript:" link would run in GroupOffice.
+ * Bookmarks saved before this was checked on save may still hold one.
+ */
+go.modules.community.bookmarks.webUrl = function(url) {
+	url = (url || "").trim();
+	return /^https?:\/\//i.test(url) ? url : "about:blank";
+};
+
 go.modules.community.bookmarks.openBookmark = function(record) {
 
 	if(record.data.openExtern==0){
 		var websiteTab = new GO.panel.IFrameComponent( {
 			title: record.data.name,
-			url: record.data.content,
+			url: go.modules.community.bookmarks.webUrl(record.data.content),
 			border: false,
 			closable: true
 		})
@@ -180,7 +189,7 @@ go.modules.community.bookmarks.openBookmark = function(record) {
 		websiteTab.show();
 	}
 	else{
-		window.open(record.data.content) // open in nieuw browser tab
+		window.open(go.modules.community.bookmarks.webUrl(record.data.content)) // open in nieuw browser tab
 	}
 }
 
