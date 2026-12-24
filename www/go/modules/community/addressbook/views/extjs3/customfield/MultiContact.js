@@ -37,7 +37,7 @@ go.modules.community.addressbook.customfield.MultiContact = Ext.extend(go.custom
 		go.Db.store("Contact").get(values).then(function(result) {
 			let cnt = [];
 			result.entities.forEach((contact) => {
-				cnt.push('<a href="#' + go.Entities.get("Contact").getRouterPath(contact.id) + '">' + go.modules.community.addressbook.renderName(contact) + '</a>');
+				cnt.push('<a href="#' + go.Entities.get("Contact").getRouterPath(contact.id) + '">' + Ext.util.Format.htmlEncode(go.modules.community.addressbook.renderName(contact)) + '</a>');
 			});
 			cmp.setValue(cnt.join(", "));
 		}).catch(function() {
