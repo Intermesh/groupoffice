@@ -70,8 +70,8 @@ go.modules.community.addressbook.ContactCombo = Ext.extend(go.form.ComboBox, {
 				'<div class="x-combo-list-item"><div class="user">\
 					 <div class="avatar" style="{[this.getStyle(values)]}">{[this.getHtml(values)]}</div>\
 					 <div class="wrap">\
-						 <div><tpl if="!values.id"><b>' + t("Create new") + ':</b> </tpl>{name}</div>\
-						 <tpl if="values.emailAddresses && values.emailAddresses[0]"><small>{[values.emailAddresses[0].email]}</small></tpl>\\n\
+						 <div><tpl if="!values.id"><b>' + t("Create new") + ':</b> </tpl>{[Ext.util.Format.htmlEncode(values.name)]}</div>\
+						 <tpl if="values.emailAddresses && values.emailAddresses[0]"><small>{[Ext.util.Format.htmlEncode(values.emailAddresses[0].email)]}</small></tpl>\\n\
 						 {[this.getSmallPrint(values)]}\
 					 </div>\
 				 </div></div>',
@@ -83,7 +83,7 @@ go.modules.community.addressbook.ContactCombo = Ext.extend(go.form.ComboBox, {
 					return v.isOrganization  ? '<i class="icon">business</i>' : go.util.initials(v.name);
 				},
 				getStyle: function (v) {
-					return v.photoBlobId ? 'background-image: url(' + go.Jmap.thumbUrl(v.photoBlobId, {w: 40, h: 40, zc: 1})  + ')"' : "background-image:none;background-color: #" + v.color;
+					return v.photoBlobId ? 'background-image: url(' + go.Jmap.thumbUrl(v.photoBlobId, {w: 40, h: 40, zc: 1})  + ')"' : "background-image:none;background-color: #" + Ext.util.Format.htmlEncode(v.color);
 				},
 				getSmallPrint: function (v) {
 					let retstr = ""
