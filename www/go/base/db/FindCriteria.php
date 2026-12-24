@@ -275,7 +275,43 @@ class FindCriteria {
 			return $this;
 	}
 	
+	/**
+	 * Add an IN condition for the ids that a query of the new framework finds.
+	 *
+	 * The query is run and its ids are put in a temporary table. Never put a {@see \go\core\db\Query} in a raw
+	 * condition as a string: that string is made for debugging and its values are not safe to use in SQL.
+	 *
+	 * @param string $field
+	 * @param \go\core\db\Query $query A query that selects a single column with ids
+	 * @param string $tableAlias
+	 * @param bool $useAnd
+	 * @return FindCriteria
+	 */
+	public function addInQueryCondition(string $field, \go\core\db\Query $query, string $tableAlias='t', bool $useAnd=true): FindCriteria
+	{
+		$tableName = 'inquery_' . $tableAlias . '_' . $field;
+
+		$this->_createTemporaryTable($tableName, $query->all());
+
+		$this->addRawCondition($tableAlias.'.'.$field, '(SELECT id FROM `'.$tableName.'`)', 'IN', $useAnd);
+
+		return $this;
+	}
+	
 	private function _createTemporaryTable($tableName, $values){
+		// The name and the ids can come from the request, see \GO\Base\Component\MultiSelectGrid.
+		if(!is_string($tableName) || !preg_match('/^[\w\-]+$/', $tableName)) {
+			throw new \InvalidArgumentException("Invalid temporary table name");
+		}
+
+		$ids = [];
+		foreach($values as $value) {
+			if(is_int($value) || (is_string($value) && preg_match('/^-?[0-9]+$/', $value))) {
+				$ids[(int) $value] = (int) $value;
+			}
+		}
+		$values = array_values($ids);
+
 		if(!isset(self::$_temporaryTables[$tableName])){
 			$sql = "CREATE TEMPORARY TABLE `$tableName` (
 				`id` int(11) NOT NULL,
@@ -291,6 +327,10 @@ class FindCriteria {
 		
 		$this->sleepingTempTables[$tableName]=$values;
 
+
+		if(empty($values)) {
+			return;
+		}
 
 		$sql = "INSERT INTO `$tableName` (id) VALUES (".implode('),(', $values).")";
 		\GO::getDbConnection()->query($sql);

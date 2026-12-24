@@ -451,6 +451,8 @@ class QueryBuilder {
 	/**
 	 * Will replace all :paramName tags with the values. Used for debugging the SQL string.
 	 *
+	 * Never run the result as SQL: the values are not escaped for the database.
+	 *
 	 * @param array $build
 	 * @return array|mixed|string|string[]
 	 */
@@ -463,7 +465,10 @@ class QueryBuilder {
 				} catch(Exception $e) {
 					$queryValue = "[FAILED_TO_STRING]";
 				}
-				$sql = preg_replace('/\?/', $queryValue, $sql, 1);
+				// a callback, because a replacement string would read backslashes and "$1" in the value as references
+				$sql = preg_replace_callback('/\?/', function() use ($queryValue) {
+					return $queryValue;
+				}, $sql, 1);
 			}
 
 //			$sql .= ', ' . var_export($build['params'], true);
