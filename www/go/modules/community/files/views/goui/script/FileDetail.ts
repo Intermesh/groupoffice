@@ -1,12 +1,15 @@
-import {btn, Button, comp, Component, DescriptionList, dl, Format, h3, Menu, menu, Window} from "@intermesh/goui";
+import {btn, Button, comp, Component, DescriptionList, dl, Form, form, Format, h3, Menu, menu, Window} from "@intermesh/goui";
 import {t} from "./Translate.js";
 import {
 	addbutton,
+	CustomFieldDetailFieldset,
+	customFields,
 	DetailPanel,
 	fileHandlers,
 	FilePreviewPanel,
 	filePreviews,
 	linkbrowsebutton,
+	matchesFieldSetFilter,
 	modules,
 	principalDS
 } from "@intermesh/groupoffice-core";
@@ -29,6 +32,9 @@ export class FileDetail extends DetailPanel<FileNode> {
 	private header: Component;
 	private preview: FilePreviewPanel;
 	private list: DescriptionList;
+	/** The custom fields */
+	private form: Form;
+	private fieldSets: {fieldSet: CustomFieldDetailFieldset, cmp: Component}[];
 	private versions: FileVersions;
 	private openButton: Button;
 	private openWithButton: Button;
@@ -46,12 +52,19 @@ export class FileDetail extends DetailPanel<FileNode> {
 	constructor() {
 		super("FileNode");
 
+		// a field set hides itself when it's empty, so the component around it is hidden when it isn't for this node
+		this.fieldSets = customFields.getFieldSets(this.entityName).map(fs => {
+			const fieldSet = new CustomFieldDetailFieldset(fs);
+			return {fieldSet, cmp: comp({}, fieldSet)};
+		});
+
 		this.scroller.items.add(
 			comp({cls: "card"},
 				this.header = comp({cls: "pad hbox gap files-detail-header"}),
 				this.preview = new FilePreviewPanel(filePreviews),
 				this.list = dl({cls: "pad files-detail-list"})
 			),
+			this.form = form({}, ...this.fieldSets.map(fs => fs.cmp)),
 			this.versions = new FileVersions()
 		);
 		if (modules.isAvailable("community", "comments")) {
@@ -134,6 +147,9 @@ export class FileDetail extends DetailPanel<FileNode> {
 			comp({cls: "files-detail-icon", html: nodeIcon(node)}),
 			h3({flex: 1, text: node.name})
 		);
+
+		this.fieldSets.forEach(({fieldSet, cmp}) => cmp.hidden = !matchesFieldSetFilter(fieldSet.fieldSet, node));
+		this.form.value = {customFields: node.customFields ?? {}};
 
 		void this.preview.showFile(directory ? undefined : handlerItem(node), directory ? undefined : handlerTarget(node));
 

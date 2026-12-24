@@ -1,6 +1,7 @@
-import {btn, datefield, DateField, fieldset, form, tbar, textarea, TextAreaField, Window} from "@intermesh/goui";
+import {datefield, DateField, fieldset, textarea} from "@intermesh/goui";
+import {customFields, FormFieldset, FormWindow, matchesFieldSetFilter} from "@intermesh/groupoffice-core";
 import {t} from "./Translate.js";
-import {FileNode, fileNodeDS, isDirectory, rightsOf} from "./Index.js";
+import {FileNode, isDirectory, rightsOf} from "./Index.js";
 import {folderName} from "./FolderTree.js";
 
 /**
@@ -30,71 +31,71 @@ function dayOf(date: string): string {
 }
 
 /**
- * The description of a file or folder, and the date that the content of a file expires
+ * The description and custom fields of a file or folder, and the date that the content of a file expires
  */
-export class PropertiesDialog extends Window {
-	private readonly commentField: TextAreaField;
+export class PropertiesDialog extends FormWindow<FileNode> {
 	private readonly expiresField: DateField;
 
-	constructor(private readonly node: FileNode) {
-		super();
+	constructor(node: FileNode) {
+		super("FileNode");
 		this.title = t("Properties") + ": " + folderName(node);
-		this.width = 480;
+		this.stateId = "files-properties-dialog";
 		this.modal = true;
-		this.resizable = true;
 
-		this.items.add(form({
-				cls: "vbox",
-				flex: 1,
-				handler: () => void this.save()
-			},
-			fieldset({flex: 1, cls: "scroll vbox gap"},
-				this.commentField = textarea({
-					name: "comment",
-					label: t("Description"),
-					value: node.comment ?? "",
-					autoHeight: true
-				}),
+		const comment = textarea({
+			name: "comment",
+			label: t("Description"),
+			autoHeight: true
+		});
+		this.generalTab.items.add(
+			fieldset({},
+				comment,
 				this.expiresField = datefield({
 					name: "expiresAt",
 					label: t("Content expires at"),
 					hint: t("The file is marked from this day. It isn't deleted."),
-					hidden: isDirectory(node),
-					value: node.expiresAt ? dayOf(node.expiresAt) : undefined
+					hidden: isDirectory(node)
 				})
-			),
-			tbar({cls: "border-top"},
-				"->",
-				btn({type: "submit", cls: "filled primary", text: t("Save")})
 			)
-		));
-		this.on("show", () => this.commentField.focus());
+		);
+		this.addFieldSets(node);
+
+		this.form.on("load", ({data}) => {
+			// a time in UTC can be another day for the user
+			this.expiresField.value = data.expiresAt ? dayOf(data.expiresAt) : undefined;
+			this.expiresField.trackReset();
+			comment.focus();
+		});
+
+		this.form.on("beforesave", ({data}) => {
+			if ("comment" in data) {
+				data.comment = (data.comment ?? "").trim() || null;
+			}
+			if ("expiresAt" in data) {
+				const [year, month, date] = (data.expiresAt ?? "").split("-").map(Number);
+				// from the start of that day, for the user
+				data.expiresAt = data.expiresAt ? new Date(year, month - 1, date).toISOString() : null;
+			}
+		});
+
+		void this.load(node.id);
 	}
 
-	private async save() {
-		const changes: Partial<FileNode> = {};
-		const comment = (this.commentField.value as string ?? "").trim() || null;
-		if (comment !== (this.node.comment ?? null)) {
-			changes.comment = comment;
-		}
-		const day = this.expiresField.value as string || undefined;
-		if (day !== (this.node.expiresAt ? dayOf(this.node.expiresAt) : undefined)) {
-			const [year, month, date] = (day ?? "").split("-").map(Number);
-			// from the start of that day, for the user
-			changes.expiresAt = day ? new Date(year, month - 1, date).toISOString() : null;
-		}
-
-		if (Object.keys(changes).length) {
-			this.mask();
-			try {
-				await fileNodeDS.update(this.node.id, changes);
-			} catch (e) {
-				void Window.error(e);
-				return;
-			} finally {
-				this.unmask();
-			}
-		}
-		this.close();
+	/**
+	 * Add the custom field sets that are for files, or for folders
+	 */
+	private addFieldSets(node: FileNode) {
+		customFields.getFieldSets(this.entityName)
+			.filter(fieldSet => matchesFieldSetFilter(fieldSet, node))
+			.forEach(fieldSet => {
+				const fields = new FormFieldset(fieldSet);
+				if (fieldSet.isTab) {
+					fields.title = fieldSet.name;
+					fields.legend = "";
+					this.cards.items.add(fields);
+				} else {
+					this.generalTab.items.add(fields);
+				}
+			});
 	}
 }

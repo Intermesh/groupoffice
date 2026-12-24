@@ -1,4 +1,4 @@
-import {AclLevel, client, files, JmapDataSource, modules} from "@intermesh/groupoffice-core";
+import {AclLevel, client, customFields, files, JmapDataSource, modules} from "@intermesh/groupoffice-core";
 import {EntityID} from "@intermesh/goui";
 import {t} from "./Translate.js";
 import {Main} from "./Main.js";
@@ -7,6 +7,7 @@ import {registerSaveAs} from "./FileHandlers.js";
 import {registerActions} from "./FileActionButtons.js";
 import {registerExpiredFiles} from "./ExpiredFiles.js";
 import {filesProvider} from "./FilesProvider.js";
+import {FileFieldSetDialog} from "./FileFieldSetDialog.js";
 
 export const TYPE_DIRECTORY = "Directory";
 export const TYPE_FILE = "File";
@@ -58,6 +59,8 @@ modules.register({
 	}
 });
 
+customFields.registerFieldSetDialog("FileNode", FileFieldSetDialog);
+
 /**
  * What the user may do with a node, see FileNode::rightsForLevel()
  */
@@ -95,6 +98,8 @@ export interface FileNode {
 	comment?: string | null,
 	/** When the content of a file must be checked. Nothing happens to the file then. */
 	expiresAt?: string | null,
+	/** By database name, see the field sets of "FileNode" */
+	customFields?: Record<string, any>,
 	created?: string,
 	modified?: string,
 	createdBy?: string | null,

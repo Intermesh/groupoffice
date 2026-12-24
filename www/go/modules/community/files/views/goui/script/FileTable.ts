@@ -1,6 +1,6 @@
 import {column, comp, datasourcestore, DataSourceStore, datetimecolumn, Format, MaterialIcon, Table} from "@intermesh/goui";
 import {t} from "./Translate.js";
-import {principalDS} from "@intermesh/groupoffice-core";
+import {customFields, principalDS} from "@intermesh/groupoffice-core";
 import {extension, FileNode, fileNodeDS, isDirectory} from "./Index.js";
 import {isExpired} from "./PropertiesDialog.js";
 import {addThumbnail, hasThumbnail} from "./Thumbnails.js";
@@ -100,7 +100,7 @@ export class FileTable extends Table<DataSourceStore<typeof fileNodeDS, FileNode
 					resizable: true,
 					hidden: true
 				})
-			]
+			].concat(...customFields.getTableColumns("FileNode"))
 		);
 
 		this.scrollLoad = true;
