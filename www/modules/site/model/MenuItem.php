@@ -36,7 +36,32 @@
 namespace GO\Site\Model;
 
 
+/**
+ * @property int $menu_id
+ * @property int|null $parent_id
+ * @property int|null $content_id
+ * @property Content|null $content
+ */
 class MenuItem extends \GO\Base\Db\ActiveRecord{
+
+	use SitePermissionTrait;
+
+	public function getPermissionSiteIds(): array
+	{
+		$menuIds = [$this->menu_id, $this->getOldAttributeValue('menu_id')];
+		if(!empty($this->parent_id) && ($parent = self::model()->findByPk($this->parent_id))) {
+			$menuIds[] = $parent->menu_id;
+		}
+
+		$ids = [];
+		foreach(array_unique(array_filter($menuIds)) as $menuId) {
+			// 0 never exists, so a menu that isn't there refuses access
+			$menu = Menu::model()->findByPk($menuId);
+			$ids[] = $menu ? $menu->site_id : 0;
+		}
+		return array_unique($ids);
+	}
+
 	
 	/**
 	 * Returns the table name

@@ -5,6 +5,7 @@ namespace go\core\auth;
 use Exception;
 use go\core\db\Criteria;
 use go\core\exception\Forbidden;
+use go\core\mail\Util;
 use go\core\model\User;
 use go\core\orm\exception\SaveException;
 
@@ -97,7 +98,17 @@ class ExternalUserLink
 			->andWhere((new Criteria())->where('u.email', '=', $email)->orWhere('u.username', '=', $email))
 			->single();
 
-		return $userId ? User::findById($userId) : null;
+		$user = $userId ? User::findById($userId) : null;
+
+		return $user && $this->hasAddress($user, $email) ? $user : null;
+	}
+
+	/**
+	 * The database also finds users with a look-alike address, see {@see Util::isSameAddress()}
+	 */
+	private function hasAddress(User $user, string $email): bool
+	{
+		return Util::isSameAddress($user->email, $email) || Util::isSameAddress($user->username, $email);
 	}
 
 	private function isExplicitlyUnverified(array $claims): bool
@@ -112,6 +123,8 @@ class ExternalUserLink
 	 */
 	private function findUserToLink(string $email, array $claims): ?User
 	{
+		// hasAddress() compares the address below
+		// nosemgrep: go-user-by-email-without-exact-match
 		$users = User::find()
 			->where(['username' => $email])
 			->orWhere(['email' => $email])
@@ -130,7 +143,7 @@ class ExternalUserLink
 			->where(['userId' => $users[0]->id])
 			->single();
 
-		if (count($users) > 1 || !$verified || $linked || $users[0]->isAdmin() || $users[0]->hasPassword()) {
+		if (count($users) > 1 || !$this->hasAddress($users[0], $email) || !$verified || $linked || $users[0]->isAdmin() || $users[0]->hasPassword()) {
 			go()->debug("Not linking existing user with e-mail address " . $email . " to client " . $this->clientId . " of " . $this->table);
 			throw new Forbidden(go()->t("There's already an account with this e-mail address. Ask your administrator to link it to this login."));
 		}

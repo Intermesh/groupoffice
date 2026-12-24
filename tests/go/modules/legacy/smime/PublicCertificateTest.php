@@ -224,4 +224,34 @@ PHP
 		$this->assertFalse($result['ocsp']);
 		$this->assertFileDoesNotExist(self::$docRoot . '/requests.log', 'The certificate made the server request an internal address');
 	}
+
+	/**
+	 * The database ignores accents, so it finds the certificate of cert@example.com for cert@exämple.com
+	 */
+	public function testImportDoesNotReplaceCertificateOfLookAlikeAddress(): void
+	{
+		$original = PublicCertificate::model()->findByPk($this->adminCertId)->cert;
+		$other = trim($this->createCertificate('https://other.example.com'));
+
+		$this->assertTrue(PublicCertificate::import($other, ['cert@exämple.com']));
+
+		$this->assertSame($original, PublicCertificate::findByEmail('cert@example.com')->cert);
+		$this->assertSame($other, PublicCertificate::findByEmail('cert@exämple.com')->cert);
+	}
+
+	public function testImportReplacesCertificateOfSameAddress(): void
+	{
+		$new = trim($this->createCertificate('https://new.example.com'));
+
+		$this->assertTrue(PublicCertificate::import($new, ['Cert@Example.com']));
+
+		$this->assertSame($new, PublicCertificate::model()->findByPk($this->adminCertId, false, true)->cert);
+	}
+
+	public function testDoesNotFindCertificateOfOtherUser(): void
+	{
+		$this->actAs($this->user->id);
+
+		$this->assertNull(PublicCertificate::findByEmail('cert@example.com'));
+	}
 }

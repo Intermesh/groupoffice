@@ -226,6 +226,37 @@ class SpecialLeaveBudgetTest extends TestCase
 		}
 	}
 
+	/**
+	 * The window always sends the status "open", also for a manager
+	 */
+	public function testBudgetCreatedByManagerIsApproved(): void
+	{
+		go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
+		self::grantModuleRights('business', 'absence', self::$otherEmployee, ['mayManageLeave']);
+		$budget = new SpecialLeaveBudget();
+		try {
+			go()->setAuthState(new TemporaryState(self::$otherEmployee->id));
+			$budget->setValues([
+				'agreementId' => (string) go()->getDbConnection()->selectSingleValue('agreementId')
+					->from('business_absence_special_leave_budget')
+					->where('id', '=', self::$budgetId)
+					->single(),
+				'activityId' => (string) self::$activityId,
+				'units' => 60,
+				'description' => 'Made by the manager',
+				'status' => 0
+			]);
+			$this->assertTrue($budget->save(), $budget->getValidationErrorsAsString());
+			$this->assertSame(1, $budget->status);
+		} finally {
+			go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
+			if (isset($budget->id)) {
+				go()->getDbConnection()->delete('business_absence_special_leave_budget', ['id' => $budget->id])->execute();
+			}
+			self::revokeModuleRights('business', 'absence', self::$otherEmployee);
+		}
+	}
+
 	public function testAdminMayChangeStatus(): void
 	{
 		go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));

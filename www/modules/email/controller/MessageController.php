@@ -620,6 +620,8 @@ Settings -> Accounts -> Double click account -> Folders.", "email");
 					continue;
                 }
 
+				// Only decides if a recipient is suggested as new contact
+				// nosemgrep: go-user-by-email-without-exact-match
 				$user = User::find(['id'])->where(['email' => $email])->filter(["permissionLevel" => \go\core\model\Acl::LEVEL_READ])->single();
 		        if($user) {
 					continue;
@@ -1428,7 +1430,10 @@ Settings -> Accounts -> Double click account -> Folders.", "email");
 	 */
 	public function actionView(array $params): array
 	{
-		GO::session()->closeWriting();
+		// The SMIME module keeps the password of the certificate in the session when the user entered it to decrypt the message
+		if(empty($params['password'])) {
+			GO::session()->closeWriting();
+		}
 		$params['no_max_body_size'] = !empty($params['no_max_body_size']) && $params['no_max_body_size']!=='false';
 
 		$account = Account::model()->findByPk($params['account_id']);

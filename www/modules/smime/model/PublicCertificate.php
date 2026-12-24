@@ -26,6 +26,7 @@ use GO\Base\Fs\File;
 use GO\Base\Util\StringHelper;
 use go\core\fs\File as CoreFile;
 use go\core\http\Client;
+use go\core\mail\Util;
 
 /**
  * The PublicCertificate model
@@ -65,6 +66,27 @@ class PublicCertificate extends \GO\Base\Db\ActiveRecord {
 		return go()->getAuthState()->isAdmin() || $this->user_id == $userId;
 	}
 
+	/**
+	 * Find the certificate the current user has for an e-mail address
+	 *
+	 * The database also finds the certificate of a look-alike address, see {@see Util::isSameAddress()}
+	 */
+	public static function findByEmail(string $email): ?self
+	{
+		// Without select() the cert column is left out, because it's a text column
+		$certs = self::model()->find(FindParams::newInstance()->select('t.*')->criteria(FindCriteria::newInstance()
+			->addCondition('email', $email)
+			->addCondition('user_id', \GO::user()->id)
+		));
+		foreach ($certs as $cert) {
+			if (Util::isSameAddress($cert->email, $email)) {
+				return $cert;
+			}
+		}
+
+		return null;
+	}
+
 	static function import($certData, $emails) {
 
 		if(strpos($certData, "-BEGIN CERTIFICATE-") === false) {
@@ -73,12 +95,7 @@ class PublicCertificate extends \GO\Base\Db\ActiveRecord {
 
 		$success = true;
 		foreach($emails as $email) {
-			$findParams = FindParams::newInstance()->single();
-			$findParams->getCriteria()
-				->addCondition('email', $email)
-				->addCondition('user_id', \GO::user()->id);
-
-			$cert = self::model()->find($findParams);
+			$cert = self::findByEmail($email);
 			if (!$cert) {
 				$cert = new self();
 				$cert->email = $email;
@@ -143,10 +160,7 @@ class PublicCertificate extends \GO\Base\Db\ActiveRecord {
 		$success = true;
 		foreach ($emails as $email) {
 			// save in DB
-			$cert = self::model()->find(FindParams::newInstance()->criteria(FindCriteria::newInstance()
-				->addCondition('email', $email)
-				->addCondition('user_id', \GO::user()->id)
-			)->single());
+			$cert = self::findByEmail($email);
 			if (!$cert) {
 				$cert = new self();
 				$cert->email = $email;

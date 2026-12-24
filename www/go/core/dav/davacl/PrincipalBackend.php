@@ -248,6 +248,8 @@ class PrincipalBackend extends AbstractBackend {
 		}
 
 		if ('mailto' === $uriParts['scheme']) {
+			// Only finds a principal the current user may already read
+			// nosemgrep: go-user-by-email-without-exact-match
 			$username = User::find(['username'])
 				->filter(['permissionLevel' => Acl::LEVEL_READ])
 				->selectSingleValue('username')

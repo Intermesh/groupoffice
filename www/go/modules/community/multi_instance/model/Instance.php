@@ -161,10 +161,10 @@ class Instance extends Entity {
 				$this->setValidationError('hostname', ErrorCode::REQUIRED, 'The hostname field is required');
 			}
 
-			if(Utils::userExists($this->getDbUser())) {
-				$this->setValidationError('hostname', ErrorCode::UNIQUE, 'This hostname is not available (User exists).');
-			} elseif(!preg_match('/^[a-z0-9-_.]*$/', $this->hostname)) {
+			if(!self::isValidHostname($this->hostname)) {
 				$this->setValidationError('hostname', ErrorCode::MALFORMED, 'The hostname was malformed');
+			} elseif(Utils::userExists($this->getDbUser())) {
+				$this->setValidationError('hostname', ErrorCode::UNIQUE, 'This hostname is not available (User exists).');
 			}elseif($this->getDbName() == go()->getDatabase()->getName()) {
 				$this->setValidationError('hostname', ErrorCode::UNIQUE, 'This hostname is not available (Database exists).');
 			} elseif(Utils::databaseExists($this->getDbName())) {
@@ -191,6 +191,22 @@ class Instance extends Entity {
 
 		
 		parent::internalValidate();
+	}
+
+	/**
+	 * Check if a hostname can be used for an instance
+	 *
+	 * The hostname is used for the name of the config and data folder, the database and its user. Every part between
+	 * the dots must start and end with a letter or digit, so names like "-.example.com", "." or "_trash_" are refused.
+	 *
+	 * @param string $hostname In lower case
+	 * @return bool
+	 */
+	public static function isValidHostname(string $hostname): bool
+	{
+		$label = '[a-z0-9]([a-z0-9_-]*[a-z0-9])?';
+
+		return strlen($hostname) <= 253 && preg_match('/^' . $label . '(\\.' . $label . ')*$/D', $hostname) === 1;
 	}
 
 	/**

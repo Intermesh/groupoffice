@@ -2,6 +2,7 @@
 
 namespace go\modules\community\addressbook\model;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use go\modules\community\addressbook\model\AddressBook;
 use go\modules\community\addressbook\model\Contact;
@@ -96,4 +97,50 @@ class ContactTest extends TestCase {
 
     $this->assertEquals(true, $success);
   }
+
+	public static function invalidDuplicateProperties(): array
+	{
+		return [
+			'expression' => ['id, (SELECT password FROM core_auth_password LIMIT 1) AS name'],
+			'comment' => ['name -- '],
+			'function' => ['id) OR SLEEP(5'],
+			'unknown column' => ['nonExisting'],
+			'other table' => ['id, u.username'],
+			'empty' => [''],
+			'array' => [['name']],
+		];
+	}
+
+	/**
+	 * The names of the properties are used in SQL
+	 */
+	#[DataProvider('invalidDuplicateProperties')]
+	public function testDuplicateFilterRefusesAnythingButAColumn($property): void
+	{
+		$this->expectException(\go\core\jmap\exception\InvalidArguments::class);
+		Contact::find()->filter(['duplicate' => ['name', $property]]);
+	}
+
+	public function testDuplicateFilterFindsDuplicates(): void
+	{
+		$name = uniqid('Duplicate');
+		$ids = [];
+		foreach ([$name, $name, $name . ' other'] as $lastName) {
+			$contact = new Contact();
+			$contact->addressBookId = $this->getAddressBook()->id;
+			$contact->firstName = 'John';
+			$contact->lastName = $lastName;
+			$contact->emailAddresses[0] = (new EmailAddress($contact))->setValues(['email' => $name . '@example.com', 'type' => EmailAddress::TYPE_HOME]);
+			$this->assertTrue($contact->save());
+			$ids[] = $contact->id;
+		}
+
+		// All options of the duplicate dialog
+		foreach ([['name', 'isOrganization', 'addressBookId'], ['name', 'emailAddresses', 'phoneNumbers']] as $properties) {
+			$found = Contact::find()->selectSingleValue('c.id')->filter(['duplicate' => $properties])->andWhere('c.id', 'IN', $ids)->all();
+			$this->assertEqualsCanonicalizing([$ids[0], $ids[1]], array_unique($found));
+		}
+
+		Contact::delete(['id' => $ids]);
+	}
 }

@@ -43,6 +43,11 @@ while (time() < $end) {
 				$clients = array_values(array_filter($clients, fn($c) => $c !== $stream));
 				continue;
 			}
+			// A literal, like a username with accents: ask for it and read it with the rest of the command
+			while (preg_match('/\{(\d+)\}\r\n$/', $line, $matches)) {
+				fwrite($stream, "+ go ahead\r\n");
+				$line .= stream_get_contents($stream, (int) $matches[1]) . fgets($stream);
+			}
 			fwrite($log, $line);
 			fflush($log);
 			$parts = explode(' ', trim($line));

@@ -273,7 +273,7 @@ class EventHandlers {
 			$failed = array();
 			$publicCerts = array($certs['cert']);
 			foreach ($to as $address) {
-				$pubCert = Model\PublicCertificate::model()->findSingleByAttributes(array('user_id' => GO::user()->id, 'email' => $address->getEmail()));
+				$pubCert = Model\PublicCertificate::findByEmail($address->getEmail());
 				if (!$pubCert) {
 					$failed[] = $address->getEmail();
 				}else
@@ -282,8 +282,9 @@ class EventHandlers {
 				}
 			}
 
-			if (count($failed))
-				throw new \Exception(sprintf(GO::t("Could not encrypt message because you don't have the public certificate for %s. Open a signed message of the recipient and verify the signature to import the public key.", "smime"), implode(', ', $failed)));
+			if (count($failed)) {
+				throw new UserMessage(sprintf(GO::t("Could not encrypt message because you don't have the public certificate for %s. Open a signed message of the recipient and verify the signature to import the public key.", "smime"), implode(', ', $failed)));
+			}
 
 			$message->setEncryptParams($publicCerts);
 		}

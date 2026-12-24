@@ -60,7 +60,9 @@ class FileSizeTest extends TestCase
 		$file = File::model()->findByPk($this->file->id, false, true);
 		$this->assertEquals('changed', $file->comment);
 		$this->assertEquals(7, $file->size);
-		$this->assertEquals($mtime, $file->mtime);
+		// ActiveRecord sets mtime to the time of the save, so it may be a second later than before
+		$this->assertGreaterThanOrEqual($mtime, $file->mtime);
+		$this->assertLessThanOrEqual(time(), $file->mtime);
 	}
 }
 
