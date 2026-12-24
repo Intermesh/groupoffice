@@ -267,14 +267,15 @@ if (isset($_REQUEST['f'])) {
 	GO::debug("External function parameters:");
 	GO::debug($fp);
 
-    if(preg_match("/[^a-z_]/", $fp['m']) || preg_match("/[^a-z]/i", $fp['f'])) {
-        throw new InvalidArgumentException("Invalid function given");
-    }
+	// Anybody can make a link with these parameters, so only known functions are launched.
+	if(!is_array($fp) || !GO::isExternalFunction($fp['m'] ?? null, $fp['f'] ?? null)) {
+		throw new InvalidArgumentException("Invalid function given");
+	}
 	?>
 		if (GO.<?php echo $fp['m']; ?>)
 		{
 			GO.mainLayout.on("render", function () {
-				GO.<?php echo $fp['m']; ?>.<?php echo $fp['f']; ?>.call(this, <?php echo json_encode($fp['p']); ?>);
+				GO.<?php echo $fp['m']; ?>.<?php echo $fp['f']; ?>.call(this, <?php echo json_encode($fp['p'] ?? null, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>);
 			});
 		}
 	<?php

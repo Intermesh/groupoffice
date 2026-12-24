@@ -1,9 +1,13 @@
 <?php
-extract($data);
+// Anybody can make a link to this page, so only known functions are launched and the data is not extracted into
+// variables.
+if (!is_array($data) || !\GO::isExternalFunction($data['m'] ?? null, $data['f'] ?? null)) {
+	throw new \GO\Base\Exception\NotFound();
+}
 
-$module = isset($m) && preg_match('/^[a-z]+$/', $m) ? $m : '';
-$function = isset($f) && preg_match('/^[a-z]+$/i', $f) ? $f : '';
-$funcParams = isset($p) ? $p : '';
+$module = $data['m'];
+$function = $data['f'];
+$funcParams = $data['p'] ?? '';
 
 //if(strpos($_SERVER['QUERY_STRING'], '<script') || strpos(urldecode($_SERVER['QUERY_STRING']), '<script'))
 //				die('Invalid request');
@@ -23,7 +27,7 @@ function launchGO(){
 
 	if(win && win.GO && win.GO.<?php echo $module; ?>)
 	{
-		win.GO.<?php echo $module; ?>.<?php echo $function; ?>.call(this, <?php echo json_encode($funcParams); ?>);
+		win.GO.<?php echo $module; ?>.<?php echo $function; ?>.call(this, <?php echo json_encode($funcParams, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>);
 		win.focus();
 	}else
 	{
