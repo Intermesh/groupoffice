@@ -56,6 +56,13 @@ class Test extends Controller
 		$db->select('*')->from('core_user')->where(['username' => $params['username']]);
 		// ok: go-sql-from-request
 		$db->query("SELECT * FROM core_user WHERE id = " . (int) $params['id']);
+		// ruleid: go-sql-from-request
+		$criteria->addRawCondition($params['field'], '1');
+		// Both values of addRawCondition() are put in the SQL
+		// ruleid: go-sql-from-request
+		$criteria->addRawCondition('FROM_UNIXTIME(t.btime, "%Y%m")', $params['year'] . $params['month']);
+		// ok: go-sql-from-request
+		$criteria->addRawCondition('FROM_UNIXTIME(t.btime, "%Y")', (int) $params['year']);
 		// ok: go-sql-from-request
 		$db->select('*')->from('core_user')->where((new Criteria)->where('email', 'LIKE', '%' . $params['q'] . '%')->orWhere('displayName', 'LIKE', '%' . $params['q'] . '%'));
 	}
@@ -90,6 +97,22 @@ class Test extends Controller
 		exec('zip -r out.zip ' . $params['file']);
 		// ok: go-shell-from-request
 		exec('zip -r out.zip -- ' . escapeshellarg($params['file']));
+	}
+
+	public function shellFromHeader()
+	{
+		$cmd = 'php oninstall.php ' . explode(':', $_SERVER['HTTP_HOST'])[0];
+		// ruleid: go-shell-from-request
+		exec($cmd, $output, $ret);
+		// ruleid: go-shell-from-request
+		exec('php oninstall.php ' . $_SERVER['SERVER_NAME']);
+
+		$safe = 'php oninstall.php ' . escapeshellarg(explode(':', $_SERVER['HTTP_HOST'])[0]);
+		// ok: go-shell-from-request
+		exec($safe, $output, $ret);
+		// Set by the server, not by the client
+		// ok: go-shell-from-request
+		exec('ls ' . $_SERVER['DOCUMENT_ROOT']);
 	}
 
 	public function paths($params)

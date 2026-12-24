@@ -23,6 +23,7 @@ use GO\Base\Db\ActiveRecord;
 use go\core\util\StringUtil;
 use go\core\validate\ErrorCode;
 use go\core\db\Criteria;
+use go\core\db\Query as DbQuery;
 
 class Comment extends AclItemEntity {
 
@@ -270,17 +271,145 @@ class Comment extends AclItemEntity {
 	/**
 	 * Applies conditions to the query so that only entities with the given permission level are fetched.
 	 *
+	 * Follows {@see internalGetPermissionLevel()}: comments without a section need read permission on the item they belong
+	 * to, comments in a section need write permission and users always find their own comments.
+	 *
 	 * @param Query $query
-	 * @param int $level
+	 * @param int $level Read is the minimum, because a client can pass a lower level in the "permissionLevel" filter
 	 * @param int|null $userId Leave to null for the current user
 	 * @param array|null $groups
 	 * @return Query $query;
+	 * @throws Exception
 	 */
 	public static function applyAclToQuery(Query $query, int $level = Acl::LEVEL_READ, int|null $userId = null, array|null $groups = null): Query
 	{
-		return $query;
+		$forUserId = $userId ?? go()->getAuthState()->getUserId();
+		if(User::isAdminById($forUserId)) {
+			return $query;
+		}
+
+		$alias = $query->getTableAlias();
+		$level = max($level, Acl::LEVEL_READ);
+		$sectionLevel = max($level, Acl::LEVEL_WRITE);
+
+		$visible = new Criteria();
+		if(!isset($groups)) {
+			$visible->where($alias . '.createdBy', '=', $forUserId);
+		} else {
+			// Nothing is visible without a match on one of the entity types below
+			$visible->where('1 = 0');
+		}
+
+		foreach(self::findEntityTypeIds($query) as $typeId) {
+			try {
+				$type = EntityType::findById($typeId);
+			} catch (Exception) {
+				// The module of the item is not available, see findEntity()
+				continue;
+			}
+
+			$visible->orWhere(
+				(new Criteria())
+					->where($alias . '.entityTypeId', '=', $typeId)
+					->andWhere(
+						(new Criteria())
+							->where(
+								(new Criteria())
+									->where($alias . '.section', '=', null)
+									->andWhere($alias . '.entityId', 'IN', self::findPermittedEntityIds($type, $level, $userId, $groups))
+							)
+							->orWhere($alias . '.entityId', 'IN', self::findPermittedEntityIds($type, $sectionLevel, $userId, $groups))
+					)
+			);
+		}
+
+		return $query->andWhere($visible);
 	}
-	
+
+	/**
+	 * Remember the entity type that is asked for, so {@see applyAclToQuery()} only has to check the permissions of that type
+	 *
+	 * @inheritDoc
+	 */
+	public static function filter(Query $query, array $filter): Query
+	{
+		$entity = self::findRequiredEntity($filter);
+		if(isset($entity)) {
+			$query->setData(['commentEntity' => $entity]);
+		}
+
+		return parent::filter($query, $filter);
+	}
+
+	/**
+	 * Get the value of the "entity" filter when every result must match it, so not when it's inside an OR or NOT
+	 */
+	private static function findRequiredEntity(array $filter): ?string
+	{
+		if(!isset($filter['conditions']) || !isset($filter['operator'])) {
+			return isset($filter['entity']) && is_string($filter['entity']) ? $filter['entity'] : null;
+		}
+
+		if(!is_string($filter['operator']) || strtoupper($filter['operator']) !== 'AND' || !is_array($filter['conditions'])) {
+			return null;
+		}
+
+		foreach($filter['conditions'] as $condition) {
+			$entity = is_array($condition) ? self::findRequiredEntity($condition) : null;
+			if(isset($entity)) {
+				return $entity;
+			}
+		}
+
+		return null;
+	}
+
+	/**
+	 * Get the entity types to check the permissions of: the one that is asked for or else all types with comments
+	 *
+	 * @return int[]
+	 * @throws Exception
+	 */
+	private static function findEntityTypeIds(Query $query): array
+	{
+		$entity = $query->getData()['commentEntity'] ?? null;
+		if(isset($entity) && EntityType::existsByName($entity)) {
+			return [EntityType::findByName($entity)->getId()];
+		}
+
+		return (new DbQuery())
+			->selectSingleValue('entityTypeId')
+			->distinct()
+			->from('comments_comment')
+			->all();
+	}
+
+	/**
+	 * Create a sub query that selects the ID's of the entities the user has the given permission level for
+	 *
+	 * @throws Exception
+	 */
+	private static function findPermittedEntityIds(EntityType $type, int $level, int|null $userId, array|null $groups): DbQuery
+	{
+		$cls = $type->getClassName();
+
+		if(is_a($cls, ActiveRecord::class, true)) {
+			// Models of the old framework can't apply their ACL to this query, but their search record has the ACL
+			$ids = (new DbQuery())
+				->select('commentSearch.entityId')
+				->from('core_search', 'commentSearch')
+				->where('commentSearch.entityTypeId', '=', $type->getId());
+			Acl::applyToQuery($ids, 'commentSearch.aclId', $level, $userId, $groups);
+
+			return $ids;
+		}
+
+		$ids = $cls::find($cls::getPrimaryKey(false), true);
+		$ids->select($ids->getTableAlias() . '.id')->groupBy([]);
+		$cls::applyAclToQuery($ids, $level, $userId, $groups);
+
+		return $ids;
+	}
 
 	protected function internalValidate()
 	{

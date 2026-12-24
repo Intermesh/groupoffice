@@ -427,15 +427,7 @@ Ext.extend(GO.DisplayPanel, Ext.Panel,{
 		
 		if(target.tagName=='A' && target.attributes['href']) {
 			var href=target.attributes['href'].value;
-			if(href.substr(0,3)=='go:') {
-				var fn = href.substr(3);
-
-				eval("this." + fn);
-
-				e.preventDefault();				
-			} else {
-				this.fireEvent('afterbodyclick', this, target, e, href);
-			}
+			this.fireEvent('afterbodyclick', this, target, e, href);
 		}		
 	},
 	

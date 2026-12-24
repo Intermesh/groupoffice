@@ -512,7 +512,8 @@ abstract class Property extends Model {
 
 	private static function queryRelation($cls, array $where, Relation $relation, $readOnly, $owner): Statement
 	{
-		$cacheKey = static::class.':'.$relation->name;
+		// a read only query selects fewer columns, and its models can't be saved
+		$cacheKey = static::class.':'.$relation->name.($readOnly ? ':readOnly' : '');
 
 		if(!isset(self::$cachedRelationStmts[$cacheKey])) {
 			/** @var Entity $cls */

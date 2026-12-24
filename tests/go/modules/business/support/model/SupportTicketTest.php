@@ -6,6 +6,7 @@ use go\core\model\Acl;
 use go\core\model\Group;
 use go\core\model\User;
 use go\modules\business\ModuleTablesTrait;
+use go\modules\community\comments\model\Comment;
 use PHPUnit\Framework\TestCase;
 
 require_once __DIR__ . '/../../fixtures/ModuleTablesTrait.php';
@@ -158,5 +159,63 @@ class SupportTicketTest extends TestCase
 
 		$this->assertFalse($ticket->isNew(), $ticket->getValidationErrorsAsString());
 		$this->assertSame((string) self::$otherCustomer->id, $this->findCustomerId($ticket->id));
+	}
+
+	private function findTicketIds(User $user, int $level): array
+	{
+		go()->setAuthState(new TemporaryState($user->id));
+		// Not with filter(), because that only finds tickets in lists the user is subscribed to
+		$query = SupportTicket::find(['id'])
+			->where('tasklistId', '=', self::$list->id)
+			->selectSingleValue('task.id');
+		return SupportTicket::applyAclToQuery($query, $level)->all();
+	}
+
+	private function findCommentIds(User $user, SupportTicket $ticket, ?string $section = null): array
+	{
+		go()->setAuthState(new TemporaryState($user->id));
+		return Comment::findForEntity($ticket)
+			->selectSingleValue('c.id')
+			->filter(['permissionLevel' => Acl::LEVEL_READ, 'section' => $section])
+			->all();
+	}
+
+	/**
+	 * A customer has a level below read on the list and only finds their own tickets and the public comments on them
+	 */
+	public function testCustomerOnlyFindsOwnTicketsAndComments(): void
+	{
+		$own = $this->createTicketAs(self::$customer);
+		$other = $this->createTicketAs(self::$apiUser, ['customerId' => (string) self::$otherCustomer->id]);
+
+		go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
+		$ids = [];
+		foreach (['own' => $own, 'other' => $other] as $key => $ticket) {
+			foreach ([null, 'private'] as $section) {
+				$comment = new Comment();
+				$comment->setEntity($ticket);
+				$comment->section = $section;
+				$comment->text = 'Comment';
+				$this->assertTrue($comment->save(), $comment->getValidationErrorsAsString());
+				$ids[$key][$section ?? 'public'] = $comment->id;
+			}
+		}
+
+		try {
+			foreach ([SupportList::ACL_LEVEL_SUBMIT_AS_CUSTOMER, Acl::LEVEL_READ] as $level) {
+				$this->assertEquals([$own->id], $this->findTicketIds(self::$customer, $level));
+				$this->assertEqualsCanonicalizing([$own->id, $other->id], $this->findTicketIds(self::$apiUser, $level));
+				$this->assertEquals([], $this->findTicketIds(self::$otherCustomer, $level), 'No permission on the list');
+			}
+			$this->assertEquals([], $this->findTicketIds(self::$customer, Acl::LEVEL_WRITE));
+
+			$this->assertEquals([$ids['own']['public']], $this->findCommentIds(self::$customer, $own));
+			$this->assertEquals([], $this->findCommentIds(self::$customer, $own, 'private'));
+			$this->assertEquals([], $this->findCommentIds(self::$customer, $other));
+			$this->assertEquals([$ids['other']['public']], $this->findCommentIds(self::$apiUser, $other));
+		} finally {
+			go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
+			Comment::delete(['id' => array_merge(array_values($ids['own']), array_values($ids['other']))]);
+		}
 	}
 }
