@@ -11,11 +11,14 @@ use go\modules\community\maildomains\model\Mailbox;
 
 class MailboxController extends \GO\Base\Controller\AbstractModelController {
 
+	use ServerClientTokenTrait;
+
 	protected $model = 'GO\Postfixadmin\Model\Mailbox';
 	
 	
 	protected function allowGuests() {
-		return array("cacheusage","setpassword","submit"); //handled by serverclient_token
+		// setpassword and submit are for the server client module and require its token, see requireServerClientToken()
+		return array("cacheusage","setpassword","submit");
 	}
 		
 	protected function getStoreParams($params) {
@@ -41,14 +44,7 @@ class MailboxController extends \GO\Base\Controller\AbstractModelController {
 	
 	protected function actionSetPassword($params){
 		
-		if(!\GO::user()){
-			if(empty($params['serverclient_token']) || $params['serverclient_token']!=\GO::config()->serverclient_token){
-				throw new \GO\Base\Exception\AccessDenied();
-			}else
-			{
-				\GO::session()->runAsRoot();
-			}
-		}
+		$this->requireServerClientToken($params);
 
 		$this->setPasswordForMaildomains($params);
 		
@@ -73,14 +69,7 @@ class MailboxController extends \GO\Base\Controller\AbstractModelController {
 	protected function beforeSubmit(&$response, &$model, &$params) {
 		
 
-		if(!\GO::user()){
-			if(empty($params['serverclient_token']) || $params['serverclient_token']!=\GO::config()->serverclient_token){
-				throw new \GO\Base\Exception\AccessDenied();
-			}else
-			{
-				\GO::session()->runAsRoot();
-			}
-		}
+		$this->requireServerClientToken($params);
 
 		$this->addMailboxForMaildomains($params);
 
