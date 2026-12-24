@@ -677,8 +677,18 @@ class FileController extends \GO\Base\Controller\AbstractModelController {
 		return $response;
 	}
 	
+	/**
+	 * Move files that are a copy of a file in the same folder, like "file (1).txt", to the folder "cleanup"
+	 *
+	 * @apiPermission Administrators only, or the command line
+	 */
 	public function actionCleanup() {
-		
+
+		// It works on the files of all users
+		if(!$this->isCli() && (!\GO::user() || !\GO::user()->isAdmin())) {
+			throw new AccessDenied();
+		}
+
 		$cleanupRoot = \GO::config()->file_storage_path.'cleanup/';
 		
 		\GO\Files\Model\File::$deleteInDatabaseOnly = true;

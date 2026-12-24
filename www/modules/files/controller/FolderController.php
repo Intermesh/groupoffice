@@ -561,6 +561,29 @@ class FolderController extends \GO\Base\Controller\AbstractModelController {
 		return $files;
 	}
 
+	/**
+	 * Properties of a folder that the system sets. Only administrators may send them.
+	 *
+	 * With "acl_id" a user would give a folder the permissions of something else, and sharing is done with "share".
+	 */
+	const SYSTEM_ATTRIBUTES = ['acl_id', 'user_id', 'muser_id', 'quota_user_id', 'readonly', 'visible', 'ctime', 'mtime'];
+
+	protected function removeProtectedAttributes(\GO\Base\Db\ActiveRecord $model, array $attributes): array
+	{
+		$attributes = parent::removeProtectedAttributes($model, $attributes);
+
+		if(!\GO::user() || !\GO::user()->isAdmin()) {
+			$attributes = array_diff_key($attributes, array_flip(self::SYSTEM_ATTRIBUTES));
+		}
+
+		return $attributes;
+	}
+
+	protected function getModelFromParams($params) {
+		// A new folder gets its attributes from the request here, before actionSubmit() removes the protected ones
+		return parent::getModelFromParams($this->removeProtectedAttributes(Folder::model(), $params));
+	}
+
 	protected function beforeSubmit(&$response, &$model, &$params) {
 
 		if(isset($params['share']) && !$model->readonly && !$model->isSomeonesHomeFolder() && $model->checkPermissionLevel(\GO\Base\Model\Acl::MANAGE_PERMISSION)){
@@ -800,6 +823,11 @@ class FolderController extends \GO\Base\Controller\AbstractModelController {
 			if ($params['paste_mode'] == 'cut') {
 
 				if($existingFolder) {
+					// The contents are moved without permission checks, so they are done here
+					if(!$existingFolder->checkPermissionLevel(\GO\Base\Model\Acl::WRITE_PERMISSION)) {
+						throw new AccessDenied();
+					}
+					$this->checkMoveContentsPermission($folder);
 					$existingFolder->moveContentsFrom($folder, true);
 				}else if (!$folder->move($destinationFolder))
 					throw new \Exception("Could not move " . $folder->name);
@@ -812,6 +840,27 @@ class FolderController extends \GO\Base\Controller\AbstractModelController {
 		}
 
 		return $response;
+	}
+
+	/**
+	 * Check if the user may move everything out of this folder: it requires delete permission on the folder and on
+	 * every folder in it. System folders can't be moved.
+	 *
+	 * @throws AccessDenied
+	 */
+	private function checkMoveContentsPermission(Folder $folder): void
+	{
+		if(!$folder->checkPermissionLevel(\GO\Base\Model\Acl::DELETE_PERMISSION)) {
+			throw new AccessDenied();
+		}
+
+		// folders() also returns the folders that the user may not read
+		foreach($folder->folders()->fetchAll() as $subFolder) {
+			if($subFolder->readonly && !\GO::user()->isAdmin()) {
+				throw new AccessDenied();
+			}
+			$this->checkMoveContentsPermission($subFolder);
+		}
 	}
 
 	private function _splitFolderAndFileIds($ids) {

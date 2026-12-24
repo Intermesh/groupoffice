@@ -166,9 +166,19 @@ class Directory extends \Sabre\DAV\FS\Directory{
 		
 		$destFolder = \GO\Files\Model\Folder::model()->findByPath($destFsFolder->parent()->stripFileStoragePath());
 		
+		if(!$destFolder) {
+			throw new Sabre\DAV\Exception\Forbidden();
+		}
+
 		$folder->parent_id=$destFolder->id;
 		$folder->name = $destFsFolder->name();
-		if(!$folder->save()) {
+		try {
+			$saved = $folder->save();
+		} catch(\GO\Base\Exception\AccessDenied $e) {
+			// no permission to create in the destination folder, or to take the folder out of the old one
+			throw new Sabre\DAV\Exception\Forbidden();
+		}
+		if(!$saved) {
 			throw new \Exception("Could not save folder ".$folder->id." ".var_export($folder->getValidationErrors(), true));
 		}
 
