@@ -69,7 +69,8 @@ GO.grid.ColumnRenderers = {
 			showTooltip = this.showTooltip;
 			
 		if(showTooltip)	
-			meta.attr = 'ext:qtip="' + Ext.util.Format.nl2br(val) + '"';
+			// The browser decodes the attribute and the tooltip shows the result as HTML, so encode once more
+			meta.attr = 'ext:qtip="' + Ext.util.Format.nl2br(Ext.util.Format.htmlEncode(val)) + '"';
 		
 		if(this.maxLength)
 			maxLength = this.maxLength;
