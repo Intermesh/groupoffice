@@ -1227,6 +1227,12 @@ END;
 			return true;
 		}
 
+		// The ExtJS client reads attributes like ext:qtip and ext:qtitle from every element in the page and shows their
+		// value as HTML in a tooltip, so they would bring back what was removed from the HTML itself.
+		if (str_starts_with($name, 'ext:')) {
+			return true;
+		}
+
 		// libxml writes the HTML 4 script macro "&{...}" in an attribute value without escaping "<" and ">"
 		if (str_contains($value, '&{') && preg_match('/[<>]/', $value)) {
 			return true;
