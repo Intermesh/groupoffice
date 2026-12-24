@@ -70,6 +70,11 @@ parameters:
             message: '#go\\modules\\business\\#'
             identifier: throws.notThrowable
             reportUnmatched: false
+        # The legacy leave days module, which the absence module migrates from, is in the repository of the pro modules.
+        -
+            message: '#GO\\Leavedays\\#'
+            identifier: class.notFound
+            reportUnmatched: false
         # The Date exceptions of PHP 8.3 don't exist in PHP 8.2, unless a module has symfony/polyfill-php83 (swissqr).
         -
             message: '#^PHPDoc tag @throws with type .*Date\w+Exception.* is not subtype of Throwable$#'

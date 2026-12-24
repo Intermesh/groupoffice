@@ -455,7 +455,7 @@ th {
 	 * Override "getValue" and "setValue" too.
 	 *
 	 * @param bool $forMapping
-	 * @return string[][]
+	 * @return array<array<string, mixed>> See {@see getHeaders()}
 	 * @throws Exception
 	 */
 	protected function internalGetHeaders(bool $forMapping = false): array
