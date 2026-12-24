@@ -479,7 +479,8 @@ class FolderController extends \GO\Base\Controller\AbstractModelController {
 	private function _folderToNode(Folder $folder, $expandFolderIds=array(), $withChildren=true, $withFiles = false) {
 		$expanded = $withChildren || in_array($folder->id, $expandFolderIds);
 		$node = array(
-				'text' => $folder->name,
+				// the tree shows the text as HTML
+				'text' => htmlspecialchars($folder->name, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'),
 				'id' => $folder->id,
 				'draggable' => $folder->parent_id && $folder->getPermissionLevel() >= Acl::LEVEL_WRITE,
 				'iconCls' => !$folder->acl_id || $folder->readonly ? 'ic-folder' : 'ic-folder-shared',
@@ -522,7 +523,7 @@ class FolderController extends \GO\Base\Controller\AbstractModelController {
 		$files = array();
 		while($file = $stmt->fetch()) {
 			$fileNode = array(
-				'text' => $file->name,
+				'text' => htmlspecialchars($file->name, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'),
 				'name' => $file->name,
 				'id' => $file->id,
 				'size' => $file->size,
@@ -1203,6 +1204,8 @@ class FolderController extends \GO\Base\Controller\AbstractModelController {
 				$arPath = explode("/", $searchFileModel->path);
 				$record['name'] = array_pop($arPath);
 			}
+			// the grid shows the name as HTML, like the list of a folder where the store encodes it
+			$record['name'] = htmlspecialchars($record['name'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 			$response['results'][] = $record;
 		}
 
@@ -1240,7 +1243,7 @@ class FolderController extends \GO\Base\Controller\AbstractModelController {
 	{
 		$record['fullPath'] = htmlspecialchars($model->fullPath);
 		$record['entity'] = $model->entityType->name === "Folder" ? "d": "f";
-		$record['deletedByUser'] = $model->deletedByUser->displayName;
+		$record['deletedByUser'] = htmlspecialchars($model->deletedByUser->displayName, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 		return $record;
 	}
 
