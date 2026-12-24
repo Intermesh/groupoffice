@@ -13,13 +13,19 @@ class Text extends Base {
 	 */
 	protected function getFieldSQL(): string
 	{
+		// The option comes from the client and is put in the SQL of the column, so it must be a number
+		$maxLength = (int) ($this->field->getOption('maxLength') ?? 190);
+		if($maxLength < 1) {
+			$maxLength = 190;
+		}
+
 		$def = $this->field->getDefault();
 		if(!empty($def)) {
 			$def = go()->getDbConnection()->getPDO()->quote($def);
 		} else{
 			$def = "''";
 		}
-		return "VARCHAR(".($this->field->getOption('maxLength') ?? 190).") NOT NULL DEFAULT " . $def;
+		return "VARCHAR(" . $maxLength . ") NOT NULL DEFAULT " . $def;
 	}
 	
 }
