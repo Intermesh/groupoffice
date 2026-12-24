@@ -650,7 +650,11 @@ END;
 
 // Convert Hexadecimals
 		$string = preg_replace_callback('!(&#|\\\)[xX]([0-9a-fA-F]+);?!', function ($matches) {
-			return chr(hexdec($matches[2]));
+			// hexdec() returns a float when the number is too large for an integer. Browsers show U+FFFD for invalid code
+			// points. Don't use chr(): it makes invalid UTF-8 of non ASCII characters, and then the patterns with /u never match.
+			$codePoint = hexdec($matches[2]);
+			$char = is_int($codePoint) ? mb_chr($codePoint, 'UTF-8') : false;
+			return $char === false ? "\u{FFFD}" : $char;
 		}, $string);
 
 // Clean up entities

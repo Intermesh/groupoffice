@@ -72,6 +72,30 @@ class StringUtilTest extends \PHPUnit\Framework\TestCase {
 		}
 	}
 
+	public static function hexEntityProvider(): array
+	{
+		return [
+			'too large for an integer' => ['<p>&#xFFFFFFFFFFFFFFFFFFFF;</p>', false],
+			'too large escape sequence #1669' => ['<p>\x1234567890abcdef123456</p>', false],
+			'above the last code point' => ['<p>&#x110000;</p>', false],
+			'surrogate' => ['<p>&#xD800;</p>', false],
+			'euro sign' => ['<p>&#x20AC;</p>', false],
+			'script after too large entity' => ['&#xFFFFFFFFFFFFFFFFFFFF;<script>alert(1)</script>', true],
+			'encoded javascript url' => ['&#x6a;avascript:alert(1)', true],
+			'encoded javascript url after too large entity' => ['&#xFFFFFFFFFFFFFFFFFFFF; &#x6a;avascript:alert(1)', true],
+			'encoded javascript url after euro sign' => ['&#x20AC; &#x6a;avascript:alert(1)', true],
+		];
+	}
+
+	/**
+	 * Hexadecimal entities that are invalid or not ASCII must not cause an error or hide what follows them.
+	 */
+	#[\PHPUnit\Framework\Attributes\DataProvider('hexEntityProvider')]
+	public function testDetectXSSDecodesHexEntities(string $html, bool $expected)
+	{
+		$this->assertSame($expected, StringUtil::detectXSS($html), $html);
+	}
+
 	/**
 	 * detectXSS() with style skips the style block that Group-Office adds to the start of a mail. A copy of its opening
 	 * tag in the content must not hide what follows it.
