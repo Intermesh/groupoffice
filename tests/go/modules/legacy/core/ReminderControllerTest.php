@@ -67,6 +67,20 @@ class ReminderControllerTest extends TestCase
 		]);
 	}
 
+	/**
+	 * The text of a reminder is shown as HTML. Modules put text of users in it, like the name of who assigned a ticket.
+	 */
+	public function testScriptsAreRemovedFromText(): void
+	{
+		$text = 'Assigned by: <b>John</b><img src="x" onerror="alert(1)"><script>alert(2)</script>';
+
+		$record = (new ReminderController())->formatReminderRecord(['text' => $text, 'model_type_id' => 0], $this->reminder, null);
+
+		$this->assertStringContainsString('<b>John</b>', $record['text']);
+		$this->assertStringNotContainsStringIgnoringCase('onerror', $record['text']);
+		$this->assertStringNotContainsStringIgnoringCase('<script', $record['text']);
+	}
+
 	public function testUserCannotSnoozeReminderOfOthers()
 	{
 		$this->actAs($this->user->id);
