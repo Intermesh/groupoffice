@@ -139,6 +139,8 @@ class TemplateDialog extends FormWindow<FileTemplate> {
 	private template?: FileTemplate;
 	/** Of a new file. The server may know the file by the name of an earlier upload with the same content. */
 	private newExtension?: string;
+	private saving?: Promise<void>;
+	private readonly openWithMenu: Menu;
 
 	constructor() {
 		super("FileTemplate");
@@ -166,10 +168,9 @@ class TemplateDialog extends FormWindow<FileTemplate> {
 					type: "button",
 					icon: "open_in_new",
 					text: t("Open with"),
-					menu: fileHandlers.openWithMenu(
+					menu: this.openWithMenu = fileHandlers.openWithMenu(
 						() => this.blobField.value ? {name: this.fileName.text, blobId: this.blobField.value as string} : undefined,
-						// a file that isn't saved yet isn't in the template, so it opens read-only
-						() => this.template && this.newExtension === undefined ? editableFile(this.template) : undefined
+						() => this.openTarget()
 					)
 				}),
 				btn({
@@ -203,6 +204,46 @@ class TemplateDialog extends FormWindow<FileTemplate> {
 		if (!this.nameField.value) {
 			this.nameField.value = blob.name.replace(/\.[^.]+$/, "");
 		}
+	}
+
+	/**
+	 * The file for "Open with". Programs save to a file of the template, so a new template is saved first.
+	 *
+	 * @return Undefined to open the file read-only: when the file of an existing template was replaced and that isn't saved
+	 * yet
+	 */
+	private async openTarget(): Promise<FileHandlerTarget | undefined> {
+		if (this.form.isNew) {
+			// the menu can show again while it's being saved
+			this.saving ??= this.saveNew().finally(() => this.saving = undefined);
+			await this.saving;
+			if (this.form.isNew) {
+				// it covers the fields that must be corrected
+				this.openWithMenu.hide();
+			}
+		}
+		return this.template && this.newExtension === undefined ? editableFile(this.template) : undefined;
+	}
+
+	/**
+	 * Save a new template and keep the dialog open. The form shows what's wrong when it can't be saved.
+	 */
+	private async saveNew() {
+		this.closeOnSave = false;
+		try {
+			await this.form.submit();
+		} finally {
+			this.closeOnSave = true;
+		}
+		if (this.form.isNew) {
+			return;
+		}
+		// what's saved isn't a change anymore: the next save would put the first file back over what a program changed
+		this.form.trackReset();
+		this.template = await fileTemplateDS.single(this.form.currentId!);
+		this.newExtension = undefined;
+		this.fileName.text = this.template!.name + "." + this.template!.extension;
+		this.sharePanel!.setEntity(this.entityName, this.form.currentId);
 	}
 
 	private async replaceFile() {
