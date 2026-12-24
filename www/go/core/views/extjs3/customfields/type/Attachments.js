@@ -18,7 +18,7 @@ go.customfields.type.Attachments = Ext.extend(go.customfields.type.Text, {
 		if (!customfield.options.accept || customfield.options.accept.indexOf("image") === -1) {
 			return '<i class="icon ic-attachment"></i> ' +
 				values.map(a => {
-					let s = '<a target="_blank" href="' + go.Jmap.downloadUrl(a.blobId, true) + '">' + (a.description || a.name);
+					let s = '<a target="_blank" href="' + go.Jmap.downloadUrl(a.blobId, true) + '">' + Ext.util.Format.htmlEncode(a.description || a.name);
 
 					s += '</a>';
 
@@ -34,15 +34,15 @@ go.customfields.type.Attachments = Ext.extend(go.customfields.type.Text, {
 			if (go.util.empty(c)) {
 				c = v.name;
 			}
-			r += `<div class="fs-thumb-wrap" id="${v.name}">
-				<div class="fs-thumb" title="${c}" style="background-image:url(${go.Jmap.thumbUrl(v.blobId, {
+			r += `<div class="fs-thumb-wrap" id="${Ext.util.Format.htmlEncode(v.name)}">
+				<div class="fs-thumb" title="${Ext.util.Format.htmlEncode(c)}" style="background-image:url(${go.Jmap.thumbUrl(v.blobId, {
 				w: 480,
 				h: 270,
 				zc: 1
 			})});cursor: pointer;" 
 				onclick="window.open('${go.Jmap.downloadUrl(v.blobId, true)}')">
 				&nbsp;</div>
-				<span class="x-editable">${Ext.util.Format.ellipsis(c, 20)}</span>
+				<span class="x-editable">${Ext.util.Format.htmlEncode(Ext.util.Format.ellipsis(c, 20))}</span>
 				</div>`;
 		}
 		r += `<div class="x-clear"></div></div></div></div></div>`;

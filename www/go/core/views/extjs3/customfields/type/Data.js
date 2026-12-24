@@ -55,10 +55,10 @@ go.customfields.type.Data = Ext.extend(go.customfields.type.Text, {
 		} else if(typeof data === 'object') {
 			//	html.push.apply(html, this.renderJsonValue(data));
 			for(var key in data) {
-				html.push('<b>' + key + '</b> ' + this.renderJsonValue(data[key]));
+				html.push('<b>' + Ext.util.Format.htmlEncode(key) + '</b> ' + this.renderJsonValue(data[key]));
 			}
 		} else {
-			html.push(data);
+			html.push(Ext.util.Format.htmlEncode(String(data)));
 		}
 		return html;
 	},
