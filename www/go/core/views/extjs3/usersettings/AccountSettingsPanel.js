@@ -245,11 +245,11 @@ go.usersettings.AccountSettingsPanel = Ext.extend(Ext.Panel, {
 
 								let str = "";
 
-								str += record.ip || "?";
+								str += Ext.util.Format.htmlEncode(record.ip || "?");
 								str += " <br />";
-								str += record.platform || "?";
+								str += Ext.util.Format.htmlEncode(record.platform || "?");
 								str += " ";
-								str += record.name || "?";
+								str += Ext.util.Format.htmlEncode(record.name || "?");
 								str += "<br />";
 								str += record.lastSeen ? (new Date(record.lastSeen)).format(go.User.dateFormat + " " + go.User.timeFormat) : "?"
 
