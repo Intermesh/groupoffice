@@ -1,9 +1,10 @@
-import {column, comp, datasourcestore, DataSourceStore, datetimecolumn, Format, MaterialIcon, Table} from "@intermesh/goui";
+import {column, comp, datasourcestore, DataSourceStore, datetimecolumn, Filter, Format, MaterialIcon, Table} from "@intermesh/goui";
 import {t} from "./Translate.js";
 import {customFields, principalDS} from "@intermesh/groupoffice-core";
 import {extension, FileNode, fileNodeDS, isDirectory} from "./Index.js";
 import {isExpired} from "./PropertiesDialog.js";
 import {addThumbnail, hasThumbnail} from "./Thumbnails.js";
+import {searchSnippets} from "./SearchSnippets.js";
 
 /**
  * The name of the icon of a folder
@@ -68,13 +69,14 @@ export class FileTable extends Table<DataSourceStore<typeof fileNodeDS, FileNode
 						td.classList.toggle("files-expired", expired);
 						td.title = expired ? t("Content expires at") + " " + Format.date(record.expiresAt!) : "";
 						const parent = (record as FileNode & {parent?: FileNode}).parent;
-						if (!this.searchText || !parent || record.parentId === this.folderId) {
+						if (!this.isSearching) {
 							return v;
 						}
-						// found in a subfolder
 						return comp({},
 							comp({text: v}),
-							comp({cls: "files-row-info", text: parent.name})
+							// found in a subfolder
+							comp({cls: "files-row-info", text: parent?.name ?? "", hidden: !parent || record.parentId === this.folderId}),
+							...(isDirectory(record) ? [] : [searchSnippets.create(record.id, this._searchText)])
 						);
 					}
 				}),
@@ -111,6 +113,7 @@ export class FileTable extends Table<DataSourceStore<typeof fileNodeDS, FileNode
 
 	private folderId?: string;
 	private _searchText = "";
+	private isSearching = false;
 
 	/**
 	 * What the user searches for in the open folder, empty when it shows the contents of the folder
@@ -134,8 +137,24 @@ export class FileTable extends Table<DataSourceStore<typeof fileNodeDS, FileNode
 	 */
 	public async search(text: string) {
 		this._searchText = text;
+		this.isSearching = !!text;
 		this.store.setFilter("folder", text ? {ancestorId: this.folderId} : {parentId: this.folderId});
 		this.store.setFilter("search", text ? {text} : undefined);
+		await this.store.load();
+	}
+
+	/**
+	 * Search in all folders with any filter
+	 *
+	 * @param filter
+	 * @param text What the filter searches for in the content of files. The results show the text around it.
+	 */
+	public async searchAll(filter: Filter, text: string) {
+		this.folderId = undefined;
+		this._searchText = text;
+		this.isSearching = true;
+		this.store.setFilter("folder", undefined);
+		this.store.setFilter("search", filter);
 		await this.store.load();
 	}
 }

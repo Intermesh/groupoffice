@@ -50,6 +50,12 @@ class FileNode extends AclOwnerEntity
 	 */
 	const EVENT_DOWNLOAD = 'download';
 
+	/**
+	 * Fired when the "text" filter searches, with the Criteria, the text and the Query. A module that also searches in the
+	 * content adds its own criteria, with {@see addWordCriteria()} for the words in names, and returns false.
+	 */
+	const EVENT_TEXT_FILTER = 'textfilter';
+
 	const TYPE_DIRECTORY = 'Directory';
 	const TYPE_FILE = 'File';
 	/** {@see isSystemFile()} */
@@ -361,6 +367,14 @@ class FileNode extends AclOwnerEntity
 			->add('name', function (Criteria $criteria, $value) {
 				$criteria->where('node.name', '=', $value);
 			})
+			// "*" is any text and "?" one character. Upper and lower case are the same.
+			->add('nameMatch', function (Criteria $criteria, $value) {
+				$tag = ':' . $criteria->bindTag();
+				$criteria->where("node.name COLLATE utf8mb4_unicode_ci LIKE $tag")->bind($tag, self::globToLike((string) $value));
+			})
+			->add('typeMatch', function (Criteria $criteria, $value) {
+				$criteria->where('node.type', '=', self::TYPE_FILE)->andWhere('node.mediaType', 'LIKE', self::globToLike((string) $value));
+			})
 			->add('blobId', function (Criteria $criteria, $value) {
 				$criteria->where('node.blobId', '=', $value);
 			})
@@ -395,6 +409,14 @@ class FileNode extends AclOwnerEntity
 			->addDateTime('modified', function (Criteria $criteria, $comparator, $value) {
 				$criteria->where('node.modified', $comparator, $value);
 			});
+	}
+
+	/**
+	 * A pattern with "*" and "?" as pattern for LIKE
+	 */
+	private static function globToLike(string $pattern): string
+	{
+		return strtr($pattern, ['\\' => '\\\\', '%' => '\%', '_' => '\_', '*' => '%', '?' => '_']);
 	}
 
 	protected static function defaultSort(): array
@@ -2435,6 +2457,47 @@ class FileNode extends AclOwnerEntity
 	protected static function textFilterColumns(): array
 	{
 		return ['name'];
+	}
+
+	protected static function search(Criteria $criteria, string $expression, \go\core\db\Query $query): Criteria
+	{
+		if (static::fireEvent(self::EVENT_TEXT_FILTER, $criteria, $expression, $query) === false) {
+			return $criteria;
+		}
+		return parent::search($criteria, $expression, $query);
+	}
+
+	/**
+	 * Nodes with a word in their name, comment or custom fields, as the "text" filter finds them, but without a join, so
+	 * other criteria can be added with OR
+	 *
+	 * @param string $word One of {@see \go\core\util\StringUtil::splitTextKeywords()}
+	 */
+	public static function addWordCriteria(Criteria $criteria, string $word): void
+	{
+		$tag = ':' . $criteria->bindTag();
+		$like = strtr($word, ['\\' => '\\\\', '%' => '\%', '_' => '\_']);
+		if (\go\core\model\Search::isExcluded(static::entityType())) {
+			$criteria->where("node.name COLLATE utf8mb4_unicode_ci LIKE $tag")->bind($tag, "%$like%");
+			return;
+		}
+		$criteria->where('node.id IN (SELECT ws.entityId FROM core_search ws JOIN core_search_word ww ON ww.searchId = ws.id '
+			. 'WHERE ws.entityTypeId = ' . (int) static::entityType()->getId() . " AND ww.word LIKE $tag)")->bind($tag, "$like%");
+	}
+
+	/**
+	 * SQL that is true for files whose content may be searched: not what's in the trash or in the folder of an excluded
+	 * entity, see {@see SEARCH_EXCLUDED_ENTITIES}
+	 */
+	public static function searchableContentSql(): string
+	{
+		$excluded = "xa.role = '" . self::ROLE_TRASH . "'";
+		$typeIds = self::searchExcludedEntityTypeIds();
+		if ($typeIds) {
+			$excluded .= ' OR xa.entityTypeId IN (' . implode(',', $typeIds) . ')';
+		}
+		return "(node.type = 'File' AND NOT " . self::SYSTEM_FILE_SQL . " AND NOT EXISTS (SELECT 1 FROM files_node_tree xt "
+			. "JOIN files_node xa ON xa.id = xt.ancestorId WHERE xt.nodeId = node.id AND ($excluded)))";
 	}
 
 	/**

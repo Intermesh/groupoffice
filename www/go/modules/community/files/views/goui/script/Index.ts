@@ -10,6 +10,13 @@ import {filesProvider} from "./FilesProvider.js";
 import {FileFieldSetDialog} from "./FileFieldSetDialog.js";
 import {FileCustomField} from "./FileCustomField.js";
 
+// For other modules that show files
+export {FileTable} from "./FileTable.js";
+export {FileDetail} from "./FileDetail.js";
+export {PickDialog} from "./PickDialog.js";
+export {openNode} from "./FileHandlers.js";
+export {searchSnippets} from "./SearchSnippets.js";
+
 export const TYPE_DIRECTORY = "Directory";
 export const TYPE_FILE = "File";
 
@@ -43,7 +50,14 @@ modules.register({
 			title: t("Folder"),
 			iconCls: "entity ic-folder pink",
 			linkDetail: () => new FileDetail()
-		}]
+		}],
+		// for the filters that users save
+		filters: {
+			text: {title: t("Query"), type: "string", multiple: false, wildcards: false},
+			nameMatch: {title: t("Name"), type: "string", multiple: true, wildcards: false},
+			modified: {title: t("Modified at"), type: "date", multiple: false},
+			created: {title: t("Created at"), type: "date", multiple: false}
+		}
 	}, {
 		name: "FileTemplate",
 		title: t("Template")

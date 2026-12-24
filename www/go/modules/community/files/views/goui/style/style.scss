@@ -44,6 +44,28 @@
 	}
 }
 
+// the text around the match in the content of a file
+.files-row-snippet {
+	display: -webkit-box;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 3;
+	overflow: hidden;
+	white-space: normal;
+
+	&[hidden] {
+		display: none;
+	}
+
+	font-size: dp(12);
+	opacity: 0.8;
+
+	mark {
+		font-weight: bold;
+		color: inherit;
+		background: none;
+	}
+}
+
 // the icon of an image, with the thumbnail over it when it's loaded
 .files-icon {
 	position: relative;

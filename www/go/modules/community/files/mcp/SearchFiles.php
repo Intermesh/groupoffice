@@ -36,7 +36,7 @@ class SearchFiles extends FilesTool
 	public function getDescription(): string
 	{
 		return 'Search folders and files by words in their name or comment. A word matches the start of a word, so "inv" finds '
-			. '"Invoice 2026.pdf", and all words must match. Matches of the whole name come first. With folderId only that '
+			. '"Invoice 2026.pdf", and all words must match. When the tool files_content is available, words in the content of a file match too. Matches of the whole name come first. With folderId only that '
 			. 'folder and its subfolders are searched: search in the folder of a project or contact, from files_entity_folder, '
 			. 'to find its files. Returns the folderId or fileId and the path of each match. List a folder with files_list '
 			. 'and download a file with files_download.';
@@ -144,7 +144,7 @@ class SearchFiles extends FilesTool
 
 	/**
 	 * How well a name matches: 0 when it is the search text, with or without extension, 1 when every word of the search
-	 * text starts a word of the name and 2 when the words are only in the comment
+	 * text starts a word of the name and 2 when the words are only in the comment or the content
 	 */
 	private static function rank(string $name, string $text): int
 	{

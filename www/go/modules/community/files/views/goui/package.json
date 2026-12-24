@@ -1,6 +1,12 @@
 {
   "type": "module",
-  "name": "files",
+  "name": "@intermesh/community-files",
+  "exports": {
+    ".": {
+      "types": "./script/Index.ts",
+      "default": "./dist/Index.js"
+    }
+  },
   "devDependencies": {
     "concurrently": "^10.1.0",
     "esbuild": "^0.28.2",

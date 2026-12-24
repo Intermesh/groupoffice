@@ -2,8 +2,10 @@
 
 namespace go\modules\community\files\mcp;
 
+use go\core\event\EventEmitterTrait;
 use go\core\model\Module;
 use go\core\orm\EntityType;
+use go\core\util\ArrayObject;
 use go\modules\community\files\model\FileNode;
 use go\modules\community\mcp\model\McpKey;
 use go\modules\community\mcp\ToolProvider;
@@ -19,6 +21,13 @@ use go\modules\community\mcp\ToolProvider;
  */
 class FilesToolProvider implements ToolProvider
 {
+	use EventEmitterTrait;
+
+	/**
+	 * Fired with an ArrayObject of the tools and the McpKey, so modules can add tools that read files
+	 */
+	const EVENT_TOOLS = 'tools';
+
 	/**
 	 * The entity ID of the only item: all files of the user
 	 */
@@ -45,12 +54,12 @@ class FilesToolProvider implements ToolProvider
 
 	public function getTools(McpKey $key, array $items): array
 	{
-		$tools = [
+		$tools = new ArrayObject([
 			new ListFolder($key),
 			new EntityFolder($key),
 			new SearchFiles($key),
 			new Download($key)
-		];
+		]);
 		foreach ($items as $item) {
 			if ($item->mayWrite) {
 				$tools[] = new CreateFolder($key);
@@ -59,6 +68,7 @@ class FilesToolProvider implements ToolProvider
 				break;
 			}
 		}
-		return $tools;
+		static::fireEvent(self::EVENT_TOOLS, $tools, $key);
+		return $tools->getArray();
 	}
 }
