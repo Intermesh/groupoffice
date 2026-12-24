@@ -10,6 +10,11 @@ header('Content-Type: application/xml');
 
 $email = trim($matches[1] ?? "");
 
+// The address comes from the request, so it's escaped in the XML output. Otherwise a browser could read it as markup.
+$xml = function($value): string {
+	return htmlspecialchars((string) $value, ENT_XML1 | ENT_QUOTES, 'UTF-8');
+};
+
 
 if (str_contains($raw, 'autodiscover/outlook/responseschema')) {
     $autodiscoverType = 'imap';
@@ -40,24 +45,24 @@ if($autodiscoverType == 'imap') {
 			<Action>settings</Action>
 			<Protocol>
 				<Type>IMAP</Type>
-				<Server><?=$imapHost;?></Server>
+				<Server><?=$xml($imapHost);?></Server>
 				<Port>143</Port>
 				<DomainRequired>off</DomainRequired>
 				<SPA>off</SPA>
 				<SSL>on</SSL>
 				<AuthRequired>on</AuthRequired>
-				<LoginName><?=$email;?></LoginName>
+				<LoginName><?=$xml($email);?></LoginName>
 			</Protocol>
 			<Protocol>
 				<Type>SMTP</Type>
-				<Server><?=$imapHost;?></Server>
+				<Server><?=$xml($imapHost);?></Server>
 				<Port>587</Port>
 				<DomainRequired>off</DomainRequired>
 				<SPA>off</SPA>
 				<SSL>on</SSL>
 				<AuthRequired>on</AuthRequired>
                 <UsePOPAuth>on</UsePOPAuth>
-				<LoginName><?=$email;?></LoginName>
+				<LoginName><?=$xml($email);?></LoginName>
                 <SMTPLast>off</SMTPLast>
 			</Protocol>
 		</Account>
@@ -82,15 +87,15 @@ if($autodiscoverType == 'imap') {
     <Response xmlns="http://schemas.microsoft.com/exchange/autodiscover/mobilesync/responseschema/2006">
         <Culture>en:en</Culture>
         <User>
-            <DisplayName><?=htmlspecialchars($displayName, ENT_XML1 | ENT_QUOTES, 'UTF-8');?></DisplayName>
-            <EMailAddress><?=$email;?></EMailAddress>
+            <DisplayName><?=$xml($displayName);?></DisplayName>
+            <EMailAddress><?=$xml($email);?></EMailAddress>
         </User>
         <Action>
             <Settings>
                 <Server>
                     <Type>MobileSync</Type>
-                    <Url><?=$easUrl;?></Url>
-                    <Name><?=$easUrl;?></Name>
+                    <Url><?=$xml($easUrl);?></Url>
+                    <Name><?=$xml($easUrl);?></Name>
                 </Server>
             </Settings>
         </Action>
