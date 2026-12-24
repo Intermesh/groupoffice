@@ -479,7 +479,7 @@ class Comment extends AclItemEntity {
 			}
 		}
 
-		if(property_exists($entity, 'modifiedAt')) {
+		if($entity instanceof Entity && property_exists($entity, 'modifiedAt')) {
 			if($entity->modifiedAt < $this->modifiedAt && method_exists($entity, 'saveSearch')) {
 				//if entity wasn't saved in 'onCommentAdded' then save the search so it can be found
 				$entity->saveSearch();

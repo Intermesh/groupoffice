@@ -2947,12 +2947,6 @@ parameters:
 			path: ../www/go/base/mail/Imap.php
 
 		-
-			message: '#^Variable \$filter in empty\(\) always exists and is not falsy\.$#'
-			identifier: empty.variable
-			count: 1
-			path: ../www/go/base/mail/Imap.php
-
-		-
 			message: '#^Variable \$header in empty\(\) always exists and is not falsy\.$#'
 			identifier: empty.variable
 			count: 1
@@ -5183,12 +5177,6 @@ parameters:
 			path: ../www/go/core/Debugger.php
 
 		-
-			message: '#^Binary operation "\*\=" between string and 1024 results in an error\.$#'
-			identifier: assignOp.invalid
-			count: 1
-			path: ../www/go/core/Environment.php
-
-		-
 			message: '#^Access to an undefined property GO\\Base\\Model\\Template\:\:\$acl\.$#'
 			identifier: property.notFound
 			count: 1
@@ -6041,12 +6029,6 @@ parameters:
 			path: ../www/go/core/jmap/Capabilities.php
 
 		-
-			message: '#^Access to an undefined property \$this\(go\\core\\jmap\\Entity\)\:\:\$id\.$#'
-			identifier: property.notFound
-			count: 1
-			path: ../www/go/core/jmap/Entity.php
-
-		-
 			message: '#^Access to an undefined property go\\core\\jmap\\Entity\:\:\$id\.$#'
 			identifier: property.notFound
 			count: 2
@@ -6195,12 +6177,6 @@ parameters:
 			identifier: parameter.phpDocType
 			count: 1
 			path: ../www/go/core/mail/AddressList.php
-
-		-
-			message: '#^Static method go\\core\\fs\\File\:\:tempFile\(\) invoked with 0 parameters, 1 required\.$#'
-			identifier: arguments.count
-			count: 1
-			path: ../www/go/core/mail/Attachment.php
 
 		-
 			message: '#^Access to an undefined property GO\\Email\\Model\\Alias\:\:\$email\.$#'
@@ -6453,12 +6429,6 @@ parameters:
 			identifier: phpDoc.parseError
 			count: 1
 			path: ../www/go/core/model/Permission.php
-
-		-
-			message: '#^PHPDoc tag @return with type void is incompatible with native type int\.$#'
-			identifier: return.phpDocType
-			count: 1
-			path: ../www/go/core/model/PushDispatcher.php
 
 		-
 			message: '#^PHPDoc tag @var with type go\\core\\jmap\\Entity is not subtype of native type string\.$#'
@@ -8435,24 +8405,6 @@ parameters:
 			path: ../www/go/modules/community/documentserver/controller/EditorController.php
 
 		-
-			message: '#^Access to an undefined property go\\modules\\community\\documentserver\\mcp\\DocumentTool\:\:\$key\.$#'
-			identifier: property.notFound
-			count: 2
-			path: ../www/go/modules/community/documentserver/mcp/DocumentTool.php
-
-		-
-			message: '#^Class go\\modules\\community\\documentserver\\mcp\\EditDocument does not have a constructor and must be instantiated without any parameters\.$#'
-			identifier: new.noConstructor
-			count: 1
-			path: ../www/go/modules/community/documentserver/mcp/DocumentToolProvider.php
-
-		-
-			message: '#^Class go\\modules\\community\\documentserver\\mcp\\ReadDocument does not have a constructor and must be instantiated without any parameters\.$#'
-			identifier: new.noConstructor
-			count: 1
-			path: ../www/go/modules/community/documentserver/mcp/DocumentToolProvider.php
-
-		-
 			message: '#^Instantiated class go\\modules\\community\\documentserver\\model\\BadMethodCallException not found\.$#'
 			identifier: class.notFound
 			count: 1
@@ -9203,25 +9155,7 @@ parameters:
 			path: ../www/go/modules/community/wopi/model/Token.php
 
 		-
-			message: '#^Property go\\modules\\community\\wopi\\model\\Token\:\:\$serviceId \(string\|null\) does not accept int\.$#'
-			identifier: assign.propertyType
-			count: 1
-			path: ../www/go/modules/community/wopi/model/Token.php
-
-		-
-			message: '#^Property go\\modules\\community\\wopi\\model\\Token\:\:\$userId \(string\|null\) does not accept int\.$#'
-			identifier: assign.propertyType
-			count: 1
-			path: ../www/go/modules/community/wopi/model/Token.php
-
-		-
 			message: '#^Result of method go\\core\\orm\\Entity\:\:internalValidate\(\) \(void\) is used\.$#'
 			identifier: staticMethod.void
 			count: 1
 			path: ../www/go/modules/community/wopi/model/Token.php
-
-		-
-			message: '#^Result of method go\\core\\http\\Router\:\:run\(\) \(void\) is used\.$#'
-			identifier: method.void
-			count: 1
-			path: ../www/go/modules/community/wopi/wopi.php

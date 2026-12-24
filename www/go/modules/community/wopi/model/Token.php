@@ -89,8 +89,8 @@ class Token extends Entity {
 
     if(!$token) {
       $token = new self();
-      $token->serviceId = $serviceId;
-      $token->userId = $userId;
+      $token->serviceId = (string) $serviceId;
+      $token->userId = (string) $userId;
       $token->fileId = $fileId;
 
       if(!$token->save()) {
@@ -148,8 +148,8 @@ class Token extends Entity {
 
     if(!$token) {
       $token = new self();
-      $token->serviceId = $serviceId;
-      $token->userId = $userId;
+      $token->serviceId = (string) $serviceId;
+      $token->userId = (string) $userId;
       $token->blobId = $blobId;
       $token->blobName = $name;
 
