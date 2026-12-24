@@ -45,6 +45,9 @@ GO.portlets.rssFeedPortlet = function(config) {
 	},{
 		header: t("Author"),
 		dataIndex: 'author',
+		renderer: function(value) {
+			return Ext.util.Format.htmlEncode(value);
+		},
 		width: 100,
 		hidden: true,
 		sortable:true
