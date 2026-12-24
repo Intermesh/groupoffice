@@ -1,4 +1,5 @@
 import {comp, Component, DefaultEntity} from "@intermesh/goui";
+import {bookmarkUrl} from "./Url.js";
 
 export class BookmarkIFrame extends Component {
 	constructor(bookmark: DefaultEntity) {
@@ -12,7 +13,7 @@ export class BookmarkIFrame extends Component {
 				border: "none"
 			},
 			attr: {
-				src: bookmark.content,
+				src: bookmarkUrl(bookmark.content),
 				title: "test"
 			}
 		})

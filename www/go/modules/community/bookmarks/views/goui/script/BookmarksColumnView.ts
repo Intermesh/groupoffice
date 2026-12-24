@@ -1,4 +1,5 @@
 import {comp, Component, DataSourceStore} from "@intermesh/goui";
+import {bookmarkUrl} from "./Url.js";
 import {client, img} from "@intermesh/groupoffice-core";
 import {BookmarkContextMenu} from "./BookmarkContextMenu.js";
 
@@ -40,9 +41,9 @@ export class BookmarksColumnView extends Component {
 									ev.preventDefault();
 
 									if (bookmark.openExtern) {
-										window.open(bookmark.content);
+										window.open(bookmarkUrl(bookmark.content));
 									} else {
-										window.open(bookmark.content, "_self");
+										window.open(bookmarkUrl(bookmark.content), "_self");
 									}
 
 								})
