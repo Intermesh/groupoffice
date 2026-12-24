@@ -22,10 +22,9 @@ import {
 	textarea,
 	textfield
 } from "@intermesh/goui";
-import {client, customFields, FormFieldset, FormWindow, imagefield, languagefield} from "@intermesh/groupoffice-core";
+import {client, customFields, FormFieldset, FormWindow, imagefield, languagefield, matchesFieldSetFilter} from "@intermesh/groupoffice-core";
 import {addressbookcombo, contactDS, typeStoreData} from "./Index.js";
 import {icdselect, ICDSelectField} from "./ICDSelectField.js";
-import {matchesFieldSetFilter} from "./CustomFieldSetFilter.js";
 
 export class ContactDialog extends FormWindow {
 	constructor(isOrganization: boolean = false) {

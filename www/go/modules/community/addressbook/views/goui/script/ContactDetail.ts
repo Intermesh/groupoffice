@@ -10,6 +10,7 @@ import {
 	linkbrowsebutton,
 	modules,
 	streetAddressLink,
+	matchesFieldSetFilter,
 	StreetAddressParts
 } from "@intermesh/groupoffice-core";
 import {addressBookDS, addressBookGroupDS, Contact, contactDS, ContactUrl} from "./Index.js";
@@ -40,7 +41,6 @@ import {
 } from "@intermesh/goui";
 import {CommentsPanel} from "@intermesh/community-comments";
 import {ContactDialog} from "./ContactDialog.js";
-import {matchesFieldSetFilter} from "./CustomFieldSetFilter.js";
 
 /**
  * Translated text of a gender value
