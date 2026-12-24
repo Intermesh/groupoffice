@@ -73,7 +73,17 @@ try {
 	
 	$unavailable = go()->getInstaller()->getUnavailableModules();
 
-	if (!isset($_GET['confirmed'])) {
+	// When the database is up to date, the upgrade is run again by an administrator who is logged in. A link on another
+	// website must not be able to start that, so it needs a POST with the token of the session.
+	$securityToken = go()->getAuthState()->isAuthenticated() ? go()->getAuthState()->getToken()->getLegacySecurityToken() : null;
+	$rerun = go()->getSettings()->databaseVersion == go()->getVersion();
+	$confirmed = isset($_GET['confirmed']) && (
+		!$rerun ||
+		($_SERVER['REQUEST_METHOD'] === 'POST' && is_string($securityToken) && is_string($_POST['security_token'] ?? null) && hash_equals($securityToken, $_POST['security_token']))
+	);
+	$tokenField = '<input type="hidden" name="security_token" value="' . htmlspecialchars((string) $securityToken, ENT_QUOTES) . '">';
+
+	if (!$confirmed) {
 	
 		echo "<h2>". go()->t("Upgrade Group-Office") ."</h2><p>";
 
@@ -93,7 +103,7 @@ try {
 		if(empty(go()->getSettings()->license) || !License::isValid()) {
 			echo '<a class="button accent" href="license.php">Install license</a>';
 		}
-		echo '<a class="right button primary" href="?confirmed=1" onclick="document.getElementsByClassName(\'card\')[0].classList.add(\'mask\')">Upgrade database</a></div>';
+		echo '<form method="post" action="?confirmed=1" onsubmit="document.getElementsByClassName(\'card\')[0].classList.add(\'mask\')">' . $tokenField . '<button type="submit" class="right button primary">Upgrade database</button></form></div>';
 	
 	} elseif (!isset($_GET['ignore']) && count($unavailable)) {
 	
@@ -108,7 +118,7 @@ try {
 		if(empty(go()->getSettings()->license) || !License::isValid()) {
 			echo '<a class="button secondary" href="license.php">Install license</a>';
 		}
-		echo '<a class="right button primary" href="?ignore=modules&confirmed=1" onclick="document.getElementsByClassName(\'card\')[0].classList.add(\'mask\')">Disable &amp; Continue</a>';
+		echo '<form method="post" action="?ignore=modules&amp;confirmed=1" onsubmit="document.getElementsByClassName(\'card\')[0].classList.add(\'mask\')">' . $tokenField . '<button type="submit" class="right button primary">Disable &amp; Continue</button></form>';
 
 		echo "</div>";
 
