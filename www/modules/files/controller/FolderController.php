@@ -536,24 +536,6 @@ class FolderController extends \GO\Base\Controller\AbstractModelController {
 		return $files;
 	}
 
-	/**
-	 * Properties of a folder that the system sets. Only administrators may send them.
-	 *
-	 * With "acl_id" a user would give a folder the permissions of something else, and sharing is done with "share".
-	 */
-	const SYSTEM_ATTRIBUTES = ['acl_id', 'user_id', 'muser_id', 'quota_user_id', 'readonly', 'visible', 'ctime', 'mtime'];
-
-	protected function removeProtectedAttributes(\GO\Base\Db\ActiveRecord $model, array $attributes): array
-	{
-		$attributes = parent::removeProtectedAttributes($model, $attributes);
-
-		if(!\GO::user() || !\GO::user()->isAdmin()) {
-			$attributes = array_diff_key($attributes, array_flip(self::SYSTEM_ATTRIBUTES));
-		}
-
-		return $attributes;
-	}
-
 	protected function getModelFromParams($params) {
 		// A new folder gets its attributes from the request here, before actionSubmit() removes the protected ones
 		return parent::getModelFromParams($this->removeProtectedAttributes(Folder::model(), $params));

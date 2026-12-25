@@ -195,6 +195,41 @@ class FolderAclFromRequestTest extends TestCase
 		$this->assertAclAndOwnerAreKept();
 	}
 
+	public function testBatchEditDoesntSetSystemProperties(): void
+	{
+		$field = fn(string $name, $value) => ['name' => $name, 'value' => $value, 'mergeable' => false, 'replace' => true];
+		$row = fn(int $id) => go()->getDbConnection()->select('readonly, visible, quota_user_id, muser_id, comment')->from('fs_folders')->where(['id' => $id])->single();
+
+		// The home folder is made by the system, which is why it's read only. The user has manage permission on it.
+		$before = $row(self::$otherHome->id);
+		$this->assertEquals(1, $before['readonly']);
+		$sharedBefore = $row($this->shared->id);
+
+		$this->call(BatchEditController::class, 'actionSubmit', [
+			'model_name' => Folder::class,
+			'keys' => json_encode([self::$otherHome->id, $this->shared->id]),
+			'data' => json_encode([
+				$field('comment', 'changed'),
+				$field('readonly', 0),
+				$field('visible', empty($sharedBefore['visible']) ? 1 : 0),
+				$field('quota_user_id', self::$other->id),
+				$field('muser_id', 1)
+			])
+		]);
+
+		$after = $row(self::$otherHome->id);
+		$this->assertEquals('changed', $after['comment']);
+		$this->assertEquals(1, $after['readonly']);
+		$this->assertEquals($before['quota_user_id'], $after['quota_user_id']);
+
+		$shared = $row($this->shared->id);
+		$this->assertEquals('changed', $shared['comment']);
+		$this->assertEquals($sharedBefore['visible'], $shared['visible']);
+		$this->assertNotEquals(self::$other->id, $shared['quota_user_id']);
+		$this->assertEquals($sharedBefore['quota_user_id'], $shared['quota_user_id']);
+		$this->assertNotEquals(1, $shared['muser_id']);
+	}
+
 	public function testAdministratorCanSetOwnerWithBatchEdit(): void
 	{
 		self::actAs(User::ID_SUPER_ADMIN);
