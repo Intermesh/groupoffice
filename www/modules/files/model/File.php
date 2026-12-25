@@ -91,6 +91,20 @@ class File extends \GO\Base\Db\ActiveRecord implements \GO\Base\Mail\AttachableI
 	}
 
 	/**
+	 * Properties of a file that the system sets. Only administrators may send them.
+	 *
+	 * The download link is made with getEmailDownloadURL(), which requires delete permission for a link that deletes
+	 * the file when it expires. A lock is set by files/file/submit in the name of the user.
+	 * "extension" isn't listed: the properties dialog sends it with the name, and it's taken from the name on save.
+	 *
+	 * @return string[]
+	 */
+	public function systemAttributes(): array {
+		return ['user_id', 'muser_id', 'ctime', 'mtime', 'size', 'status_id', 'version',
+			'expire_time', 'random_code', 'delete_when_expired', 'locked_user_id', 'lock_id'];
+	}
+
+	/**
 	 * Returns the table name
 	 */
 	public function tableName() {
