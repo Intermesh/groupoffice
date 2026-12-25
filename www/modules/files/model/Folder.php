@@ -84,6 +84,18 @@ class Folder extends \GO\Base\Db\ActiveRecord {
 
 	public static $deleteInDatabaseOnly = false;
 
+	/**
+	 * Properties of a folder that the system sets. Only administrators may send them.
+	 *
+	 * With "acl_id" a user would give a folder the permissions of something else, and sharing is done with "share".
+	 * "readonly" marks the folders that the system made, like home folders.
+	 *
+	 * @return string[]
+	 */
+	public function systemAttributes(): array {
+		return ['acl_id', 'user_id', 'muser_id', 'quota_user_id', 'readonly', 'visible', 'ctime', 'mtime'];
+	}
+
 	protected function init() {
 		$this->columns['name']['required'] = true;
 		return parent::init();
