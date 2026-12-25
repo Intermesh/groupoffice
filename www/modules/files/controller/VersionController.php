@@ -27,6 +27,15 @@ class VersionController extends \GO\Base\Controller\AbstractModelController {
 
 	protected $model = 'GO\Files\Model\Version';
 
+	/**
+	 * Versions are made when a file is replaced. They can't be made or changed by a request.
+	 *
+	 * @apiPermission Nobody
+	 */
+	protected function actionSubmit($params) {
+		throw new \GO\Base\Exception\AccessDenied();
+	}
+
 	protected function actionDownload($params){
 		$version = \GO\Files\Model\Version::model()->findByPk($params['id']);
 		if(!$version) {

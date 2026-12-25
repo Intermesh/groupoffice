@@ -71,6 +71,25 @@ class Version extends \GO\Base\Db\ActiveRecord {
 		return new \GO\Base\Fs\File(\GO::config()->file_storage_path.$this->path);
 	}
 	
+	/**
+	 * Save the version
+	 *
+	 * A version stays with its file. Saving moves the contents of the file to the version, and the permission check of
+	 * save() uses the folder of the file it had before. So with another file ID a user could take away a file of
+	 * somebody else.
+	 *
+	 * @param bool $ignoreAcl
+	 * @return bool
+	 * @throws \GO\Base\Exception\AccessDenied
+	 */
+	public function save($ignoreAcl = false) {
+		if(!$this->isNew && $this->isModified('file_id')) {
+			throw new \GO\Base\Exception\AccessDenied();
+		}
+
+		return parent::save($ignoreAcl);
+	}
+
 	protected function beforeSave() {
 		
 		$this->mtime=$this->file->fsFile->mtime();
