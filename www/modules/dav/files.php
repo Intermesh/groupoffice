@@ -79,6 +79,9 @@ $server->addPlugin($browser);
 // Automatically guess (some) contenttypes, based on extesion
 $server->addPlugin(new \Sabre\DAV\Browser\GuessContentType());
 
+// A browser must not run scripts in the HTML and SVG files of users
+$server->addPlugin(new \go\core\dav\FileSecurityHeadersPlugin());
+
 //$server->addPlugin(new \Sabre\DAV\TemporaryFileFilterPlugin((string) go()->getTmpFolder()->getFolder('sabredav')));
 
 $auth = new AuthPlugin($authBackend);
