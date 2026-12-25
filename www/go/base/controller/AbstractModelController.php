@@ -113,23 +113,41 @@ class AbstractModelController extends AbstractController {
 	/**
 	 * Remove the owner (user_id) and the ACL of a model from the attributes that the client submitted.
 	 *
-	 * For a model with its own ACL, user_id is the owner of the ACL. Changing the ACL id would give the model the
-	 * permissions of another item, and deleting the model would delete that ACL. Only admins may change these, for
-	 * example the user of an e-mail account. On models that use the ACL of another model, like a time entry of a project,
-	 * user_id is just data and stays.
-	 *
+	 * @see filterProtectedAttributes()
 	 * @param \GO\Base\Db\ActiveRecord $model
 	 * @param array $attributes submitted attributes
 	 * @return array the attributes without the protected ones
 	 */
 	protected function removeProtectedAttributes(\GO\Base\Db\ActiveRecord $model, array $attributes): array
 	{
+		return self::filterProtectedAttributes($model, $attributes);
+	}
+
+	/**
+	 * Remove the owner (user_id) and the ACL of a model from attributes that a client sent.
+	 *
+	 * For a model with its own ACL, user_id is the owner of the ACL. Changing the ACL id would give the model the
+	 * permissions of another item, and deleting the model would delete that ACL. Only admins may change these, for
+	 * example the user of an e-mail account. On models that use the ACL of another model, like a time entry of a project,
+	 * user_id is just data and stays.
+	 *
+	 * A folder of the files module says its ACL is joined, but it has an ACL column of its own, so it's protected too.
+	 *
+	 * Every controller that sets attributes from a request must use this, like batch edit does.
+	 *
+	 * @param \GO\Base\Db\ActiveRecord $model
+	 * @param array $attributes attributes from the request
+	 * @return array the attributes without the protected ones
+	 */
+	public static function filterProtectedAttributes(\GO\Base\Db\ActiveRecord $model, array $attributes): array
+	{
 		if(\GO::user() && \GO::user()->isAdmin()) {
 			return $attributes;
 		}
 
-		if($model->aclField() && !$model->isJoinedAclField) {
-			unset($attributes[$model->aclField()], $attributes['user_id']);
+		$aclField = $model->aclField();
+		if($aclField && (!$model->isJoinedAclField || strpos($aclField, '.') === false)) {
+			unset($attributes[$aclField], $attributes['user_id']);
 		}
 
 		if($model->aclOverwrite()) {
