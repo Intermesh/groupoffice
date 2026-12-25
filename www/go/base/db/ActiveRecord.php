@@ -311,6 +311,18 @@ abstract class ActiveRecord extends \GO\Base\Model{
 	}
 
 	/**
+	 * Attributes that only the system sets, like a flag for folders the system made.
+	 *
+	 * Controllers don't set these from a request, unless the user is an administrator. See
+	 * {@see \GO\Base\Controller\AbstractModelController::filterProtectedAttributes()}.
+	 *
+	 * @return string[]
+	 */
+	public function systemAttributes(): array {
+		return [];
+	}
+
+	/**
 	 * If the ACL is joined but the table has it's own acl_id column it is
 	 * possible to overwrite the ACL
 	 * @return boolean|StringHelper the acl_id column name or false if not overwritable
