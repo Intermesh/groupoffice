@@ -143,7 +143,8 @@ class BatchEditController extends \GO\Base\Controller\AbstractController {
 			}
 		}
 
-		$model->setAttributes($changeAttributes);
+		// Without this a user with write permission could give a record the permissions or the owner of another one
+		$model->setAttributes(\GO\Base\Controller\AbstractModelController::filterProtectedAttributes($model, $changeAttributes));
 		
 		return $model->save();
 	}
