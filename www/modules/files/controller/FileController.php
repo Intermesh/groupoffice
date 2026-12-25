@@ -289,6 +289,19 @@ class FileController extends \GO\Base\Controller\AbstractModelController {
 		return parent::afterLoad($response, $model, $params);
 	}
 	
+	/**
+	 * The lock is a system property of a file, but a user may ask for it. A user can only lock a file in their own
+	 * name, whatever user ID the request holds.
+	 */
+	protected function removeProtectedAttributes(\GO\Base\Db\ActiveRecord $model, array $attributes): array
+	{
+		$filtered = parent::removeProtectedAttributes($model, $attributes);
+		if(isset($attributes['locked_user_id'])) {
+			$filtered['locked_user_id'] = empty($attributes['locked_user_id']) ? 0 : \GO::user()->id;
+		}
+		return $filtered;
+	}
+
 	protected function beforeSubmit(&$response, &$model, &$params) {
 		
 		if(isset($params['name'])){		
