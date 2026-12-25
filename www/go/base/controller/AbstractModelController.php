@@ -132,6 +132,7 @@ class AbstractModelController extends AbstractController {
 	 * user_id is just data and stays.
 	 *
 	 * A folder of the files module says its ACL is joined, but it has an ACL column of its own, so it's protected too.
+	 * The attributes that a model lists in systemAttributes() are removed as well.
 	 *
 	 * Every controller that sets attributes from a request must use this, like batch edit does.
 	 *
@@ -155,7 +156,7 @@ class AbstractModelController extends AbstractController {
 			unset($attributes[$model->aclOverwrite()]);
 		}
 
-		return $attributes;
+		return array_diff_key($attributes, array_flip($model->systemAttributes()));
 	}
 
 	/**
