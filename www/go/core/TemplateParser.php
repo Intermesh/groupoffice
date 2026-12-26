@@ -433,9 +433,16 @@ class TemplateParser {
 			$cls .= "Entity";
 		}
 		if (is_a($cls, ActiveRecord::class, true)) {
+			// The key ends up in the SQL, so it must be a column
+			if (!isset($cls::model()->getColumns()[$key])) {
+				throw new Exception("Unknown property '" . $key . "' of " . $entityName);
+			}
 			// These finders ignore the ACL
 			return $this->readableRecords($cls::model()->findByAttribute($key, $id));
 		} else {
+			if (!$cls::getMapping()->getColumn($key)) {
+				throw new Exception("Unknown property '" . $key . "' of " . $entityName);
+			}
 			$query = $cls::find($properties ?? [], true)->where([$key => $id]);
 			return $cls::applyAclToQuery($query, Acl::LEVEL_READ)->all();
 		}

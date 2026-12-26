@@ -194,4 +194,36 @@ class TemplateParserAclTest extends TestCase
 		self::actAs(self::$owner->id);
 		$this->assertStringStartsWith('F=shared;P=' . self::$ownerHome->name . ';FILE=private.txt;BLOB=', $this->parse($tpl, ['id' => self::$shared->id]));
 	}
+
+	public static function keyProvider(): array
+	{
+		return [
+			'or' => ['Folder', 'id`=`id` OR 1=1 OR `t`.`id'],
+			'backtick' => ['Folder', 'id`'],
+			'sub select' => ['Folder', 'id`=`id` AND (select count(*) from core_user)>0 AND `t`.`id'],
+			'unknown' => ['Folder', 'doesnotexist'],
+			'new orm' => ['AddressBook', 'id`=`id` OR 1=1 OR `addressBook`.`id'],
+		];
+	}
+
+	/**
+	 * @dataProvider keyProvider
+	 */
+	#[\PHPUnit\Framework\Attributes\DataProvider('keyProvider')]
+	public function testFindEntityOnlyAcceptsColumnAsKey(string $entity, string $key): void
+	{
+		self::actAs(User::ID_SUPER_ADMIN);
+		\GO::$ignoreAclPermissions = false;
+
+		$tpl = '[assign fs = id|findEntity:' . $entity . ':"' . $key . '"][each f in fs]ROW={{f.id}};[/each]';
+
+		try {
+			$out = $this->parse($tpl, ['id' => $entity == 'Folder' ? self::$shared->id : self::$sharedBook->id]);
+		} catch (\Throwable $e) {
+			$this->assertStringNotContainsString('SQLSTATE', $e->getMessage(), 'The key must be refused before a query is made');
+			return;
+		}
+
+		$this->assertEquals('', $out);
+	}
 }
