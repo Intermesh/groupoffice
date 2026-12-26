@@ -491,6 +491,14 @@ class Link extends AclItemEntity
 	 */
 	protected function internalGetPermissionLevel(): int
 	{
+		if($this->isNew()) {
+			// Both sides must be readable: a link shows on both items, and templates and exports follow it
+			$from = $this->findFromEntity();
+			if(!$from || !$from->hasPermissionLevel(Acl::LEVEL_READ)) {
+				return 0;
+			}
+		}
+
 		if($this->isNew() && empty($this->aclId)) {
 			$e = $this->findToEntity();
 			if(!$e) {
