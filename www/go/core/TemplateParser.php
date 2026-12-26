@@ -477,7 +477,14 @@ class TemplateParser {
 			throw new Exception("Entity '$entityName' doesn't exist");
 		}
 		$entityCls = $entityType->getClassName();
-		return $entityCls::findByLink($entity,!empty($properties) ? explode(",", $properties) : [], true);
+		$items = $entityCls::findByLink($entity,!empty($properties) ? explode(",", $properties) : [], true);
+
+		// A link doesn't say that the user may read the item on the other side
+		if($items instanceof Query) {
+			return $entityCls::applyAclToQuery($items, Acl::LEVEL_READ);
+		}
+
+		return $this->readableRecords($items);
 	}
 
 	/**
