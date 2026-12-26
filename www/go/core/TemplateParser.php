@@ -8,6 +8,7 @@ use go\core\data\Model;
 use GO\Base\Db\ActiveRecord;
 use go\core\db\Query;
 use go\core\fs\Blob;
+use go\core\model\Acl;
 use go\core\model\User;
 use go\core\orm\Entity;
 use go\core\orm\EntityType;
@@ -343,7 +344,12 @@ class TemplateParser {
 		if($cls === "GO\Projects2\Model\Project") {
 			$cls .= "Entity";
 		}
-		return $cls::findById($id, !empty($properties) ? explode(",", $properties) : []);
+		$entity = $cls::findById($id, !empty($properties) ? explode(",", $properties) : []);
+		// Only what the user may read
+		if(!$entity || !$entity->hasPermissionLevel(Acl::LEVEL_READ)) {
+			return null;
+		}
+		return $entity;
 	}
 
 	/**
@@ -360,7 +366,67 @@ class TemplateParser {
 			throw new Exception("Entity '$entityName' doesn't exist");
 		}
 		$entityCls = $entityType->getClassName();
-		return $entityCls::findByLink($entity,!empty($properties) ? explode(",", $properties) : [], true);
+		$items = $entityCls::findByLink($entity,!empty($properties) ? explode(",", $properties) : [], true);
+
+		// A link doesn't say that the user may read the item on the other side
+		if($items instanceof Query) {
+			return $entityCls::applyAclToQuery($items, Acl::LEVEL_READ);
+		}
+
+		return $this->readableRecords($items);
+	}
+
+	/**
+	 * Take the records that the current user may read from the result of a legacy finder
+	 *
+	 * The finders of legacy models that templates use ignore the ACL, like findByAttribute(), findByLink() and the
+	 * relations of a record.
+	 *
+	 * @param iterable|false|null $records
+	 * @return ActiveRecord[]
+	 */
+	private function readableRecords($records): array
+	{
+		$readable = [];
+		if(!is_iterable($records)) {
+			return $readable;
+		}
+		foreach($records as $record) {
+			if($this->readableRecord($record)) {
+				$readable[] = $record;
+			}
+		}
+		return $readable;
+	}
+
+	/**
+	 * A legacy record if the current user may read it
+	 */
+	private function readableRecord(ActiveRecord $record): ?ActiveRecord
+	{
+		return $record->checkPermissionLevel(\GO\Base\Model\Acl::READ_PERMISSION) ? $record : null;
+	}
+
+	/**
+	 * Check what a property of a legacy record gave
+	 *
+	 * The properties of a legacy record are also its relations, like the parent of a folder or the files in it. These
+	 * are found without checking permissions, so a template could walk from a shared folder to all other folders.
+	 *
+	 * @param mixed $value
+	 * @return mixed
+	 */
+	private function readableRelation($value)
+	{
+		if($value instanceof ActiveRecord) {
+			return $this->readableRecord($value);
+		}
+
+		if($value instanceof \GO\Base\Db\ActiveStatement) {
+			return $this->readableRecords($value);
+		}
+
+		return $value;
 	}
 
 	private function filterMarkDown(?string $text): string
@@ -388,11 +454,58 @@ class TemplateParser {
 		return number_format($number,$decimals, $decimalSeparator, $thousandsSeparator);
 	}
 
+	/**
+	 * Print a value for debugging a template
+	 *
+	 * Of an object only the properties that the API gives are printed: var_dump() of the object itself would also show
+	 * the protected ones, like the password hash of a user.
+	 */
 	private function filterDump($value): string
 	{
 		ob_start();
-		var_dump($value);
+		var_dump($this->dumpValue($value));
 		return ob_get_clean();
+	}
+
+	/**
+	 * @param mixed $value
+	 * @return mixed
+	 */
+	private function dumpValue($value, int $depth = 0)
+	{
+		if($depth > 6) {
+			return '...';
+		}
+
+		if($value instanceof Query || $value instanceof \GO\Base\Db\ActiveStatement) {
+			$value = iterator_to_array($value, false);
+		}
+
+		if(is_array($value)) {
+			return array_map(function($v) use ($depth) { return $this->dumpValue($v, $depth + 1); }, $value);
+		}
+
+		if(!is_object($value)) {
+			return $value;
+		}
+
+		if($value instanceof \DateTimeInterface) {
+			return $value->format('c');
+		}
+
+		if($value instanceof data\ArrayableInterface) {
+			return $this->dumpValue($value->toArray(), $depth + 1);
+		}
+
+		if($value instanceof ActiveRecord) {
+			return $this->dumpValue($value->getAttributes('raw'), $depth + 1);
+		}
+
+		if($value instanceof \JsonSerializable) {
+			return $this->dumpValue($value->jsonSerialize(), $depth + 1);
+		}
+
+		return get_class($value);
 	}
 
 	private function filterMultiply($number,$factor): string
@@ -524,7 +637,7 @@ class TemplateParser {
 				return null;
 			}
 
-			return $entity->$propName;
+			return $entity instanceof ActiveRecord ? $this->readableRelation($entity->$propName) : $entity->$propName;
 		} else if(is_array($entity)) {
 			if(!isset($entity[$propName])) {
 				return null;
@@ -1071,6 +1184,8 @@ class TemplateParser {
 				$model = $model[$pathPart];
 			}else if(is_object($model))
 			{				
+				$isLegacyRecord = $model instanceof ActiveRecord;
+
 				if (!isset($model->$pathPart)) {
 
 					$getter = 'get' . $pathPart;
@@ -1082,6 +1197,10 @@ class TemplateParser {
 					}
 				}else{
 					$model = $model->$pathPart;
+				}
+
+				if($isLegacyRecord) {
+					$model = $this->readableRelation($model);
 				}
 
 			} else{
