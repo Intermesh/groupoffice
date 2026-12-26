@@ -70,6 +70,8 @@ class TemplateParserAclTest extends TestCase
 			self::$privateContact = self::createContact(self::$privateBook, 'Secret');
 			self::$sharedContact = self::createContact(self::$sharedBook, 'Shared');
 			Link::create(self::$sharedContact, self::$privateContact);
+			// Write the changes for sync now: they refer to the ACLs that are deleted afterwards
+			\go\core\orm\EntityType::push();
 		} catch (\Throwable $e) {
 			// PHPUnit doesn't call tearDownAfterClass() when this fails
 			self::tearDownAfterClass();
@@ -83,6 +85,7 @@ class TemplateParserAclTest extends TestCase
 		\GO::$ignoreAclPermissions = true;
 
 		try {
+			\go\core\orm\EntityType::push();
 			if (isset(self::$ownerHome)) {
 				self::$ownerHome->delete(true);
 			}
@@ -105,6 +108,12 @@ class TemplateParserAclTest extends TestCase
 				User::delete(['id' => $ids]);
 			}
 		} finally {
+			// What was deleted leaves changes for sync that refer to ACLs that are gone. Writing those fails in this
+			// version, and that would break the tests that run after this one.
+			$changes = new \ReflectionProperty(\go\core\orm\EntityType::class, 'changes');
+			$changes->setAccessible(true);
+			$changes->setValue(null, []);
+
 			go()->setAuthState(self::$authState);
 			\GO::session()->setCurrentUser(User::ID_SUPER_ADMIN);
 			\GO::$ignoreAclPermissions = self::$ignoreAcl;
