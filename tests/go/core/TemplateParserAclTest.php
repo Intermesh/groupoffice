@@ -239,6 +239,33 @@ class TemplateParserAclTest extends TestCase
 		$this->assertEquals('Template Secret;', $this->parse($tpl, ['contact' => Contact::findById(self::$sharedContact->id)]));
 	}
 
+	public function testDumpDoesntPrintProtectedProperties(): void
+	{
+		go()->getDbConnection()->update('core_user', ['recoveryHash' => 'recoverysecret123'], ['id' => self::$owner->id])->execute();
+		$hash = go()->getDbConnection()->selectSingleValue('password')->from('core_auth_password')->where(['userId' => self::$owner->id])->single();
+		$this->assertNotEmpty($hash);
+
+		self::actAs(User::ID_SUPER_ADMIN);
+		$out = $this->parse('[assign u = id | entity:User]{{u|dump}}[each u in |find:User]{{u|dump}}[/each]', ['id' => self::$owner->id]);
+
+		$this->assertStringContainsString(self::$owner->username, $out);
+		$this->assertStringNotContainsString($hash, $out);
+		$this->assertStringNotContainsString('recoverysecret123', $out);
+		$this->assertStringNotContainsString(':protected', $out);
+		$this->assertStringNotContainsString(':"go\\', $out, 'private properties are not printed');
+
+		$legacy = $this->parse('{{u|dump}}', ['u' => \GO\Base\Model\User::model()->findByPk(self::$owner->id, false, true)]);
+		$this->assertStringContainsString(self::$owner->username, $legacy);
+		$this->assertStringNotContainsString('recoverysecret123', $legacy);
+		$this->assertStringNotContainsString(':protected', $legacy);
+	}
+
+	public function testDumpStillPrintsPlainValues(): void
+	{
+		$this->assertStringContainsString('string(3) "abc"', $this->parse('{{v|dump}}', ['v' => 'abc']));
+		$this->assertStringContainsString('"b"', $this->parse('{{v|dump}}', ['v' => ['a' => 'b']]));
+	}
+
 	public function testLinkFromItemOfSomebodyElseIsRefused(): void
 	{
 		$own = self::createContact(self::$sharedBook, 'Own');

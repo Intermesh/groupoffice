@@ -563,11 +563,58 @@ class TemplateParser {
 		return number_format($number,$decimals, $decimalSeparator, $thousandsSeparator);
 	}
 
+	/**
+	 * Print a value for debugging a template
+	 *
+	 * Of an object only the properties that the API gives are printed: var_dump() of the object itself would also show
+	 * the protected ones, like the password hash of a user.
+	 */
 	private function filterDump($value): string
 	{
 		ob_start();
-		var_dump($value);
+		var_dump($this->dumpValue($value));
 		return ob_get_clean();
+	}
+
+	/**
+	 * @param mixed $value
+	 * @return mixed
+	 */
+	private function dumpValue($value, int $depth = 0)
+	{
+		if($depth > 6) {
+			return '...';
+		}
+
+		if($value instanceof Query || $value instanceof \GO\Base\Db\ActiveStatement) {
+			$value = iterator_to_array($value, false);
+		}
+
+		if(is_array($value)) {
+			return array_map(fn($v) => $this->dumpValue($v, $depth + 1), $value);
+		}
+
+		if(!is_object($value)) {
+			return $value;
+		}
+
+		if($value instanceof \DateTimeInterface) {
+			return $value->format('c');
+		}
+
+		if($value instanceof data\ArrayableInterface) {
+			return $this->dumpValue($value->toArray(), $depth + 1);
+		}
+
+		if($value instanceof ActiveRecord) {
+			return $this->dumpValue($value->getAttributes('raw'), $depth + 1);
+		}
+
+		if($value instanceof \JsonSerializable) {
+			return $this->dumpValue($value->jsonSerialize(), $depth + 1);
+		}
+
+		return get_class($value);
 	}
 
 	private function filterMultiply($number,$factor): string
