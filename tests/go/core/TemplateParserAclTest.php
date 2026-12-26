@@ -257,4 +257,43 @@ class TemplateParserAclTest extends TestCase
 			Contact::delete(['id' => $own->id]);
 		}
 	}
+
+	public function testLinksOnlyReturnsItemsTheUserCanRead(): void
+	{
+		$tpl = '[assign contacts = contact | links:Contact][each c in contacts]{{c.name}};[/each]';
+
+		$contact = Contact::findById(self::$sharedContact->id);
+		$this->assertTrue($contact->hasPermissionLevel(Acl::LEVEL_READ));
+		$this->assertEquals('', $this->parse($tpl, ['contact' => $contact]));
+
+		self::actAs(self::$owner->id);
+		$this->assertEquals('Template Secret;', $this->parse($tpl, ['contact' => Contact::findById(self::$sharedContact->id)]));
+	}
+
+	public function testLinkFromItemOfSomebodyElseIsRefused(): void
+	{
+		$own = self::createContact(self::$sharedBook, 'Own');
+
+		try {
+			$link = new Link();
+			$link->setValues([
+				'fromEntity' => 'Contact',
+				'fromId' => self::$privateContact->id,
+				'toEntity' => 'Contact',
+				'toId' => $own->id
+			]);
+			$this->assertFalse($link->hasPermissionLevel(Acl::LEVEL_CREATE), 'The user can\'t read the item the link comes from');
+
+			$link = new Link();
+			$link->setValues([
+				'fromEntity' => 'Contact',
+				'fromId' => self::$sharedContact->id,
+				'toEntity' => 'Contact',
+				'toId' => $own->id
+			]);
+			$this->assertTrue($link->hasPermissionLevel(Acl::LEVEL_CREATE));
+		} finally {
+			Contact::delete(['id' => $own->id]);
+		}
+	}
 }
