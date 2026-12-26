@@ -54,6 +54,17 @@ abstract class AclOwnerEntity extends AclEntity {
 		return true;
 	}
 
+	/**
+	 * The ACL is made by the server. A client that could set it would give the entity the permissions of something
+	 * else, and could then change those with "acl".
+	 *
+	 * @return string[]
+	 */
+	public static function readOnlyProps(): array
+	{
+		return array_merge(parent::readOnlyProps(), [static::$aclColumnName]);
+	}
+
 	protected static function internalRequiredProperties(): array
 	{
 		$arr =  parent::internalRequiredProperties();
@@ -213,7 +224,15 @@ abstract class AclOwnerEntity extends AclEntity {
 		$firstTable = array_shift($tables);
 		return (new Query)->selectSingleValue(static::$aclColumnName)->distinct()->from($firstTable->getName());
 	}
-	
+
+	/**
+	 * Check if the entity has an ACL. A new entity gets one when it's saved.
+	 */
+	public function hasAcl(): bool
+	{
+		return isset($this->{static::$aclColumnName});
+	}
+
 	public function findAclId(): ?int {
 		return $this->{static::$aclColumnName};
 	}
