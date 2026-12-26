@@ -416,7 +416,7 @@ class TemplateParser {
 	 * @param string $entityName
 	 * @param string|null $key
 	 * @param array|null $properties
-	 * @return array|false|GO\Base\Db\ActiveStatement|null
+	 * @return array|null Only the items that the user may read
 	 * @throws Exception
 	 * @example: [assign entries = entity.id|findEntity:TimeEntry:project_id]{{entries | column:units | sum}}
 	 */
@@ -434,7 +434,8 @@ class TemplateParser {
 			$cls .= "Entity";
 		}
 		if (is_a($cls, ActiveRecord::class, true)) {
-			return $cls::model()->findByAttribute($key, $id);
+			// These finders ignore the ACL
+			return $this->readableRecords($cls::model()->findByAttribute($key, $id));
 		} else {
 			$query = $cls::find($properties ?? [], true)->where([$key => $id]);
 			return $cls::applyAclToQuery($query, Acl::LEVEL_READ)->all();
@@ -471,6 +472,59 @@ class TemplateParser {
 		}
 		$entityCls = $entityType->getClassName();
 		return $entityCls::findByLink($entity,!empty($properties) ? explode(",", $properties) : [], true);
+	}
+
+	/**
+	 * Take the records that the current user may read from the result of a legacy finder
+	 *
+	 * The finders of legacy models that templates use ignore the ACL, like findByAttribute(), findByLink() and the
+	 * relations of a record.
+	 *
+	 * @param iterable|false|null $records
+	 * @return ActiveRecord[]
+	 */
+	private function readableRecords($records): array
+	{
+		$readable = [];
+		if(!is_iterable($records)) {
+			return $readable;
+		}
+		foreach($records as $record) {
+			if($this->readableRecord($record)) {
+				$readable[] = $record;
+			}
+		}
+		return $readable;
+	}
+
+	/**
+	 * A legacy record if the current user may read it
+	 */
+	private function readableRecord(ActiveRecord $record): ?ActiveRecord
+	{
+		return $record->checkPermissionLevel(\GO\Base\Model\Acl::READ_PERMISSION) ? $record : null;
+	}
+
+	/**
+	 * Check what a property of a legacy record gave
+	 *
+	 * The properties of a legacy record are also its relations, like the parent of a folder or the files in it. These
+	 * are found without checking permissions, so a template could walk from a shared folder to all other folders.
+	 *
+	 * @param mixed $value
+	 * @return mixed
+	 */
+	private function readableRelation($value)
+	{
+		if($value instanceof ActiveRecord) {
+			return $this->readableRecord($value);
+		}
+
+		if($value instanceof \GO\Base\Db\ActiveStatement) {
+			return $this->readableRecords($value);
+		}
+
+		return $value;
 	}
 
 	private function filterMarkDown(?string $text): string
@@ -701,7 +755,7 @@ class TemplateParser {
 				return null;
 			}
 
-			return $entity->$propName;
+			return $entity instanceof ActiveRecord ? $this->readableRelation($entity->$propName) : $entity->$propName;
 		} else if(is_array($entity)) {
 			if(!isset($entity[$propName])) {
 				return null;
@@ -1273,6 +1327,8 @@ class TemplateParser {
 				$model = $model[$pathPart];
 			}else if(is_object($model))
 			{				
+				$isLegacyRecord = $model instanceof ActiveRecord;
+
 				if (!isset($model->$pathPart)) {
 
 					$getter = 'get' . $pathPart;
@@ -1284,6 +1340,10 @@ class TemplateParser {
 					}
 				}else{
 					$model = $model->$pathPart;
+				}
+
+				if($isLegacyRecord) {
+					$model = $this->readableRelation($model);
 				}
 
 			} else{
