@@ -711,7 +711,7 @@ abstract class EntityController extends Controller {
 
 			$entity = $this->create($properties);
 			
-			if(!$this->canCreate($entity)) {
+			if(!$this->canCreate($entity) || !$this->checkAclChange($entity)) {
 				$result['notCreated'][$clientId] = new SetError("forbidden", go()->t("Permission denied"));
 				continue;
 			}
@@ -833,9 +833,20 @@ abstract class EntityController extends Controller {
 		return empty($diff);
 	}
 
+
+	/**
+	 * Check if the user may change the permissions of the entity: that requires manage permission.
+	 *
+	 * A new entity gets an ACL of its own when it's saved, and the client may send the permissions for it. But when a
+	 * new entity uses an ACL that exists, like a list of a project, the user needs manage permission on that too.
+	 */
 	protected function checkAclChange(Entity $entity): bool
 	{
 		if(!($entity instanceof AclOwnerEntity)) {
+			return true;
+		}
+
+		if($entity->isNew() && !$entity->hasAcl()) {
 			return true;
 		}
 
