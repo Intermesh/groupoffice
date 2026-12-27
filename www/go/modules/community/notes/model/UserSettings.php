@@ -12,6 +12,7 @@ use go\core\util\JSON;
 use go\core\validate\ErrorCode;
 
 class UserSettings extends Property {
+	use \go\core\orm\DeferredSettersTrait;
 
 	/**
 	 * Primary key to User id
@@ -117,6 +118,11 @@ class UserSettings extends Property {
 	}
 
 	public function setSyncNoteBookIds(array $noteBookIds) {
+		// Not here: the setter runs before the permission check of the update. See DeferredSettersTrait.
+		$this->defer('syncNoteBookIds', fn() => $this->saveSyncNoteBookIds($noteBookIds));
+	}
+
+	private function saveSyncNoteBookIds(array $noteBookIds): void {
 
 		$notebooks = NoteBook::findFor($this->userId)
 			->where('syncToDevice', '=', true);

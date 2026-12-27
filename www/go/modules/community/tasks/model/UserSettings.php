@@ -13,6 +13,7 @@ use go\core\util\Color;
 use go\core\util\JSON;
 
 class UserSettings extends Property {
+	use \go\core\orm\DeferredSettersTrait;
 
 	/**
 	 * Primary key to User id
@@ -121,6 +122,11 @@ class UserSettings extends Property {
 	}
 
 	public function setSyncTaskListIds(array $taskListIds) {
+		// Not here: the setter runs before the permission check of the update. See DeferredSettersTrait.
+		$this->defer('syncTaskListIds', fn() => $this->saveSyncTaskListIds($taskListIds));
+	}
+
+	private function saveSyncTaskListIds(array $taskListIds): void {
 
 		$tasklists = TaskList::findFor($this->userId)
 			->where('syncToDevice', '=', true);
@@ -158,6 +164,11 @@ class UserSettings extends Property {
 	}
 
 	public function setSubscribedTaskListIds(array $tasklistIds) {
+		// Not here: the setter runs before the permission check of the update. See DeferredSettersTrait.
+		$this->defer('subscribedTaskListIds', fn() => $this->saveSubscribedTaskListIds($tasklistIds));
+	}
+
+	private function saveSubscribedTaskListIds(array $tasklistIds): void {
 
 		$tasklists = TaskList::findFor($this->userId)
 			->where('isSubscribed', '=', true)

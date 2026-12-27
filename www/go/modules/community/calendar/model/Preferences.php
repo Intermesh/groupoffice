@@ -11,6 +11,7 @@ use go\core\orm\Property;
 
 class Preferences extends Property
 {
+	use \go\core\orm\DeferredSettersTrait;
 
 	public int $userId;
 
@@ -108,6 +109,11 @@ class Preferences extends Property
 	}
 
 	public function setSyncCalendarIds(array $calendarIds) {
+		// Not here: the setter runs before the permission check of the update. See DeferredSettersTrait.
+		$this->defer('syncCalendarIds', fn() => $this->saveSyncCalendarIds($calendarIds));
+	}
+
+	private function saveSyncCalendarIds(array $calendarIds): void {
 
 		$calendars = Calendar::findFor($this->userId)
 			->where('syncToDevice', '=', true);
@@ -145,6 +151,11 @@ class Preferences extends Property
 	}
 
 	public function setSubscribedCalendarIds(array $calendarIds) {
+		// Not here: the setter runs before the permission check of the update. See DeferredSettersTrait.
+		$this->defer('subscribedCalendarIds', fn() => $this->saveSubscribedCalendarIds($calendarIds));
+	}
+
+	private function saveSubscribedCalendarIds(array $calendarIds): void {
 
 		$calendars = Calendar::findFor($this->userId)
 			->where('isSubscribed', '=', true);

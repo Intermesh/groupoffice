@@ -13,6 +13,7 @@ use go\core\model;
 use go\core\model\Acl;
 
 class UserSettings extends Property {
+	use \go\core\orm\DeferredSettersTrait;
 
 	/**
 	 * Primary key to User id
@@ -111,6 +112,11 @@ class UserSettings extends Property {
 	}
 
 	public function setSyncAddressBookIds(array $addressBookIds) {
+		// Not here: the setter runs before the permission check of the update. See DeferredSettersTrait.
+		$this->defer('syncAddressBookIds', fn() => $this->saveSyncAddressBookIds($addressBookIds));
+	}
+
+	private function saveSyncAddressBookIds(array $addressBookIds): void {
 
 		$addressbooks = AddressBook::findFor($this->userId)
 			->where('syncToDevice', '=', true);
