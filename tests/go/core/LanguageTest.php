@@ -87,6 +87,22 @@ class LanguageTest extends \PHPUnit\Framework\TestCase
 	/**
 	 * Legacy code checks hasLanguage() before it calls setLanguage(), like \GO::language()->setLanguage()
 	 */
+	/**
+	 * A cookie can be sent as an array, like GO_LANGUAGE[]=nl. That isn't a language and must not end in an error.
+	 */
+	public function testLanguageCookieThatIsNotAStringIsIgnored() {
+		$cookie = $_COOKIE;
+		$state = go()->getAuthState();
+		go()->setAuthState(new \go\core\auth\TemporaryState());
+		$_COOKIE['GO_LANGUAGE'] = ['nl'];
+		try {
+			$this->assertIsString((new \go\core\Language())->getIsoCode());
+		} finally {
+			$_COOKIE = $cookie;
+			go()->setAuthState($state);
+		}
+	}
+
 	public function testLegacySetLanguageAcceptsOldChineseCode() {
 		$this->assertTrue(go()->getLanguage()->hasLanguage('cn'));
 

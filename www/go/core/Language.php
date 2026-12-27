@@ -80,7 +80,7 @@ class Language {
 			$userLanguage = go()->getAuthState() && go()->getAuthState()->isAuthenticated() ? go()->getAuthState()->getUser(['language'])->language : null;
 			if(isset($userLanguage) && $this->hasLanguage($userLanguage)) {
 				$this->isoCode = $userLanguage;
-			} else if(isset($_COOKIE['GO_LANGUAGE']) && $this->hasLanguage($_COOKIE['GO_LANGUAGE'])) {
+			} else if(isset($_COOKIE['GO_LANGUAGE']) && is_string($_COOKIE['GO_LANGUAGE']) && $this->hasLanguage($_COOKIE['GO_LANGUAGE'])) {
 				$this->isoCode = self::normalizeIsoCode($_COOKIE['GO_LANGUAGE']);
 			} else {
 				$this->isoCode = $this->getBrowserLanguage();
