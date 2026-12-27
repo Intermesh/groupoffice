@@ -105,6 +105,12 @@ trait ModuleTablesTrait
 		}
 		$this->createdModuleNames = [];
 		$this->clearModuleCaches();
+
+		// What was deleted leaves changes for sync that refer to ACLs and entity types that are gone. Writing those fails
+		// in this version, and that would break the tests that run after this one.
+		$changes = new \ReflectionProperty(\go\core\orm\EntityType::class, 'changes');
+		$changes->setAccessible(true);
+		$changes->setValue(null, []);
 	}
 
 	private function clearModuleCaches(?string $package = null, ?string $name = null): void
