@@ -86,12 +86,34 @@ abstract class Entity  extends OrmEntity {
 					$modified[$k][0][$sub] = $mod[0];
 					$modified[$k][1][$sub] = $mod[1];
 				}
+				$modified[$k] = self::maskPrivateProperties($modified[$k], $changed[0]::privateProperties());
+			} else if (isset($changed[1]) && $changed[1] instanceof Property && !empty($changed[1]::privateProperties())) {
+				$modified[$k] = self::maskPrivateProperties([$changed[0] ?? null, $changed[1]->toArray()], $changed[1]::privateProperties());
 			}
 		}
 
 		return $modified;
 	}
 
+
+	/**
+	 * Hide the values of private properties in the history, because everybody who may read the item can read it
+	 *
+	 * @param array $change The new and the old values, by property name
+	 * @param string[] $names
+	 * @return array
+	 */
+	private static function maskPrivateProperties(array $change, array $names): array
+	{
+		foreach ($change as $i => $values) {
+			foreach ($names as $name) {
+				if (isset($values[$name])) {
+					$change[$i][$name] = 'MASKED';
+				}
+			}
+		}
+		return $change;
+	}
 
 	/**
 	 * Get the current state of this entity

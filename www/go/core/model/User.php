@@ -432,8 +432,16 @@ public function historyLog(): bool|array
 			$log['recoveryHash'][0] = "MASKED";
 		}
 
-		if(isset($log['password'][1])) {
+		if(isset($log['recoveryHash'][1])) {
 			$log['recoveryHash'][1] = "MASKED";
+		}
+	}
+
+	if(isset($log['recoveryEmail'])) {
+		foreach([0, 1] as $i) {
+			if(isset($log['recoveryEmail'][$i])) {
+				$log['recoveryEmail'][$i] = "MASKED";
+			}
 		}
 	}
 
@@ -557,6 +565,29 @@ public function historyLog(): bool|array
 		}
 
 		return go()->getModel()->getUserRights()->mayChangeUsers && !$this->isAdmin() && $this->hasPermissionLevel(Acl::LEVEL_READ);
+	}
+
+	/**
+	 * The recovery address is often a private address
+	 */
+	public static function privateProperties(): array
+	{
+		return array_merge(parent::privateProperties(), ['recoveryEmail']);
+	}
+
+	/**
+	 * The user, administrators and users with the "mayChangeUsers" right. Code without a user, like cron jobs, isn't
+	 * restricted.
+	 */
+	protected function mayReadPrivateProperties(): bool
+	{
+		$state = go()->getAuthState();
+		if(!$state) {
+			return true;
+		}
+
+		return $state->isAuthenticated()
+			&& ($this->id == $state->getUserId() || $state->isAdmin() || !empty(go()->getModel()->getUserRights()->mayChangeUsers));
 	}
 
 	/** @noinspection PhpCastIsUnnecessaryInspection */

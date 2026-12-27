@@ -144,7 +144,8 @@ class Listeners extends Singleton {
 					return false;
 				}
 
-				if($return != null) {
+				// 0 is a value too, for example no permission
+				if($return !== null) {
 					$returnVal = $return;
 				}
 			}
@@ -163,7 +164,7 @@ class Listeners extends Singleton {
 				if($parentReturn === false) {
 					return false;
 				}
-				if($parentReturn) {
+				if($parentReturn !== null) {
 					$returnVal = $parentReturn;
 				}
 			}
