@@ -33,10 +33,8 @@ class TemplateFilesFolderTest extends TestCase
 		$this->tearDownProjects();
 	}
 
-	public function testAdminCanOpenTemplateFolder(): void
+	private function createTemplate(): Template
 	{
-		$this->actAs(User::ID_SUPER_ADMIN);
-
 		$status = \GO\Projects2\Model\Status::model()->find()->fetch();
 		$template = new Template();
 		$template->name = uniqid('Template with files');
@@ -45,6 +43,14 @@ class TemplateFilesFolderTest extends TestCase
 		$template->project_type = Template::PROJECT_TYPE_PROJECT;
 		$this->assertTrue($template->save(true), var_export($template->getValidationErrors(), true));
 		$this->fileTemplate = $template;
+
+		return $template;
+	}
+
+	public function testAdminCanOpenTemplateFolder(): void
+	{
+		$this->actAs(User::ID_SUPER_ADMIN);
+		$template = $this->createTemplate();
 
 		$method = new \ReflectionMethod(FolderController::class, 'actionCheckModelFolder');
 		$params = ['model' => 'GO\\Projects2\\Model\\Template', 'id' => $template->id, 'mustExist' => true];
@@ -82,7 +88,9 @@ class TemplateFilesFolderTest extends TestCase
 	public function testUserWithoutWritePermissionCannotCreateTemplateFolder(): void
 	{
 		$this->actAs(User::ID_SUPER_ADMIN);
-		$template = Template::model()->findSingleByAttribute('project_type', Template::PROJECT_TYPE_PROJECT);
+		$template = $this->createTemplate();
+		// Opening a folder that exists only needs read permission
+		go()->getDbConnection()->update('pr2_templates', ['files_folder_id' => 0], ['id' => $template->id])->execute();
 		$this->actAs($this->user->id);
 
 		$this->expectException(\GO\Base\Exception\AccessDenied::class);

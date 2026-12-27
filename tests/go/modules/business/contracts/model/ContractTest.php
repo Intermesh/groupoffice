@@ -130,7 +130,7 @@ class ContractTest extends TestCase
 	{
 		$result = Contract::createInvoices((int) $this->book->id);
 
-		$this->assertEquals(1, $result['count']);
+		$this->assertEquals(1, $result['count'], implode("\n", $result['errors']));
 		$this->assertCount(1, $result['errors']);
 		$this->assertStringContainsString('was saved', $result['errors'][0]);
 

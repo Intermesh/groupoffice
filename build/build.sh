@@ -225,6 +225,8 @@ run_tests() {
 		-e MYSQL_HOST=db -e MYSQL_USER=root -e MYSQL_PASSWORD=groupoffice -e MYSQL_DATABASE=groupoffice_phpunit \
 		-v "$PACKAGE_DIR:/usr/local/share/src/www:ro" -v "$REPO_DIR/tests:/usr/local/share/src/tests:ro" \
 		-v "$PACKAGE_DIR:/usr/local/share/groupoffice:ro" \
+		-v "$SOURCE_DIR/business/tests/upgradetest:/usr/local/share/upgradetest:ro" \
+		-e UPGRADE_DATA=/usr/local/share/upgradetest \
 		"$TEST_IMAGE" >/dev/null
 
 	echo "Waiting for web server..."
@@ -339,6 +341,8 @@ encode_pro_and_business() {
 	done
 
 	rm -rf "$PACKAGE_DIR"/go/modules/business/.git*
+	# The upgrade data of the unit tests, run_tests mounts it from the source
+	rm -rf "$PACKAGE_DIR/go/modules/business/tests"
 
 	# needs to be open source as it's used by Module files
 	cp "$SOURCE_DIR/business/finance/model/PaymentProviderInterface.php" "$PACKAGE_DIR/go/modules/business/finance/model/"

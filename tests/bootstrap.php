@@ -138,11 +138,24 @@ try {
 		echo "Done\n\n";
 	} else if($installDb == INSTALL_UPGRADE) {
         echo "Running upgrade: ";
-		$importCmd = 'mysql --skip-ssl -h ' .  escapeshellarg($config['db_host']) . ' -u '.escapeshellarg($config['db_user']) . ' -p'.escapeshellarg($config['db_pass']).' ' . escapeshellarg($dbName) . ' < ' . __DIR__ . '/upgradetest/go260.sql';
+		// The data with the professional modules is in the private business repository. Without it only the free modules
+		// are upgraded. UPGRADE_DATA selects another folder.
+		$upgradeData = getenv('UPGRADE_DATA');
+		if (!$upgradeData) {
+			$upgradeData = __DIR__ . '/../www/go/modules/business/tests/upgradetest';
+			if (!is_dir($upgradeData)) {
+				$upgradeData = __DIR__ . '/upgradetest';
+			}
+		}
+		if (!is_file($upgradeData . '/go260.sql')) {
+			throw new Exception("No upgrade data in " . $upgradeData);
+		}
+		define('TEST_UPGRADE_DUMP', $upgradeData . '/go260.sql');
+		$importCmd = 'mysql --skip-ssl -h ' .  escapeshellarg($config['db_host']) . ' -u '.escapeshellarg($config['db_user']) . ' -p'.escapeshellarg($config['db_pass']).' ' . escapeshellarg($dbName) . ' < ' . escapeshellarg(TEST_UPGRADE_DUMP);
         echo "Running: " . $importCmd . "\n";
 	  system($importCmd);
 
-	  $copyCmd = 'cp -r ' . __DIR__ . '/upgradetest/260data/* ' . $dataFolder->getPath();
+	  $copyCmd = 'cp -r ' . escapeshellarg($upgradeData . '/260data') . '/* ' . $dataFolder->getPath();
 	  echo "Running: " . $copyCmd . "\n";
 	  system($copyCmd);
 
@@ -155,6 +168,11 @@ try {
 
 		// for moving wopi module
 		go()->getDbConnection()->exec("update core_module set package='community' where name='wopi'");
+
+		// Prepares the test database for the professional modules
+		if (is_file($upgradeData . '/prepare.php')) {
+			require($upgradeData . '/prepare.php');
+		}
 
 	  go()->getInstaller()->upgrade();
 

@@ -12,6 +12,7 @@
  *   and its classes are only loaded after go()->getEnvironment()->hasIoncube(), which is false without a loader (see
  *   {@see \go\core\Module::isLicensed()} and GO\Professional\Module::hasLicense()). The development container has a
  *   loader, so that check can't be simulated here. An upgraded database has pro modules that check their license.
+ *   Also except the interfaces that Module.php files implement, which build.sh doesn't encode.
  *
  * The bootstrap then calls go()->rebuildCache(). Prints "OK" when that worked.
  */
@@ -20,7 +21,8 @@ require __DIR__ . '/../../../../../www/vendor/autoload.php';
 
 spl_autoload_register(static function (string $class): void {
 	if (str_starts_with($class, 'go\\modules\\business\\') && !str_ends_with($class, '\\Module')
-		&& !str_starts_with($class, 'go\\modules\\business\\license\\')) {
+		&& !str_starts_with($class, 'go\\modules\\business\\license\\')
+		&& !in_array($class, ['go\\modules\\business\\finance\\model\\PaymentProviderInterface', 'go\\modules\\business\\finance\\model\\RecurringPaymentProviderInterface'])) {
 		throw new RuntimeException("Loaded encoded class $class of an unavailable business module");
 	}
 }, true, true);

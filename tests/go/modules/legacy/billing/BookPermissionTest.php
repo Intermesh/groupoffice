@@ -35,7 +35,10 @@ class BookPermissionTest extends TestCase
 		// Models remember the permission level of the user they were first used by. The levels change in these tests.
 		\GO::$disableModelCache = true;
 
-		$this->createTables(go()->getEnvironment()->getInstallPath() . '/promodules/billing/install/install.sql');
+		// The upgraded test database can have the module. Its install.sql drops existing tables, so don't run it then.
+		if (!go()->getDatabase()->hasTable('bs_books')) {
+			$this->createTables(go()->getEnvironment()->getInstallPath() . '/promodules/billing/install/install.sql');
+		}
 
 		$name = uniqid('bookuser');
 		$this->user = new User();
