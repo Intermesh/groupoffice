@@ -118,22 +118,4 @@ class Module extends core\Module
 		return model\Settings::get();
 	}
 
-
-	/**
-	 * Get the blob id of the QR code image
-	 *
-	 * @return void
-	 */
-	public function downloadQr(): void
-	{
-
-		$user = go()->getAuthState()->getUser();
-
-		header("Content-Type: image/png");
-		/** @phpstan-ignore-next-line */
-		$user->otp->outputQr();
-
-
-	}
-
 }

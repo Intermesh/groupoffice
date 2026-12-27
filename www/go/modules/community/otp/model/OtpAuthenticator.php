@@ -10,13 +10,10 @@ use go\core\fs\Blob;
 use go\core\model\Acl;
 use go\core\model\User;
 use go\core\orm\Mapping;
-use go\core\fs\File;
 use go\core\orm\Property;
 use go\core\orm\Query;
-use go\core\util\QRcode;
 use go\core\validate\ErrorCode;
 
-require_once __DIR__ . DIRECTORY_SEPARATOR . '..' . DIRECTORY_SEPARATOR . '..' . DIRECTORY_SEPARATOR . '..' . DIRECTORY_SEPARATOR . '..' . DIRECTORY_SEPARATOR . 'core' . DIRECTORY_SEPARATOR . 'util' . DIRECTORY_SEPARATOR . 'QRcode.php';
 
 /**
  * @property User $owner
@@ -232,44 +229,6 @@ class OtpAuthenticator extends Property
 		$modulo = pow(10, $this->codeLength);
 
 		return str_pad($value % $modulo, $this->codeLength, '0', STR_PAD_LEFT);
-	}
-
-	/**
-	 * Get the blob id of the QR code image
-	 *
-	 * @param string|null $name
-	 * @param null $secret
-	 * @param null $title
-	 * @param array $params
-	 */
-	public function outputQr(string|null $name = null, $secret = null, $title = null, array $params = array()): void
-	{
-		$name = empty($name) ? $this->owner->username . '@' . File::stripInvalidChars(go()->getSettings()->title) : $name;
-		$secret = empty($secret) ? $this->secret : $secret;
-
-		$level = QR_ECLEVEL_M;
-
-		if (!empty($params['level']) && array_search($params['level'], array('L', 'M', 'Q', 'H')) !== false) {
-			switch ($params['level']) {
-				case 'L':
-					$level = QR_ECLEVEL_L;
-					break;
-				case 'Q':
-					$level = QR_ECLEVEL_Q;
-					break;
-				case 'H':
-					$level = QR_ECLEVEL_H;
-					break;
-			}
-		}
-
-		$otpUrl = 'otpauth://totp/' . rawurlencode($name) . '?secret=' . $secret . '';
-		if (isset($title)) {
-			$otpUrl .= '&issuer=' . urlencode($title);
-		}
-
-
-		QRcode::png($otpUrl, null, $level, 8);
 	}
 
 	/**
