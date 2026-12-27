@@ -66,7 +66,8 @@ class LoginTokenTest extends TestCase
 	public function testExpiredLoginIsNotFound(): void
 	{
 		$token = $this->pendingLogin();
-		$token->expiresAt = new DateTime('-1 minute');
+		// In UTC: this version saves the time of a token as it is, and an earlier test may have set another time zone
+		$token->expiresAt = new DateTime('-1 minute', new \DateTimeZone('UTC'));
 		$this->assertTrue($token->save());
 
 		$this->assertNull(Token::findPendingLogin($token->loginToken));

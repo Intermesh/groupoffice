@@ -101,7 +101,7 @@ class FilesFolderIdTest extends TestCase
 		$this->assertEmpty($mine->filesFolderId);
 		$this->assertEmpty(Contact::findById($set['created']['new']['id'])->filesFolderId);
 
-		$this->assertNotSame($folderId, (int) Folder::model()->findForEntityWithPermission($mine)->id);
+		$this->assertNotSame($folderId, (int) Folder::model()->findForEntity($mine)->id);
 		$this->expectException(AccessDenied::class);
 		Folder::model()->findByPk($subfolderId);
 	}
