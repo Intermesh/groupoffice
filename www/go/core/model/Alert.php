@@ -93,12 +93,15 @@ class Alert extends SingleOwnerEntity
 
 
 	/**
-	 * The search record of the entity of the alert
+	 * The search record of the entity of the alert, when the user of the alert may read the entity
 	 *
-	 * @return Search|null null when the entity has none, like an entity that was deleted
+	 * It's a property of Alert/get and the text of the e-mail and the push message, so it's never returned for an
+	 * item the user can't read.
+	 *
+	 * @return Search|null null when the entity has none, like an entity that was deleted, or the user may not read it
 	 */
 	public function getSearch() : ?Search {
-		return Search::find()->where(['entityTypeId'=>$this->entityTypeId, 'entityId'=>$this->entityId])->single();
+		return $this->findSearchRecordForUser();
 	}
 
 

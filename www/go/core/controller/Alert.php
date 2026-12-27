@@ -42,6 +42,19 @@ class Alert extends EntityController {
 	}
 	
 	/**
+	 * Alerts are made by the server. A client may dismiss and delay them, but not point them to another kind of item:
+	 * "entity" is a setter, so {@see model\Alert::readOnlyProps()} doesn't apply to it.
+	 */
+	protected function canUpdate(\go\core\orm\Entity $entity): bool
+	{
+		if($entity->isModified('entityTypeId')) {
+			return false;
+		}
+
+		return parent::canUpdate($entity);
+	}
+
+	/**
 	 * Handles the Foo entity's Foo/set command
 	 * 
 	 * @see https://jmap.io/spec-core.html#/set
