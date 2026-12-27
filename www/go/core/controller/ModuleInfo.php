@@ -179,6 +179,7 @@ class ModuleInfo extends \go\core\Controller
 					$cls = "go\\modules\\" . $package . "\\" . $name . "\Module";
 					if (class_exists($cls)) {
 
+						// nosemgrep: go-class-from-request - administrators only, and the module was found in the database above
 						$mod = $cls::get();
 						if (!$mod->uninstall()) {
 							throw new \Exception("Failed to uninstall module '" . $name . "'");

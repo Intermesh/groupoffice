@@ -105,6 +105,7 @@ if (!$image->canResize()) {
 
 	// Another request for the same thumbnail must not read a file that is only written partly
 	$tmpFile = $cacheFile->getPath() . '.' . uniqid('', true);
+	// nosemgrep: go-path-from-request - the name is built from the ID of a blob that was found and integer sizes
 	if (!$image->save($tmpFile) || !rename($tmpFile, $cacheFile->getPath())) {
 		http_response_code(500);
 		exit("Could not save thumbnail");

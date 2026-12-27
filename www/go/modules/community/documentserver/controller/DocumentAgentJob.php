@@ -58,7 +58,7 @@ class DocumentAgentJob extends EntityController
 		}
 
 		$job = model\DocumentAgentJob::claim((int) $fileId, (int) go()->getUserId(), self::tabId($params));
-		return ['job' => $job?->toPluginJob()];
+		return ['job' => $job ? $job->toPluginJob() : null];
 	}
 
 	/**
