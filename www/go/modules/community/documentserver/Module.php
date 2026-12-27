@@ -428,6 +428,12 @@ class Module extends core\Module
 			}
 		}
 
+		if ($state instanceof core\auth\TemporaryState) {
+			// Authenticated by a file token, which is only for this file. No session, or the holder of the token would
+			// get a session of the user.
+			\GO\Base\Session::disableForRequest();
+		}
+
 		go()->setAuthState($state);
 		if ($state->isAuthenticated()) {
 			// The files module still checks permissions with the legacy session user

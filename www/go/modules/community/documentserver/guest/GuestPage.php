@@ -53,6 +53,9 @@ final class GuestPage
 	public function run(string $inviteId): void
 	{
 		// The guest isn't a user. The state gives the URLs of the pages, and it's never authenticated.
+		// The guest isn't a user, so there's no session either. Code that runs as the user who sent the invite would
+		// otherwise give the guest a session of that user.
+		\GO\Base\Session::disableForRequest();
 		go()->setAuthState(new TemporaryState());
 
 		$response = Response::get();

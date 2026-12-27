@@ -43,6 +43,9 @@ class WopiBlob extends Controller
 
 		$this->token = $token;
 
+		// The token is only for this file. No session, or the holder of the token would get a session of the user.
+		\GO\Base\Session::disableForRequest();
+
 		$s = new TemporaryState();
 		$s->setUserId($token->userId);
 		go()->setAuthState($s);
