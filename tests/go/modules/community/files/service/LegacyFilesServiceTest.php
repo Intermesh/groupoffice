@@ -73,6 +73,107 @@ class LegacyFilesServiceTest extends TestCase
 		$this->assertEquals($before + 1000, $admin->calculatedDiskUsage()->disk_usage, 'the disk usage of the user is recalculated with it');
 	}
 
+	/**
+	 * Copying the files of an item for a user only takes the subfolders that the user may read. A subfolder can have
+	 * permissions of its own.
+	 */
+	public function testCopyContentsSkipsSubfoldersTheUserMayNotRead(): void
+	{
+		$books = [];
+		try {
+			foreach (['from', 'to'] as $key) {
+				$book = new NoteBook();
+				$book->name = uniqid('legacyfilesservice' . $key);
+				$book->setAcl([
+					\go\core\model\Group::ID_ADMINS => \go\core\model\Acl::LEVEL_MANAGE,
+					self::$other->getPersonalGroup()->id => \go\core\model\Acl::LEVEL_MANAGE
+				]);
+				$this->assertTrue($book->save(), $book->getValidationErrorsAsString());
+				$books[$key] = $book;
+			}
+			$from = FilesService::system()->entityFolder($books['from']);
+			$to = FilesService::system()->entityFolder($books['to']);
+			FilesService::system()->add($from->id, 'public', 'public.txt');
+
+			$model = \GO\Files\Model\Folder::model()->findByPk($from->id, false, true);
+			$open = $model->addFolder('open');
+			file_put_contents($open->fsFolder->path() . '/open.txt', 'open');
+			$open->addFile('open.txt');
+			$secret = $model->addFolder('secret');
+			file_put_contents($secret->fsFolder->path() . '/secret.txt', 'secret');
+			$secret->addFile('secret.txt');
+			// Only for the administrator
+			$secret->setNewAcl(User::ID_SUPER_ADMIN);
+			$this->assertTrue($secret->save(true));
+
+			go()->setAuthState(new TemporaryState(self::$other->id));
+			\GO::session()->setCurrentUser(self::$other->id);
+
+			FilesService::get()->copyContents($from->id, $to->id);
+
+			go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
+			\GO::session()->setCurrentUser(User::ID_SUPER_ADMIN);
+
+			$copy = \GO\Files\Model\Folder::model()->findByPk($to->id, false, true);
+			$this->assertNotEmpty($copy->hasFile('public.txt'));
+			$this->assertNotEmpty($copy->hasFolder('open'));
+			$this->assertEmpty($copy->hasFolder('secret'), 'A subfolder the user may not read was copied');
+			$this->assertDirectoryDoesNotExist($copy->fsFolder->path() . '/secret');
+		} finally {
+			go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
+			\GO::session()->setCurrentUser(User::ID_SUPER_ADMIN);
+			foreach ($books as $book) {
+				NoteBook::delete(['id' => $book->id]);
+			}
+		}
+	}
+
+	/**
+	 * Moving the files of an item for a user is refused when it holds a subfolder the user may not delete
+	 */
+	public function testMoveContentsChecksSubfolders(): void
+	{
+		$books = [];
+		try {
+			foreach (['from', 'to'] as $key) {
+				$book = new NoteBook();
+				$book->name = uniqid('legacyfilesservicemove' . $key);
+				$book->setAcl([
+					\go\core\model\Group::ID_ADMINS => \go\core\model\Acl::LEVEL_MANAGE,
+					self::$other->getPersonalGroup()->id => \go\core\model\Acl::LEVEL_MANAGE
+				]);
+				$this->assertTrue($book->save(), $book->getValidationErrorsAsString());
+				$books[$key] = $book;
+			}
+			$from = FilesService::system()->entityFolder($books['from']);
+			$to = FilesService::system()->entityFolder($books['to']);
+
+			$model = \GO\Files\Model\Folder::model()->findByPk($from->id, false, true);
+			$secret = $model->addFolder('secret');
+			$secret->setNewAcl(User::ID_SUPER_ADMIN);
+			$this->assertTrue($secret->save(true));
+
+			go()->setAuthState(new TemporaryState(self::$other->id));
+			\GO::session()->setCurrentUser(self::$other->id);
+
+			try {
+				FilesService::get()->moveContents($from->id, $to->id);
+				$this->fail('The move was allowed');
+			} catch (\go\core\exception\Forbidden $e) {
+			}
+
+			go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
+			\GO::session()->setCurrentUser(User::ID_SUPER_ADMIN);
+			$this->assertNotEmpty(\GO\Files\Model\Folder::model()->findByPk($from->id, false, true)->hasFolder('secret'));
+		} finally {
+			go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
+			\GO::session()->setCurrentUser(User::ID_SUPER_ADMIN);
+			foreach ($books as $book) {
+				NoteBook::delete(['id' => $book->id]);
+			}
+		}
+	}
+
 	private function lock(int $fileId, int $userId): void
 	{
 		$model = \GO\Files\Model\File::model()->findByPk($fileId, false, true);

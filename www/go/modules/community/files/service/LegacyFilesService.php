@@ -712,6 +712,15 @@ class LegacyFilesService extends FilesService
 		$from = $this->findFolder($fromFolderId, Acl::LEVEL_DELETE);
 		$to = $this->findFolder($toFolderId, Acl::LEVEL_CREATE);
 
+		if ($this->checkPermissions) {
+			// The model moves subfolders without a check, and a subfolder can have permissions of its own
+			foreach (self::withoutAcl(fn() => $from->folders()->fetchAll()) as $subfolder) {
+				if (!$subfolder->checkPermissionLevel(\GO\Base\Model\Acl::DELETE_PERMISSION)) {
+					throw new Forbidden("You don't have permission to move folder '" . $subfolder->name . "'");
+				}
+			}
+		}
+
 		self::withoutAcl(fn() => $to->moveContentsFrom($from));
 	}
 
@@ -719,6 +728,13 @@ class LegacyFilesService extends FilesService
 	{
 		$from = $this->findFolder($fromFolderId, Acl::LEVEL_READ);
 		$to = $this->findFolder($toFolderId, Acl::LEVEL_CREATE);
+
+		if ($this->checkPermissions) {
+			// With the permissions of the user: a subfolder can have permissions of its own, and the model only takes
+			// the subfolders that the user may read. Without them it would copy everything.
+			$to->copyContentsFrom($from, true);
+			return;
+		}
 
 		self::withoutAcl(fn() => $to->copyContentsFrom($from, true));
 	}
