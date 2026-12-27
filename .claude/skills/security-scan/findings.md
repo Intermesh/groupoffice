@@ -40,6 +40,7 @@ The lines marked "published" come from the summaries of the published advisories
 - Files folder (26.0.71): a client could give an item the `filesFolderId` of another item. Closed in `jmap\Entity::readOnlyProps()`.
 - Legacy models (26.0.71): internal properties set from the request.
 - Export presets (after 26.0.72): `SpreadSheetExport` controller overrode `canUpdate()` and `canDestroy()` with a comparison of the current user and `userId`, after the client's changes were applied. A user sent their own ID and took over the preset. The overrides are removed, so the permission level of the model counts.
+- Newsletter recipients (after 26.0.72): a newsletter copies the recipients of its address list, and `Newsletter::$entities` was writable. That got around the check for unreadable recipients on the address list. Closed in `Newsletter::readOnlyProps()`. When a check is on a source, look for copies that the client can write.
 
 ## legacy
 
