@@ -40,7 +40,8 @@ class SpecialleavebudgetControllerTest extends TestCase
 
 		go()->getDbConnection()->insert('business_agreement', [
 			'employeeId' => $this->employee->id,
-			'start' => '2020-01-01',
+			// as an object: the query builder of this version formats the date itself
+			'start' => new \DateTime('2020-01-01'),
 			'mo' => 480, 'tu' => 480, 'we' => 480, 'th' => 480, 'fr' => 480, 'sa' => 0, 'su' => 0
 		])->execute();
 		$this->agreementId = (int) go()->getDbConnection()->getPDO()->lastInsertId();
