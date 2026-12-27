@@ -147,6 +147,11 @@ abstract class Part extends Model {
 		if ($sendHeaders) {
 			header('Content-Type: ' . $this->getContentType());
 			header('Content-Disposition: ' . Response::contentDisposition('inline', (string) $this->getFilename()));
+			// The content type comes from the sender. Without these an HTML or SVG part would run scripts in the
+			// session of the user.
+			foreach (Response::fileSecurityHeaders($this->getContentType(), true) as $name => $value) {
+				header($name . ': ' . $value);
+			}
 		}
 
 		$this->getData(true, new Streamer($filePointer, $this->encoding));
