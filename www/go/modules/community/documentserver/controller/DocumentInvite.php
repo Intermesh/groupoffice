@@ -67,6 +67,7 @@ class DocumentInvite extends EntityController
 	 * The link gets a new token, so the old link stops working. A guest who has the document open is disconnected.
 	 *
 	 * @apiPermission Users who may change the file of the invite
+	 * @apiParam string id Required. ID of the invite
 	 * @param array{id: string} $params
 	 * @return array{success: bool, errors?: array}
 	 * @throws Forbidden

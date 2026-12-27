@@ -46,6 +46,8 @@ class DocumentAgentJob extends EntityController
 	 * Claim the next job of the current user for a file, for one editor tab
 	 *
 	 * @apiPermission Module access: only jobs of the current user are claimed, which the server made for files the user may use
+	 * @apiParam string fileId Required. ID of the file that is open in the editor
+	 * @apiParam string tabId Required. ID of the editor tab, so only one tab runs the job
 	 * @param array{fileId: int|string, tabId: string} $params
 	 * @return array{job: ?array} The job for the editor plugin, null when there is none
 	 * @throws InvalidArguments
@@ -65,6 +67,9 @@ class DocumentAgentJob extends EntityController
 	 * Store the result of a job that the tab claimed
 	 *
 	 * @apiPermission Module access: only a job of the current user that this tab claimed and that is still running is completed
+	 * @apiParam string id Required. ID of the job
+	 * @apiParam string tabId Required. ID of the editor tab that claimed the job
+	 * @apiParam object result Required. The result of the job
 	 * @param array{id: int|string, tabId: string, result: array} $params
 	 * @return array{success: bool}
 	 * @throws InvalidArguments
