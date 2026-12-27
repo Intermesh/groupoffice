@@ -415,7 +415,9 @@ class WopiControllerTest extends TestCase
 		$this->assertFalse($this->call($controller, 'canWrite', $this->info($this->file1)));
 		$this->assertFalse($this->call($controller, 'checkFileInfo', $this->file1->id)['UserCanWrite']);
 
-		foreach(['putFile', 'renameFile', 'delete', 'putRelative'] as $method) {
+		// A lock keeps others from changing the file, so a reader may not set, renew or remove one either
+		$this->setRequestHeaders(['x-wopi-lock' => 'reader-lock']);
+		foreach(['putFile', 'renameFile', 'delete', 'putRelative', 'lock', 'refreshLock', 'unlock'] as $method) {
 			try {
 				$this->call($controller, $method, $this->file1->id);
 				$this->fail($method . ' succeeded through a read-only service');
@@ -425,6 +427,7 @@ class WopiControllerTest extends TestCase
 		}
 
 		$this->assertNotNull(File::model()->findByPk($this->file1->id), 'File must not be deleted');
+		$this->assertEmpty(File::model()->findByPk($this->file1->id, false, true)->locked_user_id, 'File must not be locked');
 	}
 
 	/**

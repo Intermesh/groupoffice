@@ -292,11 +292,12 @@ class Wopi extends Controller
   /**
    * Lock the file (WOPI Lock)
    *
-   * @apiPermission A WOPI access token for this file (authenticate()) and read permission on the file (findFile()).
+   * @apiPermission A WOPI access token for this file (authenticate()), and write permission on the file and on the WOPI service (requireWrite()). A lock keeps others from changing the file, so a reader may not set or remove one.
    */
   public function lock($fileId)
   {
 		$file = $this->findFile($fileId);
+    $this->requireWrite($file);
 
     $lockId = (string) Request::get()->getHeader("X-WOPI-Lock");
     $oldLockId = Request::get()->getHeader("X-WOPI-OldLock");
@@ -381,12 +382,13 @@ class Wopi extends Controller
   /**
    * Refresh the lock of the file (WOPI RefreshLock)
    *
-   * @apiPermission A WOPI access token for this file (authenticate()) and read permission on the file (findFile()).
+   * @apiPermission A WOPI access token for this file (authenticate()), and write permission on the file and on the WOPI service (requireWrite()). A lock keeps others from changing the file, so a reader may not set or remove one.
    */
   public function refreshLock($fileId)
   {
 		go()->debug("WOPI: refreshLock($fileId)");
     $file = $this->findFile($fileId);
+    $this->requireWrite($file);
     $id = (string) Request::get()->getHeader("X-WOPI-Lock");
 
 		// Also the own lock of the user: the lock ID must match
@@ -401,11 +403,12 @@ class Wopi extends Controller
   /**
    * Unlock the file (WOPI Unlock)
    *
-   * @apiPermission A WOPI access token for this file (authenticate()) and read permission on the file (findFile()).
+   * @apiPermission A WOPI access token for this file (authenticate()), and write permission on the file and on the WOPI service (requireWrite()). A lock keeps others from changing the file, so a reader may not set or remove one.
    */
   public function unlock($fileId)
   { 
     $file = $this->findFile($fileId);
+    $this->requireWrite($file);
     $id = (string) Request::get()->getHeader("X-WOPI-Lock");
 
 		go()->debug("WOPI: unlock($fileId) " . ($file->lock?->id ?? '') . " = " . $id);
