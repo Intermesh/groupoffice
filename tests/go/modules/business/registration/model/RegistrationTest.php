@@ -396,6 +396,60 @@ class RegistrationTest extends TestCase
 	}
 
 	/**
+	 * @return array [who changes, expected status]
+	 */
+	public static function sicknessToLeave(): array
+	{
+		return [
+			'employee' => ['employee', Registration::STATUS_OPEN],
+			'administrator' => ['admin', Registration::STATUS_APPROVED],
+		];
+	}
+
+	/**
+	 * Sickness is stored as approved. When an employee changes it into leave, it's a leave request that waits for the
+	 * manager, otherwise the employee would have approved leave without a manager.
+	 */
+	#[DataProvider('sicknessToLeave')]
+	public function testSicknessThatBecomesLeaveIsOpen(string $who, int $expectedStatus): void
+	{
+		self::grantModuleRights('business', 'registration', self::$user, []);
+
+		$db = go()->getDbConnection();
+		$activityIds = [];
+		foreach ([Activity::TYPE_ABSENCE, Activity::TYPE_LEAVE] as $type) {
+			$db->insert('business_activity', ['type' => $type, 'code' => 'T' . substr(uniqid(), -9), 'name' => 'Test activity', 'units' => 1])->execute();
+			$activityIds[] = (int) $db->getPDO()->lastInsertId();
+		}
+		$db->insert('business_registration_registration', [
+			'employeeId' => self::$user->id,
+			'activityId' => $activityIds[0],
+			'status' => Registration::STATUS_APPROVED,
+			'startDate' => '2024-01-09',
+			'endDate' => '2024-01-09',
+			'bookedMinutes' => 60,
+			'hourlyCosts' => 0,
+			'hourlyRevenue' => 0,
+			'modifiedAt' => '2024-01-09 00:00:00',
+			'comment' => ''
+		])->execute();
+		$id = (int) $db->getPDO()->lastInsertId();
+
+		try {
+			go()->setAuthState(new TemporaryState($who === 'admin' ? User::ID_SUPER_ADMIN : self::$user->id));
+			$registration = Registration::findById($id);
+			$registration->activityId = (string) $activityIds[1];
+
+			$this->assertTrue($registration->save(), $registration->getValidationErrorsAsString());
+			$this->assertSame($expectedStatus, (int) $db->selectSingleValue('status')->from('business_registration_registration')->where(['id' => $id])->single());
+		} finally {
+			go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
+			$db->delete('business_registration_registration', ['id' => $id])->execute();
+			$db->delete('business_activity', ['id' => $activityIds])->execute();
+		}
+	}
+
+	/**
 	 * @return array [who creates, activity type, expected status]
 	 */
 	public static function creators(): array
