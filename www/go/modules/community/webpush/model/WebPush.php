@@ -2,6 +2,10 @@
 
 namespace go\modules\community\webpush\model;
 
+use go\core\ErrorHandler;
+use go\core\exception\Forbidden;
+use go\core\http\Client as HttpClient;
+
 class WebPush
 {
 
@@ -44,14 +48,35 @@ class WebPush
 		return array_merge(...$results);
 	}
 
+	/**
+	 * Check the endpoint of a subscription, which the browser of the user supplies
+	 *
+	 * @param string $url
+	 * @return string The CURLOPT_CONNECT_TO entry of the address that was checked
+	 * @throws Forbidden When it's not https or doesn't resolve to public addresses only
+	 */
+	public static function checkEndpoint(string $url): string
+	{
+		if (strtolower((string) parse_url($url, PHP_URL_SCHEME)) !== 'https') {
+			throw new Forbidden("A push endpoint must use https");
+		}
+		return HttpClient::checkGlobalUri($url);
+	}
+
 	private function sendBatch(array $batch): array
 	{
 		$handles = [];
+		$results = [];
 		foreach ($batch as $item) {
-			$handles[] = $this->buildHandle($item['subscription'], $item['payload'], $item['ttl']);
+			try {
+				$handles[] = $this->buildHandle($item['subscription'], $item['payload'], $item['ttl']);
+			} catch (Forbidden $e) {
+				// The endpoint comes from the user. Nothing is sent to an address that isn't a public https address.
+				ErrorHandler::log("Web push: refused endpoint of subscription " . $item['subscription']->id . ": " . $e->getMessage());
+				$results[] = ['success' => false, 'status' => 0, 'endpoint' => $item['subscription']->url];
+			}
 		}
 
-		$results = [];
 		$mh = curl_multi_init();
 		$active = [];
 		$pending = $handles;
@@ -95,8 +120,13 @@ class WebPush
 	}
 
 
+	/**
+	 * @throws Forbidden When the endpoint isn't a public https address
+	 */
 	private function buildHandle(PushSubscription $subscription, string $payload, int $ttl): \CurlHandle
 	{
+		$connectTo = self::checkEndpoint((string) $subscription->url);
+
 		$encrypted = Encryption::encrypt($payload, $subscription->publicKey(), $subscription->authToken());
 		$audience = parse_url($subscription->url, PHP_URL_SCHEME) . '://' . parse_url($subscription->url, PHP_URL_HOST);
 
@@ -112,6 +142,13 @@ class WebPush
 			CURLOPT_POSTFIELDS => $encrypted['body'],
 			CURLOPT_HTTPHEADER => $headers,
 			CURLOPT_RETURNTRANSFER => true,
+			// The endpoint comes from the user: only https, to the address that was checked, without redirects, and a
+			// slow endpoint may not hold up the messages of other users
+			CURLOPT_CONNECT_TO => [$connectTo],
+			CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,
+			CURLOPT_FOLLOWLOCATION => false,
+			CURLOPT_CONNECTTIMEOUT => 5,
+			CURLOPT_TIMEOUT => 15,
 		]);
 
 		return $ch;

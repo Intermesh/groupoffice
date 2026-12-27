@@ -204,6 +204,24 @@ class Client
 	}
 
 	/**
+	 * Check a URL for code that runs its own curl handle, like a curl_multi batch.
+	 *
+	 * The URL must be http or https and resolve to global IP addresses only, see {@see $globalRangeOnly}. Set the
+	 * returned entry with CURLOPT_CONNECT_TO, so curl connects to the address that was checked, and don't let curl
+	 * follow redirects.
+	 *
+	 * @param string $uri
+	 * @return string The CURLOPT_CONNECT_TO entry
+	 * @throws Forbidden When the URL isn't allowed
+	 */
+	public static function checkGlobalUri(string $uri): string
+	{
+		$client = new static();
+		$client->globalRangeOnly = true;
+		return $client->checkUri($uri);
+	}
+
+	/**
 	 * When globalRangeOnly is true, only allow URL's that resolve to a global IP address.
 	 *
 	 * It returns a CURLOPT_CONNECT_TO entry for the checked IP to harden security if an attacker controls DNS somehow.

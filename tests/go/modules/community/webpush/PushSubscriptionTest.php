@@ -94,7 +94,7 @@ class PushSubscriptionTest extends TestCase
 	{
 		go()->setAuthState(new TemporaryState($asUserId));
 		return (new PushSubscriptionController())->set(['create' => ['new' => array_merge([
-			// A closed local port, so the verification push fails without leaving this machine
+			// Not a public https address, so the verification push is refused and nothing leaves this machine
 			'url' => 'http://127.0.0.1:9/push',
 			'deviceClientId' => uniqid('device'),
 			'keys' => $this->keys()
@@ -125,6 +125,21 @@ class PushSubscriptionTest extends TestCase
 
 		go()->setAuthState(new TemporaryState(self::$owner->id));
 		$this->assertContains($id, (new PushSubscriptionController())->query([])->getArray()['ids']);
+	}
+
+	public function testEndpointAndUserCantBeChanged(): void
+	{
+		$id = $this->create(self::$owner->id)['created']['new']['id'];
+
+		foreach (['url' => 'https://93.184.216.34/other', 'userId' => (string) self::$other->id] as $prop => $value) {
+			$result = (new PushSubscriptionController())->set(['update' => [$id => [$prop => $value]]])->getArray();
+			$this->assertArrayHasKey($id, $result['notUpdated'] ?? [], $prop);
+		}
+
+		go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
+		$stored = PushSubscription::findById($id);
+		$this->assertSame('http://127.0.0.1:9/push', $stored->url);
+		$this->assertSame((string) self::$owner->id, (string) $stored->userId);
 	}
 
 	public function testOnlyVerifiedSubscriptionsGetAlerts(): void

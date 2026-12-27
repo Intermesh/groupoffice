@@ -131,6 +131,22 @@ class PushSubscription extends Entity
 		return $query->all();
 	}
 
+	/**
+	 * The endpoint and the user are set when the browser subscribes. The verification is for that endpoint, so they
+	 * can't change afterwards.
+	 */
+	protected function internalValidate()
+	{
+		if (!$this->isNew()) {
+			foreach (['url', 'userId'] as $prop) {
+				if ($this->isModified($prop)) {
+					$this->setValidationError($prop, \go\core\validate\ErrorCode::FORBIDDEN, "This can't be changed");
+				}
+			}
+		}
+		parent::internalValidate();
+	}
+
 	public function internalSave(): bool
 	{
 		if ($this->isNew()) {
