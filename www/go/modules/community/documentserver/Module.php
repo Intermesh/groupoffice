@@ -331,9 +331,9 @@ class Module extends core\Module
 	 * @param string $purpose FileToken::PURPOSE_DOWNLOAD or FileToken::PURPOSE_CALLBACK
 	 * @param int $fileId The file in the URL
 	 * @param string $tokenStr The "token" parameter
-	 * @return core\auth\TemporaryState|core\jmap\State|null Null when the token is invalid
+	 * @return core\auth\TemporaryState|null Null when the token is invalid
 	 */
-	public static function authenticateDocumentServer(string $purpose, int $fileId, string $tokenStr): core\auth\TemporaryState|core\jmap\State|null
+	public static function authenticateDocumentServer(string $purpose, int $fileId, string $tokenStr): ?core\auth\TemporaryState
 	{
 		self::$fileToken = null;
 
@@ -365,9 +365,19 @@ class Module extends core\Module
 			return null;
 		}
 
-		$state = new core\jmap\State();
-		$state->setToken($token);
-		return $state;
+		// An access token of an older URL. It must still be good for a login: not expired, fully authenticated (second
+		// factor) and of an enabled user.
+		if ($token->isExpired() || !$token->isAuthenticated()) {
+			core\ErrorHandler::log("Document server: access token is expired or not authenticated");
+			return null;
+		}
+		$user = model\User::findById($token->userId, ['id', 'enabled']);
+		if (!$user || !$user->enabled) {
+			return null;
+		}
+
+		// Not a session of the user: the token is in a URL that the document server keeps
+		return new core\auth\TemporaryState($token->userId);
 	}
 
 	/**

@@ -120,6 +120,39 @@ class ModuleTest extends TestCase
 	}
 
 	/**
+	 * An access token in an older URL works while it's good for a login, and never as a session of the user
+	 */
+	public function testAccessTokenMustBeValid(): void
+	{
+		$token = new \go\core\model\Token();
+		$token->userId = self::$owner->id;
+		$this->assertTrue($token->setAuthenticated(false));
+		try {
+			$state = Module::authenticateDocumentServer(FileToken::PURPOSE_DOWNLOAD, self::$file->id, $token->accessToken);
+			$this->assertInstanceOf(TemporaryState::class, $state);
+			$this->assertSame((int) self::$owner->id, (int) $state->getUserId());
+
+			$token->expiresAt = new \DateTime('-1 minute', new \DateTimeZone('UTC'));
+			$this->assertTrue($token->save());
+			$this->assertNull(Module::authenticateDocumentServer(FileToken::PURPOSE_DOWNLOAD, self::$file->id, $token->accessToken), 'expired');
+
+			$token->expiresAt = new \DateTime('+1 hour', new \DateTimeZone('UTC'));
+			$this->assertTrue($token->save());
+			self::$owner->enabled = false;
+			$this->assertTrue(self::$owner->save());
+			// Disabling a user removes their tokens too. This one is as if it was left behind.
+			$token = new \go\core\model\Token();
+			$token->userId = self::$owner->id;
+			$this->assertTrue($token->setAuthenticated(false));
+			$this->assertNull(Module::authenticateDocumentServer(FileToken::PURPOSE_DOWNLOAD, self::$file->id, $token->accessToken), 'disabled user');
+		} finally {
+			self::$owner->enabled = true;
+			self::$owner->save();
+			\go\core\model\Token::delete(['userId' => self::$owner->id]);
+		}
+	}
+
+	/**
 	 * Serve a file of the assistant plugin, and return its output and the headers that were set
 	 *
 	 * @return array{0: string, 1: array<string, mixed>}
