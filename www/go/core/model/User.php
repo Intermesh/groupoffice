@@ -414,7 +414,7 @@ public function historyLog(): bool|array
 			$log['recoveryHash'][0] = "MASKED";
 		}
 
-		if(isset($log['password'][1])) {
+		if(isset($log['recoveryHash'][1])) {
 			$log['recoveryHash'][1] = "MASKED";
 		}
 	}
