@@ -235,6 +235,21 @@ class CallbackControllerTest extends TestCase
 	}
 
 	/**
+	 * The document server reports everyone who has the document open. Only somebody who may change the file locks it.
+	 */
+	public function testReaderDoesNotLock(): void
+	{
+		$file = $this->createFile('readonly.docx');
+		$mayLock = new \ReflectionMethod(CallbackController::class, 'mayLock');
+
+		$this->actAs($this->reader->id);
+		$this->assertFalse($mayLock->invoke(null, \go\modules\community\files\service\FilesService::get()->getFile($file->id)));
+
+		$this->actAs($this->owner->id);
+		$this->assertTrue($mayLock->invoke(null, \go\modules\community\files\service\FilesService::get()->getFile($file->id)));
+	}
+
+	/**
 	 * The editor doesn't take over the lock of another editor, unless an administrator opens it
 	 */
 	public function testEditorDoesNotTakeOverAnotherLock(): void

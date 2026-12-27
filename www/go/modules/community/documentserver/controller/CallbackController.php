@@ -451,7 +451,11 @@ class CallbackController extends Controller
 					$session->setConnectedUsers($data['users']);
 				}
 
-				$this->lockForEditor($fileRecord);
+				// Only for somebody who may change the file. A user who only reads it must not keep others from
+				// changing it: the lock would stay for as long as they have the document open.
+				if (self::mayLock($fileRecord)) {
+					$this->lockForEditor($fileRecord);
+				}
 				break;
 
 			case self::TRACKER_STATUS_CLOSED:
@@ -501,6 +505,14 @@ class CallbackController extends Controller
 		} catch (FileLocked) {
 			throw self::httpError(403);
 		}
+	}
+
+	/**
+	 * Whether the user of the callback may lock the file: only with write permission
+	 */
+	private static function mayLock(FileInfo $fileRecord): bool
+	{
+		return FilesService::get()->permissionLevel($fileRecord->id) >= Acl::LEVEL_WRITE;
 	}
 
 	/**

@@ -22,6 +22,8 @@ class FileControllerTest extends TestCase
 	private static User $user;
 	private static User $other;
 	private static User $stranger;
+	/** May only read the files of the user */
+	private static User $reader;
 	private static Folder $folder;
 
 	private $authState;
@@ -36,11 +38,13 @@ class FileControllerTest extends TestCase
 			self::$user = self::createUser('assistantuser');
 			self::$other = self::createUser('assistantother');
 			self::$stranger = self::createUser('assistantstranger');
+			self::$reader = self::createUser('assistantreader');
 
 			self::actAs(self::$user->id);
 			self::$folder = Folder::model()->findHomeFolder(\GO\Base\Model\User::model()->findByPk(self::$user->id));
 			// The other user edits the files of the user together with them
 			Acl::model()->findByPk(self::$folder->acl_id)->addGroup(self::$other->getPersonalGroup()->id, Acl::WRITE_PERMISSION);
+			Acl::model()->findByPk(self::$folder->acl_id)->addGroup(self::$reader->getPersonalGroup()->id, Acl::READ_PERMISSION);
 		} catch (\Throwable $e) {
 			self::tearDownAfterClass();
 			throw $e;
@@ -55,7 +59,7 @@ class FileControllerTest extends TestCase
 			self::$folder->delete(true);
 		}
 		$ids = [];
-		foreach (['user', 'other', 'stranger'] as $name) {
+		foreach (['user', 'other', 'stranger', 'reader'] as $name) {
 			if (isset(self::$$name)) {
 				$ids[] = self::$$name->id;
 			}
@@ -140,6 +144,20 @@ class FileControllerTest extends TestCase
 		} catch (AccessDenied) {
 		}
 		$this->assertSame($lockId, $this->lock()->id);
+	}
+
+	/**
+	 * A lock keeps others from changing the file, so a user who may only read it can't set one
+	 */
+	public function testLockNeedsWritePermission(): void
+	{
+		self::actAs(self::$reader->id);
+		try {
+			$this->invoke('actionLock');
+			$this->fail('A user with read permission locked the file');
+		} catch (AccessDenied) {
+		}
+		$this->assertNull($this->lock());
 	}
 
 	public function testUnlockNeedsAccessToTheFile(): void
