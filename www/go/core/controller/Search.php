@@ -14,6 +14,10 @@ use go\core\model\Module;
 use go\core\model;
 
 /**
+ * The search index is only written by the server. There is no "set" method on purpose: a search record has the
+ * permissions of the item it's about, so a user who may change the item could otherwise change or delete the record,
+ * which is also the name and text in the e-mail of an alert.
+ *
  * @extends EntityController<\go\core\model\Search>
  */
 class Search extends EntityController {
@@ -168,16 +172,6 @@ class Search extends EntityController {
 	 */
 	public function get($params) {
 		return $this->defaultGet($params);
-	}
-	
-	/**
-	 * Handles the Foo entity's Foo/set command
-	 * 
-	 * @see https://jmap.io/spec-core.html#/set
-	 * @param array $params
-	 */
-	public function set($params) {
-		return $this->defaultSet($params);
 	}
 	
 	

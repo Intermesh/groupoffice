@@ -469,3 +469,66 @@ class XssTreeTest extends \GO\Base\Controller\AbstractController
 		$columnModel->formatColumn('comments', '$model->comments');
 	}
 }
+
+class OwnedThing extends \go\core\acl\model\AclOwnerEntity
+{
+	protected $ownerId;
+	protected $userId;
+	protected $color;
+
+	// ruleid: go-ownership-setter
+	public function setOwnerId($id)
+	{
+		$this->ownerId = $id;
+	}
+
+	// ok: go-ownership-setter
+	public function setUserId($id)
+	{
+		if (go()->getAuthState()->isAdmin()) {
+			$this->userId = $id;
+		}
+	}
+
+	// ok: go-ownership-setter
+	public function setCreatedBy($id)
+	{
+		if (!$this->hasPermissionLevel(\go\core\model\Acl::LEVEL_MANAGE)) {
+			throw new Forbidden();
+		}
+		$this->createdBy = $id;
+	}
+
+	// ok: go-ownership-setter
+	public function setColor($color)
+	{
+		$this->color = $color;
+	}
+}
+
+class AuditLog extends \go\core\jmap\EntityController
+{
+	// ruleid: go-set-on-server-entity
+	public function set($params)
+	{
+		return $this->defaultSet($params);
+	}
+}
+
+class Principal extends \go\core\jmap\EntityController
+{
+	// ok: go-set-on-server-entity
+	public function set($params)
+	{
+		throw new Forbidden();
+	}
+}
+
+class Note extends \go\core\jmap\EntityController
+{
+	// ok: go-set-on-server-entity
+	public function set($params)
+	{
+		return $this->defaultSet($params);
+	}
+}

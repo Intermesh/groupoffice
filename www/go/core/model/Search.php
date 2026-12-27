@@ -141,7 +141,7 @@ class Search extends AclOwnerEntity {
 		return $this->entity;
 	}
 	
-	public function setAclId(?int $aclId) {
+	public function setAclId(?int $aclId) { // nosemgrep: go-ownership-setter - there is no Search/set, only the server sets this
 		$this->aclId = $aclId;
 	}
 	

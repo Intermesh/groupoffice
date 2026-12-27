@@ -141,7 +141,7 @@ class Calendar extends AclOwnerEntity {
 		$this->publishKey = $val ? $this->generateSecret() : null;
 	}
 
-	public function setOwnerId($v) {
+	public function setOwnerId($v) { // nosemgrep: go-ownership-setter - checked in controller\Calendar::canUpdate()
 		$this->ownerId = $v;
 	}
 

@@ -126,6 +126,7 @@ class Key extends Entity {
 
 	private int $userId;
 
+	// nosemgrep: go-ownership-setter - internalValidate() refuses a key for another user unless the user is an admin
 	public function setUserId(int $userId): void
 	{
 		$this->userId = $userId;
