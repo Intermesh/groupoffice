@@ -75,7 +75,7 @@ Change nothing until the user has seen the results.
    - Check whether a later update already repairs it. `registration` is such a case: `202612111000` adds the column of the skipped `202506251400`.
    - `GONE` is a removed or renamed module. A renamed module (`Installer::RENAMED_MODULES`) keeps its counter, so compare the old and new `updates.php` by hand.
 3. **Minimum version.** `MIN_UPGRADABLE_VERSION` in `www/go/core/Installer.php` on `develop` must be an `OLD` version that is released, and every `OLD` update that `NEW` depends on must be in it.
-4. **Upgrade test.** The database dump in `tests/upgradetest/` must be of version `OLD` and not older than `MIN_UPGRADABLE_VERSION` (`grep -ao "'databaseVersion','[^']*'"`). `tests/bootstrap.php` must import that dump.
+4. **Upgrade test.** The database dump in `tests/upgradetest/` must be of version `OLD` and not older than `MIN_UPGRADABLE_VERSION` (`grep -ao "'databaseVersion','[^']*'"`). `tests/bootstrap.php` must import that dump. If it's still a dump of the version before `OLD`, the tests check an upgrade that customers won't do: update it first, see phase 6, step 4.
 5. **Tests.** Run the whole suite on `develop` in both modes, from docker-groupoffice-development: `tools/phpunit -c groupoffice-develop -m install -m upgrade`. Also run PHPStan and Semgrep (`static-analysis` skill): the GitHub workflows only run on pushes to `master` and on pull requests, so `develop` may never have been checked.
 6. **Requirements.** Compare the PHP version between `master` and `develop` in `www/composer.json`, `build/debian/debian/control` and `www/install/gotest.php`. They must agree with each other, with `--phpversion` of `ENCODER` in `build.sh`, and with the docs. The first build tests in `intermesh/groupoffice:latest`, which is still the `OLD` image, so its PHP version must be enough for `NEW`. A higher minimum belongs in the release notes, because customers must upgrade PHP or Debian first.
 7. **Removed and renamed modules.** List modules that `master` has and `develop` doesn't, in all repositories. Upgrading disables a module that isn't available anymore. Each one needs a rename, a migration or a line in the upgrade notes.
@@ -146,7 +146,18 @@ The user does this on the build server. Prepare the commands and explain them.
 
 1. Merge `master` into `develop` in all repositories (`main` into `develop` for the submodules).
 2. Restore the testing values, which the merge just replaced: `www/version.php` to `<next testing>.0`, in `build.sh` `DISTRO="testing"`, `BRANCH="develop"` and the `testing` branch for `update_repo "$DOCKER_REPO"`, `testing` in `debian/changelog` of the mailserver repositories, and `branch = develop` for both submodules in `.gitmodules`.
-3. Set `MIN_UPGRADABLE_VERSION` to a released `NEW` version, and replace the upgrade dump and data folder in `tests/upgradetest/` with ones of `NEW` (update `tests/bootstrap.php`). Do this before the first testing release, not at the next major release.
-4. Tell the user how to keep the next upgrade working. As soon as `develop` has its own update in a module, every later update of that module on `master` causes a `SHIFT`, also when it's merged upwards with the same timestamp. So run `check-updates.py` after merging a schema change from `master` into `develop`, and add the repair update from phase 1 right away, while it's still clear what each update does.
+3. Set `MIN_UPGRADABLE_VERSION` in `www/go/core/Installer.php` to a released `NEW` version.
+4. **Update the upgrade data of the unit tests on `develop`.** `tools/phpunit -m upgrade` imports a database and data folder from `tests/upgradetest/`, and these must be of `NEW` now. Do this before the first testing release, not at the next major release. See commit `d5aff0fe95` for how it was done for 26.0.
+   - Install the released `NEW` version, so from `master` and not from `develop`, in an empty database with an empty data folder. Use a temporary container, and never a copy of a real database: the dump is public. As `www-data`, in `www`:
+     ```
+     php cli.php core/System/install --adminEmail=admin@example.com --adminPassword=adminsecret
+     php cli.php core/System/demo
+     ```
+   - Dump the database with `mariadb-dump` to `tests/upgradetest/go<NEW without dot>.sql` (`go261.sql`). Check that `databaseVersion` in it is at least `MIN_UPGRADABLE_VERSION`.
+   - Copy `data`, `users` and `defuse-crypto.txt` from the data folder to `tests/upgradetest/<NEW without dot>data/` (`261data`). The key in `defuse-crypto.txt` belongs to this database, so always replace them together. Leave out `cache`, `log`, `tmp` and `sse-cli-counters.json`.
+   - Change both paths in `tests/bootstrap.php`, and remove the old dump and data folder.
+   - Search the tests for the old file name and for `INSTALL_UPGRADE`. Tests like `addressbook/install/UpgradeTest.php` expect rows of the old dump: remove them when they test an upgrade to `NEW` that is no longer possible, or adapt them.
+   - Run the whole suite with `-m upgrade`.
+5. Tell the user how to keep the next upgrade working. As soon as `develop` has its own update in a module, every later update of that module on `master` causes a `SHIFT`, also when it's merged upwards with the same timestamp. So run `check-updates.py` after merging a schema change from `master` into `develop`, and add the repair update from phase 1 right away, while it's still clear what each update does.
 
 When you're done, update this skill with everything that went differently.
