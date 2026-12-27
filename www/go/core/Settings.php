@@ -159,9 +159,12 @@ abstract class Settings extends Model {
 		return [];
 	}
 
-	public function toArray(?array $properties = null): array
+	public function toArray(?array $properties = null): array|null
 	{
 		$arr = parent::toArray($properties);
+		if ($arr === null) {
+			return null;
+		}
 		foreach (static::writeOnlyProperties() as $name) {
 			if (array_key_exists($name, $arr)) {
 				$arr[$name] = null;
