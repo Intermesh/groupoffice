@@ -173,7 +173,7 @@ class Principal extends AclOwnerEntity
 	}
 
 
-	public function setAclId($aclId) {
+	public function setAclId($aclId) { // nosemgrep: go-ownership-setter - Principal/set throws Forbidden, only the server sets this
 		$this->aclId = $aclId;
 	}
 

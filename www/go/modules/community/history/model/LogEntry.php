@@ -201,7 +201,7 @@ class LogEntry extends AclOwnerEntity {
 		$this->setAclId($entity->findAclId());
 	}
 
-	public function setAclId($aclId) {
+	public function setAclId($aclId) { // nosemgrep: go-ownership-setter - there is no LogEntry/set, only the server sets this
 		$this->aclId = $aclId;
 	}
 

@@ -768,6 +768,70 @@ rules:
             return <... Util::isSameAddress(...) ...>;
           }
 
+  - id: go-ownership-setter
+    languages: [php]
+    severity: ERROR
+    message: >-
+      A public setter of an entity is a property that clients can write with JMAP "set", and readOnlyProps() doesn't
+      apply to it. This one sets who owns the item or which permissions it has, so a user with write permission can
+      take the item over or see what only its owner may see (the calendar owner, GHSA-45rc-w86f-cm9j). Check the
+      permission in the setter, or refuse the change in canCreate() and canUpdate() of the controller and mark this
+      line with nosemgrep and the place of the check.
+    metadata:
+      category: security
+      cwe: "CWE-639: Authorization Bypass Through User-Controlled Key"
+    paths:
+      exclude:
+        - "**/vendor/**"
+        - "**/node_modules/**"
+    patterns:
+      - pattern-inside: |
+          class $CLASS extends $PARENT {
+            ...
+          }
+      - metavariable-regex:
+          metavariable: $PARENT
+          # Not the legacy \GO\Base\Model: its setters aren't JMAP properties
+          regex: ^(?!.*GO\\Base).*(Entity|Property|Model)$
+      - pattern: |
+          public function $SETTER(...) { ... }
+      - metavariable-regex:
+          metavariable: $SETTER
+          regex: ^set(OwnerId|Owner|AclId|UserId|CreatedBy|ModifiedBy|CreatorId)$
+      # The setter checks the user itself
+      - pattern-not-regex: (isAdmin|hasPermissionLevel|getPermissionLevel)\(
+
+  - id: go-set-on-server-entity
+    languages: [php]
+    severity: ERROR
+    message: >-
+      Logs, the search index and principals are only written by the server. They have the permissions of the item
+      they are about, so with a "set" method a user who may change the item can change or delete its history or its
+      search record (LogEntry/set and Search/set were removed for this). Remove the method, or let it throw
+      Forbidden.
+    metadata:
+      category: security
+      cwe: "CWE-285: Improper Authorization"
+    paths:
+      exclude:
+        - "**/vendor/**"
+        - "**/node_modules/**"
+    patterns:
+      - pattern-inside: |
+          class $CLASS extends $PARENT {
+            ...
+          }
+      - metavariable-regex:
+          metavariable: $PARENT
+          regex: .*EntityController$
+      - metavariable-regex:
+          metavariable: $CLASS
+          regex: ^(Search|Principal|EntityType|.*LogEntry|.*Log|.*History|.*Audit)$
+      - pattern: |
+          public function set(...) { ... }
+      - pattern-not: |
+          public function set(...) { throw $E; }
+
   # ---------------------------------------------------------------------------------------------------------------
   # Deleting
   # ---------------------------------------------------------------------------------------------------------------
