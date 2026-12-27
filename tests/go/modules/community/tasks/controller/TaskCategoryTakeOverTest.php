@@ -115,4 +115,35 @@ class TaskCategoryTakeOverTest extends TestCase
 
 		$this->assertArrayHasKey(self::$personal->id, $result['updated'] ?? [], var_export($result, true));
 	}
+
+	/**
+	 * The manager of a list has the same level on its categories as the owner of a personal one. Otherwise making a
+	 * category of the list personal would be a gain in permission, which is refused.
+	 */
+	public function testListManagerCanMakeListCategoryPersonal(): void
+	{
+		go()->setAuthState(new TemporaryState(self::$owner->id));
+
+		$list = new \go\modules\community\tasks\model\TaskList();
+		$list->name = uniqid('catlist');
+		$this->assertTrue($list->save(), $list->getValidationErrorsAsString());
+
+		try {
+			$category = new CategoryModel();
+			$category->name = 'Of list';
+			$category->ownerId = null;
+			$category->tasklistId = $list->id;
+			$this->assertTrue($category->save(), $category->getValidationErrorsAsString());
+
+			$result = (new Category())->set(['update' => [$category->id => [
+				'tasklistId' => null,
+				'ownerId' => self::$owner->id
+			]]])->getArray();
+
+			$this->assertArrayHasKey($category->id, $result['updated'] ?? [], var_export($result, true));
+		} finally {
+			go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
+			\go\modules\community\tasks\model\TaskList::delete(['id' => $list->id]);
+		}
+	}
 }

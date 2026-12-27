@@ -884,19 +884,20 @@ abstract class EntityController extends Controller {
 	}
 
 	/**
-	 * Check if the changes of the client give the user write permission that they didn't have on the stored entity.
+	 * Check if the changes of the client give the user a higher permission level than they had on the stored entity.
 	 *
 	 * Permissions are checked after the changes are applied, and the permission of some entities depends on
 	 * properties a client can set. Without this check a user could take over an item they may only read by sending
-	 * their own user ID as owner in the same update.
+	 * their own user ID as owner in the same update. A gain above write permission is refused too: deleting and
+	 * changing permissions are separate requests, that are checked on the entity as it's stored after this update.
 	 *
 	 * @param Entity $entity The entity with the changes of the client
-	 * @param bool $mayWriteStored If the user had write permission before the changes were applied
+	 * @param int $storedLevel The permission level of the user before the changes were applied
 	 * @return bool
 	 */
-	private function gainsWritePermission(Entity $entity, bool $mayWriteStored): bool
+	private function gainsPermission(Entity $entity, int $storedLevel): bool
 	{
-		return !$mayWriteStored && $entity->hasPermissionLevel(Acl::LEVEL_WRITE);
+		return $entity->getPermissionLevel() > $storedLevel;
 	}
 
 	/**
@@ -961,7 +962,7 @@ abstract class EntityController extends Controller {
 			}
 
 			// The permission can depend on properties that the client changes, like the owner or the list of a category.
-			$mayWriteStored = $entity->hasPermissionLevel(Acl::LEVEL_WRITE);
+			$storedLevel = $entity->getPermissionLevel();
 
 			//create snapshot of props client should be aware of
 			$clientProps = JSON::patch($entity->toArray(), $properties);
@@ -976,7 +977,7 @@ abstract class EntityController extends Controller {
 //			$entity->setValues($properties);
 			
 			
-			if(!$this->canUpdate($entity) || $this->gainsWritePermission($entity, $mayWriteStored)) {
+			if(!$this->canUpdate($entity) || $this->gainsPermission($entity, $storedLevel)) {
 				$result['notUpdated'][$id] = new SetError("forbidden", go()->t("Permission denied"));
 				continue;
 			}
