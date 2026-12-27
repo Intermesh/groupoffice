@@ -34,6 +34,9 @@ See `www/views/goui/CLAUDE.md` for running and writing mocha tests.
 
 The app runs in Docker (the docker-groupoffice-development checkout, service `groupoffice`, with a `db` service for MariaDB). This repo is mounted as the source. Run PHP, phpunit and CLI commands inside the container, not on the host.
 
+- Bigger features get their own checkout and container: a git worktree in `docker-groupoffice-development/src/<name>` on branch `<name>`, with a service `groupoffice-<name>` in `compose.override.yaml` (own port and database). "New project", "new checkout" or "dev container" means this, not a separate repository.
+- When a request can mean different setups, name the one you'll use and ask before building it.
+
 ## Commits and changelog
 
 - Commit each feature or fix in separate commits.
