@@ -255,4 +255,70 @@ class NewsletterTest extends TestCase
 			\go\modules\business\newsletters\model\Newsletter::delete(['id' => $newsletter->id]);
 		}
 	}
+
+	/**
+	 * The recipients come from the address list, where the permission to add them is checked. A client could set them on
+	 * the newsletter, and send to contacts the user may not read.
+	 */
+	public function testClientCantSetRecipients(): void
+	{
+		$this->grant($this->addressList, Acl::LEVEL_READ);
+		$this->grant($this->smtpAccount, Acl::LEVEL_READ);
+
+		$this->actAs(User::ID_SUPER_ADMIN);
+		$books = [];
+		$contacts = [];
+		$newsletterIds = [];
+		try {
+			foreach (['private' => null, 'shared' => Acl::LEVEL_READ] as $name => $level) {
+				$book = new \go\modules\community\addressbook\model\AddressBook();
+				$book->name = uniqid($name);
+				$book->setAcl([Group::ID_INTERNAL => null, Group::ID_EVERYONE => null, Group::ID_ADMINS => Acl::LEVEL_MANAGE, $this->user->getPersonalGroup()->id => $level]);
+				$this->assertTrue($book->save(), $book->getValidationErrorsAsString());
+				$books[] = $book->id;
+
+				$contact = new \go\modules\community\addressbook\model\Contact();
+				$contact->addressBookId = $book->id;
+				$contact->firstName = $name;
+				$this->assertTrue($contact->save(), $contact->getValidationErrorsAsString());
+				$contacts[$name] = (string) $contact->id;
+			}
+			$list = AddressList::findById($this->addressList->id);
+			$list->entities[] = (new \go\modules\business\newsletters\model\AddressListEntity($list))->setValue('entityId', $contacts['shared']);
+			$this->assertTrue($list->save(), $list->getValidationErrorsAsString());
+
+			$newsletter = $this->saveNewsletter();
+			$this->assertNotNull($newsletter->id, $newsletter->getValidationErrorsAsString());
+			$newsletterIds[] = $newsletter->id;
+
+			$controller = $this->controller();
+			(new \ReflectionProperty(\go\core\Controller::class, 'rights'))->setValue($controller, (object) ['mayRead' => true, 'mayManage' => false]);
+			$recipient = ['entityId' => $contacts['private'], 'sent' => false];
+
+			$controller->set(['update' => [$newsletter->id => [
+				'entities' => [$contacts['private'] => $recipient + ['newsletterId' => $newsletter->id]]
+			]]]);
+			$controller->set(['create' => ['new' => [
+				'addressListId' => $this->addressList->id,
+				'smtpAccountId' => $this->smtpAccount->id,
+				'subject' => 'Created',
+				'body' => 'Test',
+				'entities' => [$contacts['private'] => $recipient]
+			]]]);
+
+			// What the client does with a newsletter: pause it
+			$result = $controller->set(['update' => [$newsletter->id => ['paused' => true]]])->getArray();
+			$this->assertArrayHasKey($newsletter->id, $result['updated'] ?? [], var_export($result, true));
+
+			$this->actAs(User::ID_SUPER_ADMIN);
+			foreach (\go\modules\business\newsletters\model\Newsletter::find()->where(['addressListId' => $this->addressList->id])->all() as $stored) {
+				$newsletterIds[] = $stored->id;
+				$this->assertSame([$contacts['shared']], array_map(fn($e) => (string) $e->entityId, array_values($stored->entities)));
+			}
+		} finally {
+			$this->actAs(User::ID_SUPER_ADMIN);
+			\go\modules\business\newsletters\model\Newsletter::delete(['id' => array_unique($newsletterIds)]);
+			\go\modules\community\addressbook\model\AddressBook::delete(['id' => $books]);
+		}
+	}
 }
