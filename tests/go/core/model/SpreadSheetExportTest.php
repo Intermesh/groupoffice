@@ -2,6 +2,7 @@
 namespace go\core\model;
 
 use go\core\auth\TemporaryState;
+use go\core\controller\SpreadSheetExport as SpreadSheetExportController;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -83,5 +84,49 @@ class SpreadSheetExportTest extends TestCase
 		$export = SpreadSheetExport::findById($this->export->id);
 		$export->userId = $this->other->id;
 		$this->assertFalse($export->hasPermissionLevel(Acl::LEVEL_WRITE));
+	}
+
+	/**
+	 * Send a change through the API
+	 *
+	 * @return SpreadSheetExport|null The export as it's stored afterwards
+	 */
+	private function set(User $actingUser, array $params): ?SpreadSheetExport
+	{
+		go()->setAuthState(new TemporaryState($actingUser->id));
+		(new SpreadSheetExportController())->set($params);
+		go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
+		return SpreadSheetExport::findById($this->export->id);
+	}
+
+	/**
+	 * The controller compared the user with the owner sent by the client
+	 */
+	public function testOtherUserCannotTakeOverExportWithTheApi()
+	{
+		$export = $this->set($this->other, ['update' => [$this->export->id => ['userId' => $this->other->id, 'name' => 'Mine']]]);
+		$this->assertEquals($this->owner->id, $export->userId);
+		$this->assertSame('Test export', $export->name);
+	}
+
+	public function testOtherUserCannotChangeOrDeleteWithTheApi()
+	{
+		$export = $this->set($this->other, ['update' => [$this->export->id => ['name' => 'Changed']]]);
+		$this->assertSame('Test export', $export->name);
+		$this->assertNotNull($this->set($this->other, ['destroy' => [$this->export->id]]));
+	}
+
+	public function testOwnerCannotGiveExportToAnotherUserWithTheApi()
+	{
+		$export = $this->set($this->owner, ['update' => [$this->export->id => ['userId' => $this->other->id]]]);
+		$this->assertEquals($this->owner->id, $export->userId);
+	}
+
+	public function testOwnerMayChangeAndDeleteWithTheApi()
+	{
+		$export = $this->set($this->owner, ['update' => [$this->export->id => ['name' => 'Changed', 'columns' => ['id']]]]);
+		$this->assertSame('Changed', $export->name);
+		$this->assertSame(['id'], $export->getColumns());
+		$this->assertNull($this->set($this->owner, ['destroy' => [$this->export->id]]));
 	}
 }
