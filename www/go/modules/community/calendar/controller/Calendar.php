@@ -100,6 +100,19 @@ class Calendar extends EntityController {
 		return $entity->hasPermissionLevel(model\Calendar::LEVEL_FREEBUSY);
 	}
 
+	/**
+	 * Only a manager of the calendar may change its owner. The owner sees the private events in it, and the calendar
+	 * counts for the availability and the invitations of the owner.
+	 */
+	protected function canUpdate(Entity $entity): bool
+	{
+		if($entity->isModified('ownerId') && !$entity->hasPermissionLevel(Acl::LEVEL_MANAGE)) {
+			return false;
+		}
+
+		return parent::canUpdate($entity);
+	}
+
 	protected function canDestroy(Entity $entity): bool
 	{
 		return $this->rights->mayChangeCalendars && $entity->hasPermissionLevel(Acl::LEVEL_DELETE);

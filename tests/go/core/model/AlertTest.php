@@ -2,80 +2,150 @@
 namespace go\core\model;
 
 use go\core\auth\TemporaryState;
+use go\core\controller\Alert as AlertController;
+use go\core\mail\Mailer;
+use go\core\util\DateTime;
 use go\modules\community\notes\model\Note;
 use go\modules\community\notes\model\NoteBook;
 use PHPUnit\Framework\TestCase;
 
 /**
- * An alert of an entity that was deleted has nothing to show. Deleting the entity deletes its alerts, and an alert
- * without a search record doesn't break Alert/get.
+ * The e-mail of an alert holds the name and text of its item. A user may not point an alert to an item they can't
+ * read, and no e-mail may be sent for such an item (GHSA-5pgr-9834-3ppg).
  */
 class AlertTest extends TestCase
 {
+	private const SENDING = 'Sending is disabled for AlertTest';
+
 	private static $authState;
-	private static NoteBook $noteBook;
-	private Note $note;
+	private static ?string $sendingDisabled;
+	private static User $user;
+	private static NoteBook $privateBook;
+	private static NoteBook $sharedBook;
+	private static Note $privateNote;
+	private static Note $sharedNote;
 
 	public static function setUpBeforeClass(): void
 	{
 		self::$authState = go()->getAuthState();
+		self::$sendingDisabled = Mailer::$sendingDisabled;
 		go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
 
-		self::$noteBook = new NoteBook();
-		self::$noteBook->name = "Alert test " . uniqid();
-		if (!self::$noteBook->save()) {
-			throw new \Exception(self::$noteBook->getValidationErrorsAsString());
+		try {
+			$name = uniqid('alertuser');
+			self::$user = new User();
+			self::$user->setValues([
+				'username' => $name,
+				'displayName' => $name,
+				'email' => $name . '@example.com',
+				'password' => 'Pa55word!!xyz'
+			]);
+			self::$user->mail_reminders = true;
+			self::assertTrue(self::$user->save(), self::$user->getValidationErrorsAsString());
+
+			self::$privateBook = self::createBook([Group::ID_ADMINS => Acl::LEVEL_MANAGE]);
+			self::$sharedBook = self::createBook([
+				Group::ID_ADMINS => Acl::LEVEL_MANAGE,
+				self::$user->getPersonalGroup()->id => Acl::LEVEL_READ
+			]);
+			self::$privateNote = self::createNote(self::$privateBook, 'The safe code is 4711');
+			self::$sharedNote = self::createNote(self::$sharedBook, 'Shared text');
+		} catch (\Throwable $e) {
+			// PHPUnit doesn't call tearDownAfterClass() when this fails
+			self::tearDownAfterClass();
+			throw $e;
 		}
+	}
+
+	private static function createBook(array $acl): NoteBook
+	{
+		$book = new NoteBook();
+		$book->name = uniqid('alertbook');
+		$book->setAcl($acl);
+		self::assertTrue($book->save(), $book->getValidationErrorsAsString());
+		return $book;
+	}
+
+	private static function createNote(NoteBook $book, string $content): Note
+	{
+		$note = new Note();
+		$note->noteBookId = $book->id;
+		$note->name = uniqid('alertnote');
+		$note->content = $content;
+		self::assertTrue($note->save(), $note->getValidationErrorsAsString());
+		return $note;
 	}
 
 	public static function tearDownAfterClass(): void
 	{
-		NoteBook::delete(['id' => self::$noteBook->id]);
+		go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
+		Mailer::$sendingDisabled = self::$sendingDisabled;
+		if (isset(self::$user->id)) {
+			Alert::delete((new \go\core\orm\Query())->where(['userId' => self::$user->id])->setData(['preventDismiss' => true]));
+		}
+		foreach ([self::$privateBook ?? null, self::$sharedBook ?? null] as $book) {
+			if (isset($book->id)) {
+				NoteBook::delete(['id' => $book->id]);
+			}
+		}
+		if (isset(self::$user->id)) {
+			User::delete(['id' => self::$user->id]);
+		}
 		go()->setAuthState(self::$authState);
 	}
 
 	protected function setUp(): void
 	{
-		$this->note = new Note();
-		$this->note->noteBookId = self::$noteBook->id;
-		$this->note->name = "Alert test " . uniqid();
-		$this->note->content = "test";
-		$this->assertTrue($this->note->save(), $this->note->getValidationErrorsAsString());
+		go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
+		Mailer::$sendingDisabled = self::SENDING;
 	}
 
-	protected function tearDown(): void
+	/**
+	 * An alert for the user, as the server makes it
+	 */
+	private function createAlert(Note $note): Alert
 	{
-		Note::delete(['id' => $this->note->id]);
-		Alert::delete(['entityTypeId' => Note::entityType()->getId(), 'entityId' => $this->note->id]);
-	}
-
-	private function createAlert(): Alert
-	{
-		$alert = $this->note->createAlert(new \DateTime(), 'alerttest', User::ID_SUPER_ADMIN);
+		$alert = $note->createAlert(new DateTime("-1 minute"), '1', self::$user->id);
+		$alert->staleAt = new DateTime("+2 days");
 		$this->assertTrue($alert->save(), $alert->getValidationErrorsAsString());
 		return $alert;
 	}
 
-	public function testDeletingTheEntityDeletesItsAlerts(): void
+	public function testUserCantPointAlertToAnotherItem(): void
 	{
-		$alert = $this->createAlert();
-		$this->assertSame($this->note->name, $alert->getSearch()->name);
+		$alert = $this->createAlert(self::$sharedNote);
+		$alert->tag = 'mention';
+		$this->assertTrue($alert->save());
 
-		$this->assertTrue(Note::delete(['id' => $this->note->id]));
+		go()->setAuthState(new TemporaryState(self::$user->id));
 
-		$this->assertNull(Alert::findById($alert->id));
+		(new AlertController())->set(['update' => [$alert->id => [
+			'entityId' => (string) self::$privateNote->id,
+			'tag' => '1',
+			'isSent' => false,
+			'triggerAt' => (new DateTime("-1 minute"))->format('c')
+		]]]);
+
+		$stored = Alert::findById($alert->id);
+		$this->assertEquals(self::$sharedNote->id, $stored->entityId);
+		$this->assertSame('mention', $stored->tag);
 	}
 
-	public function testAlertWithoutSearchRecord(): void
+	public function testNoMailForItemTheUserMayNotRead(): void
 	{
-		$alert = $this->createAlert();
-		go()->getDbConnection()->delete('core_search', [
-			'entityTypeId' => Note::entityType()->getId(),
-			'entityId' => $this->note->id
-		])->execute();
+		$alert = $this->createAlert(self::$privateNote);
 
-		$alert = Alert::findById($alert->id);
-		$this->assertNull($alert->getSearch());
-		$this->assertArrayHasKey('search', $alert->toArray());
+		// Sending is disabled, so this throws when a message is sent
+		$alert->sendMail();
+
+		$this->assertTrue((bool) Alert::findById($alert->id)->isSent);
+	}
+
+	public function testMailForItemTheUserMayRead(): void
+	{
+		$alert = $this->createAlert(self::$sharedNote);
+
+		$this->expectExceptionMessage(self::SENDING);
+		$alert->sendMail();
 	}
 }

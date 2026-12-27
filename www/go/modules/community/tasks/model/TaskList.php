@@ -168,6 +168,8 @@ class TaskList extends AclOwnerEntity
 			if(isset($this->projectId)) {
 				$project = ProjectEntity::findById($this->projectId, ['id', 'acl_id']);
 				$this->aclId = $project->acl_id;
+				// The permissions are those of the project and are changed there
+				$this->setAcl = null;
 			}
 		} else if($this->createdBy === go()->getUserId() && !empty($this->color)) {
 			$this->defaultColor = $this->color;
@@ -196,9 +198,10 @@ class TaskList extends AclOwnerEntity
 		$tasklist->setValues([
 			'name' => go()->t('Tasklist', 'community','tasks') . ' ' . $project->name,
 			'createdBy' => go()->getUserId(),
-			'aclId' => $project->acl_id,
 			'projectId' => $projectId
 		]);
+		// read only in the API
+		$tasklist->aclId = $project->acl_id;
 		$tasklist->save();
 		return $tasklist;
 
@@ -212,7 +215,8 @@ class TaskList extends AclOwnerEntity
 
 	public static function readOnlyProps(): array
 	{
-		return ["modifiedBy", "createdAt", "modifiedAt"];
+		// "createdBy" may be set, unlike in other entities
+		return array_values(array_diff(parent::readOnlyProps(), ['createdBy']));
 	}
 
 	protected static function checkAclJoinEntityTable()

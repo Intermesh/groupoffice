@@ -160,6 +160,36 @@ class TrashRollbackTest extends TestCase
 		$this->assertNotFalse($this->findTrashedItem($type, $trashed->id));
 	}
 
+	public function testFolderInTrashHasTheSameNameOnDiskAsInTheDatabase(): void
+	{
+		// A second folder with the same name gets a number, in the database and on disk
+		$other = $this->homeFolder->addFolder('other');
+		$second = $other->addFolder('sub');
+		try {
+			$this->reload('Folder')->moveToTrash();
+			$second->moveToTrash();
+
+			$first = $this->reload('Folder');
+			$second = Folder::model()->findByPk($second->id, false, true, true);
+			$trashPath = Folder::model()->findByPath('trash')->fsFolder->path();
+
+			$this->assertEquals('sub', $first->name);
+			$this->assertNotEquals('sub', $second->name);
+			$this->assertDirectoryExists($trashPath . '/' . $first->name);
+			$this->assertDirectoryExists($trashPath . '/' . $second->name);
+			$this->assertFileExists($trashPath . '/sub/inner.txt');
+			$this->assertCount(2, array_diff(scandir($trashPath), ['.', '..']));
+		} finally {
+			foreach ([$second->id, $other->id] as $id) {
+				$folder = Folder::model()->findByPk($id, false, true, true);
+				if ($folder) {
+					$folder->delete(true);
+				}
+			}
+			go()->getDbConnection()->delete('fs_trash', ['entityId' => $second->id])->execute();
+		}
+	}
+
 	public function testMoveBackOnDiskDoesNotOverwrite(): void
 	{
 		$dir = $this->homeFolder->fsFolder->path();

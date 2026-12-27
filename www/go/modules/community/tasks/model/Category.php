@@ -60,7 +60,8 @@ class Category extends Entity {
 		if(isset($this->tasklistId)) {
 			$tasklist = TaskList::findById($this->tasklistId);
 
-			return $tasklist->getPermissionLevel() >= Acl::LEVEL_MANAGE ? Acl::LEVEL_DELETE : Acl::LEVEL_READ;
+			// Manage, like the owner of a personal category: making a category of the list personal may not be a gain
+			return $tasklist->getPermissionLevel() >= Acl::LEVEL_MANAGE ? Acl::LEVEL_MANAGE : Acl::LEVEL_READ;
 		} else {
 			return $this->ownerId == go()->getUserId() ? Acl::LEVEL_MANAGE : Acl::LEVEL_READ;
 		}

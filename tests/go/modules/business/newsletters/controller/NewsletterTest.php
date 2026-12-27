@@ -213,4 +213,88 @@ class NewsletterTest extends TestCase
 			\go\modules\business\newsletters\model\Newsletter::delete(['id' => $newsletter->id]);
 		}
 	}
+
+	/**
+	 * The test message is filled with the first recipient and sent to the user. A recipient that the user may not read
+	 * is skipped, otherwise a template could print a contact of a private address book.
+	 */
+	public function testRecipientWithoutPermissionIsSkipped(): void
+	{
+		$this->grant($this->addressList, Acl::LEVEL_READ);
+		$this->grant($this->smtpAccount, Acl::LEVEL_READ);
+
+		$this->actAs(User::ID_SUPER_ADMIN);
+		$book = new \go\modules\community\addressbook\model\AddressBook();
+		$book->name = uniqid('private');
+		$book->setAcl([Group::ID_INTERNAL => null, Group::ID_EVERYONE => null, Group::ID_ADMINS => Acl::LEVEL_MANAGE]);
+		$this->assertTrue($book->save(), $book->getValidationErrorsAsString());
+
+		try {
+			$contact = new \go\modules\community\addressbook\model\Contact();
+			$contact->addressBookId = $book->id;
+			$contact->firstName = 'Whistle';
+			$contact->lastName = 'Blower';
+			// With an address, so a message is made for this contact when it's not skipped
+			$contact->emailAddresses[] = (new \go\modules\community\addressbook\model\EmailAddress($contact))->setValues(['email' => 'whistle@example.com']);
+			$this->assertTrue($contact->save(), $contact->getValidationErrorsAsString());
+
+			$list = AddressList::findById($this->addressList->id);
+			$list->entities[] = (new \go\modules\business\newsletters\model\AddressListEntity($list))->setValue('entityId', $contact->id);
+			$this->assertTrue($list->save(), $list->getValidationErrorsAsString());
+
+			$this->expectExceptionMessage(go()->t("There wasn't any recipient to send a message to.", 'business', 'newsletters'));
+			$this->test();
+		} finally {
+			$this->actAs(User::ID_SUPER_ADMIN);
+			\go\modules\community\addressbook\model\AddressBook::delete(['id' => $book->id]);
+		}
+	}
+
+	/**
+	 * A user may only add recipients they can read to a list
+	 */
+	public function testUserCantAddRecipientWithoutPermission(): void
+	{
+		$this->grant($this->addressList, Acl::LEVEL_MANAGE);
+
+		$this->actAs(User::ID_SUPER_ADMIN);
+		$books = [];
+		$contacts = [];
+		foreach (['private' => null, 'shared' => Acl::LEVEL_READ] as $name => $level) {
+			$book = new \go\modules\community\addressbook\model\AddressBook();
+			$book->name = uniqid($name);
+			$book->setAcl([Group::ID_INTERNAL => null, Group::ID_EVERYONE => null, Group::ID_ADMINS => Acl::LEVEL_MANAGE, $this->user->getPersonalGroup()->id => $level]);
+			$this->assertTrue($book->save(), $book->getValidationErrorsAsString());
+			$books[] = $book->id;
+
+			$contact = new \go\modules\community\addressbook\model\Contact();
+			$contact->addressBookId = $book->id;
+			$contact->firstName = $name;
+			$this->assertTrue($contact->save(), $contact->getValidationErrorsAsString());
+			$contacts[$name] = (string) $contact->id;
+		}
+
+		try {
+			$this->actAs($this->user->id);
+			$controller = (new \ReflectionClass(\go\modules\business\newsletters\controller\AddressList::class))->newInstanceWithoutConstructor();
+			$id = $this->addressList->id;
+
+			$result = $controller->set(['update' => [$id => ['entities' => [
+				$contacts['private'] => ['entityId' => $contacts['private']]
+			]]]])->getArray();
+			$this->assertArrayHasKey($id, $result['notUpdated'] ?? [], var_export($result, true));
+
+			$result = $controller->set(['update' => [$id => ['entities' => [
+				$contacts['shared'] => ['entityId' => $contacts['shared']]
+			]]]])->getArray();
+			$this->assertArrayHasKey($id, $result['updated'] ?? [], var_export($result, true));
+
+			$this->actAs(User::ID_SUPER_ADMIN);
+			$stored = array_map(fn($e) => (string) $e->entityId, array_values(AddressList::findById($id)->entities));
+			$this->assertSame([$contacts['shared']], $stored);
+		} finally {
+			$this->actAs(User::ID_SUPER_ADMIN);
+			\go\modules\community\addressbook\model\AddressBook::delete(['id' => $books]);
+		}
+	}
 }
