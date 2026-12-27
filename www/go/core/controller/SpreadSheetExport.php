@@ -2,12 +2,14 @@
 
 namespace go\core\controller;
 
-use go\core\jmap\Entity;
 use go\core\jmap\EntityController;
 use go\core\model;
 
 /**
- * The controller for the Addressbook entity
+ * The controller for the SpreadSheetExport entity
+ *
+ * The permissions are in {@see model\SpreadSheetExport::internalGetPermissionLevel()}. Don't compare the owner here: these
+ * checks run after the changes of the client are applied, so the client can send its own user ID.
  *
  * @copyright (c) 2018, Intermesh BV http://www.intermesh.nl
  * @author Merijn Schering <mschering@intermesh.nl>
@@ -72,28 +74,4 @@ class SpreadSheetExport extends EntityController
 	{
 		return $this->defaultChanges($params);
 	}
-
-	/**
-	 * Enable user to delete their own export preset
-	 *
-	 * @param Entity $entity
-	 * @return bool
-	 */
-	protected function canDestroy(Entity $entity): bool
-	{
-		return go()->getUserId() === $entity->userId || go()->getAuthState()->isAdmin();
-	}
-
-	/**
-	 * Enable user to update their own export preset
-	 *
-	 * @param Entity $entity
-	 * @return bool
-	 */
-
-	protected function canUpdate(Entity $entity): bool
-	{
-		return go()->getUserId() === $entity->userId || go()->getAuthState()->isAdmin();
-	}
 }
-
