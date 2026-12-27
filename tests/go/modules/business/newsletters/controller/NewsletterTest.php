@@ -2,6 +2,7 @@
 namespace go\modules\business\newsletters\controller;
 
 use go\core\auth\TemporaryState;
+use go\core\exception\Forbidden;
 use go\core\model\Acl;
 use go\core\model\Group;
 use go\core\model\SmtpAccount;
@@ -69,12 +70,6 @@ class NewsletterTest extends TestCase
 		}
 		User::delete(['id' => $this->user->id]);
 		$this->uninstallModuleTables();
-
-		// What was deleted leaves changes for sync that refer to ACLs and a module that are gone. Writing those fails in
-		// this version, and that would break the tests that run after this one.
-		$changes = new \ReflectionProperty(\go\core\orm\EntityType::class, 'changes');
-		$changes->setAccessible(true);
-		$changes->setValue(null, []);
 
 		go()->setAuthState($this->authState);
 	}
@@ -202,6 +197,32 @@ class NewsletterTest extends TestCase
 			$this->actAs(User::ID_SUPER_ADMIN);
 			\go\modules\community\addressbook\model\AddressBook::delete(['id' => $books]);
 		}
+	}
+
+	public function testSmtpAccountWithoutPermission(): void
+	{
+		$this->grant($this->addressList, Acl::LEVEL_READ);
+
+		$this->expectException(Forbidden::class);
+		$this->test();
+	}
+
+	public function testAddressListWithoutPermission(): void
+	{
+		$this->grant($this->smtpAccount, Acl::LEVEL_READ);
+
+		$this->expectException(Forbidden::class);
+		$this->test();
+	}
+
+	public function testWithPermission(): void
+	{
+		$this->grant($this->addressList, Acl::LEVEL_READ);
+		$this->grant($this->smtpAccount, Acl::LEVEL_READ);
+
+		// It continues after the permission checks and stops at the empty list
+		$this->expectExceptionMessage(go()->t("Please add at least one recipient to the list to send a test message.", 'business', 'newsletters'));
+		$this->test();
 	}
 
 	private function saveNewsletter(): \go\modules\business\newsletters\model\Newsletter
