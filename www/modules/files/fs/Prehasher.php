@@ -281,6 +281,13 @@ final class Prehasher
 			return null;
 		}
 
+		// A symbolic link in the file storage can point anywhere on the server. Its target must not become the content
+		// of the file in the new files module. Reading such a file is refused too, see Base::checkFileStoragePath().
+		if (!(new File($path))->isInsideWithoutLinks(new \go\core\fs\Folder(rtrim($this->storagePath, '/')))) {
+			$this->missing++;
+			return null;
+		}
+
 		$tmp = $this->blobDir() . '/.prehash-' . bin2hex(random_bytes(8));
 		$linked = @link($path, $tmp);
 		if ($linked) {

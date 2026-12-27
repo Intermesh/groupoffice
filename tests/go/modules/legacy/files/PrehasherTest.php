@@ -135,6 +135,32 @@ class PrehasherTest extends TestCase
 		$this->assertSame($row['hashedAt'], $this->row($file)['hashedAt'], 'A missing file is tried again on every run');
 	}
 
+	/**
+	 * A symbolic link in the file storage can point anywhere on the server. Its target must not become a blob.
+	 */
+	public function testSymbolicLinkIsNotHashed(): void
+	{
+		$secret = uniqid('outside the file storage ', true);
+		$target = go()->getTmpFolder()->getFile(uniqid('prehash') . '.txt');
+		$target->putContents($secret);
+
+		$file = $this->addFile('link.txt', 'placeholder');
+		$path = $file->fsFile->path();
+		unlink($path);
+		$this->assertTrue(symlink($target->getPath(), $path));
+		try {
+			$prehasher = new Prehasher();
+			$this->assertTrue($prehasher->run());
+
+			$this->assertNull($this->row($file)['blobId']);
+			$this->assertGreaterThanOrEqual(1, $prehasher->missing);
+			$this->assertFileDoesNotExist(Blob::buildPath(sha1($secret)));
+		} finally {
+			unlink($path);
+			$target->delete();
+		}
+	}
+
 	public function testVersionIsHashed(): void
 	{
 		if (\GO::config()->max_file_versions < 0) {
