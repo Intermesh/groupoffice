@@ -16,6 +16,7 @@ use PDO;
 use go\core\acl\model\AclOwnerEntity;
 use go\core\acl\model\AclItemEntity;
 use go\core\orm\Relation as GoRelation;
+use go\core\orm\Property;
 use go\core\util\ClassFinder;
 use GO\Files\Model\Folder;
 
@@ -72,9 +73,37 @@ abstract class Entity  extends OrmEntity {
 		unset($modified['modifiedBy']);
 		unset($modified['permissionLevel']);
 
+		// Has one relations are logged with all their values
+		foreach($modified as $k => $change) {
+			foreach([0, 1] as $i) {
+				if(isset($change[$i]) && $change[$i] instanceof Property && !empty($change[$i]::privateProperties())) {
+					$modified[$k][$i] = self::maskPrivateProperties([$change[$i]->toArray()], $change[$i]::privateProperties())[0];
+				}
+			}
+		}
+
 		return $modified;
 	}
 
+
+	/**
+	 * Hide the values of private properties in the history, because everybody who may read the item can read it
+	 *
+	 * @param array $change The new and the old values, by property name
+	 * @param string[] $names
+	 * @return array
+	 */
+	private static function maskPrivateProperties(array $change, array $names): array
+	{
+		foreach ($change as $i => $values) {
+			foreach ($names as $name) {
+				if (isset($values[$name])) {
+					$change[$i][$name] = 'MASKED';
+				}
+			}
+		}
+		return $change;
+	}
 
 	/**
 	 * Get the current state of this entity

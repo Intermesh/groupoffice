@@ -79,18 +79,24 @@ class TemplatePermissionTest extends TestCase
 		];
 	}
 
+	/** An e-mail template can't be saved without these in this version */
+	private static function content(string $model): array
+	{
+		return $model === EmailTemplate::class ? ['subject' => 'Test', 'body' => 'Test'] : [];
+	}
+
 	private function attempt(string $model, string $controller, int $level): array
 	{
 		self::actAs(User::ID_SUPER_ADMIN);
 		$template = new $model();
-		$template->setValues(['moduleId' => self::$moduleId, 'name' => 'Original']);
+		$template->setValues(['moduleId' => self::$moduleId, 'name' => 'Original'] + self::content($model));
 		$this->assertTrue($template->save(), $template->getValidationErrorsAsString());
 
 		$this->setRights($level);
 		self::actAs(self::$user->id);
 		$c = new $controller();
 		$result = json_decode(json_encode($c->set([
-			'create' => ['new' => ['moduleId' => self::$moduleId, 'name' => 'New']],
+			'create' => ['new' => ['moduleId' => self::$moduleId, 'name' => 'New'] + self::content($model)],
 			'update' => [$template->id => ['name' => 'Changed']]
 		])->getArray()), true);
 		$read = count($c->get(['ids' => [$template->id]])->getArray()['list']);
