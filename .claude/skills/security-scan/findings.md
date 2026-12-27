@@ -28,6 +28,7 @@ The lines marked "published" come from the summaries of the published advisories
 - File locks (develop, 26.1): WOPI lock, refresh and unlock, the lock action of the Assistant and the editing callback of the document server locked a file for a user with only read permission. A lock keeps others from writing, so it needs write permission.
 - Document server (develop, 26.1): a user with only read permission got `comment`, `review` and `fillForms` and mode `edit` in the signed editor config. The mode and every permission that changes the document now follow write permission.
 - E-mail and PDF templates (after 26.0.72): `internalGetPermissionLevel()` of `EmailTemplate` and `PdfTemplate` gave everybody with access to the module full permission, so a Finance user could change the invoice template of a book they can't open. Changing now needs manage permission on the module, and Finance gives its templates the permission of their book, business or debtor profile with `EVENT_PERMISSION_LEVEL`. `Listeners::fireEvent()` ignored a returned 0, so a listener couldn't refuse access; it now only ignores null.
+- Private values of users (after 26.0.72): `User/get` returned the recovery address and the rates of every visible user, and templates and the history showed them too. Closed with `Property::privateProperties()` and `mayReadPrivateProperties()`; code that gives a value to a user in another way than `toArray()` must call `isPropertyHidden()`.
 
 ## writable-properties
 
