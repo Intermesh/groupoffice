@@ -75,6 +75,15 @@ class Alert extends SingleOwnerEntity
 	}
 
 	/**
+	 * Alerts are made by the server. A client may dismiss and delay them, but not point them to another item: the
+	 * e-mail of an alert holds the name and text of its item.
+	 */
+	public static function readOnlyProps(): array
+	{
+		return array_merge(parent::readOnlyProps(), ['entityId', 'tag', 'createdBy', 'sendMail', 'isSent']);
+	}
+
+	/**
 	 * @throws Exception
 	 */
 	public function getEntity(): string
@@ -154,21 +163,53 @@ class Alert extends SingleOwnerEntity
 			});
 	}
 
+	/**
+	 * E-mail the alert to its user, when the user has e-mail reminders turned on and may read the item
+	 *
+	 * @throws Exception
+	 */
 	public function sendMail(): void {
 		if($this->isSent) return;
 		$this->isSent = true;
 
-		$searchRecord = Search::find()->where(['entityTypeId'=>$this->entityTypeId, 'entityId'=>$this->entityId])->single();
-		//$entity = $entityType->getClassName()::findById($this->entityId);
 		$user = User::find(['displayName', 'email', 'mail_reminders'])->where(['id'=> $this->userId])->single();
-		if($user->mail_reminders) {
-			$this->save(); // isSent was set
-			go()->getMailer()->compose()
-				->setTo($user->email)
-				->setSubject('⏰ ' . $searchRecord->name)
-				->setBody($searchRecord->description)
-				->send();
+		if(!$user || !$user->mail_reminders) {
+			return;
 		}
+
+		$this->save(); // isSent was set
+
+		$searchRecord = $this->findSearchRecordForUser();
+		if(!$searchRecord) {
+			go()->debug("No e-mail for alert " . $this->id . ": the item is not found or the user may not read it");
+			return;
+		}
+
+		go()->getMailer()->compose()
+			->setTo($user->email)
+			->setSubject('⏰ ' . $searchRecord->name)
+			->setBody($searchRecord->description)
+			->send();
+	}
+
+	/**
+	 * Find the search record of the item, when the user of the alert may read it.
+	 *
+	 * The cron job that sends the e-mail runs as the system, so the permission is checked for the user of the alert.
+	 *
+	 * @return Search|null
+	 * @throws Exception
+	 */
+	private function findSearchRecordForUser(): ?Search
+	{
+		if(!isset($this->entityTypeId) || !isset($this->entityId)) {
+			return null;
+		}
+
+		$query = Search::find()->where(['entityTypeId'=>$this->entityTypeId, 'entityId'=>$this->entityId]);
+		Search::applyAclToQuery($query, Acl::LEVEL_READ, $this->userId);
+
+		return $query->single() ?: null;
 	}
 
 	/**
