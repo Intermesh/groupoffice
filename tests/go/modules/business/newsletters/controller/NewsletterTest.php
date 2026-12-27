@@ -1,0 +1,206 @@
+<?php
+namespace go\modules\business\newsletters\controller;
+
+use go\core\auth\TemporaryState;
+use go\core\model\Acl;
+use go\core\model\Group;
+use go\core\model\SmtpAccount;
+use go\core\model\User;
+use go\modules\business\ModuleTablesTrait;
+use go\modules\business\newsletters\model\AddressList;
+use PHPUnit\Framework\TestCase;
+
+require_once __DIR__ . '/../../fixtures/ModuleTablesTrait.php';
+
+/**
+ * A test message is filled with the first recipient of the address list and sent to the user. The user must be
+ * allowed to read that recipient, and may only add recipients they can read to a list.
+ */
+class NewsletterTest extends TestCase
+{
+	use ModuleTablesTrait;
+
+	private $authState;
+	private User $user;
+	private ?AddressList $addressList = null;
+	private ?SmtpAccount $smtpAccount = null;
+
+	protected function setUp(): void
+	{
+		$this->authState = go()->getAuthState();
+		$this->actAs(User::ID_SUPER_ADMIN);
+
+		$path = go()->getEnvironment()->getInstallPath() . '/go/modules/business/';
+		$this->installModuleTables('business', 'newsletters', $path . 'newsletters/install/install.sql');
+
+		$name = uniqid('nluser');
+		$this->user = new User();
+		$this->user->setValues([
+			'username' => $name,
+			'displayName' => $name,
+			'email' => $name . '@example.com',
+			'password' => 'Pa55word!!xyz'
+		]);
+		$this->assertTrue($this->user->save(), $this->user->getValidationErrorsAsString());
+
+		$this->addressList = new AddressList();
+		$this->addressList->name = $name;
+		$this->addressList->setEntity('Contact');
+		$this->addressList->setAcl([Group::ID_INTERNAL => null, Group::ID_EVERYONE => null]);
+		$this->assertTrue($this->addressList->save(), $this->addressList->getValidationErrorsAsString());
+
+		$this->smtpAccount = new SmtpAccount();
+		$this->smtpAccount->setModule(['package' => 'business', 'name' => 'newsletters']);
+		$this->smtpAccount->hostname = 'localhost';
+		$this->smtpAccount->fromName = $name;
+		$this->smtpAccount->fromEmail = $name . '@example.com';
+		$this->smtpAccount->setAcl([Group::ID_INTERNAL => null, Group::ID_EVERYONE => null]);
+		$this->assertTrue($this->smtpAccount->save(), $this->smtpAccount->getValidationErrorsAsString());
+	}
+
+	protected function tearDown(): void
+	{
+		$this->actAs(User::ID_SUPER_ADMIN);
+		if (isset($this->addressList->id)) {
+			AddressList::delete(['id' => $this->addressList->id]);
+		}
+		if (isset($this->smtpAccount->id)) {
+			SmtpAccount::delete(['id' => $this->smtpAccount->id]);
+		}
+		User::delete(['id' => $this->user->id]);
+		$this->uninstallModuleTables();
+
+		// What was deleted leaves changes for sync that refer to ACLs and a module that are gone. Writing those fails in
+		// this version, and that would break the tests that run after this one.
+		$changes = new \ReflectionProperty(\go\core\orm\EntityType::class, 'changes');
+		$changes->setAccessible(true);
+		$changes->setValue(null, []);
+
+		go()->setAuthState($this->authState);
+	}
+
+	/**
+	 * Without a license the module is only available to administrators, so the constructor is skipped as if the user may
+	 * use the module.
+	 */
+	private function controller(): Newsletter
+	{
+		return (new \ReflectionClass(Newsletter::class))->newInstanceWithoutConstructor();
+	}
+
+	private function actAs(int $userId): void
+	{
+		go()->setAuthState(new TemporaryState($userId));
+	}
+
+	private function grant($entity, int $level): void
+	{
+		$this->actAs(User::ID_SUPER_ADMIN);
+		$entity = $entity::findById($entity->id);
+		$entity->setAcl([$this->user->getPersonalGroup()->id => $level]);
+		$this->assertTrue($entity->save(), $entity->getValidationErrorsAsString());
+	}
+
+	private function test(): void
+	{
+		$this->actAs($this->user->id);
+		$this->controller()->test([
+			'addressListId' => $this->addressList->id,
+			'smtpAccountId' => $this->smtpAccount->id,
+			'subject' => 'Test',
+			'body' => 'Test'
+		]);
+	}
+
+	/**
+	 * The test message is filled with the first recipient and sent to the user. A recipient that the user may not read
+	 * is skipped, otherwise a template could print a contact of a private address book.
+	 */
+	public function testRecipientsWithoutPermission(): void
+	{
+		// In one test, because the module tables are installed for every test on this branch
+		$this->userCantAddRecipientWithoutPermission();
+
+		$this->actAs(User::ID_SUPER_ADMIN);
+		$list = AddressList::findById($this->addressList->id);
+		$list->entities = [];
+		$this->assertTrue($list->save(), $list->getValidationErrorsAsString());
+
+		$this->grant($this->addressList, Acl::LEVEL_READ);
+		$this->grant($this->smtpAccount, Acl::LEVEL_READ);
+
+		$this->actAs(User::ID_SUPER_ADMIN);
+		$book = new \go\modules\community\addressbook\model\AddressBook();
+		$book->name = uniqid('private');
+		$book->setAcl([Group::ID_INTERNAL => null, Group::ID_EVERYONE => null, Group::ID_ADMINS => Acl::LEVEL_MANAGE]);
+		$this->assertTrue($book->save(), $book->getValidationErrorsAsString());
+
+		try {
+			$contact = new \go\modules\community\addressbook\model\Contact();
+			$contact->addressBookId = $book->id;
+			$contact->firstName = 'Whistle';
+			$contact->lastName = 'Blower';
+			// With an address, so a message is made for this contact when it's not skipped
+			$contact->emailAddresses[] = (new \go\modules\community\addressbook\model\EmailAddress($contact))->setValues(['email' => 'whistle@example.com']);
+			$this->assertTrue($contact->save(), $contact->getValidationErrorsAsString());
+
+			$list = AddressList::findById($this->addressList->id);
+			$list->entities[] = (new \go\modules\business\newsletters\model\AddressListEntity($list))->setValue('entityId', $contact->id);
+			$this->assertTrue($list->save(), $list->getValidationErrorsAsString());
+
+			$this->expectExceptionMessage(go()->t("There wasn't any recipient to send a message to.", 'business', 'newsletters'));
+			$this->test();
+		} finally {
+			$this->actAs(User::ID_SUPER_ADMIN);
+			\go\modules\community\addressbook\model\AddressBook::delete(['id' => $book->id]);
+		}
+	}
+
+	/**
+	 * A user may only add recipients they can read to a list
+	 */
+	private function userCantAddRecipientWithoutPermission(): void
+	{
+		$this->grant($this->addressList, Acl::LEVEL_MANAGE);
+
+		$this->actAs(User::ID_SUPER_ADMIN);
+		$books = [];
+		$contacts = [];
+		foreach (['private' => null, 'shared' => Acl::LEVEL_READ] as $name => $level) {
+			$book = new \go\modules\community\addressbook\model\AddressBook();
+			$book->name = uniqid($name);
+			$book->setAcl([Group::ID_INTERNAL => null, Group::ID_EVERYONE => null, Group::ID_ADMINS => Acl::LEVEL_MANAGE, $this->user->getPersonalGroup()->id => $level]);
+			$this->assertTrue($book->save(), $book->getValidationErrorsAsString());
+			$books[] = $book->id;
+
+			$contact = new \go\modules\community\addressbook\model\Contact();
+			$contact->addressBookId = $book->id;
+			$contact->firstName = $name;
+			$this->assertTrue($contact->save(), $contact->getValidationErrorsAsString());
+			$contacts[$name] = (string) $contact->id;
+		}
+
+		try {
+			$this->actAs($this->user->id);
+			$controller = (new \ReflectionClass(\go\modules\business\newsletters\controller\AddressList::class))->newInstanceWithoutConstructor();
+			$id = $this->addressList->id;
+
+			$result = $controller->set(['update' => [$id => ['entities' => [
+				$contacts['private'] => ['entityId' => $contacts['private']]
+			]]]])->getArray();
+			$this->assertArrayHasKey($id, $result['notUpdated'] ?? [], var_export($result, true));
+
+			$result = $controller->set(['update' => [$id => ['entities' => [
+				$contacts['shared'] => ['entityId' => $contacts['shared']]
+			]]]])->getArray();
+			$this->assertArrayHasKey($id, $result['updated'] ?? [], var_export($result, true));
+
+			$this->actAs(User::ID_SUPER_ADMIN);
+			$stored = array_map(fn($e) => (string) $e->entityId, array_values(AddressList::findById($id)->entities));
+			$this->assertSame([$contacts['shared']], $stored);
+		} finally {
+			$this->actAs(User::ID_SUPER_ADMIN);
+			\go\modules\community\addressbook\model\AddressBook::delete(['id' => $books]);
+		}
+	}
+}
