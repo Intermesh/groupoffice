@@ -43,6 +43,8 @@ Work on a new feature branch in its own setup, not in a shared checkout, so that
 - Its own database `groupoffice_<branch>`: a fresh install or a copy of `groupoffice_develop`. For a copy, copy develop's `/var/lib/groupoffice/defuse-crypto.txt` into the new data volume too, otherwise the stored passwords can't be decrypted.
 - `www/vendor` (composer), `www/node_modules` and the compiled ExtJS stylesheets (`scripts/install-npm.sh`) must exist before the container starts.
 - Run the branch's tests in its own container: `tools/phpunit -c groupoffice-<branch> <path>`.
+- "New project", "new checkout" or "dev container" means this setup, not a separate repository.
+- When a request can mean different setups, name the one you'll use and ask before building it.
 
 ## Commits and changelog
 
