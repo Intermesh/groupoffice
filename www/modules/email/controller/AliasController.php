@@ -8,6 +8,28 @@ class AliasController extends \GO\Base\Controller\AbstractModelController {
 
 	protected $model = 'GO\Email\Model\Alias';
 
+	/**
+	 * When aliases are disabled, only users with the "Change accounts" right may add them
+	 */
+	protected function beforeSubmit(&$response, &$model, &$params) {
+		if($model->isNew() && !\GO\Email\Model\Account::mayChangeAddresses()) {
+			throw new \GO\Base\Exception\AccessDenied();
+		}
+
+		return parent::beforeSubmit($response, $model, $params);
+	}
+
+	/**
+	 * When aliases are disabled, only users with the "Change accounts" right may delete them
+	 */
+	protected function beforeDelete(&$response, &$model, &$params) {
+		if(!\GO\Email\Model\Account::mayChangeAddresses()) {
+			throw new \GO\Base\Exception\AccessDenied();
+		}
+
+		return parent::beforeDelete($response, $model, $params);
+	}
+
 	protected function beforeStore(&$response, &$params, &$store) {
 
 		$store->setDefaultSortOrder('name');

@@ -64,6 +64,17 @@ class Alias extends \GO\Base\Db\ActiveRecord {
 		return 'account.acl_id';
 	}
 
+	/**
+	 * When aliases are disabled ($config['email_disable_aliases']), only users with the "Change accounts" right may
+	 * change the address of an alias. Its name and signature can always be changed.
+	 *
+	 * @return string[]
+	 */
+	public function systemAttributes(): array
+	{
+		return Account::mayChangeAddresses() ? parent::systemAttributes() : array_merge(parent::systemAttributes(), ['email', 'account_id', 'default']);
+	}
+
 	protected function afterSave($wasNew)
 	{
 		$userId = $this->account->user_id;

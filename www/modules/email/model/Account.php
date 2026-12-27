@@ -501,6 +501,51 @@ class Account extends \GO\Base\Db\ActiveRecord
 	}
 
 	/**
+	 * Whether the user may add and delete aliases and change e-mail addresses. Everybody who may change the account
+	 * can, unless aliases are disabled ($config['email_disable_aliases']): then only users with the "Change accounts"
+	 * right.
+	 *
+	 * @return bool
+	 */
+	public static function mayChangeAddresses(): bool
+	{
+		return !\GO::config()->email_disable_aliases || \GO::$ignoreAclPermissions || self::mayChangeAccounts();
+	}
+
+	/**
+	 * The server settings of the Server tab. Only users with the "Change accounts" right may change them.
+	 */
+	public const SERVER_ATTRIBUTES = [
+		'host', 'port', 'username', 'password', 'store_password', 'imap_encryption', 'imap_allow_self_signed', 'mbroot',
+		'sieve_port', 'sieve_usetls', 'oauth2_client_id',
+		'smtp_host', 'smtp_port', 'smtp_encryption', 'smtp_allow_self_signed', 'force_smtp_login', 'smtp_auth',
+		'smtp_username', 'smtp_password', 'store_smtp_password'
+	];
+
+	/**
+	 * Users without the "Change accounts" right may change the name, signature and other settings of an account they
+	 * manage, but not its server settings. The e-mail address only when aliases aren't disabled. The dialog sends
+	 * the fields of the disabled Server tab too, so they are left out instead of refusing the save. This goes for
+	 * every controller that sets attributes from a request, like batch edit.
+	 *
+	 * @return string[]
+	 */
+	public function systemAttributes(): array
+	{
+		// New accounts are refused by getPermissionLevelForNewModel()
+		if($this->isNew() || self::mayChangeAccounts()) {
+			return parent::systemAttributes();
+		}
+
+		$attributes = self::SERVER_ATTRIBUTES;
+		if(!self::mayChangeAddresses()) {
+			$attributes[] = 'email';
+		}
+
+		return array_merge(parent::systemAttributes(), $attributes);
+	}
+
+	/**
 	 * Check if the current user has the "Change accounts" right of the e-mail module. It allows creating accounts and
 	 * changing their server settings.
 	 *

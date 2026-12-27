@@ -241,6 +241,111 @@ class AccountRightsTest extends TestCase
 		$this->assertEquals(2525, $account->smtp_port);
 	}
 
+	private function invokeAction(string $controllerClass, string $action, array $params)
+	{
+		$this->actAs(self::$user->id);
+		\GO::request()->get['security_token'] = '';
+		$method = new \ReflectionMethod($controllerClass, $action);
+		ob_start();
+		try {
+			return $method->invoke(new $controllerClass(), $params);
+		} finally {
+			ob_end_clean();
+		}
+	}
+
+	private function batchEdit(Account $account): void
+	{
+		$this->invokeAction(\GO\Core\Controller\BatchEditController::class, 'actionSubmit', [
+			'model_name' => Account::class,
+			'keys' => json_encode([$account->id]),
+			'data' => json_encode([
+				['name' => 'smtp_host', 'value' => 'smtp.example.com', 'mergeable' => false, 'replace' => true],
+				['name' => 'signature_below_reply', 'value' => 1, 'mergeable' => false, 'replace' => true],
+			])
+		]);
+	}
+
+	public function testBatchEditWithoutChangeAccountsLeavesServerSettings(): void
+	{
+		$this->grant([]);
+		$account = $this->createOwnAccount();
+
+		$this->batchEdit($account);
+
+		$account = Account::model()->findByPk($account->id);
+		$this->assertSame('127.0.0.1', $account->smtp_host);
+		// other settings are saved
+		$this->assertEquals(1, $account->signature_below_reply);
+	}
+
+	public function testBatchEditWithChangeAccountsChangesServerSettings(): void
+	{
+		$this->grant(['mayChangeAccounts']);
+		$account = $this->createOwnAccount();
+
+		$this->batchEdit($account);
+
+		$this->assertSame('smtp.example.com', Account::model()->findByPk($account->id)->smtp_host);
+	}
+
+	/**
+	 * With $config['email_disable_aliases'] only users with the right may add or delete aliases and change addresses
+	 */
+	public function testDisabledAliasesWithoutChangeAccounts(): void
+	{
+		$this->grant([]);
+		$account = $this->createOwnAccount();
+		$alias = $account->getDefaultAlias();
+		$old = \GO::config()->email_disable_aliases;
+		\GO::config()->email_disable_aliases = true;
+		try {
+			// The account dialog still saves the name, but not the address
+			$this->invokeAction(AccountController::class, 'actionSubmit', [
+				'id' => $account->id, 'name' => 'After', 'signature' => '', 'email' => 'other@example.com'
+			]);
+			$stored = Account::model()->findByPk($account->id)->getDefaultAlias();
+			$this->assertSame('After', $stored->name);
+			$this->assertSame(self::$user->email, $stored->email);
+
+			$this->invokeAction(\GO\Email\Controller\AliasController::class, 'actionSubmit', [
+				'id' => $alias->id, 'name' => 'Again', 'email' => 'other@example.com'
+			]);
+			$stored = Account::model()->findByPk($account->id)->getDefaultAlias();
+			$this->assertSame('Again', $stored->name);
+			$this->assertSame(self::$user->email, $stored->email);
+
+			try {
+				$this->invokeAction(\GO\Email\Controller\AliasController::class, 'actionSubmit', [
+					'account_id' => $account->id, 'name' => 'New', 'email' => 'new@example.com'
+				]);
+				$this->fail('A new alias was allowed');
+			} catch (\GO\Base\Exception\AccessDenied $e) {
+			}
+
+			try {
+				$this->invokeAction(\GO\Email\Controller\AliasController::class, 'actionDelete', ['id' => $alias->id]);
+				$this->fail('Deleting an alias was allowed');
+			} catch (\GO\Base\Exception\AccessDenied $e) {
+			}
+			$this->assertNotEmpty(Account::model()->findByPk($account->id)->getDefaultAlias());
+		} finally {
+			\GO::config()->email_disable_aliases = $old;
+		}
+	}
+
+	public function testAliasesAreFreeWhenNotDisabled(): void
+	{
+		$this->grant([]);
+		$account = $this->createOwnAccount();
+
+		$this->invokeAction(\GO\Email\Controller\AliasController::class, 'actionSubmit', [
+			'account_id' => $account->id, 'name' => 'New', 'email' => 'new@example.com'
+		]);
+
+		$this->assertNotEmpty(\GO\Email\Model\Alias::model()->findSingleByAttributes(['account_id' => $account->id, 'email' => 'new@example.com']));
+	}
+
 	/**
 	 * Without the right, posting the id of an ACL the user manages must not skip the check for new accounts
 	 */
