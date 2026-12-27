@@ -124,23 +124,6 @@ class Module extends core\Module
 	}
 
 
-	/**
-	 * Get the blob id of the QR code image
-	 *
-	 * @return void
-	 */
-	public function downloadQr(): void
-	{
-
-		$user = go()->getAuthState()->getUser();
-
-		header("Content-Type: image/png");
-		/** @phpstan-ignore-next-line */
-		$user->otp->outputQr();
-
-
-	}
-
 	public function getDocumentationURL(): ?string
 	{
 		return "https://www.group-office.com/docs/latest/system-settings/authentication/otp.html";
