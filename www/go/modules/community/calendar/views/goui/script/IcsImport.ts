@@ -37,7 +37,8 @@ export function showIcsImport(blob: {id: string, name: string, size?: number}, c
 					if(r.failed > 0) {
 						statuses.push(
 							displayfield({icon: 'cancel', cls:'red',value: t('%s events were not imported.').replace('%s', r.failed)}),
-							displayfield({label:t('Reasons'), html: '<ul><li>'+r.failureReasons.join('<li>')+'</ul>'})
+							// The reasons hold text of the imported file, like the UID of an event
+							displayfield({label:t('Reasons'), html: '<ul>' + Object.values(r.failureReasons as Record<string, string>).map(reason => '<li>' + Format.escapeHTML(reason) + '</li>').join('') + '</ul>'})
 						);
 					}
 					calendarSelect.hidden = true;
