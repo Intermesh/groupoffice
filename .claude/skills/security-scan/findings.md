@@ -39,6 +39,7 @@ The lines marked "published" come from the summaries of the published advisories
 - Files (26.0.72): batch edit and submit set system properties of files and folders (download link, lock, read only flag, quota user). Closed with `systemAttributes()` on the models.
 - Files folder (26.0.71): a client could give an item the `filesFolderId` of another item. Closed in `jmap\Entity::readOnlyProps()`.
 - Legacy models (26.0.71): internal properties set from the request.
+- Export presets (after 26.0.72): `SpreadSheetExport` controller overrode `canUpdate()` and `canDestroy()` with a comparison of the current user and `userId`, after the client's changes were applied. A user sent their own ID and took over the preset. The overrides are removed, so the permission level of the model counts.
 
 ## legacy
 
