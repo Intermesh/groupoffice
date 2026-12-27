@@ -432,19 +432,64 @@ class DocumentInvite extends Entity
 	private function disconnect(): void
 	{
 		$session = EditSession::findOpen((int) $this->fileId);
-		if (!$session) {
-			return;
+		if ($session) {
+			self::drop($session, [Author::guest((int) $this->id)]);
 		}
+	}
 
+	/**
+	 * @param string[] $authorIds The editor user ids of the guests, see {@see Author}
+	 */
+	private static function drop(EditSession $session, array $authorIds): void
+	{
 		try {
-			$response = (new DocumentService())->command('drop', ['key' => $session->docKey, 'users' => [Author::guest((int) $this->id)]]);
+			$response = (new DocumentService())->command('drop', ['key' => $session->docKey, 'users' => array_values($authorIds)]);
 			// 1 means the document server has no open document with the key anymore
 			if (!in_array($response['error'], [0, 1], true)) {
-				\go\core\ErrorHandler::log("Document server: drop of guest " . $this->id . " failed with error " . $response['error']);
+				\go\core\ErrorHandler::log("Document server: drop of " . implode(', ', $authorIds) . " failed with error " . $response['error']);
 			}
 		} catch (\Exception $e) {
 			\go\core\ErrorHandler::logException($e);
 		}
+	}
+
+	/**
+	 * The guests in a session whose invite doesn't work anymore: it expired or was revoked or deleted, or the user who
+	 * invited them can't open the file anymore
+	 *
+	 * @return string[] Their editor user ids, see {@see Author}
+	 */
+	public static function unusableGuests(EditSession $session): array
+	{
+		$unusable = [];
+		foreach ($session->getConnectedUsers() as $authorId) {
+			$inviteId = Author::inviteId((string) $authorId);
+			if ($inviteId === null) {
+				continue;
+			}
+			$invite = self::findById($inviteId);
+			if (!$invite || (int) $invite->fileId !== (int) $session->fileId || $invite->getEffectivePermission() === null) {
+				$unusable[] = (string) $authorId;
+			}
+		}
+		return $unusable;
+	}
+
+	/**
+	 * Disconnect the guests who have the document open while their invite doesn't work anymore
+	 *
+	 * An invite that expires doesn't end the connection that the guest already has with the document server. This is
+	 * called when the document server reports who is connected, and for all open sessions by garbage collection.
+	 *
+	 * @return int The number of guests that were disconnected
+	 */
+	public static function disconnectUnusableGuests(EditSession $session): int
+	{
+		$unusable = self::unusableGuests($session);
+		if (!empty($unusable)) {
+			self::drop($session, $unusable);
+		}
+		return count($unusable);
 	}
 
 	/**

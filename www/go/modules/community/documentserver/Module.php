@@ -84,6 +84,14 @@ class Module extends core\Module
 	{
 		EditSession::collectGarbage();
 		DocumentAgentJob::collectGarbage();
+
+		// A guest whose invite expired while they had the document open and nothing happened in it since
+		foreach (EditSession::openFileIds() as $fileId) {
+			$session = EditSession::findOpen($fileId);
+			if ($session) {
+				DocumentInvite::disconnectUnusableGuests($session);
+			}
+		}
 	}
 	/**
    * @return Settings|null

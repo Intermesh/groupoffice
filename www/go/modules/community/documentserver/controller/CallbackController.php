@@ -16,6 +16,7 @@ use go\modules\community\documentserver\Module as DocumentServerModule;
 use go\core\util\DateTime;
 use go\modules\community\documentserver\model\Audit;
 use go\modules\community\documentserver\model\Author;
+use go\modules\community\documentserver\model\DocumentInvite;
 use go\modules\community\documentserver\model\EditSession;
 use go\modules\community\documentserver\model\Settings;
 use go\modules\community\documentserver\model\DocumentAgentJob;
@@ -449,6 +450,8 @@ class CallbackController extends Controller
 
 				if ($session && isset($data['users']) && is_array($data['users'])) {
 					$session->setConnectedUsers($data['users']);
+					// An invite that expires doesn't end the connection that the guest already has
+					DocumentInvite::disconnectUnusableGuests($session);
 				}
 
 				// Only for somebody who may change the file. A user who only reads it must not keep others from

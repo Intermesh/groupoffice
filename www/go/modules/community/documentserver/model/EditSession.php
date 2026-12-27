@@ -120,6 +120,20 @@ final class EditSession
 	}
 
 	/**
+	 * The files that have an open session
+	 *
+	 * @return int[]
+	 */
+	public static function openFileIds(): array
+	{
+		return array_map('intval', go()->getDbConnection()
+			->selectSingleValue('fileId')
+			->from(self::TABLE)
+			->where(['isOpen' => 1])
+			->all());
+	}
+
+	/**
 	 * A session by its id, open or closed
 	 */
 	public static function findById(int $id): ?self

@@ -301,6 +301,32 @@ class DocumentInviteTest extends TestCase
 		$this->assertFalse($reloaded->resend());
 	}
 
+	/**
+	 * An invite that expires doesn't end the connection that the guest already has with the document server, so
+	 * GroupOffice disconnects them.
+	 */
+	public function testGuestOfExpiredInviteIsDisconnected(): void
+	{
+		$valid = $this->invite(self::$writer, ['expiresAt' => (new DateTime())->modify('+1 hour')]);
+		$expired = $this->invite(self::$writer, ['expiresAt' => (new DateTime())->modify('+1 hour')]);
+
+		$session = EditSession::open((int) self::$file->id, time());
+		try {
+			$session->setConnectedUsers([Author::user((int) self::$writer->id), Author::guest((int) $valid->id), Author::guest((int) $expired->id), Author::guest(PHP_INT_MAX)]);
+			$this->assertSame([Author::guest(PHP_INT_MAX)], DocumentInvite::unusableGuests($session), 'a guest without invite');
+
+			go()->getDbConnection()->update('documentserver_invite', ['expiresAt' => (new DateTime())->modify('-1 minute')], ['id' => $expired->id])->execute();
+			$unusable = DocumentInvite::unusableGuests($session);
+			sort($unusable);
+			$expected = [Author::guest((int) $expired->id), Author::guest(PHP_INT_MAX)];
+			sort($expected);
+			$this->assertSame($expected, $unusable);
+			$this->assertContains((int) self::$file->id, EditSession::openFileIds());
+		} finally {
+			$session->close();
+		}
+	}
+
 	public function testGuestNeverGetsMoreThanTheCreatorHasNow(): void
 	{
 		$invite = $this->invite(self::$writer);
