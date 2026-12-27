@@ -60,7 +60,7 @@ class PasswordLoginCacheTest extends TestCase
 	private function newAuthenticate(): Authenticate
 	{
 		$auth = new Authenticate();
-		foreach (['primaryAuthenticators' => [new CachedPasswordAuthenticator()], 'secondaryAuthenticators' => [], 'externalAuthenticators' => []] as $name => $value) {
+		foreach (['primaryAuthenticators' => [new CachedPasswordAuthenticator()], 'secondaryAuthenticators' => []] as $name => $value) {
 			(new ReflectionProperty(Authenticate::class, $name))->setValue($auth, $value);
 		}
 		return $auth;
