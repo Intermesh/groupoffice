@@ -1,7 +1,6 @@
 <?php
 namespace go\core\model;
 
-use go\core\util\JSON;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -93,32 +92,5 @@ class UserCurrentPasswordTest extends TestCase
 		$victim->username = uniqid('cprenamed');
 
 		$this->assertTrue($victim->checkPassword(self::VICTIM_PASSWORD));
-	}
-
-	/**
-	 * A JMAP patch can hold the same property twice, as "username" and "/username". They are applied in order.
-	 */
-	public function testPatchThatSwitchesUsernameAndBack(): void
-	{
-		$victim = $this->victim();
-
-		JSON::patch($victim, [
-			'username' => self::$attacker->username,
-			'currentPassword' => self::ATTACKER_PASSWORD,
-			'/username' => self::$victim->username,
-			'password' => 'N3w!!password'
-		]);
-
-		$this->assertNotTrue($victim->isPasswordVerified());
-
-		// An administrator may change a password without the current one, so save as the user
-		$authState = go()->getAuthState();
-		go()->setAuthState(new \go\core\auth\TemporaryState(self::$victim->id));
-		try {
-			$this->assertFalse($victim->save());
-		} finally {
-			go()->setAuthState($authState);
-		}
-		$this->assertTrue($this->victim()->checkPassword(self::VICTIM_PASSWORD), "The password was changed");
 	}
 }

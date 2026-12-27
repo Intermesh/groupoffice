@@ -220,7 +220,7 @@ class ExternalUserLinkTest extends TestCase
 	{
 		// Some providers don't send "email_verified". That may not be enough to become administrator.
 		$admin = $this->newUser('oldadmin', true, true);
-		go()->getDbConnection()->insert('oidc_user', ['userId' => $admin->id, 'clientId' => $this->clientId])->execute();
+		go()->getDbConnection()->insert('oauth2client_openid_user', ['userId' => $admin->id, 'clientId' => $this->clientId])->execute();
 
 		$this->assertRefused(['sub' => 'oldadmin-1', 'email' => $admin->email]);
 		$this->assertRefused(['sub' => 'oldadmin-1', 'email' => $admin->email, 'email_verified' => 'unknown']);

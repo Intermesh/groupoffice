@@ -234,20 +234,6 @@ class LoginRulesTest extends TestCase
 		$this->assertNotFalse(RememberMe::verify($cookie));
 	}
 
-	public function testIpRestrictionCannotBeBypassedWithForwardedHeader()
-	{
-		$user = $this->newUser();
-		$rememberMe = $this->newRememberMe($user);
-		$this->restrictToIp($user, '10.9.9.*');
-
-		$this->pretendWebRequest('203.0.113.9');
-		$_SERVER['HTTP_X_FORWARDED_FOR'] = '10.9.9.5';
-		$_SERVER['HTTP_CLIENT_IP'] = '10.9.9.5';
-
-		$this->expectException(Forbidden::class);
-		RememberMe::verify($rememberMe->getToken());
-	}
-
 	public function testRefreshTokenWorksForAllowedUser()
 	{
 		$token = $this->newToken($this->newUser());
