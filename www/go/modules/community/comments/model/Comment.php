@@ -8,6 +8,7 @@ use go\core\fs\Blob;
 use go\core\model\Acl;
 use go\core\orm\exception\SaveException;
 use go\core\model\Search;
+use go\core\model\User;
 use go\core\orm\Filters;
 use go\core\orm\Mapping;
 use go\core\orm\Query;
