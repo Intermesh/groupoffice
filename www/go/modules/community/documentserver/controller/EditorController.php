@@ -51,11 +51,7 @@ class EditorController extends Controller
 
 		$canEdit = Document::canEditDocument($fileRecord) && !$fileRecord->isTemporary && FilesService::get()->permissionLevel($fileRecord->id) >= Acl::LEVEL_WRITE && $mod->getUserRights()->mayEdit;
 
-		//editors mode
-		$editorsMode = 'edit';
-		if ($canEdit && $fileRecord->isLockedForCurrentUser() && $fileRecord->lock->id !== DocumentServerModule::LOCK_ID) {
-			$editorsMode = 'view';
-		}
+		$editorsMode = self::editorsMode($canEdit, $fileRecord->isLockedForCurrentUser() && $fileRecord->lock->id !== DocumentServerModule::LOCK_ID);
 
 		//detect devicce
 		$mobileDetect = new \go\modules\community\documentserver\model\MobileDetect();
@@ -92,17 +88,7 @@ class EditorController extends Controller
 					"owner" => $fileRecord->ownerId ? (User::findById($fileRecord->ownerId, ['id', 'displayName'])?->displayName ?? '') : '',
 					"uploaded" => $fileRecord->modifiedAt->format('c'),
 				],
-				"permissions" => [
-					"chat" => Settings::get()->customizationChat,
-					"copy" => true,
-					"comment" => $editorsMode !== "view" && $editorsMode !== "fillForms" && $editorsMode !== "embedded" && $editorsMode !== "blockcontent",
-					"download" => true,
-					"edit" => $canEdit,// && ($editorsMode === "edit" || $editorsMode === "filter" || $editorsMode === "blockcontent"),
-					"fillForms" => $editorsMode !== "view" && $editorsMode !== "comment" && $editorsMode !== "embedded" && $editorsMode !== "blockcontent",
-					"modifyFilter" => $editorsMode !== "filter",
-					"modifyContentControl" => $editorsMode !== "blockcontent",
-					"review" => $editorsMode === "edit" || $editorsMode === "review"
-				]
+				"permissions" => self::filePermissions($canEdit, $editorsMode)
 			],
 			"editorConfig" => [
 				"actionLink" => null,
@@ -146,6 +132,41 @@ class EditorController extends Controller
 			'csrfToken' => go()->getAuthState()->getToken()->CSRFToken,
 			'timeout' => AgentService::TAB_TIMEOUT - 2
 		] : null);
+	}
+
+	/**
+	 * The mode the editor opens a file in: "view" for a user who may not change it, or while somebody else locked it
+	 *
+	 * The document server gets it in the signed config and goes by it. In "edit" mode it also takes comments, tracked
+	 * changes and filled in forms from a user without the "edit" permission.
+	 */
+	public static function editorsMode(bool $canEdit, bool $lockedByAnother): string
+	{
+		return $canEdit && !$lockedByAnother ? 'edit' : 'view';
+	}
+
+	/**
+	 * What the user may do with a file in the editor, see "document.permissions" of the document server
+	 *
+	 * @param bool $canEdit Whether the user may change the file
+	 * @param string $editorsMode {@see editorsMode()}
+	 * @return array<string, bool>
+	 */
+	public static function filePermissions(bool $canEdit, string $editorsMode): array
+	{
+		$edit = $canEdit && $editorsMode === 'edit';
+
+		return [
+			"chat" => (bool) Settings::get()->customizationChat,
+			"copy" => true,
+			"comment" => $edit,
+			"download" => true,
+			"edit" => $canEdit,
+			"fillForms" => $edit,
+			"modifyFilter" => true,
+			"modifyContentControl" => true,
+			"review" => $edit
+		];
 	}
 
 	/**
