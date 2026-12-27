@@ -279,6 +279,11 @@ class WopiControllerTest extends TestCase
 	 */
 	public function testCoEditingUserMayRefreshAndUnlock(): void
 	{
+		// Someone who edits has write permission on the file. The ACL of the folder is also the ACL of the service.
+		$this->assertTrue(
+			Acl::model()->findByPk($this->folder->acl_id)->addGroup($this->other->getPersonalGroup()->id, Acl::WRITE_PERMISSION)
+		);
+
 		$this->lockAs($this->controller($this->writeServiceId, $this->file1), 'shared-session');
 
 		$this->actAs($this->other->id);
@@ -401,7 +406,9 @@ class WopiControllerTest extends TestCase
 		$this->assertFalse($this->call($controller, 'canWrite', $this->file1));
 		$this->assertFalse($this->call($controller, 'checkFileInfo', $this->file1->id)['UserCanWrite']);
 
-		foreach(['putFile', 'renameFile', 'delete', 'putRelative'] as $method) {
+		// A lock keeps others from changing the file, so a reader may not set, renew or remove one either
+		$this->setRequestHeaders(['x-wopi-lock' => 'reader-lock']);
+		foreach(['putFile', 'renameFile', 'delete', 'putRelative', 'lock', 'refreshLock', 'unlock'] as $method) {
 			try {
 				$this->call($controller, $method, $this->file1->id);
 				$this->fail($method . ' succeeded through a read-only service');
@@ -411,5 +418,6 @@ class WopiControllerTest extends TestCase
 		}
 
 		$this->assertNotNull(File::model()->findByPk($this->file1->id), 'File must not be deleted');
+		$this->assertEmpty(File::model()->findByPk($this->file1->id, false, true)->locked_user_id, 'File must not be locked');
 	}
 }
