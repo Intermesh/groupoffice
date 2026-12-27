@@ -20,6 +20,13 @@ The lines marked "published" come from the summaries of the published advisories
 - GHSA-9w92-p32g-g99p (26.0.25, published): a user could write a setting of another user, which gave stored XSS for an administrator.
 - History (26.0.72): `LogEntry/set` existed, and a log entry has the permissions of the item it logs, so a user who may change the item could change or delete its history. The method was removed: an entity that only the server writes should have no `set`.
 - Projects2 (26.0.72): `TimeEntryEntity/set` only checked the project, while the rules for time entries are in the legacy model. The method was removed. `getTask()` returned the title of any task by `task_id`.
+- Search (26.0.72): `Search/set` existed, and a search record has the permissions of its item, so a user who may change the item could change or delete the record. Removed, with the Semgrep rule `go-set-on-server-entity` for entities that only the server writes.
+- Sync and subscription settings (develop, 26.1): the setters for the lists a user syncs or is subscribed to (`setSyncNoteBookIds()` and the like in four modules) saved in the setter, which runs before the permission check of `User/set`: any user changed them for another user. The setters now defer the write to save with `go\core\orm\DeferredSettersTrait`. Found by the Semgrep rule `go-setter-persists`, not by the readers of the code.
+- Alerts (develop, 26.1): `Alert::getSearch()` returned the search record without the ACL of the alert's user, and `entityTypeId` could be changed on update.
+- E-mail (develop, 26.1): template groups had no ACL and `checkPermissionLevel()` returns true for a model without `aclField()`; the "Change accounts" right wasn't enforced in batch edit and for aliases.
+- Leave (develop, 26.1): changing the activity of an approved registration to leave kept the approval.
+- File locks (develop, 26.1): WOPI lock, refresh and unlock, the lock action of the Assistant and the editing callback of the document server locked a file for a user with only read permission. A lock keeps others from writing, so it needs write permission.
+- Document server (develop, 26.1): a user with only read permission got `comment`, `review` and `fillForms` and mode `edit` in the signed editor config. The mode and every permission that changes the document now follow write permission.
 
 ## writable-properties
 
@@ -38,12 +45,14 @@ The lines marked "published" come from the summaries of the published advisories
 - GHSA-25x8-mx22-8q9r (26.0.58, published): `files/file/open` returned the properties of a file without an ACL check, with a path lookup that ignores the ACL.
 - GHSA-6r88-rhr4-hm9x (26.0.58, published): e-mail "save attachment" wrote into a folder the user may only read.
 - GHSA-qq36-rwfx-hwwq (published): the files module showed the name of every contact of all address books to any internal user.
+- Files service (develop, 26.1): `copyContents()` checked the top folder and then copied under `withoutAcl()`, where `Folder::getReadableSubFolders()` returns every subfolder. Same shape as GHSA-c2hr-fg6f-hc9c: a check on the top folder says nothing about subfolders with their own ACL.
 
 ## system-jobs
 
 - GHSA-5pgr-9834-3ppg (26.0.72): the e-mail of an alert was built from the search record without a permission check for the user of the alert.
 - Lost password and look-alike addresses #38532 (26.0.71): the recovery link went to the address from the request, which matched another address through the collation. Also in OIDC, OAuth2, LDAP, IMAP and S/MIME matching.
 - Newsletters (26.0.72): the recipients of an address list are plain IDs. A user could add contacts they can't read, and `Newsletter/test` mailed the template filled with the first recipient to the user; the delivery report listed the addresses. Adding now requires read permission, and both skip unreadable recipients.
+- Document server guests (develop, 26.1): an invite that expires doesn't end the connection the guest already has with the document server. Guests with an unusable invite are now dropped when the server reports who is connected, and by garbage collection.
 
 ## templates
 
@@ -76,6 +85,8 @@ The lines marked "published" come from the summaries of the published advisories
 - GHSA-6h2v-fxg7-jf48 (25.0.69, published): an uploaded SVG file in comments ran scripts.
 - GHSA-j35g-q5mc-jwgp, GHSA-xv2x-v374-92gv (25.0.27, published), GHSA-phhq-3h8f-qxpx, GHSA-c49j-qvp9-vgg6, GHSA-45jj-r48j-75pp (25.0.20, published), GHSA-j7p3-v652-p3gf (6.8.100, published): names of users, phone numbers, date fields, task comments and the look and feel settings.
 - GHSA-7p2f-c33m-rv5v, GHSA-hchr-32xh-x5rx (26.0.10, published): reflected XSS in a JavaScript context and in the license page of the installer.
+- GOUI (develop, 26.1, some on master): `html:` and HTML field values filled with stored text: special day names in registration, employee e-mail, template group names, reasons of a failed ICS import, the decrypted text of an encrypted note in the editor (the server can't sanitize it), the body of an e-mail template.
+- Editor plugin (develop, 26.1): the plugin page of AI assistants was served on the GroupOffice origin, and the stock plugin library of the editor `eval`s the code of a `plugin_init` message from any window. A macro in a document could use GroupOffice as the user. The page is now served with `Content-Security-Policy: sandbox allow-scripts`. A page that runs third-party code never gets the GroupOffice origin.
 
 ## csrf
 
@@ -83,6 +94,7 @@ The lines marked "published" come from the summaries of the published advisories
 - File converter fetched a URL from the request.
 - A link could launch any function of the web client.
 - Request forgery from the server (published): GHSA-8cwm-q857-8cr5 WOPI service URLs (26.0.52), GHSA-jcf5-w92q-5mx2 RSS feed check bypassed with NAT64/6to4/Teredo addresses (26.0.42), GHSA-h7j5-m9r2-mw7j webcal subscription without IP check (26.0.38), GHSA-3cp5-q6fp-mqf5 `Bookmark/description` (26.0.37), GHSA-r9v4-jm2r-r9pm WOPI discovery, also read local files (26.0.5), GHSA-vw6c-h82w-mvfv `api/upload.php` (6.8.15).
+- Web push (develop, 26.1): the endpoint URL of a push subscription comes from the browser and was fetched by the server without a check. Now https only, checked with `go\core\http\Client::checkGlobalUri()` and pinned to the resolved address.
 
 ## files
 
@@ -91,6 +103,8 @@ The lines marked "published" come from the summaries of the published advisories
 - GHSA-xq2r-2q84-5prx (26.0.59, published): path traversal in `files/folder/processUploadQueue`: write any file, remote code execution.
 - GHSA-pf66-g36v-7698 (26.0.58, published): the `blobs` parameter of `processUploadQueue` read local files and files of other users.
 - GHSA-v6xq-6vpq-j85j (26.0.58, published): e-mail "save to file" wrote anywhere in the file storage with a path from the client.
+- Blob IDs from the client without `Blob::findReadable()` (develop, 26.1): inline e-mail attachments, the `blobs` of the upload queue, `Foo/import` and the attachments of e-mail encryption.
+- Prehash job (develop, 26.1): hashed the target of a symbolic link in the file storage into the blob of a file.
 
 ## authentication
 
@@ -98,6 +112,9 @@ The lines marked "published" come from the summaries of the published advisories
 - An existing login link of an administrator (OIDC, OAuth2 client) needed no verified e-mail address; ExternalUserLink without `sub`.
 - GHSA-h2g3-rmxg-hc43 (published): expired access tokens were validated again instead of refused in `api/auth.php`.
 - GHSA-rxm8-pmhq-7jx7 (26.0.57, published): the LDAP authenticator didn't refuse an empty password before `ldap_bind()`, which is an anonymous bind that succeeds.
+- Token for one purpose became a session (develop, 26.1, WOPI also on master): a request with a file token of the document server or a WOPI token ran `\GO::session()->setCurrentUser()` in a cookie session, so the holder of the token (document server, guest) got a session of the user. Such requests now call `GO\Base\Session::disableForRequest()`.
+- Document server (develop, 26.1): the fallback for an access token in older URLs didn't check expiry.
+- OTP (develop, 26.1): a leftover page printed the QR code with the secret.
 
 ## code-execution
 
