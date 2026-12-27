@@ -2085,3 +2085,5 @@ $updates['202612221830'][] = function() {
 	);
 };
 
+// The Studio module was removed in 26.1, but an update above enabled it again. Disabling any module failed because of that.
+$updates['202612271800'][] = "UPDATE core_module SET enabled=0 WHERE name='studio' AND package='business'";
