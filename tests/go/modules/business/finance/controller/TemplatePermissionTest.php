@@ -140,13 +140,19 @@ class TemplatePermissionTest extends TestCase
 		return $type . '-' . self::$owners[$type === 'statement' ? 'businessnone' : 'booknone']->id;
 	}
 
+	/** An e-mail template can't be saved without these in this version */
+	private static function content(string $class): array
+	{
+		return $class === EmailTemplate::class ? ['subject' => 'Test', 'body' => 'Test'] : [];
+	}
+
 	private function template(string $class, string $key): Entity
 	{
 		$template = $class::find()->where(['key' => $key])->single();
 		if (!$template) {
 			$template = new $class();
 			$template->setModule(['package' => 'business', 'name' => 'finance']);
-			$template->setValues(['name' => 'Extra', 'key' => $key]);
+			$template->setValues(['name' => 'Extra', 'key' => $key] + self::content($class));
 			self::save($template);
 		}
 		return $template;
@@ -159,7 +165,7 @@ class TemplatePermissionTest extends TestCase
 		self::actAs(self::$user->id);
 		$c = new $controller();
 		$read = count($c->get(['ids' => [$template->id]])->getArray()['list']);
-		$c->set(['update' => [$template->id => ['name' => 'Changed']], 'create' => ['new' => ['moduleId' => $template->moduleId, 'name' => 'Created', 'key' => $key]]]);
+		$c->set(['update' => [$template->id => ['name' => 'Changed']], 'create' => ['new' => ['moduleId' => $template->moduleId, 'name' => 'Created', 'key' => $key] + self::content($class)]]);
 		self::actAs(User::ID_SUPER_ADMIN);
 
 		$changed = $class::findById($template->id)->name === 'Changed';

@@ -12,6 +12,7 @@ use go\core\model\Acl;
 use go\core\model\User;
 use go\core\orm\Entity;
 use go\core\orm\EntityType;
+use go\core\orm\Property;
 use go\core\util\DateTime;
 use GO\Files\Model\Folder;
 use Throwable;
@@ -526,7 +527,7 @@ class TemplateParser {
 		}
 
 		return array_filter($array, function($i) use($propValue, $propName){
-			return $i->$propName == $propValue;
+			return !$this->isHidden($i, $propName) && $i->$propName == $propValue;
 		});
 	}
 
@@ -547,6 +548,10 @@ class TemplateParser {
 
 			$first = $reverse ? $b : $a;
 			$second = $reverse ? $a : $b;
+
+			if($this->isHidden($first, $propName) || $this->isHidden($second, $propName)) {
+				return 0;
+			}
 
 			if(isset($propValue)) {
 				return ($first->$propName == $propValue) <=> ($second->$propName == $propValue);
@@ -629,11 +634,19 @@ class TemplateParser {
 	}
 
 	/**
+	 * Check if the current user may not see a property, like the rates of an employee
+	 */
+	private function isHidden(mixed $model, string $propName): bool
+	{
+		return $model instanceof Property && $model->isPropertyHidden($propName);
+	}
+
+	/**
 	 * @throws Exception
 	 */
 	private function filterProp($entity, $propName) {
 		if(is_object($entity)) {
-			if(!isset($entity->$propName)) {
+			if($this->isHidden($entity, $propName) || !isset($entity->$propName)) {
 				return null;
 			}
 
@@ -1184,6 +1197,10 @@ class TemplateParser {
 				$model = $model[$pathPart];
 			}else if(is_object($model))
 			{				
+				if($this->isHidden($model, $pathPart)) {
+					return null;
+				}
+
 				$isLegacyRecord = $model instanceof ActiveRecord;
 
 				if (!isset($model->$pathPart)) {
