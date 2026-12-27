@@ -54,6 +54,8 @@ class LinkModelPermissionTest extends TestCase
 	protected function tearDown(): void
 	{
 		go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
+		// In this version the legacy session keeps the user of the test, who is deleted below
+		\GO::session()->setCurrentUser(User::ID_SUPER_ADMIN);
 		if(isset($this->addressBook)) {
 			AddressBook::delete(['id' => $this->addressBook->id]);
 		}
