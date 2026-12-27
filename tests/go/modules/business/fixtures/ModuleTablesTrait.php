@@ -118,6 +118,11 @@ trait ModuleTablesTrait
 		\go\core\event\Listeners::get()->clear();
 		if (isset($name)) {
 			go()->getCache()->delete('module-' . ($package ?? 'legacy') . '/' . $name);
+			// The module object remembers its record, with the ID of an earlier installation
+			$cls = 'go\\modules\\' . $package . '\\' . $name . '\\Module';
+			if (isset($package) && class_exists($cls)) {
+				(new \ReflectionProperty(\go\core\Module::class, 'model'))->setValue($cls::get(), null);
+			}
 		}
 		\go\core\orm\Entity::clearCache();
 	}

@@ -172,18 +172,24 @@ class EmailTemplate extends Entity
 	}
 
 	/**
+	 * Users of the module may read the templates, and changing them requires manage permission on the module. A module can
+	 * use {@see self::EVENT_PERMISSION_LEVEL} for templates that belong to an item, like a book.
+	 *
 	 * @return int
 	 * @throws Exception
-	 * @todo Template permissions should be connected to an entity just like a comment.
 	 */
 	protected function internalGetPermissionLevel(): int
 	{
-		return Module::findById($this->moduleId)->getPermissionLevel() > 0 ? Acl::LEVEL_MANAGE : 0;
+		$level = Module::findById($this->moduleId)->getPermissionLevel();
+		if($level >= Acl::LEVEL_MANAGE) {
+			return Acl::LEVEL_MANAGE;
+		}
+		return $level > 0 ? Acl::LEVEL_READ : 0;
 	}
 
 	protected function canCreate(): bool
 	{
-		return Module::findById($this->moduleId)->getPermissionLevel() > 0;
+		return Module::findById($this->moduleId)->getPermissionLevel() >= Acl::LEVEL_MANAGE;
 	}
 
 	private function parseImages()
