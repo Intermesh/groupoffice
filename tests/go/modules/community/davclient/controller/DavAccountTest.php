@@ -43,7 +43,8 @@ class DavAccountTest extends TestCase
 
 		// An account set up by the administrator for the user. Port 1 refuses the connection, so saving doesn't wait.
 		$account = new DavAccountModel();
-		$account->ownerId = $this->user->id;
+		// Accounts have no owner in this version. The user gets manage permission instead.
+		$account->setAcl([$this->user->getPersonalGroup()->id => \go\core\model\Acl::LEVEL_MANAGE]);
 		$account->name = 'Account of the user';
 		$account->host = '127.0.0.1:1';
 		$account->username = 'user';

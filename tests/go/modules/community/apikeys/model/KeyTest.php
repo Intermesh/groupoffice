@@ -144,12 +144,13 @@ class KeyTest extends TestCase
 		$this->assertArrayHasKey('new', $result['notCreated'] ?? []);
 	}
 
-	public function testManagerMayNotCreateKeyForThemselves(): void
+	public function testManagerMayCreateKeyForThemselves(): void
 	{
 		$result = $this->createKey($this->manager->id, $this->manager->id);
 
-		$this->assertArrayNotHasKey('new', $result['created'] ?? []);
-		$this->assertArrayHasKey('new', $result['notCreated'] ?? []);
+		$this->assertArrayHasKey('new', $result['created'] ?? [], var_export($result['notCreated'] ?? null, true));
+		$keyId = $result['created']['new']['id'];
+		$this->assertSame((int) $this->manager->id, $this->tokenUserId($this->storedToken($keyId)));
 	}
 
 	public function testAdminMayCreateKeyForAnotherUser(): void
