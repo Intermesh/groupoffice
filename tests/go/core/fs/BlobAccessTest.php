@@ -482,4 +482,32 @@ class BlobAccessTest extends TestCase
 		$message->handleEmailFormInput(['content_type' => 'html', 'htmlbody' => $body]);
 		$this->assertCount(0, $message->getAttachments());
 	}
+
+	public function testMailInlineAttachmentOfUnreadableBlob(): void
+	{
+		$blob = $this->blobOf(self::$owner);
+
+		foreach ([['blobId' => $blob->id, 'tmp_file' => 'x'], ['blobId' => null, 'tmp_file' => $blob->id]] as $ia) {
+			self::actAs(self::$other->id);
+			try {
+				(new \GO\Base\Mail\Message())->handleEmailFormInput([
+					'content_type' => 'html',
+					'htmlbody' => '<p><img src="token123"></p>',
+					'inlineAttachments' => json_encode([$ia + ['token' => 'token123', 'from_file_storage' => false]])
+				]);
+				$this->fail('The blob of another user was embedded');
+			} catch (\go\core\exception\NotFound $e) {
+				$this->assertTrue(true);
+			}
+		}
+	}
+
+	public function testImportOfUnreadableBlob(): void
+	{
+		$blob = $this->blobOf(self::$owner, "name\nTest\n");
+
+		self::actAs(self::$other->id);
+		$this->expectException(\go\core\exception\NotFound::class);
+		(new \go\modules\community\notes\controller\Note())->import(['blobId' => $blob->id, 'values' => ['noteBookId' => self::$otherBook->id]]);
+	}
 }

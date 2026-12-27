@@ -1609,6 +1609,11 @@ class FolderController extends \GO\Base\Controller\AbstractModelController {
 				// its a json object with blob data
 				$blob = $tmpfile;
 
+				// The ID comes from the client, so only a blob the user may read
+				if(!Blob::findReadable($blob->id ?? null)) {
+					throw new \go\core\exception\NotFound("Upload not found");
+				}
+
 				$tmpfile = Blob::buildPath($blob->id);
 			} else{
 				unset($blob);

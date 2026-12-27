@@ -549,10 +549,13 @@ class Message extends \go\core\mail\Message {
 						$img = null;
 						if(in_array(substr($ia->tmp_file,0,14), ['saved_messages', 'imap_messages/'])) {
 							$path = \GO::config()->tmpdir.$ia->tmp_file;
-						} elseif($ia->blobId) {
-							$path = Blob::buildPath($ia->blobId);
-						} elseif(empty($ia->from_file_storage)) {
-							$path = Blob::buildPath($ia->tmp_file);
+						} elseif($ia->blobId || empty($ia->from_file_storage)) {
+							// The ID comes from the client, so only a blob the user may read
+							$blob = Blob::findReadable($ia->blobId ?: $ia->tmp_file);
+							if(!$blob) {
+								throw new \go\core\exception\NotFound("Inline attachment not found");
+							}
+							$path = $blob->path();
 						} else {
 							$img = $this->readableFileStorageAttachment($ia->tmp_file);
 						}

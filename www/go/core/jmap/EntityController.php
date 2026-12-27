@@ -1178,6 +1178,11 @@ abstract class EntityController extends Controller {
 	 */
 	protected function defaultImport(array $params): ArrayObject
 	{
+		// The import runs in the background, where it reads the blob without a user. So check here that the user
+		// may read the file they import.
+		if (!Blob::findReadable($params['blobId'] ?? null)) {
+			throw new NotFound("Blob not found");
+		}
 
 		$params = ['importParams' => JSON::encode($params)];
 		$params['userId'] = go()->getUserId();
