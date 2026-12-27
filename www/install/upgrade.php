@@ -5,6 +5,7 @@ use go\core\ErrorHandler;
 use go\core\http\Response;
 use go\core\jmap\State;
 use go\modules\business\license\model\License;
+use go\modules\business\studio\Module as StudioModule;
 
 header("Cache-Control: no-store, no-cache, must-revalidate, max-age=0");
 header("Cache-Control: post-check=0, pre-check=0", false);
@@ -25,6 +26,10 @@ try {
 	}
 
 	go()->setCache(new \go\core\cache\None());
+
+    // needed for invalid studio modules when upgrading for 6.5. They need to be patched before auto loaded by the event
+	// system.
+	go()->disableEvents();
 
 	require("gotest.php");
 	if(!systemIsOk()) {
@@ -56,7 +61,9 @@ try {
 		}
 	}
 
-
+	if(go()->getDatabase()->hasTable("studio_studio")) {
+		$studioError = StudioModule::patch68to250();
+	}
 
 	require('header.php');
 
@@ -87,6 +94,10 @@ try {
 	
 		echo "<h2>". go()->t("Upgrade Group-Office") ."</h2><p>";
 
+		if(isset($studioError)) {
+			echo '<p class="error">'.$studioError.'</p>';
+		}
+
 		echo "Please <b>BACKUP</b> your database and files before proceeding. Your database is going to be upgraded and all caches will be cleared.<br />This operation can only be undone by restoring a backup.<br />";
 		
 		echo 'More details about this upgrade can be found in the <a target="_blank" href="https://github.com/Intermesh/groupoffice/blob/master/CHANGELOG.md">change log</a>.<br /><br />';
@@ -109,6 +120,10 @@ try {
 	
 		echo "<h2>". go()->t("Upgrade Group-Office") ."</h2>";
 
+		if(isset($studioError)) {
+			echo '<p class="error">'.$studioError.'</p>';
+		}
+
 		echo "<p>The following modules are not available because they're missing on disk\n"
 		. "or you've got an <b>invalid or missing license file</b>: </p>"
 		. "<ul><li>" . implode("</li><li>", array_map(function($a){return ($a['package'] ?? "legacy") .'/'.$a['name'];}, $unavailable)) . "</li></ul>\n"
@@ -127,6 +142,11 @@ try {
 
 		echo "<h2>". go()->t("Upgrade Group-Office") ."</h2><pre>";
 
+		if(isset($studioError)) {
+			echo '<p class="error">'.$studioError.'</p>';
+		}
+
+		go()->enableEvents();
 		go()->getInstaller()->upgrade();	
 
 		echo "</pre>";

@@ -10,6 +10,7 @@ use go\core\cache\None;
 use go\core\http\Response;
 use go\core\jmap\State;
 use go\modules\business\license\model\License;
+use go\modules\business\studio\Module as StudioModule;
 
 App::get();
 
@@ -42,6 +43,10 @@ if(!empty(go()->getSettings()->license) && License::isValid()) {
 // needed for invalid studio modules when upgrading for 6.5. They need to be patched before auto loaded by the event
 // system.
 go()->disableEvents();
+
+if(go()->getDatabase()->hasTable("studio_studio")) {
+	$studioError = StudioModule::patch65to66();
+}
 
 ini_set('zlib.output_compression', 0);
 ini_set('implicit_flush', 1);
