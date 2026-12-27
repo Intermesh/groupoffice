@@ -79,7 +79,8 @@ class TemplateController extends \GO\Base\Controller\AbstractModelController{
 		$columnModel->formatColumn('permissionLevel', '$model->permissionLevel');
 		$columnModel->formatColumn('group_name', function($model) {
 //			return $model->group->name ?? '';
-			return $model->getGroupName();
+			// A closure isn't encoded by the column model, and the name is shown as HTML in the grids
+			return \GO\Base\Util\StringHelper::encodeHtml($model->getGroupName());
 		},[], ['group.name']);
 		return parent::formatColumns($columnModel);
 	}
@@ -170,7 +171,7 @@ class TemplateController extends \GO\Base\Controller\AbstractModelController{
 		$formattedRecord['group'] = 'templates';
 		$formattedRecord['checked']=$this->_defaultTemplate->template_id==$model->id;
 		$formattedRecord['text']=  \GO\Base\Util\StringHelper::encodeHtml($model->name);
-		$formattedRecord['group_name'] = $model->getGroupName();
+		$formattedRecord['group_name'] = \GO\Base\Util\StringHelper::encodeHtml($model->getGroupName());
 		$formattedRecord['template_id']=$model->id;
 		unset($formattedRecord['id']);
 		return $formattedRecord;
