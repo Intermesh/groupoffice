@@ -22,4 +22,28 @@ class TemplateGroup extends \GO\Base\Db\ActiveRecord
 		return "go_template_group";
 	}
 
+	/**
+	 * The groups are shared by all users, so everybody may read them and only managers of the e-mail module may add,
+	 * change or delete them.
+	 *
+	 * @return int
+	 */
+	public function getPermissionLevel()
+	{
+		if (\GO::$ignoreAclPermissions) {
+			return Acl::MANAGE_PERMISSION;
+		}
+
+		$module = \go\core\model\Module::findByName('legacy', 'email');
+		return $module && !empty($module->getUserRights()->mayManage) ? Acl::MANAGE_PERMISSION : Acl::READ_PERMISSION;
+	}
+
+	/**
+	 * The model has no ACL, so the default check allows everything
+	 */
+	public function checkPermissionLevel($level)
+	{
+		return $this->getPermissionLevel() >= $level;
+	}
+
 }
