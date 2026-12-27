@@ -1,8 +1,8 @@
 /**
  * GroupOffice assistant plugin
  *
- * Runs in the editor of the user. The GroupOffice editor page (window.top, the same origin as this plugin) passes it the
- * jobs of the user's AI assistant. The plugin makes the changes as tracked changes and the comments under the name of
+ * Runs in the editor of the user, in a sandbox without an origin (see Module::pageAssistant()): the plugin library runs
+ * code that the editor sends. The GroupOffice editor page (window.top) passes it the jobs of the user's AI assistant. The plugin makes the changes as tracked changes and the comments under the name of
  * the assistant, and returns the result to the page. In spreadsheets and presentations, which have no tracked changes,
  * it only reads and comments.
  *
@@ -12,6 +12,7 @@
 (function (window) {
 	"use strict";
 
+	// The origin of the URL of this page, which is the origin of GroupOffice. The page itself has none in its sandbox.
 	var origin = window.location.origin;
 
 	function post(message) {
@@ -72,7 +73,7 @@
 	}
 
 	window.addEventListener("message", function (e) {
-		// Only the GroupOffice page that contains the editor. Macros and other plugins run in other origins.
+		// Only the GroupOffice page that contains the editor, not the editor, its macros or other plugins
 		if (e.source !== window.top || e.origin !== origin || !e.data) {
 			return;
 		}

@@ -187,8 +187,9 @@ class ModuleTest extends TestCase
 			[$output, $headers] = $this->assistantFile('config.json');
 			$this->assertSame(agent\AgentService::PLUGIN_GUID, json_decode($output, true)['guid']);
 			$this->assertSame('application/json', $headers['Content-Type']);
-			// The editor loads it from the document server
-			$this->assertSame('https://docs.example.com:8443', $headers['Access-Control-Allow-Origin']);
+			// The editor loads it from the document server, and the plugin from its sandbox without an origin
+			$this->assertSame('*', $headers['Access-Control-Allow-Origin']);
+			$this->assertStringNotContainsString('sandbox', $headers['frame-ancestors']);
 			$this->assertSame('SAMEORIGIN', $headers['X-Frame-Options']);
 
 			// The editor shows it in a frame of its own frame
@@ -198,6 +199,8 @@ class ModuleTest extends TestCase
 			$this->assertNull($headers['X-Frame-Options']);
 			$this->assertNull($headers['Access-Control-Allow-Origin']);
 			$this->assertMatchesRegularExpression("#frame-ancestors [^;]*'self'[^;]* https://docs\.example\.com:8443#", $headers['frame-ancestors']);
+			// The plugin library runs code that the editor sends, so the page never has the origin of GroupOffice
+			$this->assertMatchesRegularExpression('#(^|;)sandbox allow-scripts;#', $headers['frame-ancestors']);
 
 			// Only the files of the plugin
 			foreach (['README.md', '../Module.php', '..', '', 'config.json/', 'CONFIG.JSON'] as $file) {

@@ -181,8 +181,11 @@ class Module extends core\Module
 	 * The editor plugin of AI assistants: /api/page.php/community/documentserver/assistant/{file}
 	 *
 	 * The editor loads config.json from the document server's origin, so it needs CORS, and it shows index.html in a
-	 * frame of its own frame. The plugin has the origin of GroupOffice, so the editor page can tell its messages from
-	 * scripts in the editor. The editor takes the other files from the folder of config.json, so all are served here.
+	 * frame of its own frame. The editor takes the other files from the folder of config.json, so all are served here.
+	 *
+	 * index.html is served in a sandbox, without the origin of GroupOffice: the plugin library runs code that the
+	 * editor sends it, and the editor also holds macros and other plugins. With the origin of GroupOffice that code
+	 * could use GroupOffice as the user.
 	 *
 	 * @apiPermission Module access: none needed, these are the public static files of the plugin
 	 */
@@ -199,9 +202,10 @@ class Module extends core\Module
 		$documentServer = self::documentServerOrigin();
 		$response->setHeader('Content-Type', self::ASSISTANT_FILES[$file]);
 		$response->setHeader('Cache-Control', 'no-cache');
-		if ($file === 'config.json' && $documentServer) {
-			$response->setHeader('Access-Control-Allow-Origin', $documentServer);
-			$response->setHeader('Vary', 'Origin');
+		if ($file === 'config.json') {
+			// Read by the editor on the document server, and by the plugin in its sandbox, which has no origin. It's a
+			// public file that is the same for everyone.
+			$response->setHeader('Access-Control-Allow-Origin', '*');
 		}
 		if ($file === 'index.html') {
 			// In a frame of the editor, in the editor page of GroupOffice
@@ -210,6 +214,8 @@ class Module extends core\Module
 			if ($documentServer) {
 				core\webclient\CSP::get()->add('frame-ancestors', $documentServer);
 			}
+			// Scripts only: no origin, so no session, no storage and no access to the page of GroupOffice around the editor
+			core\webclient\CSP::get()->add('sandbox', 'allow-scripts');
 		}
 		$response->output(file_get_contents($path));
 	}

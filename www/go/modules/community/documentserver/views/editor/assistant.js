@@ -2,8 +2,11 @@
  * Passes the jobs of the user's AI assistant to the assistant plugin in the editor, see plugin/assistant/code.js
  *
  * The page learns about new jobs through server-sent events, or by polling when those aren't available. It claims a
- * job for this tab, lets the plugin do it, and stores the result. Only messages of the plugin frame, which has the
- * origin of this page, are accepted. Scripts in the editor, like macros, have the origin of the document server.
+ * job for this tab, lets the plugin do it, and stores the result.
+ *
+ * The plugin runs in a sandbox without an origin, so this page can't tell it from another frame in the editor, like a
+ * macro. Whatever answers gets the job and gives the result: it's a job for this document, which the editor and its
+ * scripts can read and change anyway. Nothing else of GroupOffice goes to the frame, and nothing of the result is run.
  */
 (function () {
 	"use strict";
@@ -13,7 +16,6 @@
 		return;
 	}
 
-	var origin = window.location.origin;
 	var tabId = Array.prototype.map.call(window.crypto.getRandomValues(new Uint8Array(16)), function (b) {
 		return ("0" + b.toString(16)).slice(-2);
 	}).join("");
@@ -67,7 +69,8 @@
 					resolve(result);
 				}
 			};
-			plugin.postMessage({goAssistantJob: job}, origin);
+			// The sandbox of the plugin has no origin to send to
+			plugin.postMessage({goAssistantJob: job}, "*");
 		});
 	}
 
@@ -122,7 +125,8 @@
 	window.addEventListener("focus", setActiveItem);
 
 	window.addEventListener("message", function (e) {
-		if (e.origin !== origin || !e.data || typeof e.data.goAssistant !== "string") {
+		// "null" is the origin of the sandbox of the plugin
+		if (e.origin !== "null" || !e.data || typeof e.data.goAssistant !== "string") {
 			return;
 		}
 		if (e.data.goAssistant === "ready" && isEditorFrame(e.source)) {
@@ -144,11 +148,7 @@
 			return;
 		}
 		for (var i = 0; i < frame.contentWindow.frames.length; i++) {
-			try {
-				frame.contentWindow.frames[i].postMessage({goAssistant: "probe"}, origin);
-			} catch (e) {
-				// Another origin
-			}
+			frame.contentWindow.frames[i].postMessage({goAssistant: "probe"}, "*");
 		}
 	}, 2000);
 
