@@ -50,6 +50,28 @@ class Session extends Observable{
 		$this->start();
 	}
 	
+	/**
+	 * Don't use a cookie session for this request
+	 *
+	 * For requests that authenticate with a token for one purpose, like a WOPI token. The legacy code would otherwise
+	 * start a session for the user of the token and send its cookie: whoever holds the token would get a complete
+	 * session of that user.
+	 */
+	public static function disableForRequest(): void
+	{
+		if (!defined('GO_NO_SESSION')) {
+			define('GO_NO_SESSION', true);
+		}
+
+		if (session_status() === PHP_SESSION_ACTIVE) {
+			// Started earlier in this request: don't save what follows, and don't hand out its cookie
+			session_abort();
+			if (!headers_sent()) {
+				header_remove('Set-Cookie');
+			}
+		}
+	}
+
 	public function start(){
 		//start session
 		
