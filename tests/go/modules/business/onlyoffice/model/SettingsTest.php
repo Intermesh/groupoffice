@@ -13,30 +13,39 @@ class SettingsTest extends TestCase
 {
 	private $authState;
 	private string $secret;
-	private static bool $installed = false;
+	/** @var int|null ID of the module record made by this test */
+	private static ?int $moduleId = null;
 
+	/**
+	 * The settings only need the module record. Installing and uninstalling the whole module leaves the mapping of
+	 * entities wrong in this version, which breaks the tests that run after this one.
+	 */
 	public static function setUpBeforeClass(): void
 	{
 		if (!go()->getModule('business', 'onlyoffice')) {
-			$state = go()->getAuthState();
-			go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
-			try {
-				self::assertNotFalse(\go\modules\business\onlyoffice\Module::get()->install(), 'Could not install onlyoffice module');
-				self::$installed = true;
-			} finally {
-				go()->setAuthState($state);
-			}
+			go()->getDbConnection()->insert('core_module', ['name' => 'onlyoffice', 'package' => 'business', 'version' => 0, 'enabled' => 1])->execute();
+			self::$moduleId = (int) go()->getDbConnection()->getPDO()->lastInsertId();
+			self::clearModuleCaches();
 		}
 	}
 
 	public static function tearDownAfterClass(): void
 	{
-		if (self::$installed) {
-			$state = go()->getAuthState();
-			go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
-			\go\modules\business\onlyoffice\Module::get()->uninstall();
-			go()->setAuthState($state);
+		if (isset(self::$moduleId)) {
+			go()->getDbConnection()->delete('core_setting', ['moduleId' => self::$moduleId])->execute();
+			go()->getDbConnection()->delete('core_module', ['id' => self::$moduleId])->execute();
+			self::$moduleId = null;
+			self::clearModuleCaches();
 		}
+	}
+
+	private static function clearModuleCaches(): void
+	{
+		go()->getCache()->delete('entity-types');
+		go()->getCache()->delete('module-business/onlyoffice');
+		go()->getCache()->flush(false);
+		\go\core\event\Listeners::get()->clear();
+		\go\core\orm\Entity::clearCache();
 	}
 
 	protected function setUp(): void
