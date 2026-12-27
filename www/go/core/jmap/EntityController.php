@@ -884,6 +884,22 @@ abstract class EntityController extends Controller {
 	}
 
 	/**
+	 * Check if the changes of the client give the user write permission that they didn't have on the stored entity.
+	 *
+	 * Permissions are checked after the changes are applied, and the permission of some entities depends on
+	 * properties a client can set. Without this check a user could take over an item they may only read by sending
+	 * their own user ID as owner in the same update.
+	 *
+	 * @param Entity $entity The entity with the changes of the client
+	 * @param bool $mayWriteStored If the user had write permission before the changes were applied
+	 * @return bool
+	 */
+	private function gainsWritePermission(Entity $entity, bool $mayWriteStored): bool
+	{
+		return !$mayWriteStored && $entity->hasPermissionLevel(Acl::LEVEL_WRITE);
+	}
+
+	/**
 	 * Checks if the entity only has modifications to the user properties. As they belong to the current user it's ok that
 	 * they are modified by the current user.
 	 *
@@ -944,6 +960,9 @@ abstract class EntityController extends Controller {
 				continue;
 			}
 
+			// The permission can depend on properties that the client changes, like the owner or the list of a category.
+			$mayWriteStored = $entity->hasPermissionLevel(Acl::LEVEL_WRITE);
+
 			//create snapshot of props client should be aware of
 			$clientProps = JSON::patch($entity->toArray(), $properties);
 			
@@ -957,7 +976,7 @@ abstract class EntityController extends Controller {
 //			$entity->setValues($properties);
 			
 			
-			if(!$this->canUpdate($entity)) {
+			if(!$this->canUpdate($entity) || $this->gainsWritePermission($entity, $mayWriteStored)) {
 				$result['notUpdated'][$id] = new SetError("forbidden", go()->t("Permission denied"));
 				continue;
 			}
