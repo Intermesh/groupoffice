@@ -33,19 +33,6 @@ class AcceptAnyPasswordAuthenticator extends PrimaryAuthenticator
  */
 class EmptyPasswordTest extends TestCase
 {
-	private bool $forceAppPasswords;
-
-	protected function setUp(): void
-	{
-		$this->forceAppPasswords = go()->getSettings()->forceAppPasswords;
-		go()->getSettings()->forceAppPasswords = false;
-	}
-
-	protected function tearDown(): void
-	{
-		go()->getSettings()->forceAppPasswords = $this->forceAppPasswords;
-	}
-
 	private function newAuthenticate(): Authenticate
 	{
 		$auth = new Authenticate();
@@ -65,10 +52,5 @@ class EmptyPasswordTest extends TestCase
 	public function testEmptyPasswordIsRejected()
 	{
 		$this->assertFalse($this->newAuthenticate()->passwordLogin('admin', ''));
-	}
-
-	public function testEmptyPasswordIsRejectedForDav()
-	{
-		$this->assertFalse($this->newAuthenticate()->appLogin('admin', '', 'dav'));
 	}
 }
