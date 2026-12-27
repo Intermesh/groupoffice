@@ -8,6 +8,12 @@ use go\core\orm\Query;
 use go\core\util\ArrayObject;
 use go\modules\community\history\model;
 
+/**
+ * Log entries are only made by the server. There is no "set" method on purpose: a log entry has the permissions of the
+ * item it's about, so a user who may change the item could otherwise change or delete its history.
+ *
+ * @extends EntityController<\go\modules\community\history\model\LogEntry>
+ */
 class LogEntry extends jmap\EntityController
 {
 	protected function entityClass(): string
@@ -26,10 +32,6 @@ class LogEntry extends jmap\EntityController
 
 	public function get($params) {
 		return $this->defaultGet($params);
-	}
-
-	public function set($params) {
-		return $this->defaultSet($params);
 	}
 
 	public function changes($params) {
