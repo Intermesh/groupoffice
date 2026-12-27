@@ -882,7 +882,8 @@ abstract class Entity extends Property {
 					->from('comments_comment', 'commentFilter')
 					->where(self::commentsCorrelation($query));
 				if(isset($dateComparator)) {
-					$sub->andWhere('commentFilter.date', $dateComparator, $value->format(Column::DATETIME_FORMAT));
+					// The query builder of this version formats the date itself
+					$sub->andWhere('commentFilter.date', $dateComparator, $value);
 				}
 				self::onlyVisibleComments($sub);
 				return $sub;
