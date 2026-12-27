@@ -22,6 +22,7 @@ import {
 	FormFieldset,
 	FormWindow,
 	Image,
+	Markdown,
 	MarkdownField,
 	markdownfield,
 	TextType
@@ -109,11 +110,11 @@ export class NoteDialog extends FormWindow<Note> {
 				this.setPassword(Encrypt.lastPass);
 				if(this.pw) {
 					Encrypt.aesGcmDecrypt(data.content, this.pw).then(decryptedText => {
-						this.contentFld.value = decryptedText;
+						this.setDecrypted(decryptedText);
 					}).catch(e => {
 						Encrypt.prompt(data.content).then(decryptedText => {
 							this.setPassword(Encrypt.lastPass);
-							this.contentFld.value = decryptedText;
+							this.setDecrypted(decryptedText);
 						}).catch(e => {
 							this.close();
 						});
@@ -121,7 +122,7 @@ export class NoteDialog extends FormWindow<Note> {
 				} else {
 					Encrypt.prompt(data.content).then(decryptedText => {
 						this.setPassword(Encrypt.lastPass);
-						this.contentFld.value = decryptedText;
+						this.setDecrypted(decryptedText);
 					})
 				}
 
@@ -192,6 +193,15 @@ export class NoteDialog extends FormWindow<Note> {
 	/**
 	 * Set the content type and swap the editor if needed.
 	 */
+	/**
+	 * Show the decrypted text of a note in the editor
+	 *
+	 * The server can't sanitize an encrypted note on save, and the HTML editor shows it as HTML in the page.
+	 */
+	private setDecrypted(text: string) {
+		this.contentFld.value = this.contentFld instanceof HtmlField ? Markdown.sanitize(text) : text;
+	}
+
 	private setType(type: TextType) {
 		this.typeFld.value = type;
 		this.typeBtn.icon = type === "markdown" ? "markdown" : "html";
