@@ -491,7 +491,9 @@ class Folder extends \GO\Base\Db\ActiveRecord {
 			if(!$this->fsFolder->exists()){
 
 				//if the filesystem folder is missing check if we need to move it when the name or parent folder changes.
-				if($this->isModified('name')){
+				// When the parent changes too, the move below renames it. Renaming here would rename another folder that
+				// has the old name in the new parent, like in the trash.
+				if($this->isModified('name') && !$this->isModified('parent_id')){
 
 					Folder::model()->clearFolderCache();
 
@@ -531,7 +533,7 @@ class Folder extends \GO\Base\Db\ActiveRecord {
 
 				$newFsFolder = new \GO\Base\Fs\Folder(\GO::config()->file_storage_path . dirname($newRelPath));
 
-				if (!$fsFolder->move($newFsFolder))
+				if (!$fsFolder->move($newFsFolder, $this->name))
 					throw new Exception("Could not rename folder on the filesystem");
 
 				$this->notifyUsers(
