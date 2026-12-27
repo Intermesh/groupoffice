@@ -379,6 +379,8 @@ class EmailToolsTest extends TestCase
 		$template = $this->createTemplate(true);
 		try {
 			$template = \GO\Base\Model\Template::model()->findByPk($template->id);
+			// The static model that fills the tags keeps the salutation in the language of the test that used it first
+			\GO\Base\Model\Template::model()->addDefaultTag('salutation', 'Dear sir/madam');
 			$message = new Message();
 			[$html, $subject] = Draft::loadTemplate($message, $template, $this->account->getDefaultAlias(), null);
 			Draft::setBody($message, null, '<p>About {user:email} and {contact:first_name}</p>', 'John', $html);
