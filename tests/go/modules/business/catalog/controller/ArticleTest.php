@@ -70,7 +70,7 @@ class ArticleTest extends TestCase
 		$db->insert('business_finance_document', [
 			'bookId' => $this->book->id,
 			'customerId' => $this->customer->id,
-			'date' => '2024-03-15',
+			'date' => new \DateTime('2024-03-15'),
 			'createdBy' => User::ID_SUPER_ADMIN,
 			'createdAt' => new \DateTime(),
 			'modifiedBy' => User::ID_SUPER_ADMIN
