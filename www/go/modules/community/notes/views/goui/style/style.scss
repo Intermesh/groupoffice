@@ -18,3 +18,11 @@
 		}
 	}
 }
+
+// next to the preview, which takes the rest of the line
+.compact-rows .compact-line .note-categories {
+	flex-wrap: nowrap;
+	max-width: 45vw;
+	overflow: hidden;
+	font-size: 0.85em;
+}

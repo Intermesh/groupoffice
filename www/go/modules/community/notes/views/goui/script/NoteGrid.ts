@@ -1,8 +1,35 @@
 import {column, datasourcestore, DataSourceStore, datetimecolumn, t, Table} from "@intermesh/goui";
 import {NoteDialog} from "./NoteDialog";
-import {noteDS} from "./Index.js";
+import {Note, noteDS} from "./Index.js";
+import {Encrypt} from "./Encrypt";
 import {categoryLabels} from "./CategoryChips";
-	import {AclLevel, customFields, principalDS} from "@intermesh/groupoffice-core";
+	import {AclLevel, customFields, Markdown, principalDS} from "@intermesh/groupoffice-core";
+
+/**
+ * The start of the text of a note on one line
+ */
+function preview(note: Note): string {
+	const content = note.content ?? "";
+	if (Encrypt.isEncrypted(content)) {
+		return t("Encrypted data", "community", "notes");
+	}
+
+	// The start is enough for one line, long notes would make the list slow
+	const start = content.replace(/<style\b.*?<\/style>/gis, "").slice(0, 5000);
+
+	const html = note.type === "markdown"
+		// without the images, because the browser loads them when the markdown is rendered
+		? Markdown.contentToHtml(start.replace(/!\[[^\]]*]\([^)]*\)/g, ""), note.type)
+		: start;
+
+	return html
+		// don't stick the words of two lines together
+		.replace(/<br\b[^>]*>|<\/(p|div|li|h\d|tr|td|th|blockquote|pre)>/gi, "$& ")
+		.stripTags()
+		.replace(/\s+/g, " ")
+		.trim()
+		.slice(0, 200);
+}
 
 export class NoteGrid extends Table<DataSourceStore> {
 	constructor() {
@@ -43,6 +70,14 @@ export class NoteGrid extends Table<DataSourceStore> {
 					hidden: true,
 					renderer: (ids) => categoryLabels(ids)
 				}),
+				column({
+					header: t("Preview"),
+					id: "preview",
+					width: 300,
+					resizable: true,
+					hidden: true,
+					renderer: (v, record) => preview(record as Note)
+				}),
 				datetimecolumn({
 					header: t("Created at"),
 					id: "createdAt",
@@ -77,9 +112,9 @@ export class NoteGrid extends Table<DataSourceStore> {
 
 		this.scrollLoad = true;
 
-		// one item of 3 lines per note on a phone
+		// one item of 2 lines per note on a phone, like the list of messages
 		this.compact = {
-			lines: ["name", "modifiedAt", "modifier/name"]
+			lines: [["name", "modifiedAt"], ["preview", "categoryIds"]]
 		};
 
 		this.swipeActionsConfig = {
