@@ -95,7 +95,7 @@ export class NoteDetail extends DetailPanel<Note> {
 			this.content.items.add(tbar({},h3({
 				text: entity.name
 			})));
-			const categories = comp({cls: "pad", hidden: true});
+			const categories = comp({cls: "note-detail-categories", hidden: true});
 			this.content.items.add(categories);
 			void categoryLabels(entity.categoryIds).then(labels => {
 				if(labels) {
