@@ -12,12 +12,16 @@ import {
 	FieldConfig,
 	t,
 	Table,
-	table
+	table,
+	Window
 } from "@intermesh/goui";
 import {noteCategoryDS} from "./Index";
+import {CategoryDialog} from "./CategoryDialog";
 
 /**
  * Field to select the categories of a note
+ *
+ * A name that doesn't exist yet opens the dialog to create it. The category is added to the note when it's saved.
  */
 export class CategoryChips extends AutocompleteChips<Table<DataSourceStore>> {
 
@@ -64,13 +68,60 @@ export class CategoryChips extends AutocompleteChips<Table<DataSourceStore>> {
 			}
 		};
 
+		this.findValue = name => this.findCategory(name);
+		this.createValue = name => this.createCategory(name);
+
 		this.on("autocomplete", ({input}) => {
-			this.list.store.setFilter("noteBook", {
-				operator: "OR",
-				conditions: [{mine: true}, {inNoteBooks: this.noteBookId ? [this.noteBookId] : []}]
-			});
+			this.list.store.setFilter("noteBook", this.selectableFilter());
 			this.list.store.setFilter("search", input ? {text: input} : undefined);
 			void this.list.store.load();
+		});
+	}
+
+	/**
+	 * The personal and global categories and those of the note book of the note
+	 */
+	private selectableFilter() {
+		return {
+			operator: "OR" as const,
+			conditions: [{mine: true}, {inNoteBooks: this.noteBookId ? [this.noteBookId] : []}]
+		};
+	}
+
+	/**
+	 * The ID of the category with this name, or undefined when it doesn't exist
+	 */
+	private async findCategory(name: string): Promise<EntityID | undefined> {
+		try {
+			const {ids} = await noteCategoryDS.query({
+				filter: {operator: "AND", conditions: [this.selectableFilter(), {text: name}]}
+			});
+			const {list} = await noteCategoryDS.get(ids);
+			return list.find(c => c.name.toLowerCase() === name.toLowerCase())?.id;
+		} catch (e) {
+			void Window.error(e);
+			throw e;
+		}
+	}
+
+	/**
+	 * Create a category in the dialog. Resolves with its ID, or undefined when the dialog is closed without saving.
+	 */
+	private createCategory(name: string): Promise<EntityID | undefined> {
+		return new Promise(resolve => {
+			let id: EntityID | undefined;
+
+			const dlg = new CategoryDialog();
+			dlg.form.on("save", ({data}) => {
+				// a category of another note book can't be on this note
+				if (!data.noteBookId || data.noteBookId == this.noteBookId) {
+					id = data.id;
+				}
+			});
+			// close fires before the save listener above
+			dlg.on("close", () => setTimeout(() => resolve(id)));
+			dlg.show();
+			dlg.form.create({name});
 		});
 	}
 }
