@@ -516,20 +516,7 @@ class ICalendarHelper {
 				if(!empty($names))
 					$event->categoryIdsByName($names);
 			}
-			if(isset($vevent->VALARM)) {
-				$event->alerts = [];
-				foreach ($vevent->VALARM as $valarm) {
-					$a = (new Alert($event))->setValues([
-						'action' => (string)$valarm->ACTION,
-						'trigger' => ('DATE-TIME' === (string) $valarm->TRIGGER['VALUE']) ?
-							['when' => $valarm->TRIGGER->getDateTime()] : // non-relative trigger
-							['offset' => (string)$valarm->TRIGGER, 'relativeTo' => 'start']
-					]);
-					if(isset($valarm->ACKNOWLEDGED))
-						$a->acknowledged = $valarm->ACKNOWLEDGED->getDateTime();
-					$event->alerts[] = $a;
-				}
-			}
+			self::parseAlerts($vevent, $event);
 		}
 		//Attach exceptions found in VCALENDAR
 		foreach($exceptions as $props) {
@@ -568,6 +555,32 @@ class ICalendarHelper {
 		}
 
 		return $blob;
+	}
+
+	/**
+	 * Replace the alerts of the event with the VALARM components of the VEVENT. Alerts are per user. When the VEVENT has
+	 * no VALARM, the alerts are left as they are.
+	 *
+	 * @param VEvent $vevent
+	 * @param CalendarEvent $event
+	 */
+	static function parseAlerts(VEvent $vevent, CalendarEvent $event): void
+	{
+		if(!isset($vevent->VALARM)) {
+			return;
+		}
+		$event->alerts = [];
+		foreach ($vevent->VALARM as $valarm) {
+			$a = (new Alert($event))->setValues([
+				'action' => (string)$valarm->ACTION,
+				'trigger' => ('DATE-TIME' === (string) $valarm->TRIGGER['VALUE']) ?
+					['when' => $valarm->TRIGGER->getDateTime()] : // non-relative trigger
+					['offset' => (string)$valarm->TRIGGER, 'relativeTo' => 'start']
+			]);
+			if(isset($valarm->ACKNOWLEDGED))
+				$a->acknowledged = $valarm->ACKNOWLEDGED->getDateTime();
+			$event->alerts[] = $a;
+		}
 	}
 
 	static private function parseAttendee($vattendee) {
