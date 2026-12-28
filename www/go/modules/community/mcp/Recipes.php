@@ -10,6 +10,15 @@ namespace go\modules\community\mcp;
  */
 class Recipes
 {
+	/**
+	 * How to show an uploaded image inside a text. {@see \go\core\fs\Blob::parse()} finds the blob ID in the URL when the
+	 * item is saved, and the clients load the image by that ID. A blob ID without the URL isn't recognized.
+	 */
+	const INLINE_IMAGES = "To show an image inside the text, upload it with create_blob or create_upload_url and use its blobId in this URL: "
+		. "<img src=\"/api/download.php?blob=<blobId>\"> in HTML, or ![name](/api/download.php?blob=<blobId>) in Markdown. "
+		. "Use the URL exactly like this, not only the blobId. The image is stored with the item automatically when you save it: "
+		. "don't add it to \"attachments\" too.";
+
 	const RECIPES = [
 		'Registration' => "Register time with Registration/set create:\n"
 			. "- employeeId: your own user ID from whoami, unless you register time for someone else.\n"
@@ -30,11 +39,13 @@ class Recipes
 		'Comment' => "Add a comment with Comment/set create: entity (like \"SupportTicket\"), entityId and text (HTML).\n"
 			. "A comment on a support ticket would be e-mailed to the customer, but AI assistants can't send e-mail. Write a "
 			. "reply as a draft with section \"draft\": the user checks it in GroupOffice and sends it. Use section \"private\" "
-			. "for an internal note that is never sent.",
+			. "for an internal note that is never sent.\n"
+			. self::INLINE_IMAGES . " The text of a comment is always HTML.",
 
 		'Note' => "Create a note with Note/set create:\n"
 			. "- noteBookId: from NoteBook/query.\n"
 			. "- name and content. Content is HTML; for Markdown set type \"markdown\".\n"
+			. "- " . self::INLINE_IMAGES . "\n"
 			. "To store a file at an item, like a document at a project: create_blob, then <Entity>/set update with \"attachments\": [{\"blobId\": \"...\"}]. To link a note to an item, use Link/set create with fromEntity, fromId, toEntity and toId, when Link may be used.",
 
 		'FinanceDocument' => "Book a purchase invoice of a supplier with FinanceDocument/set create:\n"

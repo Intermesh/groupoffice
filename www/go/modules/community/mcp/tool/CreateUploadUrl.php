@@ -26,7 +26,7 @@ class CreateUploadUrl extends Tool
 	{
 		return 'Get a URL to upload a local file, like a PDF, without sending its content through this tool. Run the '
 			. 'returned curl command with the path of the file; it returns the blobId as JSON. Use it like a blobId of '
-			. 'create_blob. The URL works once, for ' . (UploadToken::LIFETIME / 60) . ' minutes. At most 5 MB. Only when '
+			. 'create_blob, also for images inside a text. The URL works once, for ' . (UploadToken::LIFETIME / 60) . ' minutes. At most 5 MB. Only when '
 			. 'you can run commands; otherwise use create_blob.';
 	}
 

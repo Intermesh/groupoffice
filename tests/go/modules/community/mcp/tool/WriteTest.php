@@ -9,6 +9,7 @@ use go\modules\community\mcp\model\McpKey;
 use go\modules\community\mcp\Server;
 use go\modules\community\notes\model\Note;
 use go\modules\community\notes\model\NoteBook;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 require_once __DIR__ . '/../McpFixtureTrait.php';
@@ -334,6 +335,38 @@ class WriteTest extends TestCase
 		} finally {
 			\GO::setIgnoreAclPermissions($old);
 		}
+	}
+
+	public static function inlineImages(): array
+	{
+		return [
+			'html' => ['html', '<p>Photo</p><img src="/api/download.php?blob=%s">'],
+			'markdown' => ['markdown', "Photo\n\n![photo.png](/api/download.php?blob=%s)"],
+		];
+	}
+
+	/**
+	 * An image in the text, with the URL that the recipe gives, is stored with the note
+	 */
+	#[DataProvider('inlineImages')]
+	public function testInlineImageIsStoredWithTheNote(string $type, string $content): void
+	{
+		$recipe = $this->callTool('describe_entity', ['entity' => 'Note'])['result']['structuredContent']['recipe'];
+		$this->assertStringContainsString($type === 'html' ? '<img src="/api/download.php?blob=<blobId>">' : '](/api/download.php?blob=<blobId>)', $recipe);
+
+		$blobId = $this->callTool('create_blob', [
+			'name' => 'photo.png', 'type' => 'image/png', 'contentBase64' => base64_encode(uniqid('png'))
+		])['result']['structuredContent']['blobId'];
+
+		$result = $this->write([['Note/set', ['create' => ['n' => [
+			'noteBookId' => self::$writableBook->id, 'name' => 'Photo', 'type' => $type, 'content' => sprintf($content, $blobId)
+		]]], 's']]);
+		$id = $result['structuredContent']['responses'][0][1]['created']['n']['id'] ?? null;
+		$this->assertNotNull($id, json_encode($result));
+
+		$this->assertStringContainsString('/api/download.php?blob=' . $blobId, Note::findById($id)->content);
+		$images = go()->getDbConnection()->selectSingleValue('blobId')->from('notes_note_image')->where(['noteId' => $id])->all();
+		$this->assertSame([$blobId], $images);
 	}
 
 	public function testInvalidUpload(): void

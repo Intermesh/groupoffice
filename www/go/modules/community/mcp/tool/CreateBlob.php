@@ -29,8 +29,9 @@ class CreateBlob extends Tool
 	public function getDescription(): string
 	{
 		return 'Upload a file, like a document you wrote, and get its blobId. Attach it to an item with jmap_write, for '
-			. 'example Project3/set update with "attachments": [{"blobId": "..."}]. Give the content as text, or as '
-			. 'base64 for binary files. At most 5 MB.';
+			. 'example Project3/set update with "attachments": [{"blobId": "..."}]. To show an image inside the text '
+			. 'of a note or comment, use "/api/download.php?blob=<blobId>" as the image URL in the HTML or Markdown; it is '
+			. 'then stored with the item automatically. Give the content as text, or as base64 for binary files. At most 5 MB.';
 	}
 
 	public function getInputSchema(): array
