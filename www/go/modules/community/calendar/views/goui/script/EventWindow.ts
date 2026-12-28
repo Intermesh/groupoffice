@@ -1,16 +1,12 @@
 import {
-	autocompletechips,
 	browser,
 	btn,
 	Button,
 	checkbox,
 	CheckboxField,
-	checkboxselectcolumn,
 	column,
 	comp,
 	containerfield,
-	DataSourceStore,
-	datasourcestore,
 	DateInterval,
 	DateTime,
 	datetimefield,
@@ -45,6 +41,7 @@ import {AlertField, alertfield} from "./AlertField.js";
 import {CalendarEvent, CalendarItem} from "./CalendarItem.js";
 import {AvailabilityWindow} from "./AvailabilityWindow.js";
 import {locationfield, LocationField} from "./LocationField";
+import {CategoryChips, categorychips} from "./CategoryChips.js";
 
 
 export class EventWindow extends FormWindow<CalendarEvent> {
@@ -67,7 +64,7 @@ export class EventWindow extends FormWindow<CalendarEvent> {
 	// the alert came from the event or the user, so don't replace it with the calendar's default
 	private alertChosen = false
 	private confirmedScheduleMessage: boolean = false;
-	private categoryStore: DataSourceStore;
+	private categoriesFld: CategoryChips;
 
 	constructor() {
 		super("CalendarEvent");
@@ -215,19 +212,12 @@ export class EventWindow extends FormWindow<CalendarEvent> {
 						}
 					},
 					'setvalue': ({newValue}) => {
+						this.categoriesFld.calendarId = newValue;
 						if(newValue) {
 							const r = writeableCalendarStore.findById(newValue);
 							if (!r) return;
 							if(this.item)
 								this.item.cal = r;
-
-							this.categoryStore.setFilter("calendar",  {
-								operator: "OR",
-								conditions: [
-									{mine: true},
-									{inCalendars: newValue}
-								]
-						});
 
 							this.applyDefaultAlerts(r, !!this.form.value.showWithoutTime);
 
@@ -329,39 +319,7 @@ export class EventWindow extends FormWindow<CalendarEvent> {
 
 			this.alertField,
 
-			autocompletechips({
-				list: table({
-					headers: false,
-					store: this.categoryStore = datasourcestore({
-						dataSource:jmapds('CalendarCategory'),
-						sort: [{property:'name'}]
-					}),
-					rowSelectionConfig: {multiSelect: true},
-					columns: [
-						checkboxselectcolumn().on('render', e => {
-							console.log(e.record);
-							(e.result as CheckboxField).color = '#'+e.record.color;
-						}),
-						column({id: "name"})
-					]
-
-				}),
-				label: t("Categories",'core','core'),
-				name: "categoryIds",
-				chipRenderer: async (chip, id) => {
-					jmapds('CalendarCategory').single(id).then(v => {
-						chip.text = v?.name ?? '???';
-						if(v.color)
-							chip.el.style.color = '#'+v.color;
-					});
-				},
-				listeners: {
-					autocomplete: ( {target, input}) => {
-						target.list.store.setFilter("name", {name: input});
-						target.list.store.load();
-					}
-				}
-			}),
+			this.categoriesFld = categorychips(),
 			radio({type:'button',value: 'busy', name: 'freeBusyStatus', flex:'1 40%',options: [
 				{value:'busy',text: t('Busy')},
 				{value:'free',text: t('Free')}

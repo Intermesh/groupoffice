@@ -1,5 +1,5 @@
 import {client, FormWindow, jmapds} from "@intermesh/groupoffice-core";
-import {checkbox, colorfield, combobox, comp, hiddenfield, textfield} from "@intermesh/goui";
+import {checkbox, colorfield, ColorPicker, combobox, comp, hiddenfield, textfield} from "@intermesh/goui";
 import {t} from "./Index.js";
 
 export class CategoryWindow extends FormWindow {
@@ -39,6 +39,7 @@ export class CategoryWindow extends FormWindow {
 				colorfield({
 					name: 'color',
 					label: t('Color'),
+					value: ColorPicker.randomColor(),
 					width: 100
 				}),
 
