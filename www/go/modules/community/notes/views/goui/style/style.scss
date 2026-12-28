@@ -32,11 +32,11 @@
 
 // close to the title above and the text below
 .note-detail-categories {
-	margin-top: dp(-12);
+	margin-top: dp(-6);
 	padding: 0 dp(18);
 
 	&:not([hidden]) + .goui.pad {
-		padding-top: dp(8) !important; // .goui.pad is important too
+		padding-top: dp(14) !important; // .goui.pad is important too
 
 		// the text can be in an element of its own
 		> :first-child, > :first-child > :first-child {
