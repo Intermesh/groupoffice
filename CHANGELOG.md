@@ -1,3 +1,6 @@
+- Forms: Security: A user with only read permission on a form could get the personal link of a participant and submit the form as that person. Only the participant and users with write permission on the form can get the link now
+- Newsletters: Fixed: A newsletter sent to an empty address list couldn't be opened, and newsletters created after it were not sent
+
 28-12-2026: 26.0.72
 - Core: Security: We ran a security audit of the whole code base, including the business and pro modules, and fixed the problems it found. Upgrading is recommended. You don't have to change any settings, but some things work differently:
   - Changing e-mail and PDF templates requires manage permission on the module, or in Finance on the book or business (write permission on a debtor profile). Newsletter templates can still be changed by every user of Newsletters. Check your invoice templates for changes you don't expect
@@ -15,6 +18,7 @@
 - Core: Security: A user who may add items to a shared address book, notebook or other shared item could become its manager (GHSA-45rc-w86f-cm9j)
 - Core: Security: With batch edit a user with write permission could give a record the permissions or owner of another record (GHSA-46g4-cp9q-x265)
 - Files: Security: A user could take away a file of somebody else by using its ID for a file version (GHSA-2w9w-45j9-cfqm)
+- Postfixadmin: Security: Any logged in user could set the password of every mailbox and add mailboxes and aliases. Setting a password, saving a mailbox and reading the usage through this module now require the "serverclient_token" of config.php (GHSA-fqf2-3jwr-f4r5)
 - Core: Fixed login problems when GroupOffice runs on a domain and also on its subdomains, like example.com and test.example.com. Update all these installations, and log in or out once on the main domain to remove the old cookie #1671
 - Core: Fixed: An error in the system settings of one module removed "System settings" from the menu
 - Core: Fixed: An installation that stopped halfway was seen as complete. GroupOffice now refuses it, and an error in one module no longer stops the installation of the others
