@@ -143,6 +143,7 @@ The lines marked "published" come from the summaries of the published advisories
 
 - The `site` module is deprecated.
 - Adding a comment to an item with only read permission is intended.
+- PDF and e-mail templates show every entity they look up, also on the public link of a finance document, which runs as its creator. This is intended: only users with high permissions can change templates, and they must work as expected.
 - The legacy `eval()` formats of grid columns and `remoteComboFields` stay; only call sites with injected input count.
 - SQL in responses on a dev installation is debug mode.
 - German source keys in customer modules are intentional.
