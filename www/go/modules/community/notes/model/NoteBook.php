@@ -38,6 +38,10 @@ class NoteBook extends AclOwnerEntity
 			return false;
 		}
 
+		if (!Category::delete(['noteBookId' => $query])) {
+			return false;
+		}
+
 		return parent::internalDelete($query);
 	}
 

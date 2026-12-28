@@ -2,6 +2,7 @@ import {
 	btn,
 	Button,
 	comp,
+	EntityID,
 	Fieldset,
 	fieldset, hiddenfield,
 	HiddenField,
@@ -30,6 +31,7 @@ import {
 import {notebookcombo} from "./NoteBookCombo";
 import {Note} from "./Index";
 import {Encrypt} from "./Encrypt";
+import {categorychips} from "./CategoryChips";
 
 export class NoteDialog extends FormWindow<Note> {
 	private contentFld!: HtmlField | MarkdownField;
@@ -69,6 +71,8 @@ export class NoteDialog extends FormWindow<Note> {
 			}
 		});
 
+		const categoriesFld = categorychips();
+
 		this.generalTab.cls = "fit";
 		this.generalTab.items.add(
 			hiddenfield({name: "tmpFiles"}), //savemailas module uses this.
@@ -86,10 +90,16 @@ export class NoteDialog extends FormWindow<Note> {
 					notebookcombo({
 						width: 240,
 						value: client.user.notesSettings.defaultNoteBookId,
+						listeners: {
+							setvalue: ({newValue}) => {
+								categoriesFld.noteBookId = newValue as EntityID;
+							}
+						}
 					}),
 					this.typeBtn,
 					encryptBtn
 				),
+				categoriesFld,
 				this.encryptTb = tbar({hidden:true},
 					textfield({itemId:'pw',type:'password',label:t('Password'), autocomplete: 'new-password', ignorePasswordManagers: true}),
 					textfield({itemId:'pwc',type:'password',label:t('Confirm'), autocomplete: 'new-password', ignorePasswordManagers: true}).on('validate', ({target}) => {

@@ -18,6 +18,7 @@ use go\core\orm\Mapping;
 use go\core\orm\Property;
 use go\core\util\StringUtil;
 use go\modules\community\comments\Module as CommentsModule;
+use go\modules\community\notes\model\Category;
 use go\modules\community\notes\model\Note;
 use go\modules\community\notes\model\NoteBook;
 use go\modules\community\notes\model\UserSettings;
@@ -48,6 +49,7 @@ class Module extends core\Module {
 	{
 		return [
 			'mayChangeNoteBooks', // allows Nootbook/set (hide ui elements that use this)
+			'mayChangeCategories', // allows changing global categories. Personal categories can always be changed.
 		];
 	}
 
@@ -101,6 +103,7 @@ class Module extends core\Module {
 	 * @throws Exception
 	 */
 	public static function onUserDelete(Query $query) {
+		Category::delete(['ownerId' => $query]);
 		NoteBook::delete(['createdBy' => $query]);
 	}
 

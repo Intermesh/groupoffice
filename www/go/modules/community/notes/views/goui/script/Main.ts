@@ -2,6 +2,7 @@ import {
 	btn,
 	Button,
 	checkboxselectcolumn,
+	collapsebtn,
 	column,
 	comp,
 	Component,
@@ -37,9 +38,12 @@ import {NoteGrid} from "./NoteGrid";
 import {NoteDetail} from "./NoteDetail";
 import {NoteDialog} from "./NoteDialog";
 import {noteBookDS} from "./Index.js";
+import {CategoryList} from "./CategoryList";
+import {CategoryDialog} from "./CategoryDialog";
 
 export class Main extends MainThreeColumnPanel<Component, Component, NoteDetail> {
 	private noteBookGrid!: NoteBookGrid;
+	private categoryList!: CategoryList;
 	private noteGrid!: NoteGrid;
 	private noteGridToolbar!: Toolbar;
 	private addButton!: Button;
@@ -70,6 +74,14 @@ export class Main extends MainThreeColumnPanel<Component, Component, NoteDetail>
 	}
 
 	protected createWest() {
+		this.categoryList = new CategoryList();
+		// remembers if the user collapsed the categories
+		this.categoryList.stateId = "notes-categories";
+		this.categoryList.on("change", ({ids}) => {
+			this.noteGrid.store.setFilter("categories", ids.length ? {inCategories: ids} : undefined);
+			void this.noteGrid.store.load();
+		});
+
 		this.noteBookGrid = notebookgrid({
 			headers: false,
 			stateId: "notes-noteBookGrid",
@@ -89,6 +101,7 @@ export class Main extends MainThreeColumnPanel<Component, Component, NoteDetail>
 						});
 
 						void this.noteGrid.store.load();
+						void this.categoryList.showNoteBooks(noteBookIds);
 
 						this.addButton.disabled = !noteBookIds[0];
 
@@ -187,6 +200,25 @@ export class Main extends MainThreeColumnPanel<Component, Component, NoteDetail>
 					flex: 1
 				}, this.noteBookGrid
 			),
+			tbar({cls: "table-aligned compact"},
+				selectallcheckboxfield({list: this.categoryList.list}),
+				h4(t("Categories")),
+				"->",
+				btn({
+					cls: "small",
+					icon: "add",
+					title: t("Create category"),
+					handler: () => {
+						const dlg = new CategoryDialog();
+						dlg.show();
+					}
+				}),
+				collapsebtn({
+					cls: "small",
+					target: this.categoryList
+				})
+			),
+			this.categoryList,
 			filterpanel({
 				flex: 1,
 				store: this.noteGrid.store,

@@ -15,6 +15,7 @@ import {NoteDialog} from "./NoteDialog";
 import {CommentsPanel} from "@intermesh/community-comments";
 import {Note, noteDS} from "./Index";
 import {Encrypt} from "./Encrypt";
+import {categoryLabels} from "./CategoryChips";
 
 export class NoteDetail extends DetailPanel<Note> {
 	private content: Component;
@@ -94,7 +95,14 @@ export class NoteDetail extends DetailPanel<Note> {
 			this.content.items.add(tbar({},h3({
 				text: entity.name
 			})));
-			// this.content.items.add());
+			const categories = comp({cls: "pad", hidden: true});
+			this.content.items.add(categories);
+			void categoryLabels(entity.categoryIds).then(labels => {
+				if(labels) {
+					categories.items.add(labels);
+					categories.hidden = false;
+				}
+			});
 
 			if(Encrypt.isEncrypted(entity.content)) {
 				Encrypt.prompt(entity.content).then(decryptedText => {

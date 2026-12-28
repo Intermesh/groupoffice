@@ -3,6 +3,7 @@ return array (
   'name' => 'Notities',
   'description' => 'Een module om notities te maken in verschillende notitieblokken.',
   'mayChangeNoteBooks' => 'Notitieblok wijzigen',
+  'mayChangeCategories' => 'Algemene categorieën wijzigen',
   'General' => 'Algemeen',
   'Notebook' => 'Notitieblok',
   'Notebooks' => 'Notitieblokken',

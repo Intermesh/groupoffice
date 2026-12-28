@@ -176,3 +176,21 @@ $updates['202610271542'][] = "CREATE TABLE IF NOT EXISTS `notes_note_book_user` 
 $updates['202610271542'][] = "INSERT IGNORE INTO `notes_note_book_user` (noteBookId, userId, syncToDevice)
 								SELECT noteBookId, userId, 1
 								FROM `sync_user_note_book`;";
+
+$updates['202612281200'][] = "CREATE TABLE IF NOT EXISTS `notes_category` (
+  `id` INT(11) NOT NULL AUTO_INCREMENT,
+  `name` VARCHAR(255) NOT NULL,
+  `color` VARCHAR(21) NULL DEFAULT NULL,
+  `ownerId` INT(11) NULL DEFAULT NULL,
+  `noteBookId` INT(11) NULL DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  CONSTRAINT `notes_category_ibfk_1` FOREIGN KEY (`ownerId`) REFERENCES `core_user` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `notes_category_ibfk_2` FOREIGN KEY (`noteBookId`) REFERENCES `notes_note_book` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;";
+$updates['202612281200'][] = "CREATE TABLE IF NOT EXISTS `notes_note_category` (
+  `noteId` INT(11) NOT NULL,
+  `categoryId` INT(11) NOT NULL,
+  PRIMARY KEY (`noteId`, `categoryId`),
+  CONSTRAINT `notes_note_category_ibfk_1` FOREIGN KEY (`noteId`) REFERENCES `notes_note` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `notes_note_category_ibfk_2` FOREIGN KEY (`categoryId`) REFERENCES `notes_category` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;";

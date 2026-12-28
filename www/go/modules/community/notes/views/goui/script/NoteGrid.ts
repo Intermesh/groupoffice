@@ -1,6 +1,7 @@
 import {column, datasourcestore, DataSourceStore, datetimecolumn, t, Table} from "@intermesh/goui";
 import {NoteDialog} from "./NoteDialog";
 import {noteDS} from "./Index.js";
+import {categoryLabels} from "./CategoryChips";
 	import {AclLevel, customFields, principalDS} from "@intermesh/groupoffice-core";
 
 export class NoteGrid extends Table<DataSourceStore> {
@@ -33,6 +34,14 @@ export class NoteGrid extends Table<DataSourceStore> {
 					sortable: true,
 					resizable: true,
 					minWidth: 160
+				}),
+				column({
+					header: t("Categories"),
+					id: "categoryIds",
+					width: 200,
+					resizable: true,
+					hidden: true,
+					renderer: (ids) => categoryLabels(ids)
 				}),
 				datetimecolumn({
 					header: t("Created at"),

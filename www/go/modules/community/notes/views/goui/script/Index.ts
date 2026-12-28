@@ -1,6 +1,6 @@
-import {AclItemEntity, AclOwnerEntity, JmapDataSource, modules, TextType} from "@intermesh/groupoffice-core";
+import {AclItemEntity, AclLevel, AclOwnerEntity, JmapDataSource, modules, TextType} from "@intermesh/groupoffice-core";
 import {Main} from "./Main.js";
-import {EntityID, t} from "@intermesh/goui";
+import {BaseEntity, EntityID, t} from "@intermesh/goui";
 import {SettingsPanel} from "./SettingsPanel.js";
 import {NoteDialog} from "./NoteDialog";
 import {NoteDetail} from "./NoteDetail";
@@ -97,7 +97,7 @@ modules.register({
 		}]
 	}, {
 		name: "NoteBook", title: t("Note book")
-	}],
+	}, "NoteCategory"],
 });
 
 
@@ -106,11 +106,25 @@ export interface Note extends AclItemEntity {
 	content: string
 	type: TextType
 	noteBookId: EntityID
+	categoryIds: EntityID[]
 }
 
 export interface NoteBook extends AclOwnerEntity {
 	name: string
 }
 
+export interface NoteCategory extends BaseEntity {
+	name: string
+	/** Hexadecimal color without # */
+	color: string | null
+	/** Only set for personal categories */
+	readonly ownerId: EntityID | null
+	/** Only set for categories of a note book */
+	noteBookId: EntityID | null
+	isGlobal: boolean
+	readonly permissionLevel: AclLevel
+}
+
+export const noteCategoryDS = new JmapDataSource<NoteCategory>("NoteCategory");
 export const noteBookDS = new JmapDataSource<NoteBook>("NoteBook");
 export const noteDS = new JmapDataSource<NoteBook>("Note");

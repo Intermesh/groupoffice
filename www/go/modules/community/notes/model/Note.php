@@ -4,6 +4,7 @@ namespace go\modules\community\notes\model;
 use GO\Base\Util\StringHelper;
 use go\core\acl\model\AclItemEntity;
 use go\core\db\Criteria;
+use go\core\db\Query as DbQuery;
 use go\core\fs\Blob;
 use go\core\orm\Filters;
 use go\core\orm\Mapping;
@@ -45,6 +46,13 @@ class Note extends AclItemEntity {
 	public ?string $modifiedBy;
 	public ?string  $filesFolderId;
 	public ?string $password;
+
+	/**
+	 * IDs of the categories of the note. See NoteCategory/query. Personal categories of other users can be in here too.
+	 *
+	 * @var string[]
+	 */
+	public array $categoryIds = [];
 	
 	use CustomFieldsTrait;
 	use SearchableTrait;
@@ -59,7 +67,8 @@ class Note extends AclItemEntity {
 	{
 		return parent::defineMapping()
 						->addTable("notes_note", "n")
-						->addScalar('images', 'notes_note_image', ['id' => 'noteId']);
+						->addScalar('images', 'notes_note_image', ['id' => 'noteId'])
+						->addScalar('categoryIds', 'notes_note_category', ['id' => 'noteId']);
 	}
 
 	protected static function aclEntityClass(): string
@@ -101,6 +110,16 @@ class Note extends AclItemEntity {
 								$criteria->where(['noteBookId' => $value]);
 							}
 						})
+						->add('inCategories', function(Criteria $criteria, $value) {
+							if(!empty($value)) {
+								// Not a join, because a note with more than one of the categories would be returned twice
+								$criteria->where('n.id', 'IN', (new DbQuery())
+									->select('noteId')
+									->from('notes_note_category')
+									->where(['categoryId' => $value]));
+							}
+						})
+						->describe("Notes with at least one of these category IDs", ['type' => 'array', 'items' => ['type' => 'string']])
 						->addText('name', function(Criteria $criteria, $comparator, $value, Query $query) {
 							$criteria->andWhere('name', $comparator, $value);
 						})
@@ -125,9 +144,60 @@ class Note extends AclItemEntity {
 			$this->content = StringHelper::sanitizeHtml($this->content, false);
 		}
 
+		if($this->isModified(['categoryIds', 'noteBookId'])) {
+			$this->validateCategories();
+		}
+
 		parent::internalValidate();
 	}
 
+
+	/**
+	 * Remove the categories of other note books and check that the user can read the categories that are added
+	 *
+	 * Categories that the note already has are kept, also when the user can't read them because they are the personal
+	 * categories of another user.
+	 */
+	private function validateCategories(): void
+	{
+		$this->categoryIds = array_values(array_unique(array_map('strval', $this->categoryIds)));
+		if(empty($this->categoryIds)) {
+			return;
+		}
+
+		$old = $this->isNew() ? [] : array_map('strval', $this->getOldValue('categoryIds') ?? []);
+		$keep = [];
+		foreach($this->categoryIds as $id) {
+			$category = Category::findById($id);
+			if(!$category || (!in_array($id, $old, true) && !$category->hasPermissionLevel())) {
+				$this->setValidationError('categoryIds', ErrorCode::NOT_FOUND, "Category not found");
+				return;
+			}
+			$noteBookId = $category->getNoteBookId();
+			if(!isset($noteBookId) || $noteBookId == $this->noteBookId) {
+				$keep[] = $id;
+			}
+		}
+		$this->categoryIds = $keep;
+	}
+
+	/**
+	 * Names of the categories that the current user can read
+	 *
+	 * @return string[]
+	 */
+	public function categoryNames(): array
+	{
+		if(empty($this->categoryIds)) {
+			return [];
+		}
+
+		$query = Category::find(['name'])
+			->where('category.id', 'IN', $this->categoryIds)
+			->orderBy(['category.name' => 'ASC']);
+
+		return array_map(fn(Category $c) => $c->name, Category::applyAclToQuery($query)->all());
+	}
 
 	protected function internalSave(): bool
 	{
