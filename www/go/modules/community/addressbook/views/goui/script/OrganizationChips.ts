@@ -2,12 +2,12 @@ import {modules} from "@intermesh/groupoffice-core";
 import {
 	AutocompleteChips,
 	btn,
-	Button,
 	column,
 	comp,
 	createComponent,
 	datasourcestore,
 	DataSourceStore,
+	EntityID,
 	FieldConfig,
 	h3,
 	p,
@@ -25,7 +25,6 @@ import {contactDS} from "./Index";
  */
 export class OrganizationChips extends AutocompleteChips<Table<DataSourceStore>> {
 
-	private createBtn?: Button;
 	private readonly emptyHeading;
 	private readonly emptyDescription;
 	private readonly emptyCreateBtn;
@@ -57,53 +56,36 @@ export class OrganizationChips extends AutocompleteChips<Table<DataSourceStore>>
 			this.emptyCreateBtn = btn({
 				cls: "filled primary",
 				icon: "add",
-				handler: () => void this.createFromInput()
+				handler: () => void this.addText(this.input)
 			})
 		);
 
-		this.list.store.on("datachanged", () => this.refreshCreate());
+		this.list.store.on("datachanged", () => this.refreshEmptyState());
 
 		this.chipRenderer = async (chip, value) => {
 			const record = await contactDS.single(value);
 			chip.text = record.name!;
 		};
 
-		this.textInputToValue = async (text: string) => this.createOrganization(text);
+		this.createValue = name => this.createOrganization(name);
 
 		this.on("autocomplete", ({input}) => {
 			this.list.store.setFilter("autocomplete", {text: input});
 			void this.list.store.load();
 
 			this.input = input.trim();
-			this.refreshCreate();
+			this.refreshEmptyState();
 		});
-	}
-
-	protected createMenu() {
-		const menu = super.createMenu();
-
-		this.createBtn = btn({
-			icon: "add",
-			hidden: true,
-			handler: () => void this.createFromInput()
-		});
-		menu.items.add(this.createBtn);
-
-		return menu;
 	}
 
 	/**
-	 * Without a match the empty state offers to create the typed name, otherwise the "Create new" entry below the list,
-	 * for a name that is part of an existing organization.
+	 * Without a match the empty state offers to create the typed name already
 	 */
-	private refreshCreate() {
-		const hasMatches = this.list.store.count() > 0;
+	protected showCreateButton() {
+		return this.list.store.count() > 0;
+	}
 
-		if(this.createBtn) {
-			this.createBtn.hidden = !this.input || !hasMatches;
-			this.createBtn.text = t("Create new") + ": " + this.input;
-		}
-
+	private refreshEmptyState() {
 		this.emptyHeading.text = this.input ? t("Organization not found", "community", "addressbook") : t("No items found");
 		this.emptyDescription.text = this.input ? t("Press Enter or click the button to create it.", "community", "addressbook") : "";
 		this.emptyDescription.hidden = !this.input;
@@ -111,27 +93,10 @@ export class OrganizationChips extends AutocompleteChips<Table<DataSourceStore>>
 		this.emptyCreateBtn.hidden = !this.input;
 	}
 
-	private async createFromInput() {
-		const id = await this.createOrganization(this.input);
-		if(id) {
-			this.value = (this.value || []).concat([id]);
-			this.editor.el.innerText = "";
-			this.input = "";
-			this.list.store.clear();
-			this.menu?.hide();
-			this.focus();
-		}
-	}
-
 	/**
-	 * Creates an organization with the given name and returns its id, or false when the name is empty or the user may
-	 * not create it.
+	 * Creates an organization with the given name and returns its id, or undefined when the user may not create it.
 	 */
-	private async createOrganization(text: string): Promise<string | false> {
-		const name = text.trim();
-		if(!name) {
-			return false;
-		}
+	private async createOrganization(name: string): Promise<EntityID | undefined> {
 		try {
 			const organization = await contactDS.create({
 				name,
@@ -141,7 +106,7 @@ export class OrganizationChips extends AutocompleteChips<Table<DataSourceStore>>
 			return organization.id;
 		} catch(e) {
 			void Window.error(e);
-			return false;
+			return undefined;
 		}
 	}
 }
