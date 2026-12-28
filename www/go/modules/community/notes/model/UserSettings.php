@@ -14,6 +14,10 @@ use go\core\validate\ErrorCode;
 class UserSettings extends Property {
 	use \go\core\orm\DeferredSettersTrait;
 
+	/** Values of {@see $listView} */
+	const VIEW_COMPACT = 'compact';
+	const VIEW_TABLE = 'table';
+
 	/**
 	 * Primary key to User id
 	 * 
@@ -38,6 +42,12 @@ class UserSettings extends Property {
 	 */
 	public string $defaultType = Note::TYPE_HTML;
 
+	/**
+	 * How the list of notes looks on a large screen: "compact" for two lines per note or "table" for columns.
+	 * On a phone it's always compact.
+	 */
+	public string $listView = self::VIEW_COMPACT;
+
 	protected static function defineMapping(): Mapping
 	{
 		return parent::defineMapping()->addTable("notes_user_settings", "abs");
@@ -47,6 +57,10 @@ class UserSettings extends Property {
 	{
 		if(!in_array($this->defaultType, [Note::TYPE_HTML, Note::TYPE_MARKDOWN], true)) {
 			$this->setValidationError('defaultType', ErrorCode::INVALID_INPUT, "Default type must be 'html' or 'markdown'");
+		}
+
+		if(!in_array($this->listView, [self::VIEW_COMPACT, self::VIEW_TABLE], true)) {
+			$this->setValidationError('listView', ErrorCode::INVALID_INPUT, "List view must be 'compact' or 'table'");
 		}
 
 		parent::internalValidate();

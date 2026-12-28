@@ -6,6 +6,11 @@ import {categoryLabels} from "./CategoryChips";
 	import {AclLevel, customFields, Markdown, principalDS} from "@intermesh/groupoffice-core";
 
 /**
+ * How the list looks on a large screen: rows of two lines or a table with columns. See the user setting listView.
+ */
+export type ListView = "compact" | "table";
+
+/**
  * The start of the text of a note on one line
  */
 function preview(note: Note): string {
@@ -112,10 +117,7 @@ export class NoteGrid extends Table<DataSourceStore> {
 
 		this.scrollLoad = true;
 
-		// one item of 2 lines per note on a phone, like the list of messages
-		this.compact = {
-			lines: [["name", "modifiedAt"], ["preview", "categoryIds"]]
-		};
+		this.view = "compact";
 
 		this.swipeActionsConfig = {
 			end: (record) => record.permissionLevel < AclLevel.DELETE ? [] : [{
@@ -140,5 +142,15 @@ export class NoteGrid extends Table<DataSourceStore> {
 			await noteDS.confirmDestroy(ids);
 		});
 
+	}
+
+	/**
+	 * Compact rows of two lines, like the list of messages, or a table with columns. A phone always gets compact rows.
+	 */
+	public set view(view: ListView) {
+		this.compact = {
+			lines: [["name", "modifiedAt"], ["preview", "categoryIds"]],
+			media: view === "compact" ? "all" : undefined
+		};
 	}
 }

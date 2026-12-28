@@ -109,6 +109,18 @@ class UserSettingsTest extends TestCase
 		$this->assertContains((string) self::$noteBook->id, $this->syncIds());
 	}
 
+	public function testListView(): void
+	{
+		$this->assertSame(UserSettings::VIEW_COMPACT, User::findById(self::$owner->id)->notesSettings->listView);
+
+		go()->setAuthState(new TemporaryState(self::$owner->id));
+		$set = fn(string $view) => (new UserController())->set(['update' => [self::$owner->id => ['notesSettings' => ['listView' => $view]]]])->getArray();
+
+		$this->assertArrayHasKey(self::$owner->id, $set(UserSettings::VIEW_TABLE)['updated'] ?? []);
+		$this->assertArrayHasKey(self::$owner->id, $set('cards')['notUpdated'] ?? []);
+		$this->assertSame(UserSettings::VIEW_TABLE, User::findById(self::$owner->id)->notesSettings->listView);
+	}
+
 	/**
 	 * The setter runs before the permission check of the update. It must not write anything yet.
 	 */

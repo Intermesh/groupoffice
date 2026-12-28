@@ -20,11 +20,14 @@
 }
 
 // next to the preview, which takes the rest of the line
-.compact-rows .compact-line .note-categories {
-	flex-wrap: nowrap;
-	max-width: 45vw;
-	overflow: hidden;
-	font-size: 0.85em;
+.compact-rows .compact-value:has(> .note-categories) {
+	max-width: 50%;
+
+	.note-categories {
+		flex-wrap: nowrap;
+		overflow: hidden;
+		font-size: 0.85em;
+	}
 }
 
 // close to the title above and the text below

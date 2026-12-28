@@ -2317,4 +2317,5 @@ Als u niet om een nieuw wachtwoord heeft gevraagd verwijder dan deze e-mail.',
   'The file could not be read' => 'Het bestand kon niet worden gelezen',
   'Create category' => 'Categorie aanmaken',
   'Edit category' => 'Categorie bewerken',
+  'Compact list' => 'Compacte lijst',
 );

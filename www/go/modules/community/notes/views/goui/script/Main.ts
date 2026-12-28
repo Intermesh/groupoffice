@@ -1,6 +1,8 @@
 import {
+	browser,
 	btn,
 	Button,
+	checkbox,
 	checkboxselectcolumn,
 	collapsebtn,
 	column,
@@ -18,7 +20,8 @@ import {
 	selectmodebtn,
 	t,
 	tbar,
-	Toolbar
+	Toolbar,
+	Window
 } from "@intermesh/goui";
 import {
 	AclLevel,
@@ -34,7 +37,7 @@ import {
 } from "@intermesh/groupoffice-core";
 import {notebookgrid, NoteBookGrid} from "./NoteBookGrid";
 import {NoteBookDialog} from "./NoteBookDialog";
-import {NoteGrid} from "./NoteGrid";
+import {ListView, NoteGrid} from "./NoteGrid";
 import {NoteDetail} from "./NoteDetail";
 import {NoteDialog} from "./NoteDialog";
 import {noteBookDS} from "./Index.js";
@@ -230,6 +233,7 @@ export class Main extends MainThreeColumnPanel<Component, Component, NoteDetail>
 	protected createCenter() {
 		this.noteGrid = new NoteGrid();
 		this.noteGrid.stateId = "notes-noteGrid";
+		this.noteGrid.view = this.listView();
 		this.noteGrid.rowSelectionConfig = {
 			multiSelect: true,
 			listeners: {
@@ -295,6 +299,16 @@ export class Main extends MainThreeColumnPanel<Component, Component, NoteDetail>
 					menu: menu({},
 						selectmodebtn({table: this.noteGrid, icon: "checklist"}),
 						this.noteGrid.getVisibleColumnButton(),
+						checkbox({
+							type: "switch",
+							label: t("Compact list"),
+							// a phone always has a compact list
+							hidden: window.matchMedia(browser.smallDeviceMedia()).matches,
+							value: this.listView() === "compact",
+							listeners: {
+								change: ({newValue}) => void this.setListView(newValue ? "compact" : "table")
+							}
+						}),
 						'-',
 						btn({
 							icon: "cloud_upload",
@@ -379,6 +393,25 @@ export class Main extends MainThreeColumnPanel<Component, Component, NoteDetail>
 				this.noteGrid
 			)
 		)
+	}
+
+	/**
+	 * Compact rows or a table, see the user setting listView
+	 */
+	private listView(): ListView {
+		return client.user.notesSettings?.listView === "table" ? "table" : "compact";
+	}
+
+	/**
+	 * Show the list as compact rows or a table, and save it as a setting of the user
+	 */
+	private async setListView(view: ListView) {
+		this.noteGrid.view = view;
+		try {
+			await jmapds("User").update(client.user.id, {notesSettings: {listView: view}});
+		} catch (e: any) {
+			void Window.error(e);
+		}
 	}
 
 	protected createEast() {

@@ -194,3 +194,5 @@ $updates['202612281200'][] = "CREATE TABLE IF NOT EXISTS `notes_note_category` (
   CONSTRAINT `notes_note_category_ibfk_1` FOREIGN KEY (`noteId`) REFERENCES `notes_note` (`id`) ON DELETE CASCADE,
   CONSTRAINT `notes_note_category_ibfk_2` FOREIGN KEY (`categoryId`) REFERENCES `notes_category` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;";
+
+$updates['202612281300'][] = "ALTER TABLE `notes_user_settings` ADD COLUMN `listView` enum('compact','table') CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT 'compact';";

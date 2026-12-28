@@ -2374,4 +2374,5 @@ Sollten Sie kein neues Kennwort angefordert haben, können Sie diese Nachricht e
   'The file could not be read' => 'Die Datei konnte nicht gelesen werden',
   'Create category' => 'Kategorie erstellen',
   'Edit category' => 'Kategorie bearbeiten',
+  'Compact list' => 'Kompakte Liste',
 );

@@ -108,7 +108,8 @@ CREATE TABLE `notes_user_settings` (
    `defaultNoteBookId` int(11) DEFAULT NULL,
    `rememberLastItems` tinyint(1) DEFAULT 0,
    `lastNoteBookIds` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT '',
-   `defaultType` enum('html','markdown') NOT NULL DEFAULT 'html'
+   `defaultType` enum('html','markdown') NOT NULL DEFAULT 'html',
+   `listView` enum('compact','table') CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT 'compact'
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 
