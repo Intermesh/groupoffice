@@ -522,7 +522,7 @@ class Scheduler {
 
 		// An organizer outside GroupOffice can invite more users later. The invitation of the new user can be processed
 		// before the update that adds them to the stored event.
-		$organizer = str_ireplace('mailto:', '', (string) $vevent->{'ORGANIZER'});
+		$organizer = str_ireplace('mailto:', '', (string) ($vevent->select('ORGANIZER')[0] ?? ''));
 		return !empty($event->replyTo) && strcasecmp($organizer, $event->replyTo) === 0;
 	}
 
