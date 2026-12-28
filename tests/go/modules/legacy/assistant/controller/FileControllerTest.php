@@ -105,7 +105,8 @@ class FileControllerTest extends TestCase
 
 	private function lockedUserId(): int
 	{
-		return (int) File::model()->findByPk($this->file->id, false, true)->locked_user_id;
+		// From the database, not from the model cache
+		return (int) go()->getDbConnection()->selectSingleValue('locked_user_id')->from('fs_files')->where(['id' => $this->file->id])->single();
 	}
 
 	public function testUserWithWritePermissionLocks(): void
@@ -123,6 +124,28 @@ class FileControllerTest extends TestCase
 			$this->fail('A user with read permission locked the file');
 		} catch (AccessDenied) {
 		}
+		$this->assertSame(0, $this->lockedUserId());
+	}
+
+	public function testUnlockNeedsWritePermission(): void
+	{
+		// A lock in the name of the reader. The lock of another user can't be removed anyway.
+		go()->getDbConnection()->update('fs_files', ['locked_user_id' => self::$reader->id], ['id' => $this->file->id])->execute();
+
+		self::actAs(self::$reader->id);
+		try {
+			$this->invoke('actionUnlock');
+			$this->fail('A user with read permission unlocked the file');
+		} catch (AccessDenied) {
+		}
+		$this->assertSame((int) self::$reader->id, $this->lockedUserId());
+	}
+
+	public function testUserWithWritePermissionUnlocks(): void
+	{
+		$this->invoke('actionLock');
+		$this->assertSame((int) self::$user->id, $this->lockedUserId());
+		$this->invoke('actionUnlock');
 		$this->assertSame(0, $this->lockedUserId());
 	}
 }
