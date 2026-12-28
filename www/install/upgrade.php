@@ -57,6 +57,17 @@ try {
 	}
 
 
+	// When the database is up to date, the upgrade is run again by an administrator who is logged in. A link on another
+	// website must not be able to start that, so it needs a POST with the CSRF token of the session.
+	// State::getToken() also needs it to accept the cookie in a POST. Checked here, because header.php
+	// clears the auth state.
+	$csrfToken = go()->getAuthState()->isAuthenticated() ? go()->getAuthState()->getToken()->CSRFToken : null;
+	$rerun = go()->getSettings()->databaseVersion == go()->getVersion();
+	$confirmed = isset($_GET['confirmed']) && (
+		!$rerun ||
+		($_SERVER['REQUEST_METHOD'] === 'POST' && go()->getAuthState()->hasValidCSRFToken())
+	);
+	$tokenField = '<input type="hidden" name="CSRFToken" value="' . htmlspecialchars((string) $csrfToken, ENT_QUOTES) . '">';
 
 	require('header.php');
 
@@ -72,16 +83,6 @@ try {
 	go()->getDatabase()->clearCache();
 	
 	$unavailable = go()->getInstaller()->getUnavailableModules();
-
-	// When the database is up to date, the upgrade is run again by an administrator who is logged in. A link on another
-	// website must not be able to start that, so it needs a POST with the token of the session.
-	$securityToken = go()->getAuthState()->isAuthenticated() ? go()->getAuthState()->getToken()->getLegacySecurityToken() : null;
-	$rerun = go()->getSettings()->databaseVersion == go()->getVersion();
-	$confirmed = isset($_GET['confirmed']) && (
-		!$rerun ||
-		($_SERVER['REQUEST_METHOD'] === 'POST' && is_string($securityToken) && is_string($_POST['security_token'] ?? null) && hash_equals($securityToken, $_POST['security_token']))
-	);
-	$tokenField = '<input type="hidden" name="security_token" value="' . htmlspecialchars((string) $securityToken, ENT_QUOTES) . '">';
 
 	if (!$confirmed) {
 	
