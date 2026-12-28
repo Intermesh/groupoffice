@@ -104,6 +104,59 @@ class TaskCategoryTakeOverTest extends TestCase
 		$this->assertEquals($category->ownerId, $stored->ownerId);
 	}
 
+	/** @return array{bool, bool} Is it in the list, and can it be read by ID */
+	private function visible(User $user, CategoryModel $category): array
+	{
+		go()->setAuthState(new TemporaryState($user->id));
+		// Permission levels are cached for the request, but the test changes them
+		(new \ReflectionProperty(\go\core\model\Acl::class, 'permissionLevelCache'))->setValue(null, []);
+		(new \ReflectionProperty(\go\core\acl\model\AclItemEntity::class, 'aclEntityCache'))->setValue(null, []);
+		$ids = array_map('strval', (new Category())->query(['filter' => [], 'limit' => 1000])['ids']);
+		$all = array_map('strval', array_column((new Category())->get([])['list'], 'id'));
+		$listed = in_array((string) $category->id, $ids, true);
+		$this->assertSame($listed, in_array((string) $category->id, $all, true));
+
+		return [$listed, count((new Category())->get(['ids' => [$category->id]])['list']) === 1];
+	}
+
+	/**
+	 * A personal category is only visible for others on an item that is shared with them
+	 */
+	public function testOthersSeePersonalCategoryOnlyOnSharedTask(): void
+	{
+		$this->assertSame([true, true], $this->visible(self::$owner, self::$personal));
+		$this->assertSame([true, true], $this->visible(self::$other, self::$global));
+		$this->assertSame([false, false], $this->visible(self::$other, self::$personal));
+
+		go()->setAuthState(new TemporaryState(self::$owner->id));
+		$list = new \go\modules\community\tasks\model\TaskList();
+		$list->name = uniqid('shared');
+		$this->assertTrue($list->save(), $list->getValidationErrorsAsString());
+
+		try {
+			$ofList = new CategoryModel();
+			$ofList->setValues(['name' => 'Of list', 'ownerId' => null, 'tasklistId' => $list->id]);
+			$this->assertTrue($ofList->save(), $ofList->getValidationErrorsAsString());
+
+			$task = new \go\modules\community\tasks\model\Task();
+			$task->setValues(['tasklistId' => $list->id, 'title' => 'Shared', 'categories' => [self::$personal->id]]);
+			$this->assertTrue($task->save(), $task->getValidationErrorsAsString());
+
+			$this->assertSame([false, false], $this->visible(self::$other, self::$personal));
+			$this->assertSame([false, false], $this->visible(self::$other, $ofList));
+
+			go()->setAuthState(new TemporaryState(self::$owner->id));
+			$list->setAcl([self::$other->getPersonalGroup()->id => \go\core\model\Acl::LEVEL_READ]);
+			$this->assertTrue($list->save(), $list->getValidationErrorsAsString());
+
+			$this->assertSame([false, true], $this->visible(self::$other, self::$personal));
+			$this->assertSame([true, true], $this->visible(self::$other, $ofList));
+		} finally {
+			go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
+			\go\modules\community\tasks\model\TaskList::delete(['id' => $list->id]);
+		}
+	}
+
 	public function testOwnerCanChangeOwnCategory(): void
 	{
 		go()->setAuthState(new TemporaryState(self::$owner->id));

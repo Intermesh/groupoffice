@@ -10,8 +10,10 @@ use go\core\db\Criteria;
 use go\core\jmap\Entity;
 use go\core\model\Acl;
 use go\core\model\Module;
+use go\core\model\User;
 use go\core\orm\Filters;
 use go\core\orm\Mapping;
+use go\core\orm\Query;
 use go\core\validate\ErrorCode;
 
 /**
@@ -28,7 +30,7 @@ class Category extends Entity {
 	/** @var int could be NULL for global categories */
 	public $ownerId;
 
-	/** @var int when not null this category is only visible when the tasklist is selected (no ACL checking allowed)  */
+	/** @var int when not null this category is only visible when the tasklist is selected and the user may read the list  */
 	public $tasklistId;
 
 	protected int $role = TaskList::List;
@@ -61,9 +63,15 @@ class Category extends Entity {
 			$tasklist = TaskList::findById($this->tasklistId);
 
 			// Manage, like the owner of a personal category: making a category of the list personal may not be a gain
-			return $tasklist->getPermissionLevel() >= Acl::LEVEL_MANAGE ? Acl::LEVEL_MANAGE : Acl::LEVEL_READ;
+			if($tasklist->getPermissionLevel() >= Acl::LEVEL_MANAGE) {
+				return Acl::LEVEL_MANAGE;
+			}
+			return $tasklist->hasPermissionLevel(Acl::LEVEL_READ) || $this->isUsedOnReadableItem() ? Acl::LEVEL_READ : 0;
 		} else {
-			return $this->ownerId == go()->getUserId() ? Acl::LEVEL_MANAGE : Acl::LEVEL_READ;
+			if($this->ownerId == go()->getUserId()) {
+				return Acl::LEVEL_MANAGE;
+			}
+			return go()->getAuthState()?->isAdmin() || $this->isUsedOnReadableItem() ? Acl::LEVEL_READ : 0;
 		}
 	}
 
@@ -81,6 +89,44 @@ class Category extends Entity {
 	protected static function textFilterColumns(): array
 	{
 		return ['name'];
+	}
+
+	/**
+	 * Is it on an item the user may read? Someone can put a personal category on a shared item, and others see its name
+	 * there.
+	 */
+	private function isUsedOnReadableItem(): bool
+	{
+		if($this->isNew()) {
+			return false;
+		}
+
+		$query = Task::find(['id'])
+			->join('tasks_task_category', 'usedCategory', 'usedCategory.taskId = task.id')
+			->where('usedCategory.categoryId', '=', $this->id)
+			->limit(1);
+
+		return Task::applyAclToQuery($query)->single() !== null;
+	}
+
+	/**
+	 * Lists have the global categories, those of the user and those of the tasklists the user may read
+	 */
+	public static function applyAclToQuery(Query $query, int $level = Acl::LEVEL_READ, int|null $userId = null, array|null $groups = null): Query
+	{
+		$userId = (int) ($userId ?? go()->getUserId());
+		if(User::isAdminById($userId)) {
+			return $query;
+		}
+		$alias = $query->getTableAlias();
+
+		return $query->andWhere((new Criteria())
+			->where((new Criteria())
+				->where($alias . '.tasklistId', 'IS', null)
+				->andWhere((new Criteria())
+					->where($alias . '.ownerId', 'IS', null)
+					->orWhere($alias . '.ownerId', '=', $userId)))
+			->orWhere($alias . '.tasklistId', 'IN', TaskList::applyAclToQuery(TaskList::find(['id'])->selectSingleValue(TaskList::find()->getTableAlias() . '.id'), Acl::LEVEL_READ, $userId)));
 	}
 
 	protected static function defineFilters(): Filters
