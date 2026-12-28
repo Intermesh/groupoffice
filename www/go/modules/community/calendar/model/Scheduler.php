@@ -458,6 +458,9 @@ class Scheduler {
 		}
 
 		if($eventId) {
+			if(!self::isInvited($eventId, $userId, $vevent)) {
+				throw new Exception(go()->t('You are not invited to this event', 'community', 'calendar'));
+			}
 			// add it to the current receivers personal calendar
 			go()->getDbConnection()->insertIgnore('calendar_calendar_event', [
 				['calendarId'=>$calendarId, 'eventId'=>$eventId, 'uri' => CalendarEvent::defaultUri($uid)]
@@ -475,6 +478,52 @@ class Scheduler {
 		$event->replyTo = str_replace('mailto:', '', strtolower((string)$vcalendar->VEVENT[0]->{'ORGANIZER'}));
 
 		return $event;
+	}
+
+	/**
+	 * Whether a user may get an existing event of someone else because of an invitation. Anyone can write a message with
+	 * the UID of an event, also to themselves, and in their own calendar they see all details. So the attendees in the
+	 * message prove nothing, only the stored event does.
+	 *
+	 * @param int $eventId
+	 * @param int $userId
+	 * @param VEvent $vevent From the message
+	 * @return bool
+	 */
+	private static function isInvited(int $eventId, int $userId, VEvent $vevent): bool
+	{
+		$event = CalendarEvent::find()->where(['cce.eventId' => $eventId])->single();
+		if(!$event) {
+			// not in a calendar anymore
+			return false;
+		}
+
+		// Someone can be invited to a single occurrence only
+		$emails = User::findEmailAliases($userId);
+		$instances = [$event];
+		foreach($event->recurrenceOverrides ?? [] as $recurrenceId => $override) {
+			// "participants" or a patch like "participants/<id>"
+			if(preg_grep('/^participants(\/|$)/', array_keys($override->toArray()))) {
+				$instances[] = $event->patchedInstance($recurrenceId);
+			}
+		}
+		foreach($instances as $instance) {
+			foreach($emails as $email) {
+				if($email && $instance->participantByScheduleId($email)) {
+					return true;
+				}
+			}
+		}
+
+		if($event->isOrigin) {
+			// The organizer uses GroupOffice, so the stored participants are complete
+			return false;
+		}
+
+		// An organizer outside GroupOffice can invite more users later. The invitation of the new user can be processed
+		// before the update that adds them to the stored event.
+		$organizer = str_ireplace('mailto:', '', (string) $vevent->{'ORGANIZER'});
+		return !empty($event->replyTo) && strcasecmp($organizer, $event->replyTo) === 0;
 	}
 
 	/**
