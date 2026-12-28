@@ -1,7 +1,27 @@
-- Mollie: Security: When a direct debit mandate couldn't be created, the page showed the customer the full technical error of the Mollie API. It now only shows Mollie's error message, and the full error is in the server log. You don't have to change any settings
-- E-mail: Security: A user who may change an e-mail account, for example a shared one, could get its stored password by changing the IMAP or SMTP host to a server of their own. The password must now be entered again when the host changes, or when the IMAP login is used for another SMTP server. The same goes for accounts that log in with OAuth2: after a change of the host they must be authorized again with "Refresh token". You don't have to change any settings
+28-12-2026: 26.0.72
+- Core: Security: We ran a security audit of the whole code base, including the business and pro modules, and fixed the problems it found. Upgrading is recommended. You don't have to change any settings, but some things work differently:
+  - Changing e-mail and PDF templates requires manage permission on the module, or in Finance on the book or business (write permission on a debtor profile). Newsletter templates can still be changed by every user of Newsletters. Check your invoice templates for changes you don't expect
+  - Moving files and folders requires create permission on the destination and delete permission on the source, also with WebDAV
+  - The password of an e-mail account must be entered again, or OAuth2 authorized again, when its host changes
+  - A login with OpenID Connect or OAuth2 is only linked to an existing account when the provider says the e-mail address is verified
+  - Changing a workflow process requires write permission on it, and action types are for administrators only
+- Core: Security: A script in an HTML custom field could get past the HTML sanitizer and run in the browser of another user who edits the item. Reported by Ugur Celik #38533
+- Core: Security: A user could read the title and first part of the text of items of other users through the e-mail of an alert (GHSA-5pgr-9834-3ppg)
+- Core: Security: Any user could rename and take over the task and calendar categories of other users and the global ones (GHSA-hq29-f9f5-c5h7)
+- Core: Security: A user could read the password hash and recovery code of other users with the template filter "dump" in an address book label, and take over the account. When you can't upgrade right away, check the web server log for requests of "Contact/labels" you don't expect (GHSA-4wfv-664w-mrmv)
+- Core: Security: A user could read items of other users with the template filter "links" in an address book label. Linking now requires read permission on both items (GHSA-g5j3-v93r-95h9)
+- Core: Security: SQL injection through the template filter "findEntity" in an address book label (GHSA-r9hf-m78f-2h7c)
+- Core: Security: A user could list and download the files of other users with the template filter "findEntity" in an address book label (GHSA-h6xw-h4g6-946h)
+- Core: Security: A user who may add items to a shared address book, notebook or other shared item could become its manager (GHSA-45rc-w86f-cm9j)
+- Core: Security: With batch edit a user with write permission could give a record the permissions or owner of another record (GHSA-46g4-cp9q-x265)
+- Files: Security: A user could take away a file of somebody else by using its ID for a file version (GHSA-2w9w-45j9-cfqm)
+- Core: Fixed login problems when GroupOffice runs on a domain and also on its subdomains, like example.com and test.example.com. Update all these installations, and log in or out once on the main domain to remove the old cookie #1671
+- Core: Fixed: An error in the system settings of one module removed "System settings" from the menu
+- Core: Fixed: An installation that stopped halfway was seen as complete. GroupOffice now refuses it, and an error in one module no longer stops the installation of the others
+- Support: Fixed: Administrators didn't have "System settings" in the menu when Support was installed without the E-mail module
+- Projects: When a user who may not see the rates of an employee adds that employee to a project, the server fills in the rates
+- Files: Fixed: Moving a folder to the trash, or to another folder under a new name, could swap or rename a folder with the same name in the destination
 - E-mail: Fixed an error when opening a message that contains an invalid character code #1669
-- Core: Security: A user who may change an item with an HTML custom field could save a script in it that got past the HTML sanitizer, by starting with a </div>. It could run in the browser of another user who edits the item. The script is now removed on save and when the item is edited. You don't have to change any settings. Reported by Ugur Celik #38533
 - E-mail: Fixed: The rest of a message was not shown after a </div> too many in the HTML #38533
 
 24-12-2026: 26.0.71
@@ -11,7 +31,7 @@
 - Core: Security: A link starting with "go:" in the old detail panels, such as tickets, could run JavaScript in the browser of the user who clicked it. These links were not used anymore and don't run code now. You don't have to change any settings
 - Forms: the reminder was also sent to participants who had already submitted the form #38530
 - Core: Security: A user who may change an item, like a contact or a task, could give it the files folder of another item through the API, and then read or delete the files in that folder. The files folder of an item can't be set through the API anymore. No configuration is needed.
-- Core: Security: Somebody without an account could take over the account of a user, also of an administrator, with the "lost password" form. The link was sent to a look-alike of the user's address, like john@exämple.com for john@example.com, which can be a domain of somebody else. The link is now only sent to the address of the user itself. You don't have to change any settings #38532
+- Core: Security: Somebody without an account could take over the account of a user, also of an administrator, with the "lost password" form. The link was sent to a look-alike of the user's address, like john@exämple.com for john@example.com, which can be a domain of somebody else. The link is now only sent to the address of the user itself. You don't have to change any settings #38532. (Reported by Zackary Loevseth)
 - Core: Security: A login with OpenID Connect or OAuth2 could be linked to an existing user whose e-mail address only differs in accents. This is now refused #38532
 - LDAP Authenticator: Security: An LDAP account could take over a user whose e-mail address only differs in accents. The account is now skipped with a message that names both addresses #38532
 - IMAP Authenticator: Security: Somebody with a mailbox on the IMAP server could log in as a user whose username only differs in accents, like jöhn@example.com as john@example.com. This is now refused #38532
