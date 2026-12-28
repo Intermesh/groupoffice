@@ -644,6 +644,8 @@ class CalDAVBackend extends AbstractBackend implements
 				->where(['cce.eventId' => $eventId])
 				->filter(['permissionLevel' => Acl::LEVEL_READ])
 				->all();
+			// Others only see the time of a private event. In their own calendar they would see everything.
+			$readable = array_filter($readable, fn(CalendarEvent $instance) => !$instance->showAsPrivate());
 			if(empty($readable)) {
 				throw new DAV\Exception\Forbidden("Event with UID $uid already exists");
 			}

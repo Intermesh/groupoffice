@@ -33,6 +33,7 @@ The lines marked "published" come from the summaries of the published advisories
 ## writable-properties
 
 - Calendar owner (26.0.72): `Calendar::setOwnerId()` is a setter, so `readOnlyProps()` doesn't apply. A user with write permission on a shared calendar made themselves its owner and saw the private events. The controller now requires manage permission to change the owner.
+- Private events over CalDAV (found by the backport to 25.0.x, December 2026): a PUT with the UID of someone's private event linked the event to the user's own calendar, where its details are visible. `eventByVEvent()` only checked read permission on the calendar. It now uses `showAsPrivate()`. Read permission on the container is not enough when an item hides details.
 - GHSA-5pgr-9834-3ppg (26.0.72): `entityId` and `tag` of an alert were writable.
 - GHSA-46g4-cp9q-x265 (26.0.72): legacy folder submit and batch edit accepted `acl_id` and `user_id`. Closed in `AbstractModelController::filterProtectedAttributes()`.
 - GHSA-2w9w-45j9-cfqm (26.0.72): a file version accepted `file_id` of another file.

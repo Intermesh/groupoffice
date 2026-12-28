@@ -289,6 +289,28 @@ class CalDAVBackendPermissionTest extends TestCase
 		$this->assertFalse($this->isLinked($event, $calendarId));
 	}
 
+	/**
+	 * Others see that a private event exists and get its UID, but not its details. In their own calendar they would.
+	 */
+	public function testPrivateEventInReadableCalendarIsNotLinked(): void
+	{
+		$event = $this->createEvent('owner', $this->shared->id);
+		$event->privacy = CalendarEvent::Private;
+		$this->assertTrue($event->save(), json_encode($event->getValidationErrors()));
+
+		foreach (['reader', 'writer'] as $userKey) {
+			$calendarId = (int) Calendar::fetchPersonal($this->users[$userKey]->id);
+			$this->assertSame(403, $this->put($userKey, $calendarId, 'stolen.ics', $this->ics($event->uid, 'Hijacked')));
+			$this->assertFalse($this->isLinked($event, $calendarId));
+		}
+		$this->assertSame('Original', $this->title($event));
+
+		// The owner sees the details already
+		$calendarId = (int) Calendar::fetchPersonal($this->users['owner']->id);
+		$this->assertSame(201, $this->put('owner', $calendarId, 'own.ics', $this->ics($event->uid, 'Original')));
+		$this->assertTrue($this->isLinked($event, $calendarId));
+	}
+
 	public function testReadableEventIsLinkedWithoutChangingIt(): void
 	{
 		$event = $this->createEvent('owner', $this->shared->id);
