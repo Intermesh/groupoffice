@@ -8,6 +8,7 @@ use go\core\jmap\Entity;
 use go\core\orm\EntityType;
 use go\core\orm\Filters;
 use go\core\orm\Mapping;
+use go\core\orm\Query;
 use go\core\util\JSON;
 
 class SpreadSheetExport extends Entity
@@ -30,7 +31,7 @@ class SpreadSheetExport extends Entity
 	}
 
 	/**
-	 * Saved exports belong to a user. Others may use them but not change them.
+	 * Saved exports belong to a user. Only administrators can also see those of others.
 	 *
 	 * @return int
 	 */
@@ -49,10 +50,17 @@ class SpreadSheetExport extends Entity
 		}
 		foreach($userIds as $userId) {
 			if($userId != go()->getAuthState()->getUserId()) {
-				return $this->isNew() || $this->isModified('userId') ? 0 : Acl::LEVEL_READ;
+				return 0;
 			}
 		}
 		return Acl::LEVEL_MANAGE;
+	}
+
+	public static function applyAclToQuery(Query $query, int $level = Acl::LEVEL_READ, int|null $userId = null, array|null $groups = null): Query
+	{
+		$userId = (int) ($userId ?? go()->getUserId());
+
+		return User::isAdminById($userId) ? $query : $query->andWhere($query->getTableAlias() . '.userId', '=', $userId);
 	}
 
 	protected static function defineFilters(): Filters
