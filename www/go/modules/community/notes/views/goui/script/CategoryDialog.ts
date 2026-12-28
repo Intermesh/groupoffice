@@ -1,4 +1,4 @@
-import {checkbox, colorfield, combobox, comp, t, textfield} from "@intermesh/goui";
+import {checkbox, colorfield, ColorPicker, combobox, comp, t, textfield} from "@intermesh/goui";
 import {AclLevel, FormWindow, modules} from "@intermesh/groupoffice-core";
 import {noteBookDS, NoteCategory} from "./Index";
 
@@ -38,6 +38,7 @@ export class CategoryDialog extends FormWindow<NoteCategory> {
 				colorfield({
 					name: "color",
 					label: t("Color"),
+					value: ColorPicker.randomColor(),
 					width: 100
 				}),
 
