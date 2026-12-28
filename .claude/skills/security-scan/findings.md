@@ -35,6 +35,9 @@ The lines marked "published" come from the summaries of the published advisories
 - Calendar owner (26.0.72): `Calendar::setOwnerId()` is a setter, so `readOnlyProps()` doesn't apply. A user with write permission on a shared calendar made themselves its owner and saw the private events. The controller now requires manage permission to change the owner.
 - Private events over CalDAV (found by the backport to 25.0.x, December 2026): a PUT with the UID of someone's private event linked the event to the user's own calendar, where its details are visible. `eventByVEvent()` only checked read permission on the calendar. It now uses `showAsPrivate()`. Read permission on the container is not enough when an item hides details.
 - Events of others through an e-mail invitation (December 2026): `Scheduler::eventByVEvent()` added any event with the UID of the message to the calendar of the user, without a check. A user could mail an invitation to themselves. `isInvited()` now looks at the participants of the stored event, or for an organizer outside GroupOffice at the stored organizer. The attendees in a message prove nothing.
+- Employee agreements (two-user test, December 2026): the controller checked who may change an agreement, but reading fell back to the default of `Entity`: everyone with access to the module. The permission is now in the model, with `applyAclToQuery()`. An entity that extends `Entity` directly is readable by everyone unless it overrides both.
+- Calendar time zone (two-user test, December 2026): `getUserProperties()` returned all columns of a user table, also a column that isn't mapped and has the name of a shared property. So `onlyUserPropsModified()` let a user with read permission change it. Fixed in core.
+- Form participants (two-user test, December 2026): a user with write permission on a form could change `userId` and `formId` of a participant and choose the `token` of the link.
 - GHSA-5pgr-9834-3ppg (26.0.72): `entityId` and `tag` of an alert were writable.
 - GHSA-46g4-cp9q-x265 (26.0.72): legacy folder submit and batch edit accepted `acl_id` and `user_id`. Closed in `AbstractModelController::filterProtectedAttributes()`.
 - GHSA-2w9w-45j9-cfqm (26.0.72): a file version accepted `file_id` of another file.
@@ -139,6 +142,7 @@ The lines marked "published" come from the summaries of the published advisories
 ## Not findings
 
 - The `site` module is deprecated.
+- Adding a comment to an item with only read permission is intended.
 - The legacy `eval()` formats of grid columns and `remoteComboFields` stay; only call sites with injected input count.
 - SQL in responses on a dev installation is debug mode.
 - German source keys in customer modules are intentional.
