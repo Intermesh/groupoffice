@@ -166,11 +166,16 @@ go.systemsettings.Dialog = Ext.extend(go.Window, {
 			}
 			
 			for(i1 = 0, l2 = config.systemSettingsPanels.length; i1 < l2; i1++) {
-				pnl = eval(config.systemSettingsPanels[i1]);
+				// This dialog is created at login, so an error in the panel of one module may not stop the others
+				try {
+					pnl = eval(config.systemSettingsPanels[i1]);
 
-				this.addPanel(pnl, null, null, pnl.prototype.itemId ? null : {
-					itemId: available[i].package + "-" + available[i].name
-				});
+					this.addPanel(pnl, null, null, pnl.prototype.itemId ? null : {
+						itemId: available[i].package + "-" + available[i].name
+					});
+				} catch(e) {
+					console.error("Could not load system settings panel " + config.systemSettingsPanels[i1], e);
+				}
 			}
 		}
 
@@ -182,9 +187,13 @@ go.systemsettings.Dialog = Ext.extend(go.Window, {
 				iconCls: pnl.iconCls
 			});
 
-			this.tabStore.add(menuRec);
-
-			this.tabPanel.add(pnl);
+			// Add the panel first: the menu and the tabs must have the same order
+			try {
+				this.tabPanel.add(pnl);
+				this.tabStore.add(menuRec);
+			} catch(e) {
+				console.error("Could not load system settings panel " + pnl.title, e);
+			}
 		})
 	},
 
