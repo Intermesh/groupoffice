@@ -1,6 +1,7 @@
 <?php
 namespace go\core\model;
 
+use go\core\acl\model\AdminOnlyTrait;
 use go\core\orm\Mapping;
 use go\core\util\Password;
 use League\OAuth2\Server\Entities\ClientEntityInterface;
@@ -9,7 +10,7 @@ use League\OAuth2\Server\Entities\Traits\EntityTrait;
 
 class OauthClient extends \go\core\jmap\Entity implements ClientEntityInterface
 {
-	use EntityTrait, ClientTrait;
+	use EntityTrait, ClientTrait, AdminOnlyTrait;
 
 	public ?string $id;
 

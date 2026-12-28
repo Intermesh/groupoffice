@@ -2,6 +2,7 @@
 namespace go\core\model;
 
 use Exception;
+use go\core\acl\model\AdminOnlyTrait;
 use go\core\jmap\Entity;
 use go\core\orm\Mapping;
 use go\core\util\IpAddress;
@@ -13,6 +14,8 @@ use go\core\util\IpAddress;
  */
 class AuthAllowGroup extends Entity
 {
+  use AdminOnlyTrait;
+
   /**
    * Primary key
    *
