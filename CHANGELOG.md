@@ -1,4 +1,7 @@
-28-12-2026: 26.1.5 
+28-12-2026: 26.1.6
+- Security fixes from 26.0.73
+
+24-12-2026: 26.1.5 
 - Core: New main layout built with GOUI (Login, Tabs, Launcher and Settings)
 - Core: Improved responsive interface for phones and installed app: compact lists, multi-select and mobile friendly search, history and settings.
 - Core: Guided tour for new users, "What's new" after an upgrade and a welcome window for the administrator after installation.
