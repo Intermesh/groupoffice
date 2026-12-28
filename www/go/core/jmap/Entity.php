@@ -829,10 +829,17 @@ abstract class Entity  extends OrmEntity {
    */
 	public static function getUserProperties(): array
 	{
+		$mapping = static::getMapping();
 		$p = [];
-		foreach(static::getMapping()->getTables() as $table) {
+		foreach($mapping->getTables() as $table) {
 			if($table->isUserTable) {
-				$p = array_merge($p, $table->getColumnNames());
+				foreach($table->getColumnNames() as $name) {
+					// The user table can have a column that isn't mapped and has the name of a shared property
+					$column = $mapping->getColumn($name);
+					if(!$column || $column->table === $table) {
+						$p[] = $name;
+					}
+				}
 			}
 		}
 		
