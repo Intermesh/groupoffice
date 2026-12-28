@@ -1,7 +1,6 @@
+28-12-2026: 26.0.73
 - Forms: Security: A user with only read permission on a form could get the personal link of a participant and submit the form as that person. Only the participant and users with write permission on the form can get the link now
 - Newsletters: Fixed: A newsletter sent to an empty address list couldn't be opened, and newsletters created after it were not sent
-
-28-12-2026: 26.0.72
 - Core: Security: We ran a security audit of the whole code base, including the business and pro modules, and fixed the problems it found. Upgrading is recommended. You don't have to change any settings, but some things work differently:
   - Changing e-mail and PDF templates requires manage permission on the module, or in Finance on the book or business (write permission on a debtor profile). Newsletter templates can still be changed by every user of Newsletters. Check your invoice templates for changes you don't expect
   - Moving files and folders requires create permission on the destination and delete permission on the source, also with WebDAV
@@ -27,6 +26,9 @@
 - Files: Fixed: Moving a folder to the trash, or to another folder under a new name, could swap or rename a folder with the same name in the destination
 - E-mail: Fixed an error when opening a message that contains an invalid character code #1669
 - E-mail: Fixed: The rest of a message was not shown after a </div> too many in the HTML #38533
+
+28-12-2026: 26.0.72
+- incomplete release.
 
 24-12-2026: 26.0.71
 - Comments: Security: Any user with access to the comments module could see that an item they have no access to has comments, how many and their ID's. The text, author and date were not visible. Only comments the user may read are found now. You don't have to change any settings. Reported by kta1kri (GHSA-7r39-pfj2-g9x7)
