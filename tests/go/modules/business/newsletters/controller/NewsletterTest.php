@@ -366,4 +366,32 @@ class NewsletterTest extends TestCase
 			\go\modules\community\addressbook\model\AddressBook::delete(['id' => $books]);
 		}
 	}
+
+	/**
+	 * A newsletter without recipients couldn't be loaded, and the cron job would try it again every minute instead of
+	 * sending the next one
+	 */
+	public function testNewsletterWithoutRecipientsIsFinished(): void
+	{
+		$this->grant($this->addressList, Acl::LEVEL_READ);
+		$this->grant($this->smtpAccount, Acl::LEVEL_READ);
+		$id = $this->saveNewsletter()->id;
+		$this->assertNotNull($id);
+
+		$this->actAs(User::ID_SUPER_ADMIN);
+		$cls = \go\modules\business\newsletters\model\Newsletter::class;
+		try {
+			$newsletter = $cls::findById($id);
+			$this->assertSame(0, $newsletter->numSent);
+			$this->assertSame(0, $newsletter->numTotal);
+			$this->assertNotNull($cls::findReadyToStart()->andWhere('newsletter.id', '=', $id)->single());
+
+			$newsletter->send();
+
+			$this->assertNotNull($cls::findById($id)->finishedAt);
+			$this->assertFalse($cls::findReadyToStart()->andWhere('newsletter.id', '=', $id)->single() ?: false);
+		} finally {
+			$cls::delete(['id' => $id]);
+		}
+	}
 }

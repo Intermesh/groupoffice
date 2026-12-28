@@ -3,8 +3,10 @@
 namespace go\modules\business\forms\controller;
 
 use go\core\auth\TemporaryState;
+use go\core\jmap\State;
 use go\core\model\Acl;
 use go\core\model\User;
+use go\core\TemplateParser;
 use go\modules\business\forms\model;
 use go\modules\business\ModuleRightsTrait;
 use go\modules\business\ModuleTablesTrait;
@@ -37,7 +39,7 @@ class FormParticipantTest extends TestCase
 		try {
 			go()->setAuthState(new TemporaryState(User::ID_SUPER_ADMIN));
 			self::installModuleTables('business', 'forms', go()->getEnvironment()->getInstallPath() . '/go/modules/business/forms/install/install.sql');
-			foreach (['writer', 'participant', 'other'] as $key) {
+			foreach (['writer', 'reader', 'participant', 'other'] as $key) {
 				$name = uniqid($key);
 				$user = new User();
 				$user->setValues(['username' => $name, 'displayName' => $name, 'email' => $name . '@example.com', 'password' => 'Pa55word!!xyz']);
@@ -47,9 +49,13 @@ class FormParticipantTest extends TestCase
 				self::$users[$key] = $user;
 			}
 			self::grantModuleRights('business', 'forms', self::$users['writer'], []);
+			self::grantModuleRights('business', 'forms', self::$users['reader'], []);
 			self::$book = new model\FormBook();
 			self::$book->name = uniqid('participants');
-			self::$book->setAcl([self::$users['writer']->getPersonalGroup()->id => Acl::LEVEL_WRITE]);
+			self::$book->setAcl([
+				self::$users['writer']->getPersonalGroup()->id => Acl::LEVEL_WRITE,
+				self::$users['reader']->getPersonalGroup()->id => Acl::LEVEL_READ
+			]);
 			if (!self::$book->save()) {
 				throw new \Exception(self::$book->getValidationErrorsAsString());
 			}
@@ -166,5 +172,73 @@ class FormParticipantTest extends TestCase
 
 		$result = $this->set(['create' => ['new' => ['formId' => self::$forms[0]->id, 'userId' => self::$users['other']->id]]]);
 		$this->assertArrayHasKey('new', $result['created'] ?? [], var_export($result, true));
+	}
+
+	/**
+	 * Get the participant from the API as the given user
+	 */
+	private function getAs(string $user, array $params = []): array
+	{
+		go()->setAuthState(new TemporaryState(self::$users[$user]->id));
+		$result = self::controller()->get($params + ['ids' => [$this->participant->id()]])->getArray();
+		$this->assertCount(1, $result['list'], var_export($result, true));
+		return $result['list'][0];
+	}
+
+	/**
+	 * Everybody with the link can submit the form as the participant
+	 */
+	public function testReaderDoesNotGetTheLink(): void
+	{
+		$participant = $this->getAs('reader');
+		$this->assertSame(['q' => 'a'], (array) $participant['answers']);
+		$this->assertNull($participant['token']);
+		$this->assertNull($participant['url']);
+
+		$participant = $this->getAs('reader', ['properties' => ['token', 'url']]);
+		$this->assertNull($participant['token']);
+		$this->assertNull($participant['url']);
+	}
+
+	public function testWriterGetsTheLink(): void
+	{
+		$participant = $this->getAs('writer');
+		$this->assertSame($this->participant->token, $participant['token']);
+		$this->assertStringEndsWith('/' . $this->participant->token, $participant['url']);
+	}
+
+	/**
+	 * The page of the link needs the token to submit the answers
+	 */
+	public function testParticipantGetsTheirOwnLink(): void
+	{
+		go()->setAuthState(new State());
+		$participant = model\FormParticipant::authenticate(self::$forms[0]->id, self::$users['participant']->id, $this->participant->token);
+		$this->assertSame($this->participant->token, $participant->toArray()['token']);
+	}
+
+	/**
+	 * Everybody who may read the form can read the history
+	 */
+	public function testHistoryDoesNotShowTheToken(): void
+	{
+		$new = new model\FormParticipant();
+		$new->formId = self::$forms[0]->id;
+		$new->userId = self::$users['other']->id;
+		$log = json_encode($new->historyLog());
+		$this->assertStringContainsString('userId', $log);
+		$this->assertStringNotContainsString($new->token, $log);
+	}
+
+	/**
+	 * The invitation is sent by a user with write permission and the reminder by the cron job
+	 */
+	public function testInvitationAndReminderContainTheLink(): void
+	{
+		foreach ([new TemporaryState(self::$users['writer']->id), new \go\core\cli\State()] as $state) {
+			go()->setAuthState($state);
+			$parser = (new TemplateParser())->addModel('participant', model\FormParticipant::findById($this->participant->id()));
+			$this->assertStringEndsWith('/' . $this->participant->token, $parser->parse('{{participant.url}}'), get_class($state));
+		}
 	}
 }
