@@ -77,4 +77,14 @@ class InstallerTest extends TestCase
 		go()->setAuthState(new TemporaryState());
 		$this->assertTrue(go()->getInstaller()->isUpgradeAllowed());
 	}
+
+	public function testInstallationThatStoppedHalfwayIsRefused(): void
+	{
+		// installLegacy() stores the version as the last step of an installation
+		go()->getSettings()->databaseVersion = null;
+
+		$this->expectException(\Exception::class);
+		$this->expectExceptionMessage('previous installation attempt failed');
+		go()->getInstaller()->isValidDb();
+	}
 }

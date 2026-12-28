@@ -129,6 +129,10 @@ try {
 
 		GO::$ignoreAclPermissions = false;
 
+		// Installer::installLegacy() does this for a real installation
+		go()->getSettings()->databaseVersion = go()->getVersion();
+		go()->getSettings()->save();
+
 		// fake URL
 		go()->getSettings()->URL = "http://localhost";
 		echo "Done\n\n";
