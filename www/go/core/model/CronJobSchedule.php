@@ -5,6 +5,7 @@ namespace go\core\model;
 use Cron\CronExpression;
 use DateTime as CoreDateTime;
 use DateTimeInterface;
+use go\core\acl\model\AdminOnlyTrait;
 use go\core\ErrorHandler;
 use go\core\jmap\Entity;
 use go\core\model\Module as ModuleModel;
@@ -19,6 +20,7 @@ use Throwable;
 
 class CronJobSchedule extends Entity
 {
+	use AdminOnlyTrait;
 
 	/**
 	 * The Entity ID

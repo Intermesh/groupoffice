@@ -6,6 +6,7 @@ use go\core\db\Criteria;
 use go\core\jmap\Entity;
 use go\core\model\Acl;
 use go\core\model\Module;
+use go\core\model\User;
 use go\core\orm\Filters;
 use go\core\orm\Mapping;
 use go\core\orm\Query;
@@ -27,7 +28,7 @@ class Category extends Entity {
 
 	public ?string $color;
 
-	/** @var ?string When not null this category is only visible when the tasklist is selected (no ACL checking allowed)  */
+	/** @var ?string When not null this category is only visible when the tasklist is selected and the user may read the calendar  */
 	public ?string $calendarId = null;
 
 	protected static function defineMapping(): Mapping
@@ -71,9 +72,15 @@ class Category extends Entity {
 		if(isset($this->calendarId)) {
 			$calendar = Calendar::findById($this->calendarId);
 
-			return $calendar->getPermissionLevel() >= Acl::LEVEL_MANAGE ? Acl::LEVEL_MANAGE : Acl::LEVEL_READ;
+			if($calendar->getPermissionLevel() >= Acl::LEVEL_MANAGE) {
+				return Acl::LEVEL_MANAGE;
+			}
+			return $calendar->hasPermissionLevel(Acl::LEVEL_READ) || $this->isUsedOnReadableItem() ? Acl::LEVEL_READ : 0;
 		} else {
-			return $this->ownerId == go()->getUserId() ? Acl::LEVEL_MANAGE : Acl::LEVEL_READ;
+			if($this->ownerId == go()->getUserId()) {
+				return Acl::LEVEL_MANAGE;
+			}
+			return go()->getAuthState()?->isAdmin() || $this->isUsedOnReadableItem() ? Acl::LEVEL_READ : 0;
 		}
 	}
 
@@ -93,6 +100,48 @@ class Category extends Entity {
 	protected static function textFilterColumns(): array
 	{
 		return ['name'];
+	}
+
+	/**
+	 * Is it on an item the user may read? Someone can put a personal category on a shared item, and others see its name
+	 * there.
+	 */
+	private function isUsedOnReadableItem(): bool
+	{
+		if($this->isNew()) {
+			return false;
+		}
+
+		$query = CalendarEvent::find(['id'])
+			->join('calendar_event_category', 'usedCategory', 'usedCategory.eventId = cce.eventId')
+			->where('usedCategory.categoryId', '=', $this->id)
+			// the category of a private event is hidden too
+			->andWhere((new Criteria())
+				->where('eventdata.privacy', '=', 'public')
+				->orWhere('cal.ownerId', '=', go()->getUserId()))
+			->limit(1);
+
+		return CalendarEvent::applyAclToQuery($query)->single() !== null;
+	}
+
+	/**
+	 * Lists have the global categories, those of the user and those of the calendars the user may read
+	 */
+	public static function applyAclToQuery(Query $query, int $level = Acl::LEVEL_READ, int|null $userId = null, array|null $groups = null): Query
+	{
+		$userId = (int) ($userId ?? go()->getUserId());
+		if(User::isAdminById($userId)) {
+			return $query;
+		}
+		$alias = $query->getTableAlias();
+
+		return $query->andWhere((new Criteria())
+			->where((new Criteria())
+				->where($alias . '.calendarId', 'IS', null)
+				->andWhere((new Criteria())
+					->where($alias . '.ownerId', 'IS', null)
+					->orWhere($alias . '.ownerId', '=', $userId)))
+			->orWhere($alias . '.calendarId', 'IN', Calendar::applyAclToQuery(Calendar::find(['id'])->selectSingleValue(Calendar::find()->getTableAlias() . '.id'), Acl::LEVEL_READ, $userId)));
 	}
 
 	protected static function defineFilters(): Filters

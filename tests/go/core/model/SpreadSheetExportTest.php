@@ -6,7 +6,7 @@ use go\core\controller\SpreadSheetExport as SpreadSheetExportController;
 use PHPUnit\Framework\TestCase;
 
 /**
- * Saved spreadsheet exports belong to a user. Other users may use them but not change them or create them for others.
+ * Saved spreadsheet exports belong to a user. Other users can't see them, change them or create them for others.
  */
 class SpreadSheetExportTest extends TestCase
 {
@@ -62,12 +62,22 @@ class SpreadSheetExportTest extends TestCase
 		$this->assertSame(Acl::LEVEL_MANAGE, SpreadSheetExport::findById($this->export->id)->getPermissionLevel());
 	}
 
-	public function testOtherUserMayOnlyRead()
+	public function testOtherUserCantRead()
 	{
 		go()->setAuthState(new TemporaryState($this->other->id));
 		$export = SpreadSheetExport::findById($this->export->id);
-		$this->assertSame(Acl::LEVEL_READ, $export->getPermissionLevel());
-		$this->assertFalse($export->hasPermissionLevel(Acl::LEVEL_WRITE));
+		$this->assertSame(0, $export->getPermissionLevel());
+
+		$this->assertNotContains($this->export->id, $this->queryIds());
+		$this->assertSame([], (new SpreadSheetExportController())->get(['ids' => [$this->export->id]])['list']);
+
+		go()->setAuthState(new TemporaryState($this->owner->id));
+		$this->assertEquals([$this->export->id], $this->queryIds());
+	}
+
+	private function queryIds(): array
+	{
+		return (new SpreadSheetExportController())->query(['filter' => []])['ids'];
 	}
 
 	public function testUserCannotCreateExportForOthers()

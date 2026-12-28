@@ -135,6 +135,10 @@ try {
 
 		GO::$ignoreAclPermissions = false;
 
+		// Installer::installLegacy() does this for a real installation
+		go()->getSettings()->databaseVersion = go()->getVersion();
+		go()->getSettings()->save();
+
 		echo "Done\n\n";
 	} else if($installDb == INSTALL_UPGRADE) {
         echo "Running upgrade: ";

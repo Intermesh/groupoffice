@@ -163,4 +163,14 @@ class InstallerTest extends TestCase
 			go()->getDbConnection()->update('core_module', ['package' => 'community'], ['id' => $id])->execute();
 		}
 	}
+
+	public function testInstallationThatStoppedHalfwayIsRefused(): void
+	{
+		// installLegacy() stores the version as the last step of an installation
+		go()->getSettings()->databaseVersion = null;
+
+		$this->expectException(\Exception::class);
+		$this->expectExceptionMessage('previous installation attempt failed');
+		go()->getInstaller()->isValidDb();
+	}
 }

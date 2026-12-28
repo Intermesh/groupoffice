@@ -25,6 +25,7 @@ use go\core\util\ClassFinder;
 use go\core\util\Lock;
 use PDO;
 use PDOException;
+use Throwable;
 
 class Installer {
 	
@@ -220,7 +221,6 @@ class Installer {
 		// set language again as the model above gets lost by clearing cache during install
 		go()->getSettings()->language = $admin->language;
 		go()->getSettings()->systemEmail = $admin->email;
-		go()->getSettings()->databaseVersion = go()->getVersion();
 		go()->getSettings()->setDefaultGroups([Group::ID_INTERNAL]);
 		go()->getSettings()->save();
 
@@ -241,6 +241,9 @@ class Installer {
 	 * Completes a new installation after install(): installs the legacy modules that install automatically, schedules
 	 * the disk usage job and caches the legacy event listeners.
 	 *
+	 * It stores the database version as the last step. Without it GroupOffice refuses to run, so an installation that
+	 * stopped halfway isn't mistaken for a complete one. See {@see isValidDb()}.
+	 *
 	 * Used by the web installer and the core/System/install command.
 	 *
 	 * @throws Exception
@@ -252,18 +255,18 @@ class Installer {
 		GO::$ignoreAclPermissions = true;
 		try {
 			foreach (GO::modules()->getAvailableModules() as $moduleClass) {
-				$moduleController = $moduleClass::get();
-				if ($moduleController instanceof Module) {
-					continue;
-				}
-				if ($moduleController->autoInstall() && $moduleController->isInstallable()) {
-					try {
-						\GO\Base\Model\Module::install($moduleController->name());
-					} catch (Exception $e) {
-						//could be a license error due to an unlicensed module depending
-						//on a licensed module
-						ErrorHandler::logException($e);
+				try {
+					$moduleController = $moduleClass::get();
+					if ($moduleController instanceof Module) {
+						continue;
 					}
+					if ($moduleController->autoInstall() && $moduleController->isInstallable()) {
+						\GO\Base\Model\Module::install($moduleController->name());
+					}
+				} catch (Throwable $e) {
+					//could be a license error due to an unlicensed module depending
+					//on a licensed module. One broken module may not stop the installation of the others.
+					ErrorHandler::logException($e, "Failed to install " . $moduleClass);
 				}
 			}
 		} finally {
@@ -275,6 +278,9 @@ class Installer {
 		\GO\Base\Observable::cacheListeners();
 
 		User::findById(1)->legacyOnSave();
+
+		go()->getSettings()->databaseVersion = go()->getVersion();
+		go()->getSettings()->save();
 	}
 
 	/**
