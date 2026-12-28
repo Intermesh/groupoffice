@@ -1,3 +1,38 @@
+28-12-2026: 6.8.189
+- Core: Security: We ran a security audit of the whole code base, including the business and pro modules, and fixed the problems it found. Upgrading is recommended. You don't have to change any settings, but some things work differently:
+  - When you have "Allow registration" enabled (it's off by default), check the users and the members of the administrators group for accounts you don't expect. Somebody could choose their own groups when registering
+  - Changing e-mail and PDF templates requires manage permission on the module, or in Finance on the book or business (write permission on a debtor profile). Newsletter templates can still be changed by every user of Newsletters. Check your invoice templates for changes you don't expect
+  - Changing the groups of e-mail templates requires manage permission on the e-mail module
+  - WebDAV and CalDAV check all permissions now. Deleting files, events and tasks requires delete permission, so check the permissions when somebody can't delete them anymore
+  - Moving files and folders requires create permission on the destination and delete permission on the source, also with WebDAV
+  - Creating a file from a template requires create permission on the folder
+  - Merging items requires write permission on all items, and delete permission when the merged items are deleted
+  - The password of an e-mail account must be entered again, or OAuth2 authorized again, when its host changes
+  - A login with OAuth2 is only linked to an existing account when the provider says the e-mail address is verified
+  - Changing a workflow process requires write permission on it, and action types are for administrators only
+  - An Email2folder attachment folder requires manage permission on the account. Check the existing attachment folders if you use this module
+  - The history and the search index can't be changed through the API anymore (LogEntry/set and Search/set)
+- Core: Security: Somebody without an account could take over the account of a user with the "lost password" form, because the link was sent to a look-alike of the user's address, like john@exämple.com for john@example.com. Reported by Zackary Loevseth #38532
+- Core: Security: A script in an HTML e-mail with a textarea or title element, or in other HTML like custom fields, could run in the session of the person who previewed it. Reported by Ozgun Kultekin (wakefield.co)
+- Core: Security: A script in an HTML custom field could get past the HTML sanitizer and run in the browser of another user who edits the item. Reported by Ugur Celik #38533
+- Comments: Security: Any user with access to the comments module could see that an item they have no access to has comments, how many and their ID's. Reported by kta1kri (GHSA-7r39-pfj2-g9x7)
+- Custom CSS: Security: Any user with access to the module could save JavaScript that runs in the browser of every user. Saving now requires manage permission on the module. Check these permissions if other users than administrators maintain the CSS. Reported by Michal Charvat (GHSA-p5pg-xpr3-c2p3)
+- Core: Security: A user could read the title and first part of the text of items of other users through the e-mail of an alert (GHSA-5pgr-9834-3ppg)
+- Core: Security: Any user could rename and take over the task and calendar categories of other users and the global ones (GHSA-hq29-f9f5-c5h7)
+- Core: Security: A user could read the password hash and recovery code of other users with the template filter "dump" in an address book label, and take over the account. When you can't upgrade right away, check the web server log for requests of "Contact/labels" you don't expect (GHSA-4wfv-664w-mrmv)
+- Core: Security: A user could read items of other users with the template filter "links" in an address book label. Linking now requires read permission on both items (GHSA-g5j3-v93r-95h9)
+- Core: Security: SQL injection through the template filter "findEntity" in an address book label (GHSA-r9hf-m78f-2h7c)
+- Core: Security: A user could list and download the files of other users with the template filter "findEntity" in an address book label (GHSA-h6xw-h4g6-946h)
+- Core: Security: A user who may add items to a shared address book, notebook or other shared item could become its manager (GHSA-45rc-w86f-cm9j)
+- Core: Security: With batch edit a user with write permission could give a record the permissions or owner of another record (GHSA-46g4-cp9q-x265)
+- Files: Security: A user could take away a file of somebody else by using its ID for a file version (GHSA-2w9w-45j9-cfqm)
+- Postfixadmin: Security: Any logged in user could set the password of every mailbox and add mailboxes and aliases. Setting a password and reading the usage now require the "serverclient_token" of config.php. Saving a mailbox requires that token, or permission for the module and write permission for the domain (GHSA-fqf2-3jwr-f4r5)
+- Projects: When a user who may not see the rates of an employee adds that employee to a project, the server fills in the rates
+- Files: Fixed: Moving a folder to the trash, or to another folder under a new name, could swap or rename a folder with the same name in the destination
+- Files: Fixed: Since the security update of 11 November, a file or folder was still moved on disk when moving it to the trash failed, and couldn't be opened anymore. Files that are affected already are in the trash folder of the file storage path, like /home/groupoffice/trash, and must be moved back by hand #38368
+- Filesearch: Fixed: Since the security update of 6 November, deleting an indexed file and opening e-mail attachments failed with "Access denied"
+- Newsletters: Fixed: A test message for an empty address list gave an error instead of the message to add a recipient
+
 24-12-2026: 6.8.188
 - Reminders: Security: A user with access to the Reminders module could still delete or change the reminders of events and tasks of other users, and then read them, through the grid delete and the save of several reminders at once. Only reminders made in the Reminders module can be deleted there now, and saving several at once was removed because it was not used
 - Core: Security: Somebody without an account could take over the account of a user, also of an administrator, with the "lost password" form. The link was sent to a look-alike of the user's address, like john@exämple.com for john@example.com, which can be a domain of somebody else. The link is now only sent to the address of the user itself. You don't have to change any settings #38532
