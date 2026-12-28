@@ -21,7 +21,6 @@ return array (
   'Remove entire series' => '繰り返し全体',
   'Do you want to delete a recurring event?' => '定期イベントを削除しますか？',
   'You will be deleting a recurring event. Do you want to delete this occurrence only or all future occurrences?' => '定期イベントを削除します。今回のイベントのみ削除しますか、それとも今後のすべてのイベントを削除しますか？',
-  'Create category' => 'カテゴリを作成',
   'New event' => '新規イベント',
   'Invitations' => '招待',
   'Unknown owner' => '不明な所有者',

@@ -80,7 +80,6 @@ return array (
   'Invitation updated by {organizer}' => 'Einladung aktualisiert von {organizer}',
   'New event created by {creator}' => 'Neuer Termin erstellt von {creator}',
   'Full day' => 'Ganztägig',
-  'Create category' => 'Kategorie erstellen',
   'Create view' => 'Ansicht erstellen',
   'Edit view' => 'Ansicht bearbeiten',
   'Invitations' => 'Einladungen',

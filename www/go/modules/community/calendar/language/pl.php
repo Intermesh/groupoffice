@@ -77,7 +77,6 @@ return array (
   'Invitation updated by {organizer}' => 'Zaproszenie zaktualizowane przez {organizer}',
   'New event created by {creator}' => 'Nowe wydarzenie utworzone przez {creator}',
   'Full day' => 'Cały dzień',
-  'Create category' => 'Utwórz kategorię',
   'Invitations' => 'Zaproszenia',
   'Unknown owner' => 'Nieznany właściciel',
   'Split' => 'Podzielony',

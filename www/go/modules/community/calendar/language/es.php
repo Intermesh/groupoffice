@@ -25,7 +25,6 @@ return array (
   'Could not add organizer because the calendar principal could not be read from the server. Do you have permissions?' => 'No se pudo añadir el organizador porque no se pudo leer el principal del calendario desde el servidor. ¿Tiene permisos?',
   'Could not delete non-empty resource group' => 'No se puede eliminar un grupo de recursos que no está vacío',
   'Create calendar' => 'Crear calendario',
-  'Create category' => 'Crear categoría',
   'Create personal calendar' => 'Crear calendario personal',
   'Current ' => 'Actual ',
   'Current view' => 'Vista actual',

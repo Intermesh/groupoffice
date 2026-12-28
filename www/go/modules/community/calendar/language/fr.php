@@ -208,7 +208,6 @@ return [
     'Cancellation' => 'Annulation',
     'Could not add organizer because the calendar principal could not be read from the server. Do you have permissions?' => 'Impossible d\'ajouter l\'organisateur car le calendrier principal n\'a pas pu être lu à partir du serveur. Avez-vous les permissions ?',
     'Could not delete non-empty resource group' => 'Impossible de supprimer un groupe de ressources non vide',
-    'Create category' => 'Créer une catégorie',
     'Current ' => 'Actuel',
     'Default admin' => 'Administrateur par défaut',
     'Deselect others' => 'Désélectionner les autres',

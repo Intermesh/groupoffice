@@ -189,7 +189,6 @@ return array (
   'Large' => 'Groot',
   'Enable multiple time zone support' => 'Ondersteuning voor meerdere tijdzones inschakelen',
   'Archive' => 'Archief',
-  'Create category' => 'Categorie aanmaken',
   'Invitations' => 'Uitnodigingen',
   'Unknown owner' => 'Onbekende eigenaar',
   '5 Days' => '5 dagen',

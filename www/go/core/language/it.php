@@ -2190,4 +2190,6 @@ Fai clic sul link qui sotto (o incollalo in un browser) per cambiare la password
 
 Se non hai richiesto una nuova password, elimina questa e-mail.',
   'Tertiary color' => 'Colore terziario',
+  'Create category' => 'Crea categoria',
+  'Edit category' => 'Modifica categoria',
 );

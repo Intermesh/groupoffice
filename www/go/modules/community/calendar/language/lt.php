@@ -125,7 +125,6 @@ return array (
   'Visibility' => 'Matomumas',
   'Public' => 'Vieša',
   'Private' => 'Privatu',
-  'Create category' => 'Kurti kategoriją',
   'Invitations' => 'Kvietimai',
   'Unknown owner' => 'Nežinomas savininkas',
   'Split' => 'Atskirti',

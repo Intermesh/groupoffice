@@ -2,7 +2,6 @@
 return array (
   'Calendar' => 'Calendario',
   'Global category' => 'Categoria globale',
-  'Create category' => 'Crea categoria',
   'New event' => 'Nuovo evento',
   'Invitations' => 'Inviti',
   'Unknown owner' => 'Proprietario sconosciuto',

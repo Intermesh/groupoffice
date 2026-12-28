@@ -43,7 +43,6 @@ return array (
   'Automatically apply updates from organizer' => 'Automaticky přijmout aktualizace od organizátora',
   'Whenever an update to an event already in your calendar is received, update the event, or delete it if the event is cancelled' => 'Všechny přijmout doručené aktualizace událostí, které jsou již ve Vašem kalendáři, připadně její smazání, pokud je událost zrušena',
   'Mark updates as read and archive' => 'Označit aktualizace jako přečtené a archivovat',
-  'Create category' => 'Vytvořit kategorii',
   'New event' => 'Nová událost',
   'Invitations' => 'Pozvánky',
   'Unknown owner' => 'Neznámý vlastník',
