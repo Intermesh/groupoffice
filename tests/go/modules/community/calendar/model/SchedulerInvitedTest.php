@@ -5,6 +5,7 @@ namespace go\modules\community\calendar\model;
 use go\core\auth\TemporaryState;
 use go\core\model\User;
 use go\core\util\DateTime;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Sabre\VObject;
 
@@ -172,10 +173,9 @@ class SchedulerInvitedTest extends TestCase
 
 	/**
 	 * The participants of an occurrence are stored as a whole or as a patch for one participant
-	 *
-	 * @testWith [true]
-	 *           [false]
 	 */
+	#[TestWith([true])]
+	#[TestWith([false])]
 	public function testParticipantOfOneOccurrenceGetsTheEvent(bool $patch): void
 	{
 		$owner = self::$users['owner'];
