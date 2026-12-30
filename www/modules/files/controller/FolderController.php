@@ -7,6 +7,7 @@ use Exception;
 use GO;
 use GO\Base\Db\FindCriteria;
 use GO\Base\Exception\AccessDenied;
+use GO\Base\Exception\NotFound;
 use go\core\db\DbException;
 use go\core\exception\Forbidden;
 use go\core\fs\Blob;
