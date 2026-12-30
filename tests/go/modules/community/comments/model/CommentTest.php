@@ -8,6 +8,7 @@ use go\core\model\User;
 use go\modules\community\comments\controller\Comment as CommentController;
 use go\modules\community\tasks\model\Task;
 use go\modules\community\tasks\model\TaskList;
+use GO\Files\Model\Folder;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -187,6 +188,46 @@ class CommentTest extends TestCase
 			$this->assertEquals([self::$public->id], $this->query(self::$reader->id, $filter), $operator);
 			$this->assertEquals([], $this->query(self::$outsider->id, $filter), $operator);
 		}
+	}
+
+	/**
+	 * Models of the old framework, like files and projects, use the ACL of their search record
+	 */
+	public function testQueryCommentsOfOldFrameworkModel(): void
+	{
+		$home = null;
+		$comment = null;
+		try {
+			$this->actAs(self::$writer->id);
+			$home = Folder::model()->findHomeFolder(\GO\Base\Model\User::model()->findByPk(self::$writer->id));
+			$name = uniqid('comments') . '.txt';
+			file_put_contents($home->fsFolder->path() . '/' . $name, 'content');
+			$file = $home->addFile($name);
+
+			$comment = new Comment();
+			$comment->setEntity($file);
+			$comment->text = 'Comment on a file';
+			$this->assertTrue($comment->save(), $comment->getValidationErrorsAsString());
+
+			$filter = ['entity' => 'File', 'entityId' => $file->id];
+			$this->assertEquals([$comment->id], $this->query(self::$writer->id, $filter));
+			$this->assertEquals([], $this->query(self::$outsider->id, $filter));
+			$this->assertEquals([$comment->id], $this->query(User::ID_SUPER_ADMIN, $filter));
+		} finally {
+			$this->actAs(User::ID_SUPER_ADMIN);
+			if (isset($comment->id)) {
+				Comment::delete(['id' => $comment->id]);
+			}
+			if ($home) {
+				$home->delete(true);
+			}
+		}
+	}
+
+	private function actAs(int $userId): void
+	{
+		go()->setAuthState(new TemporaryState($userId));
+		\GO::session()->setCurrentUser($userId);
 	}
 
 	/**

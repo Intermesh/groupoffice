@@ -5,6 +5,7 @@ use Exception;
 use GO\Base\Db\ActiveRecord;
 use go\core\App;
 use go\core\db\Criteria;
+use go\core\db\Query as DbQuery;
 use go\core\orm\Entity;
 use go\core\jmap\Entity as JmapEntity;
 use go\core\orm\EntityType;
@@ -267,7 +268,7 @@ class Acl extends Entity {
 	 * @param int[]|null $groups Supply user groups to check. $userId must be null when usoing this. Leave to null for the current user
 	 * @throws Forbidden
 	 */
-	public static function applyToQuery(Query $query, string $column, int $level = self::LEVEL_READ, int $userId = null, array $groups = null): void
+	public static function applyToQuery(DbQuery $query, string $column, int $level = self::LEVEL_READ, int $userId = null, array $groups = null): void
 	{
 
 		if(!isset($userId)) {
